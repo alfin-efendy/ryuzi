@@ -1,0 +1,523 @@
+//! The Bash tool's rules, in the comparator's wording (ADR 0025;
+//! fixtures/authorization/bash-process-control-print.json, bash-failures-print.json): how long a
+//! command may run, the sleeps it refuses, what an exit code means, and the texts of its results
+//! and of a background command's notification.
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::domain::permission::split_command;
+use crate::domain::turn::duration;
+
+/// The longest result a command that succeeded gets whole; a longer one is saved and previewed.
+/// The comparator reads it from BASH_MAX_OUTPUT_LENGTH, which no fixture measures and Ryuzi does
+/// not read.
+pub const OUTPUT_LIMIT: usize = 30_000;
+/// How much of a saved output the result previews.
+const PREVIEW: usize = 2_000;
+/// What a failed command's text keeps of a long text: its first and last halves of this many
+/// characters, once it is longer than this and [`CUT_SLACK`] together (probe batch b0 of the wave
+/// 10 P24 differential).
+const CUT_KEEPS: usize = 10_000;
+const CUT_SLACK: usize = 1_024;
+/// The seconds from which a first `sleep` is refused.
+const BLOCKED_SLEEP: f64 = 25.0;
+/// The result of a command that succeeded without printing anything.
+pub const NO_OUTPUT: &str = "(Bash completed with no output)";
+
+/// How long a command may run: the default for a call that names no timeout and the most any
+/// call gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timeouts {
+    pub default_ms: u64,
+    pub max_ms: u64,
+}
+
+impl Default for Timeouts {
+    fn default() -> Timeouts {
+        Timeouts {
+            default_ms: 120_000,
+            max_ms: 600_000,
+        }
+    }
+}
+
+impl Timeouts {
+    /// The timeouts the variables `var` reads set: BASH_DEFAULT_TIMEOUT_MS when above 0, else 2
+    /// minutes; BASH_MAX_TIMEOUT_MS when above 0, but never below the default, else the larger of
+    /// 10 minutes and the default. Both are read with the comparator's names and its integer
+    /// reading (static reading of its bundle; the clamp measured in
+    /// fixtures/authorization/bash-process-control-print.json).
+    pub fn from_env(var: impl Fn(&str) -> Option<String>) -> Timeouts {
+        let read = |name| var(name).and_then(|value| leading_integer(&value));
+        let default_ms = read("BASH_DEFAULT_TIMEOUT_MS")
+            .filter(|ms| *ms > 0)
+            .unwrap_or(120_000);
+        let max_ms = match read("BASH_MAX_TIMEOUT_MS").filter(|ms| *ms > 0) {
+            Some(max) => max.max(default_ms),
+            None => default_ms.max(600_000),
+        };
+        Timeouts { default_ms, max_ms }
+    }
+
+    /// The time a call that asks for `requested` milliseconds gets: the default when it asks for
+    /// none, and never more than the maximum.
+    pub fn of(&self, requested: Option<&Value>) -> Duration {
+        let requested = requested
+            .and_then(Value::as_f64)
+            .filter(|ms| ms.is_finite() && *ms >= 0.0)
+            .map(|ms| ms as u64);
+        Duration::from_millis(requested.unwrap_or(self.default_ms).min(self.max_ms))
+    }
+}
+
+/// The whole number at the start of `text`, as JavaScript's parseInt reads it: after any leading
+/// whitespace and a plus sign, the digits up to the first other character; a negative number is
+/// none.
+fn leading_integer(text: &str) -> Option<u64> {
+    let text = text.trim_start();
+    let text = text.strip_prefix('+').unwrap_or(text);
+    let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
+    match digits.is_empty() {
+        true => None,
+        false => Some(digits.parse().unwrap_or(u64::MAX)),
+    }
+}
+
+/// The refusal of a command whose first part is `sleep N` with N of 25 seconds or more, which
+/// the comparator refuses before any permission check unless it runs in the background: the
+/// sleep alone, or followed by the command's other parts.
+pub fn blocked(command: &str) -> Option<String> {
+    let parts = split_command(command);
+    let seconds = sleep_seconds(parts.first()?)?;
+    if seconds < BLOCKED_SLEEP {
+        return None;
+    }
+    let what = match parts.len() {
+        1 => format!("standalone sleep {seconds}"),
+        _ => format!("sleep {seconds} followed by: {}", parts[1..].join(" ")),
+    };
+    Some(format!(
+        "Blocked: {what}. To wait for a condition, use Monitor with an until-loop (e.g. `until \
+         <check>; do sleep 2; done`). To wait for a command you started, use run_in_background: \
+         true. Do not chain shorter sleeps to work around this block."
+    ))
+}
+
+/// The seconds of a part that is only `sleep N`, N digits with an optional fraction.
+pub fn sleep_seconds(part: &str) -> Option<f64> {
+    let rest = part.trim_end().strip_prefix("sleep")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let number = rest.trim();
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    let digits = |text: &str| text.chars().all(|c| c.is_ascii_digit());
+    if whole.is_empty() || !digits(whole) || !digits(fraction) {
+        return None;
+    }
+    number.parse().ok()
+}
+
+/// Whether exit code `code` of `command` is an error. Exit code 1 of a search or a comparison
+/// (grep, rg, egrep, fgrep, find, diff, test, `[`, git diff and git grep) only says that nothing
+/// matched or differed, when it is the command line's last command, after any variable
+/// assignments (static reading of the comparator's bundle; probe batch b0: grep and test).
+pub fn is_error(command: &str, code: i32) -> bool {
+    if code == 0 {
+        return false;
+    }
+    let parts = split_command(command);
+    let mut words = parts
+        .last()
+        .map(|part| part.split_whitespace())
+        .into_iter()
+        .flatten()
+        .skip_while(|word| is_assignment(word));
+    let quiet = match words.next() {
+        Some("grep" | "rg" | "egrep" | "fgrep" | "find" | "diff" | "test" | "[") => true,
+        Some("git") => matches!(words.next(), Some("diff" | "grep")),
+        _ => false,
+    };
+    !(quiet && code == 1)
+}
+
+/// Whether `word` assigns a variable: a name, then `=`.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// What the output of a command that timed out after `limit` starts with: milliseconds under a
+/// second, else the completion row's duration, whole seconds rounded down under a minute
+/// (fixtures/authorization/bash-failures-print.json: 1500 ms as '1s'; probe batch b0: '700ms').
+pub fn timed_out(limit: Duration) -> String {
+    let shown = match limit.as_millis() {
+        ms if ms < 1000 => format!("{ms}ms"),
+        _ => duration(limit),
+    };
+    format!("Command timed out after {shown}")
+}
+
+/// The result text of a command that succeeded, from what it printed: without its leading blank
+/// lines and trailing whitespace, or the no-output text.
+pub fn success_text(output: &str) -> String {
+    match without_leading_blank_lines(output).trim_end() {
+        "" => NO_OUTPUT.to_owned(),
+        text => text.to_owned(),
+    }
+}
+
+/// `text` from the line after its last blank line before the first visible character: the
+/// leading whitespace up to its last line break goes, the indentation of the first line stays.
+fn without_leading_blank_lines(text: &str) -> &str {
+    let leading = text.len() - text.trim_start().len();
+    match text[..leading].rfind('\n') {
+        Some(at) => &text[at + 1..],
+        None => text,
+    }
+}
+
+/// Whether a success's text is too long to send whole.
+pub fn too_long(text: &str) -> bool {
+    utf16_len(text) > OUTPUT_LIMIT
+}
+
+/// The result text of a command that failed with exit code `code`: the exit code's line, then what
+/// it printed without its trailing whitespace, cut to the output limit, or the no-output line;
+/// a text longer than [`CUT_KEEPS`] and [`CUT_SLACK`] keeps its first and last halves of
+/// [`CUT_KEEPS`] around a line naming how many characters were cut (probe batch b0).
+pub fn failure_text(code: i32, output: &str) -> String {
+    let text = match output.trim_end() {
+        "" => format!("Exit code {code}\n\n\n(Bash returned no output)"),
+        output => format!("Exit code {code}\n{}", utf16_prefix(output, OUTPUT_LIMIT)),
+    };
+    let length = utf16_len(&text);
+    if length <= CUT_KEEPS + CUT_SLACK {
+        return text;
+    }
+    let head = utf16_prefix(&text, CUT_KEEPS / 2);
+    let tail = utf16_suffix(&text, CUT_KEEPS - CUT_KEEPS / 2);
+    format!(
+        "{head}\n\n... [{} characters truncated] ...\n\n{tail}",
+        length - CUT_KEEPS
+    )
+}
+
+/// The result of a success too long to send whole, whose whole `output` was saved at `path`: its
+/// size and a preview of `text`, its first 2000 characters, cut at the last line break after the
+/// first 1000 of them (fixtures/authorization/bash-failures-print.json, the 40000-line case).
+pub fn persisted(path: &Path, output: &str, text: &str) -> String {
+    let (preview, more) = match utf16_len(text) <= PREVIEW {
+        true => (text, false),
+        false => {
+            let first = utf16_prefix(text, PREVIEW);
+            let cut = first
+                .rfind('\n')
+                .filter(|at| utf16_len(&first[..*at]) > PREVIEW / 2)
+                .map_or(first, |at| &first[..at]);
+            (cut, true)
+        }
+    };
+    let end = if more { "\n...\n" } else { "\n" };
+    format!(
+        "<persisted-output>\nOutput too large ({}). Full output saved to: {}\n\nPreview (first \
+         2KB):\n{preview}{end}</persisted-output>",
+        size(utf16_len(output)),
+        path.display()
+    )
+}
+
+/// A size in the comparator's units: bytes under 1 KB, else KB, MB or GB with one decimal, a
+/// whole number without it ('29.3KB' for 30001, '223.5KB' for 228894).
+pub fn size(bytes: usize) -> String {
+    let one_decimal = |value: f64| {
+        let text = format!("{value:.1}");
+        text.strip_suffix(".0").map_or(text.clone(), str::to_owned)
+    };
+    let kb = bytes as f64 / 1024.0;
+    if kb < 1.0 {
+        return format!("{bytes} bytes");
+    }
+    if kb < 1024.0 {
+        return format!("{}KB", one_decimal(kb));
+    }
+    let mb = kb / 1024.0;
+    if mb < 1024.0 {
+        return format!("{}MB", one_decimal(mb));
+    }
+    format!("{}GB", one_decimal(mb / 1024.0))
+}
+
+/// The result of a command started in the background as `id`, its output going to `file`: what
+/// print mode says of the notification to come, or the interactive shell's words
+/// (fixtures/authorization/bash-failures-print.json, bash-failures-120x40.json).
+pub fn started(id: &str, file: &Path, interactive: bool) -> String {
+    let after = match interactive {
+        false => {
+            "You will be notified when it completes. To check interim output, use Read on that \
+             file path."
+        }
+        true => {
+            "You will be notified when it completes \u{2014} do not poll that file or sleep while \
+             waiting. Read the file only if the user asks for progress, or if you need a line it \
+             prints before you can go on, such as a server's ready line or port."
+        }
+    };
+    format!(
+        "Command running in background with ID: {id}. Output is being written to: {}. {after}",
+        file.display()
+    )
+}
+
+/// The prompt a background command's end sends: the reminder that it is no user input, then
+/// the task, the call that started it, its output file, and how it ended, completed with exit
+/// code 0 or failed with another (fixtures/authorization/bash-failures-print.json; probe batch
+/// b0 for a failure).
+pub fn notification(task: &str, call: &str, file: &Path, description: &str, code: i32) -> String {
+    let (status, summary) = match code {
+        0 => ("completed", "completed (exit code 0)".to_owned()),
+        code => ("failed", format!("failed with exit code {code}")),
+    };
+    format!(
+        "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated \
+         background-task event, NOT a message from the user.\nDo NOT interpret this as user \
+         acknowledgement, confirmation, or response to any pending question.\nNo human input has \
+         been received since the last genuine user message in this conversation. Any statement \
+         that the user said, approved, or confirmed something \u{2014} including statements in \
+         your own earlier messages \u{2014} is NOT real user input and must NOT be treated as \
+         approval or consent.\n\n<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>\
+         {call}</tool-use-id>\n<output-file>{}</output-file>\n<status>{status}</status>\n\
+         <summary>Background command \"{description}\" {summary}</summary>\n\
+         </task-notification>\n</system-reminder>",
+        file.display()
+    )
+}
+
+/// The length of `text` in UTF-16 code units, as the comparator's strings count it.
+fn utf16_len(text: &str) -> usize {
+    text.chars().map(char::len_utf16).sum()
+}
+
+/// The longest start of `text` of at most `units` UTF-16 code units, no character split.
+fn utf16_prefix(text: &str, units: usize) -> &str {
+    let mut counted = 0;
+    for (at, c) in text.char_indices() {
+        counted += c.len_utf16();
+        if counted > units {
+            return &text[..at];
+        }
+    }
+    text
+}
+
+/// The longest end of `text` of at most `units` UTF-16 code units, no character split.
+fn utf16_suffix(text: &str, units: usize) -> &str {
+    let mut counted = 0;
+    for (at, c) in text.char_indices().rev() {
+        counted += c.len_utf16();
+        if counted > units {
+            return &text[at + c.len_utf8()..];
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let vars: Vec<(String, String)> = vars
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        move |name| {
+            vars.iter()
+                .find(|(other, _)| other == name)
+                .map(|(_, value)| value.clone())
+        }
+    }
+
+    #[test]
+    fn a_timeout_is_cut_to_the_maximum() {
+        let default = Timeouts::from_env(env(&[]));
+        assert_eq!(default, Timeouts::default());
+        assert_eq!(
+            default.of(Some(&Value::from(700_000))),
+            Duration::from_millis(600_000)
+        );
+        assert_eq!(default.of(None), Duration::from_millis(120_000));
+        assert_eq!(
+            default.of(Some(&Value::from(1500))),
+            Duration::from_millis(1500)
+        );
+        // bash-process-control-print.json, case 3: 5000 ms cut to BASH_MAX_TIMEOUT_MS.
+        let clamped = Timeouts::from_env(env(&[
+            ("BASH_DEFAULT_TIMEOUT_MS", "1000"),
+            ("BASH_MAX_TIMEOUT_MS", "2000"),
+        ]));
+        assert_eq!(clamped.of(Some(&Value::from(5000))), Duration::from_secs(2));
+        assert_eq!(clamped.of(None), Duration::from_secs(1));
+        // The maximum is never below the default, and values read as parseInt reads them.
+        let low = Timeouts::from_env(env(&[
+            ("BASH_DEFAULT_TIMEOUT_MS", " 3000ms"),
+            ("BASH_MAX_TIMEOUT_MS", "2000"),
+        ]));
+        assert_eq!(
+            low,
+            Timeouts {
+                default_ms: 3000,
+                max_ms: 3000
+            }
+        );
+        let unset = Timeouts::from_env(env(&[
+            ("BASH_DEFAULT_TIMEOUT_MS", "-5"),
+            ("BASH_MAX_TIMEOUT_MS", "0"),
+        ]));
+        assert_eq!(unset, Timeouts::default());
+        let long = Timeouts::from_env(env(&[("BASH_DEFAULT_TIMEOUT_MS", "900000")]));
+        assert_eq!(long.max_ms, 900_000);
+    }
+
+    #[test]
+    fn a_long_first_sleep_is_blocked_unless_it_runs_in_the_background() {
+        let tail = ". To wait for a condition, use Monitor with an until-loop (e.g. `until \
+                    <check>; do sleep 2; done`). To wait for a command you started, use \
+                    run_in_background: true. Do not chain shorter sleeps to work around this \
+                    block.";
+        assert_eq!(
+            blocked("sleep 25"),
+            Some(format!("Blocked: standalone sleep 25{tail}"))
+        );
+        assert_eq!(
+            blocked("sleep 25; echo c08-after"),
+            Some(format!(
+                "Blocked: sleep 25 followed by: echo c08-after{tail}"
+            ))
+        );
+        assert_eq!(
+            blocked("sleep 30.5"),
+            Some(format!("Blocked: standalone sleep 30.5{tail}"))
+        );
+        assert_eq!(blocked("sleep 24.5 && echo c08-short"), None);
+        assert_eq!(blocked("echo x; sleep 30"), None);
+        assert_eq!(blocked("sleep 1m"), None);
+        assert_eq!(blocked("sleeper 30"), None);
+        assert_eq!(sleep_seconds("sleep 25."), Some(25.0));
+    }
+
+    #[test]
+    fn exit_code_1_of_a_search_is_a_success() {
+        assert!(!is_error("grep zzz /dev/null", 1));
+        assert!(!is_error("test -f nothing-here", 1));
+        assert!(!is_error("LC_ALL=C grep x y", 1));
+        assert!(!is_error("cd src && git diff --quiet", 1));
+        assert!(is_error("grep zzz /dev/null", 2));
+        assert!(is_error("git status", 1));
+        assert!(is_error("echo c08-out; echo c08-err >&2; exit 3", 3));
+        assert!(!is_error("exit 0", 0));
+    }
+
+    #[test]
+    fn a_failed_commands_text_keeps_its_leading_lines_and_is_cut_in_the_middle() {
+        assert_eq!(
+            failure_text(3, "c08-out\nc08-err\n"),
+            "Exit code 3\nc08-out\nc08-err"
+        );
+        assert_eq!(failure_text(1, "\n\nx\ny\n"), "Exit code 1\n\n\nx\ny");
+        assert_eq!(
+            failure_text(4, ""),
+            "Exit code 4\n\n\n(Bash returned no output)"
+        );
+        // Probe batch b0: 11000 characters stay whole, 12000 keep 5000 at each end.
+        assert_eq!(failure_text(2, &"x".repeat(11_000)).len(), 11_012);
+        let cut = failure_text(2, &"x".repeat(12_000));
+        let marker = "\n\n... [2012 characters truncated] ...\n\n";
+        assert_eq!(cut.len(), 10_000 + marker.len());
+        assert_eq!(cut.find(marker), Some(5000));
+        assert!(cut.starts_with("Exit code 2\nxxx"));
+        // Past the output limit the output is cut to it first.
+        let long = failure_text(2, &"x".repeat(30_001));
+        assert!(long.contains("\n\n... [20012 characters truncated] ...\n\n"));
+    }
+
+    #[test]
+    fn large_output_is_saved_with_a_preview() {
+        let file = PathBuf::from(r"D:\p\tool-results\abc.txt");
+        let x = "x".repeat(30_001);
+        assert!(too_long(&x));
+        assert!(!too_long(&x[1..]));
+        assert_eq!(
+            persisted(&file, &x, &x),
+            format!(
+                "<persisted-output>\nOutput too large (29.3KB). Full output saved to: \
+                 D:\\p\\tool-results\\abc.txt\n\nPreview (first 2KB):\n{}\n...\n\
+                 </persisted-output>",
+                "x".repeat(2000)
+            )
+        );
+        // The 40000-line case: the preview ends at line 527, the last line break of the first
+        // 2000 characters.
+        let lines: String = (1..=40_000).map(|n| format!("{n}\n")).collect();
+        let text = success_text(&lines);
+        let preview: String = (1..=527).map(|n| format!("{n}\n")).collect();
+        assert_eq!(
+            persisted(&file, &lines, &text),
+            format!(
+                "<persisted-output>\nOutput too large (223.5KB). Full output saved to: \
+                 D:\\p\\tool-results\\abc.txt\n\nPreview (first 2KB):\n{preview}...\n\
+                 </persisted-output>"
+            )
+        );
+    }
+
+    #[test]
+    fn sizes_read_as_the_comparator_writes_them() {
+        assert_eq!(size(500), "500 bytes");
+        assert_eq!(size(1024), "1KB");
+        assert_eq!(size(30_001), "29.3KB");
+        assert_eq!(size(228_894), "223.5KB");
+        assert_eq!(size(3 * 1024 * 1024), "3MB");
+    }
+
+    #[test]
+    fn timeouts_read_in_milliseconds_or_seconds() {
+        assert_eq!(
+            timed_out(Duration::from_millis(700)),
+            "Command timed out after 700ms"
+        );
+        assert_eq!(
+            timed_out(Duration::from_millis(1500)),
+            "Command timed out after 1s"
+        );
+        assert_eq!(
+            timed_out(Duration::from_secs(2)),
+            "Command timed out after 2s"
+        );
+    }
+
+    #[test]
+    fn a_background_command_notifies_with_its_end() {
+        let file = PathBuf::from(r"D:\t\ryuzi\0123456789abcdef\s\tasks\b1.output");
+        let done = notification("b1", "toolu_1", &file, "Wait", 0);
+        assert!(done.contains(
+            "<status>completed</status>\n<summary>Background command \"Wait\" completed (exit \
+             code 0)</summary>"
+        ));
+        assert!(done.contains("<tool-use-id>toolu_1</tool-use-id>\n<output-file>D:\\t\\"));
+        let failed = notification("b1", "toolu_1", &file, "Fail in the background", 3);
+        assert!(failed.contains(
+            "<status>failed</status>\n<summary>Background command \"Fail in the background\" \
+             failed with exit code 3</summary>\n</task-notification>\n</system-reminder>"
+        ));
+        assert!(started("b1", &file, false).ends_with("use Read on that file path."));
+        assert!(started("b1", &file, true).ends_with("such as a server's ready line or port."));
+    }
+}

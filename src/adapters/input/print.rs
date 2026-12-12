@@ -20,7 +20,7 @@ use super::failure::{self, connection_dropped};
 use super::selection;
 use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::PROJECT_FILE;
-use crate::adapters::output::temporary;
+use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Outgoing};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects};
@@ -169,9 +169,15 @@ pub fn run<P: FnOnce(), E: Effects>(
     if let Err(code) = record_prompt(&mut session, &prompt) {
         return code;
     }
-    let recorder = &mut session.recorder;
-    let record = &mut |message: &Message| recorder.message(message);
+    // A command's long output is saved with the Session's journal
+    // (fixtures/authorization/bash-failures-print.json).
+    if let (Some(data), Some(workspace)) = (profile::data_dir(), actions.places().root()) {
+        let results = journal::tool_results(&data, workspace, &session.id);
+        actions.set_session(&session.id, results);
+    }
     if options.output == OutputFormat::StreamJson {
+        let recorder = &mut session.recorder;
+        let record = &mut |message: &Message| recorder.message(message);
         let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
         records.init(&actions);
         return match run.send(outgoing, attached, |messages, send| {
@@ -187,29 +193,49 @@ pub fn run<P: FnOnce(), E: Effects>(
         io::stdout().is_terminal(),
     );
     let mut notices = Notices::new(started);
-    let outcome = run.send(outgoing, attached, |messages, send| {
-        run_turn(
+    let mut outcome = print_turn(
+        &mut run,
+        &mut actions,
+        (outgoing, attached),
+        (&mut notices, console),
+        &mut session,
+    );
+    // Print mode waits for the background commands the Turns started: each one's end sends its
+    // notification as the next prompt, and the run answers with the last Turn's result
+    // (fixtures/authorization/bash-failures-print.json, bash-process-control-print.json).
+    let mut earlier = Usage::default();
+    let mut index = 0;
+    while let Ok(turn) = &outcome {
+        if turn.stopped || !actions.running() {
+            break;
+        }
+        let usage = turn.reply.usage.clone();
+        let Some(notification) = actions.notification(true) else {
+            break;
+        };
+        let outgoing = match run.submit(&notification) {
+            Ok(outgoing) => outgoing,
+            Err(denied) => return refused(&denied, options.output),
+        };
+        if let Err(code) = record_prompt(&mut session, &notification) {
+            return code;
+        }
+        earlier = earlier + usage;
+        index += 1;
+        outcome = print_turn(
+            &mut run,
             &mut actions,
-            messages,
-            &mut |wire| {
-                send(wire, &mut |event| {
-                    if let (true, Event::Retry(retrying)) = (console, event) {
-                        if let Some(notice) = notices.notice(&retrying, Instant::now()) {
-                            cli::report(notice);
-                        }
-                    }
-                })
-            },
-            &mut |_, _| Answer::Unanswerable,
-            &mut |_| {},
-            &Cancel::default(),
-            record,
-        )
-    });
+            (outgoing, Vec::new()),
+            (&mut notices, console),
+            &mut session,
+        );
+    }
     match outcome {
         Ok(turn) => cli::answer(&match options.output {
             OutputFormat::Json => {
-                json_line(&result(&turn, &run.model.provider, started, &session.id))
+                let earlier = (index > 0).then_some((index, &earlier));
+                let result = result(&turn, &run.model.provider, started, &session.id, earlier);
+                json_line(&result)
             }
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", turn.reply.text),
         }),
@@ -245,6 +271,39 @@ pub fn run<P: FnOnce(), E: Effects>(
         }
         Err(error) => fail(&error),
     }
+}
+
+/// Runs a checked request's Turn, the `outgoing` request with the files `attached` before its
+/// prompt, in print mode: nobody is asked about a call, the Session's `session` journal records
+/// the Turn as it runs, and a retry's wait is noticed on a console that `notices` tells.
+fn print_turn<P: FnOnce(), E: Effects>(
+    run: &mut Configured<P>,
+    actions: &mut Actions<E>,
+    (outgoing, attached): (Outgoing, Vec<Attachment>),
+    (notices, console): (&mut Notices, bool),
+    session: &mut Opened,
+) -> Result<tools::Turn, TurnError> {
+    let recorder = &mut session.recorder;
+    let record = &mut |message: &Message| recorder.message(message);
+    run.send(outgoing, attached, |messages, send| {
+        run_turn(
+            actions,
+            messages,
+            &mut |wire| {
+                send(wire, &mut |event| {
+                    if let (true, Event::Retry(retrying)) = (console, event) {
+                        if let Some(notice) = notices.notice(&retrying, Instant::now()) {
+                            cli::report(notice);
+                        }
+                    }
+                })
+            },
+            &mut |_, _| Answer::Unanswerable,
+            &mut |_| {},
+            &Cancel::default(),
+            record,
+        )
+    })
 }
 
 /// Whether `error` is a failure before response content that ends the Turn with the comparator's
@@ -614,20 +673,56 @@ fn join_input(argument: &str, stdin: &str) -> String {
 }
 
 /// The compact JSON result of a Turn in Session `session` whose requests went to the Provider
-/// `provider`, its keys in the characterized order.
-fn result(turn: &tools::Turn, provider: &str, started: Instant, session: &str) -> String {
+/// `provider`, its keys in the characterized order. A notification Turn after `earlier` ones,
+/// their count and usage, gives its index among them, the run's whole usage by model, and its
+/// origin (fixtures/authorization/bash-process-control-print.json, the long sleeps).
+fn result(
+    turn: &tools::Turn,
+    provider: &str,
+    started: Instant,
+    session: &str,
+    earlier: Option<(usize, &Usage)>,
+) -> String {
     let reply = &turn.reply;
+    let total = earlier.map_or(reply.usage.clone(), |(_, usage)| {
+        usage.clone() + reply.usage.clone()
+    });
     let result = Turn {
         session,
         model: &reply.model,
         provider,
         usage: &reply.usage,
-        total: &reply.usage,
-        index: 0,
+        total: &total,
+        index: earlier.map_or(0, |(index, _)| index),
         started,
         denials: &turn.denials,
+        origin: earlier.map(|_| notification_origin()),
     };
     object(&result.result(Ok(reply), turn.stopped))
+}
+
+/// The origin of a Turn a background command's notification started: its kind, its producer and
+/// a random run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.
+fn notification_origin() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    let mut base36 = String::new();
+    let mut rest = millis;
+    loop {
+        let digit = (rest % 36) as u32;
+        base36.insert(0, char::from_digit(digit, 36).unwrap_or('0'));
+        rest /= 36;
+        if rest == 0 {
+            break;
+        }
+    }
+    let random = RandomState::new().hash_one(Instant::now()) as u32;
+    object(&[
+        ("kind", string("task-notification")),
+        ("producer", string("session-task")),
+        ("runId", string(&format!("{base36}-{random:08x}"))),
+    ])
 }
 
 /// A Turn as its result reports it: the run's session ID, the Model ID as sent and its
@@ -642,6 +737,8 @@ struct Turn<'a> {
     index: usize,
     started: Instant,
     denials: &'a [ToolUse],
+    /// What started a Turn other than a prompt: a background command's notification.
+    origin: Option<String>,
 }
 
 /// The diagnostic the comparator's result carries after a tool call was interrupted
@@ -687,11 +784,14 @@ impl Turn<'_> {
             ("terminal_reason", string(terminal)),
             ("fast_mode_state", string("off")),
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+        ];
+        members.extend(self.origin.clone().map(|origin| ("origin", origin)));
+        members.extend([
             ("subagent_stats", subagent_stats()),
             ("safety_stops", zero()),
             ("is_error", (reply.is_err() || stopped).to_string()),
             ("num_turns", turns.to_string()),
-        ];
+        ]);
         if stopped {
             members.extend([
                 ("subtype", string("error_during_execution")),

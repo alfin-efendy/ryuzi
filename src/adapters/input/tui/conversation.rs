@@ -29,6 +29,7 @@ use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{self, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
+pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
@@ -291,6 +292,7 @@ impl Running {
             phase,
             started: now,
             loaded: Vec::new(),
+            failed: false,
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
@@ -304,12 +306,15 @@ impl Running {
     /// recorded for 1 call', each with its target and the interruption
     /// (fixtures/authorization/bash-prompt-deny-120x40.json,
     /// fixtures/terminal/esc-during-tool-call-120x40.json).
-    fn answered(&mut self, report: &Report, transcript: &mut Vec<Entry>) {
+    fn answered(&mut self, report: &Report, failed: bool, transcript: &mut Vec<Entry>) {
         let Some(call) = &mut self.call else {
             return;
         };
         match report {
-            Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Ran { .. } => {
+                call.phase = Phase::Ran;
+                call.failed = failed;
+            }
             // A refused Read leaves its summary row and the interruption, without its file
             // (fixtures/authorization/read-outside-prompt-120x40.json, cases[0]).
             Report::Rejected if call.tool == "Read" => {
@@ -378,6 +383,8 @@ struct Call {
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
     loaded: Vec<String>,
+    /// Whether it ran with an error result.
+    failed: bool,
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -474,12 +481,18 @@ impl Call {
         rows
     }
 
-    /// The one row a call that ran collapses to.
+    /// The one row a call that ran collapses to, which counts it as failed when its result is an
+    /// error (fixtures/authorization/bash-failures-120x40.json: 'Ran 1 shell command · 1
+    /// failed').
     fn ran(&self) -> String {
-        match self.tool.as_str() {
+        let row = match self.tool.as_str() {
             "Bash" => "  Ran 1 shell command".to_owned(),
             "Read" => "  Read 1 file".to_owned(),
             _ => format!("  Ran 1 {}", noun(&self.tool)),
+        };
+        match self.failed {
+            true => format!("{row} · 1 failed"),
+            false => row,
         }
     }
 }
@@ -533,6 +546,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 phase: Phase::Running,
                                 started: Instant::now(),
                                 loaded: Vec::new(),
+                                failed: false,
                             },
                         )),
                         _ => {}
@@ -550,7 +564,13 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                     };
                     let (_, call) = calls.remove(at);
                     entries.push(match result.outcome {
-                        Outcome::Ran(_) => Entry::Row(call.ran()),
+                        Outcome::Ran(failed) => Entry::Row(
+                            Call {
+                                failed: failed == Some(true),
+                                ..call
+                            }
+                            .ran(),
+                        ),
                         Outcome::Unknown => {
                             Entry::Rows(call.stopped("No result recorded for 1 call"))
                         }
@@ -620,8 +640,8 @@ enum Event {
     Ask(ToolUse, Question, Sender<Answer>),
     /// The call is about to run.
     Running,
-    /// The call ran or was refused.
-    Answered(Report),
+    /// The call ran or was refused, and whether its result is an error from a call that ran.
+    Answered(Report, bool),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(Vec<String>),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
@@ -1266,6 +1286,7 @@ impl Conversation {
                         phase: Phase::Streaming,
                         started: now,
                         loaded: Vec::new(),
+                        failed: false,
                     });
                 }
                 Ok(Event::Delta(Delta::ToolInput(text))) => {
@@ -1296,7 +1317,9 @@ impl Conversation {
                         call.phase = Phase::Running;
                     }
                 }
-                Ok(Event::Answered(report)) => running.answered(&report, transcript),
+                Ok(Event::Answered(report, failed)) => {
+                    running.answered(&report, failed, transcript)
+                }
                 Ok(Event::Loaded(files)) => {
                     if let Some(call) = &mut running.call {
                         call.loaded.extend(files);
@@ -1699,39 +1722,6 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     rows
 }
 
-/// A Turn's elapsed time as the spinner and completion rows write it, in the comparator's format:
-/// whole seconds under a minute; from a minute on, minutes and seconds rounded to the nearest
-/// second, with hours before them from an hour on, and days, hours and minutes from a day on
-/// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, claude-b-stream-one-line run 1: '1m 1s' at
-/// 61,143 ms; hours and days by static reading of its bundle's duration format).
-pub fn duration(elapsed: Duration) -> String {
-    let ms = elapsed.as_millis();
-    if ms < 60_000 {
-        return format!("{}s", ms / 1000);
-    }
-    let mut days = ms / 86_400_000;
-    let mut hours = ms % 86_400_000 / 3_600_000;
-    let mut minutes = ms % 3_600_000 / 60_000;
-    let mut seconds = (ms % 60_000 + 500) / 1000;
-    if seconds == 60 {
-        seconds = 0;
-        minutes += 1;
-    }
-    if minutes == 60 {
-        minutes = 0;
-        hours += 1;
-    }
-    if hours == 24 {
-        hours = 0;
-        days += 1;
-    }
-    match (days, hours) {
-        (0, 0) => format!("{minutes}m {seconds}s"),
-        (0, _) => format!("{hours}h {minutes}m {seconds}s"),
-        _ => format!("{days}d {hours}h {minutes}m"),
-    }
-}
-
 /// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. With the
 /// shell's `actions`, the thread runs the Turn's tool loop: it asks the shell about each call that
 /// needs approval and waits for the answer, and reports each call as it runs and ends. The Turn's
@@ -1789,7 +1779,10 @@ fn start(
                     &mut |step| {
                         let _ = steps.send(match step {
                             Step::Running => Event::Running,
-                            Step::Answered(_, _, report) => Event::Answered(report.clone()),
+                            Step::Answered(_, result, report) => Event::Answered(
+                                report.clone(),
+                                result.outcome == Outcome::Ran(Some(true)),
+                            ),
                             Step::Loaded(files) => Event::Loaded(files.to_vec()),
                         });
                     },

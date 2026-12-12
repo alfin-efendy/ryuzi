@@ -175,6 +175,7 @@ impl Records {
             usage: &usage,
             total: &self.total,
             index: self.results,
+            origin: None,
             started,
             denials: denied,
         };
@@ -209,8 +210,11 @@ impl Records {
             Report::Ran { grant, shell } => {
                 let used = match shell {
                     Some(run) => object(&[
-                        ("stdout", string(run.stdout.trim_end_matches(['\n', '\r']))),
-                        ("stderr", string(run.stderr.trim_end_matches(['\n', '\r']))),
+                        // Standard output and standard error are one stream, which the
+                        // comparator reports as stdout (probe batch b0 of the wave 10 P24
+                        // differential: they interleave in the order written).
+                        ("stdout", string(run.output.trim_end_matches(['\n', '\r']))),
+                        ("stderr", string("")),
                         ("interrupted", run.interrupted.to_string()),
                         ("isImage", "false".to_owned()),
                         ("noOutputExpected", "false".to_owned()),

@@ -1,38 +1,155 @@
 //! The effects of Actions on this machine (ADR 0025): the Bash tool runs Git for Windows' bash,
-//! found where the comparator finds it, in a job of its own so that an interrupt ends the whole
-//! process tree, the file tools read and write the local filesystem, and the search tools walk it.
+//! found where the comparator finds it, in a job of its own so that an interrupt, its timeout or
+//! its end ends the whole process tree, and a background command in a job of its own too, its
+//! output in a file under Ryuzi's temporary folder until exit (ADR 0019); the file tools read and
+//! write the local filesystem, and the search tools walk it.
 
 use std::fs;
-use std::io::{self, Read};
+use std::hash::{BuildHasher, RandomState};
+use std::io::{self, PipeReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::thread;
-use std::time::Duration;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
-use super::search;
+use super::{search, temporary};
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
-use crate::application::tools::{Cancel, Effects, ShellRun};
+use crate::application::tools::{Cancel, Effects, ShellCommand, ShellRun, Task};
 
 /// How often a running command is looked at for its end or an interrupt.
 const POLL: Duration = Duration::from_millis(10);
 /// How long a command that failed waits for a console interrupt that may have ended it.
 const INTERRUPT_GRACE: Duration = Duration::from_millis(200);
+/// The exit code a command that outlived its timeout reports (fixtures/authorization/
+/// bash-failures-print.json).
+const TIMED_OUT: i32 = 143;
 
-/// The local machine's shell and files.
+/// The local machine's shell and files, and the background commands it runs.
 pub struct Local {
     bash: Option<PathBuf>,
     /// Whether a console interrupt (Ctrl+C) stops a running command, as in print mode.
     console_interrupts: bool,
+    /// Ryuzi's folder in the temporary directory.
+    temporary: Option<PathBuf>,
+    /// The background commands still running.
+    tasks: Vec<Running>,
+    /// Where each background command's thread reports its ID and exit code once it ends, and
+    /// where they are read.
+    ends: Sender<Ended>,
+    ended: Receiver<Ended>,
+    /// The folders made for background commands' output, removed at exit.
+    folders: Vec<PathBuf>,
+}
+
+/// A background command's ID and exit code, once it ended.
+type Ended = (String, i32);
+
+/// A background command: its ID, its job, and the thread that waits for it and writes its end.
+struct Running {
+    id: String,
+    job: Arc<job::Job>,
+    thread: JoinHandle<()>,
 }
 
 impl Local {
     /// The machine's effects, with the bash `var` lets it find.
     pub fn new(var: impl Fn(&str) -> Option<String>, console_interrupts: bool) -> Local {
+        let (ends, ended) = mpsc::channel();
         Local {
             bash: find_bash(var),
             console_interrupts,
+            temporary: temporary::directory(),
+            tasks: Vec::new(),
+            ends,
+            ended,
+            folders: Vec::new(),
         }
     }
+}
+
+/// Ends every background command still running and removes the folders their output went to,
+/// so that a launch leaves at most an empty `ryuzi/` in the temporary directory (ADR 0019).
+impl Drop for Local {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.job.end();
+        }
+        for task in self.tasks.drain(..) {
+            let _ = task.thread.join();
+        }
+        for folder in &self.folders {
+            let _ = fs::remove_dir_all(folder);
+            if let Some(parent) = folder.parent() {
+                let _ = fs::remove_dir(parent);
+            }
+        }
+    }
+}
+
+/// Starts `bash -c command` in `cwd`, suspended until it has joined `job`, so that nothing it
+/// starts escapes the job, with stdin closed and standard output and standard error written to
+/// one pipe: the child and the pipe's end that reads them.
+fn spawn(
+    bash: &Path,
+    command: &str,
+    cwd: &Path,
+    job: &job::Job,
+) -> Result<(Child, PipeReader), String> {
+    let failed = |error: io::Error| format!("Could not run Git Bash: {error}");
+    let (reader, writer) = io::pipe().map_err(failed)?;
+    let errors = writer.try_clone().map_err(failed)?;
+    // The command, which holds the pipe's writing ends, is dropped once the child has them.
+    let mut child = job::suspended(Command::new(bash).arg("-c").arg(command))
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(errors)
+        .spawn()
+        .map_err(failed)?;
+    if let Err(error) = job.start(&child) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Could not run Git Bash: {error}"));
+    }
+    Ok((child, reader))
+}
+
+/// Reads everything `pipe` gets until every writer has closed it, on a thread of its own.
+fn read_all(mut pipe: PipeReader) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        bytes
+    })
+}
+
+/// A new identifier: `length` random lowercase letters and digits after `prefix`.
+fn random_id(prefix: &str, length: usize) -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    const DIGITS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut id = prefix.to_owned();
+    while id.len() < prefix.len() + length {
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        let bits = RandomState::new().hash_one((Instant::now(), count));
+        id.push(DIGITS[(bits % DIGITS.len() as u64) as usize] as char);
+    }
+    id
+}
+
+/// The 16 hex digits that name a working directory's folder under `ryuzi/`: FNV-1a over its
+/// path, as the comparator names one per project.
+fn folder_key(cwd: &Path) -> String {
+    let hash = cwd
+        .to_string_lossy()
+        .to_lowercase()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{hash:016x}")
 }
 
 /// Git for Windows' bash where the comparator looks for it (static reading of its bundle,
@@ -83,78 +200,120 @@ impl Effects for Local {
         self.bash.is_some()
     }
 
-    /// Runs `bash -c command` in `cwd` with stdin closed, in a job it joins before it starts, so
-    /// that nothing it starts escapes the job. A console interrupt, when this run takes them, or
-    /// `cancel` ends the command's whole process tree at once; so does the command's own end, so
-    /// that nothing it started outlives it, and so does Ryuzi's own end, as the job is closed.
-    fn bash(&mut self, command: &str, cwd: &Path, cancel: &Cancel) -> Result<ShellRun, String> {
+    /// Runs `bash -c command` in its folder, in a job it joins before it starts (see [`spawn`]).
+    /// A console interrupt, when this run takes them, `cancel` or the command's timeout ends its
+    /// whole process tree at once; so does the command's own end, so that nothing it started
+    /// outlives it, and so does Ryuzi's own end, as the job is closed.
+    fn bash(&mut self, shell: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         let bash = self.bash.as_ref().ok_or("Git Bash was not found")?;
         let job = job::Job::new();
         let _interrupts = self
             .console_interrupts
             .then(|| interrupt::Guard::install(cancel.clone(), &job));
-        let mut child = job::suspended(Command::new(bash).arg("-c").arg(command))
-            .current_dir(cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("Could not run Git Bash: {error}"))?;
-        if let Err(error) = job.start(&child) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("Could not run Git Bash: {error}"));
-        }
-        let read = |pipe: Option<Box<dyn Read + Send>>| {
-            thread::spawn(move || {
-                let mut bytes = Vec::new();
-                if let Some(mut pipe) = pipe {
-                    let _ = pipe.read_to_end(&mut bytes);
-                }
-                String::from_utf8_lossy(&bytes).into_owned()
-            })
-        };
-        let stdout = read(
-            child
-                .stdout
-                .take()
-                .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
-        );
-        let stderr = read(
-            child
-                .stderr
-                .take()
-                .map(|pipe| Box::new(pipe) as Box<dyn Read + Send>),
-        );
-        let (code, interrupted) = loop {
+        let (mut child, pipe) = spawn(bash, shell.command, shell.cwd, &job)?;
+        let output = read_all(pipe);
+        let started = Instant::now();
+        let (code, interrupted, timed_out) = loop {
             if cancel.is_cancelled() {
                 job.end();
                 let _ = child.kill();
                 let _ = child.wait();
-                break (None, true);
+                break (None, true, false);
+            }
+            if started.elapsed() >= shell.timeout {
+                job.end();
+                let _ = child.kill();
+                let _ = child.wait();
+                break (Some(TIMED_OUT), false, true);
             }
             match child.try_wait() {
                 // The console's interrupt reaches the command too, which can end before the
                 // handler's own thread has run: a failed end waits a moment for it.
                 Ok(Some(status)) if status.code() != Some(0) && self.console_interrupts => {
-                    let deadline = std::time::Instant::now() + INTERRUPT_GRACE;
-                    while !cancel.is_cancelled() && std::time::Instant::now() < deadline {
+                    let deadline = Instant::now() + INTERRUPT_GRACE;
+                    while !cancel.is_cancelled() && Instant::now() < deadline {
                         thread::sleep(POLL);
                     }
-                    break (status.code(), cancel.is_cancelled());
+                    break (status.code(), cancel.is_cancelled(), false);
                 }
-                Ok(Some(status)) => break (status.code(), cancel.is_cancelled()),
+                Ok(Some(status)) => break (status.code(), cancel.is_cancelled(), false),
                 Ok(None) => thread::sleep(POLL),
                 Err(error) => return Err(error.to_string()),
             }
         };
         job.end();
+        let output = output.join().unwrap_or_default();
         Ok(ShellRun {
-            stdout: stdout.join().unwrap_or_default(),
-            stderr: stderr.join().unwrap_or_default(),
+            output: String::from_utf8_lossy(&output).into_owned(),
             code,
             interrupted,
+            timed_out,
         })
+    }
+
+    /// Starts `bash -c command` in a job of its own, its output written to
+    /// `ryuzi/{folder key}/{session}/tasks/{id}.output` in the temporary directory and followed,
+    /// once it ends, by its exit code's line (fixtures/authorization/bash-failures-print.json).
+    /// Its end also ends what it started, as a command's end does.
+    fn start_task(&mut self, shell: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
+        let bash = self.bash.clone().ok_or("Git Bash was not found")?;
+        let root = self
+            .temporary
+            .as_ref()
+            .ok_or("There is no temporary directory for the command's output")?;
+        let session_folder = root.join(folder_key(shell.cwd)).join(session);
+        let folder = session_folder.join("tasks");
+        fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+        if !self.folders.contains(&session_folder) {
+            self.folders.push(session_folder);
+        }
+        let id = random_id("b", 8);
+        let file = folder.join(format!("{id}.output"));
+        let mut out = fs::File::create(&file).map_err(|error| error.to_string())?;
+        let job = Arc::new(job::Job::new());
+        let (mut child, mut pipe) = spawn(&bash, shell.command, shell.cwd, &job)?;
+        let ended = self.ends.clone();
+        let (task, waiting) = (id.clone(), job.clone());
+        let thread = thread::spawn(move || {
+            let copy = thread::spawn(move || {
+                let _ = io::copy(&mut pipe, &mut out);
+                out
+            });
+            let code = child.wait().ok().and_then(|status| status.code());
+            waiting.end();
+            let code = code.unwrap_or(1);
+            if let Ok(mut out) = copy.join() {
+                let _ = write!(out, "\n[exited with code {code}]\n");
+            }
+            let _ = ended.send((task, code));
+        });
+        self.tasks.push(Running {
+            id: id.clone(),
+            job,
+            thread,
+        });
+        Ok(Task { id, file })
+    }
+
+    /// The next background command that ended, from the channel its thread reports on.
+    fn ended_task(&mut self, wait: bool) -> Option<(String, i32)> {
+        let (id, code) = match wait && !self.tasks.is_empty() {
+            true => self.ended.recv().ok()?,
+            false => self.ended.try_recv().ok()?,
+        };
+        if let Some(at) = self.tasks.iter().position(|task| task.id == id) {
+            let _ = self.tasks.remove(at).thread.join();
+        }
+        Some((id, code))
+    }
+
+    /// Writes `output` to a new file `{id}.txt` in `folder`, `id` 9 random lowercase letters and
+    /// digits (fixtures/authorization/bash-failures-print.json).
+    fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
+        fs::create_dir_all(folder)?;
+        let file = folder.join(format!("{}.txt", random_id("", 9)));
+        fs::write(&file, output)?;
+        Ok(file)
     }
 
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {

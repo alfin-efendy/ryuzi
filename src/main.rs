@@ -19,6 +19,7 @@ use adapters::output::{files, git_ignore, instructions, process, repository, set
 use application::chat::{BareLogout, Chat, Credential, LogoutError, Provider};
 use application::model::ModelSources;
 use application::retry::Interrupt;
+use application::tools::bash::Timeouts;
 use application::tools::Actions;
 use application::workspace::{Opening, Profile};
 use domain::context::SystemOptions;
@@ -361,8 +362,9 @@ fn headless_chat(anthropic: Arc<Anthropic>, openai: Arc<OpenAi>) -> Chat {
 /// Print mode's Actions in the current directory: the command line's permissions over the user,
 /// project and local settings files, an untrusted workspace's project allow rules and additional
 /// directories dropped, judged against the workspace, the directories `--add-dir` and the
-/// settings add, and the home directory, with Git Bash and the local files. A console interrupt
-/// stops a running command (fixtures/print/interrupt-during-tool-call.json).
+/// settings add, and the home directory, with Git Bash and the local files and the timeouts the
+/// environment sets. A console interrupt stops a running command
+/// (fixtures/print/interrupt-during-tool-call.json).
 fn print_actions(launch: &Launch) -> Actions<Local> {
     let workspace = env::current_dir().unwrap_or_default();
     let trusted = print_trust(&workspace).1;
@@ -381,6 +383,7 @@ fn print_actions(launch: &Launch) -> Actions<Local> {
     );
     let effects = Local::new(|name| env::var(name).ok(), true);
     Actions::new(Policy::new(launch, &sources, trusted), places, effects)
+        .with_timeouts(Timeouts::from_env(|name| env::var(name).ok()))
 }
 
 /// Whether a trust record trusts the current directory, as a launch decides it.

@@ -4,6 +4,7 @@
 //! to the same destination. The short results keep the comparator's wording, with Ryuzi's name in
 //! their identity spans; tool descriptions are Ryuzi's own.
 
+pub mod bash;
 mod read;
 pub mod search;
 
@@ -11,6 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
@@ -21,6 +23,7 @@ use crate::domain::permission::{
 };
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
+use bash::Timeouts;
 use read::Reading;
 use search::{FileHits, FileQuery, Found, LineQuery, Paging, Printing};
 
@@ -40,7 +43,7 @@ pub const TOOLS: [ToolSpec; 6] = [
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
                       printed. Describe what the command does in a few words.",
-        schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"description":{"type":"string","description":"What the command does, in a few words"}},"required":["command"],"additionalProperties":false}"#,
+        schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"description":{"type":"string","description":"What the command does, in a few words"},"timeout":{"type":"number","description":"How long the command may run, in milliseconds; at most 600000"},"run_in_background":{"type":"boolean","description":"Run the command in the background: the result comes at once, and a notification when it ends"}},"required":["command"],"additionalProperties":false}"#,
     },
     ToolSpec {
         name: "Edit",
@@ -147,8 +150,7 @@ pub const CANCELLED: &str = "The user doesn't want to take this action right now
 pub const MISSING: &str = "[Tool result missing due to internal error]";
 /// The text that follows an interrupted tool call (ADR 0025).
 pub const INTERRUPTED: &str = "[Request interrupted by user for tool use]";
-/// A Bash call that printed nothing.
-const NO_OUTPUT: &str = "(Bash completed with no output)";
+
 /// Ryuzi's own guidance after the dontAsk denial's first sentence (ADR 0025: prose sent to the
 /// Provider is Ryuzi's own, to the same contract).
 const DONT_ASK_GUIDANCE: &str = "You may try other tools that fit the task in an ordinary way, \
@@ -171,22 +173,54 @@ impl Cancel {
     }
 }
 
-/// A finished shell command: what it printed, its exit code, and whether it was stopped.
+/// A shell command to run: its text, the folder it runs in, and how long it may run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellCommand<'a> {
+    pub command: &'a str,
+    pub cwd: &'a Path,
+    pub timeout: Duration,
+}
+
+/// A finished shell command: what it printed, standard output and standard error as one stream
+/// in the order written (probe batch b0 of the wave 10 P24 differential), its exit code, and
+/// whether it was stopped, by an interrupt or at its timeout.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShellRun {
-    pub stdout: String,
-    pub stderr: String,
+    pub output: String,
     pub code: Option<i32>,
     pub interrupted: bool,
+    pub timed_out: bool,
+}
+
+/// A command started in the background: its ID and the file its output goes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    pub id: String,
+    pub file: PathBuf,
 }
 
 /// The effects of Actions, behind a port: the shell and the files.
 pub trait Effects {
     /// Whether the shell the Bash tool runs is available.
     fn has_shell(&self) -> bool;
-    /// Runs `command` in the shell in `cwd` until it ends, or until `cancel` is set, when its
-    /// whole process tree is ended.
-    fn bash(&mut self, command: &str, cwd: &Path, cancel: &Cancel) -> Result<ShellRun, String>;
+    /// Runs `command` in the shell until it ends, until its timeout passes or until `cancel` is
+    /// set, when its whole process tree is ended.
+    fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String>;
+    /// Starts `command` in the background for Session `session`, in a process tree of its own
+    /// that its timeout does not end: its task, whose file gets what it prints and, when it ends,
+    /// its exit code.
+    fn start_task(&mut self, _command: &ShellCommand<'_>, _session: &str) -> Result<Task, String> {
+        Err("Background commands are not available".to_owned())
+    }
+    /// A background command that ended since the last call, with its exit code; when `wait`,
+    /// waits for one while any runs.
+    fn ended_task(&mut self, _wait: bool) -> Option<(String, i32)> {
+        None
+    }
+    /// Saves a command's whole `output` in `folder` under a new name: the file's path.
+    fn save_output(&mut self, _folder: &Path, _output: &str) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// The bytes of the file at `path`.
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>>;
     /// Writes `content` to `path`, making its folder if it is missing.
@@ -288,8 +322,20 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).has_shell()
     }
 
-    fn bash(&mut self, command: &str, cwd: &Path, cancel: &Cancel) -> Result<ShellRun, String> {
-        (**self).bash(command, cwd, cancel)
+    fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
+        (**self).bash(command, cancel)
+    }
+
+    fn start_task(&mut self, command: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
+        (**self).start_task(command, session)
+    }
+
+    fn ended_task(&mut self, wait: bool) -> Option<(String, i32)> {
+        (**self).ended_task(wait)
+    }
+
+    fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
+        (**self).save_output(folder, output)
     }
 
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
@@ -358,13 +404,28 @@ fn directories_added(dirs: &[PathBuf]) -> String {
 }
 
 /// The Actions of a Session: the policy and places calls are judged against, the effects they
-/// may have, the files read so far, which Edit may change, and what a read attaches.
+/// may have, the files read so far, which Edit may change, what a read attaches, how long a
+/// command may run, whether the shell is interactive, the Session's ID and the folder long
+/// outputs are saved in, and the background commands still running.
 pub struct Actions<E: Effects> {
     policy: Policy,
     places: Places,
     effects: E,
     read: Vec<PathBuf>,
     attachments: Option<Box<dyn Attachments + Send>>,
+    timeouts: Timeouts,
+    interactive: bool,
+    session: Option<(String, PathBuf)>,
+    tasks: Vec<Started>,
+}
+
+/// A background command the Actions started: its task, the call that started it and that call's
+/// description.
+#[derive(Debug, Clone)]
+struct Started {
+    task: Task,
+    call: String,
+    description: String,
 }
 
 impl<E: Effects> Actions<E> {
@@ -375,7 +436,52 @@ impl<E: Effects> Actions<E> {
             effects,
             read: Vec::new(),
             attachments: None,
+            timeouts: Timeouts::default(),
+            interactive: false,
+            session: None,
+            tasks: Vec::new(),
         }
+    }
+
+    /// Runs commands with `timeouts`.
+    pub fn with_timeouts(mut self, timeouts: Timeouts) -> Actions<E> {
+        self.timeouts = timeouts;
+        self
+    }
+
+    /// Words a background command's result for the interactive shell.
+    pub fn interactive(mut self) -> Actions<E> {
+        self.interactive = true;
+        self
+    }
+
+    /// Runs calls for Session `id`, saving a command's long output in `results`.
+    pub fn set_session(&mut self, id: &str, results: PathBuf) {
+        self.session = Some((id.to_owned(), results));
+    }
+
+    /// Whether a background command the Actions started is still running.
+    pub fn running(&self) -> bool {
+        !self.tasks.is_empty()
+    }
+
+    /// The notification of a background command that ended, the prompt its end sends; when
+    /// `wait`, waits for one while any runs.
+    pub fn notification(&mut self, wait: bool) -> Option<String> {
+        while let Some((id, code)) = self.effects.ended_task(wait) {
+            let Some(at) = self.tasks.iter().position(|started| started.task.id == id) else {
+                continue;
+            };
+            let started = self.tasks.remove(at);
+            return Some(bash::notification(
+                &started.task.id,
+                &started.call,
+                &started.task.file,
+                &started.description,
+                code,
+            ));
+        }
+        None
     }
 
     /// Attaches what `attachments` finds after each read that runs.
@@ -521,6 +627,17 @@ impl<E: Effects> Actions<E> {
                 None => invalid(),
             };
         }
+        // A long first sleep is refused before any permission check, unless it runs in the
+        // background (fixtures/authorization/bash-process-control-print.json).
+        let background = call.input.get("run_in_background") == Some(&Value::Bool(true));
+        if let (true, false, Some(text)) = (
+            name == "Bash",
+            background,
+            call.text("command").and_then(bash::blocked),
+        ) {
+            let text = format!("<tool_use_error>{text}</tool_use_error>");
+            return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
+        }
         let path = call
             .text("file_path")
             .map(|path| self.places.resolve(Path::new(path)));
@@ -567,13 +684,20 @@ impl<E: Effects> Actions<E> {
                 let Some(cwd) = self.places.root().map(Path::to_path_buf) else {
                     return failed("No working directory to run the command in".into());
                 };
-                match self.effects.bash(command, &cwd, cancel) {
+                let shell = ShellCommand {
+                    command,
+                    cwd: &cwd,
+                    timeout: self.timeouts.of(call.input.get("timeout")),
+                };
+                if call.input.get("run_in_background") == Some(&Value::Bool(true)) {
+                    return self.start(call, &shell, grant);
+                }
+                match self.effects.bash(&shell, cancel) {
                     Ok(run) if run.interrupted => {
                         (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                     }
                     Ok(run) => {
-                        let text = shell_text(&run);
-                        let result = ran(text, Some(run.code != Some(0)));
+                        let result = self.shell_result(call, &shell, &run);
                         (
                             result,
                             Report::Ran {
@@ -668,6 +792,73 @@ impl<E: Effects> Actions<E> {
                 "{} failed due to missing or invalid input",
                 call.name
             )),
+        }
+    }
+
+    /// The result of a command that ran: a timeout's error, exit code 143 and what it printed
+    /// before, after the timeout's line; an error result for an exit code that means one, its
+    /// output cut as the comparator cuts an error; or the output of a success, saved whole in
+    /// the Session's folder and previewed when it is too long (fixtures/authorization/
+    /// bash-failures-print.json, bash-process-control-print.json).
+    fn shell_result(
+        &mut self,
+        call: &ToolUse,
+        shell: &ShellCommand<'_>,
+        run: &ShellRun,
+    ) -> ToolResult {
+        let failed = |code, output: &str| {
+            ToolResult::ran(&call.id, bash::failure_text(code, output), Some(true))
+        };
+        if run.timed_out {
+            let output = format!("{}\n{}", bash::timed_out(shell.timeout), run.output);
+            return failed(143, &output);
+        }
+        let code = run.code.unwrap_or(1);
+        if bash::is_error(shell.command, code) {
+            return failed(code, &run.output);
+        }
+        let text = bash::success_text(&run.output);
+        let saved = match (bash::too_long(&text), &self.session) {
+            (true, Some((_, folder))) => self.effects.save_output(folder, &run.output).ok(),
+            _ => None,
+        };
+        let text = match saved {
+            Some(file) => bash::persisted(&file, &run.output, &text),
+            None => text,
+        };
+        ToolResult::ran(&call.id, text, Some(false))
+    }
+
+    /// Starts a command in the background: its result says where its output goes, in print
+    /// mode's words or the interactive shell's, and its end is notified later
+    /// ([`Actions::notification`]).
+    fn start(
+        &mut self,
+        call: &ToolUse,
+        shell: &ShellCommand<'_>,
+        grant: Grant,
+    ) -> (ToolResult, Report) {
+        let session = self.session.as_ref().map_or("", |(id, _)| id.as_str());
+        match self.effects.start_task(shell, session) {
+            Ok(task) => {
+                let text = bash::started(&task.id, &task.file, self.interactive);
+                self.tasks.push(Started {
+                    task,
+                    call: call.id.clone(),
+                    description: call.text("description").unwrap_or(shell.command).to_owned(),
+                });
+                (
+                    ToolResult::ran(&call.id, text, Some(false)),
+                    Report::Ran { grant, shell: None },
+                )
+            }
+            Err(error) => (
+                ToolResult::not_run(
+                    &call.id,
+                    format!("<tool_use_error>{error}</tool_use_error>"),
+                ),
+                Report::Refused,
+            ),
         }
     }
 
@@ -1008,35 +1199,6 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
     }
 }
 
-/// A shell command's result text, as the comparator maps its output (static reading of its
-/// bundle, chunk-apeq4vjx.js; P20 differential evidence 61488211-c61f-4abc-af5f-506be06e21b6,
-/// bash-repeat-approval-120x40, where ping's leading CRLF is dropped): stdout without its leading
-/// blank lines and trailing whitespace, then stderr trimmed, each when not empty; or the no-output
-/// text.
-fn shell_text(run: &ShellRun) -> String {
-    let parts: Vec<&str> = [
-        without_leading_blank_lines(&run.stdout).trim_end(),
-        run.stderr.trim(),
-    ]
-    .into_iter()
-    .filter(|part| !part.is_empty())
-    .collect();
-    match parts.is_empty() {
-        true => NO_OUTPUT.to_owned(),
-        false => parts.join("\n"),
-    }
-}
-
-/// `text` from the line after its last blank line before the first visible character: the
-/// leading whitespace up to its last line break goes, the indentation of the first line stays.
-fn without_leading_blank_lines(text: &str) -> &str {
-    let leading = text.len() - text.trim_start().len();
-    match text[..leading].rfind('\n') {
-        Some(at) => &text[at + 1..],
-        None => text,
-    }
-}
-
 /// How many times `needle` occurs in `haystack` without overlapping; none for an empty needle.
 fn occurrences(haystack: &[u8], needle: &[u8]) -> usize {
     if needle.is_empty() {
@@ -1271,8 +1433,12 @@ mod tests {
             true
         }
 
-        fn bash(&mut self, command: &str, _: &Path, cancel: &Cancel) -> Result<ShellRun, String> {
-            self.commands.push(command.to_owned());
+        fn bash(
+            &mut self,
+            command: &ShellCommand<'_>,
+            cancel: &Cancel,
+        ) -> Result<ShellRun, String> {
+            self.commands.push(command.command.to_owned());
             Ok(ShellRun {
                 code: Some(0),
                 interrupted: cancel.is_cancelled(),
@@ -1804,23 +1970,19 @@ mod tests {
         assert_eq!(memory.files[&file], b"\xff beta \xfe\n");
     }
 
-    /// A shell command's text drops stdout's leading blank lines and trailing whitespace, as ping's
-    /// leading CRLF goes; stderr is trimmed; nothing printed gives the no-output text.
+    /// A shell command's text drops its output's leading blank lines and trailing whitespace, as
+    /// ping's leading CRLF goes (P20 differential evidence 61488211-c61f-4abc-af5f-506be06e21b6,
+    /// bash-repeat-approval-120x40); nothing printed gives the no-output text.
     #[test]
     fn a_commands_text_drops_its_leading_blank_lines() {
-        let run = |stdout: &str, stderr: &str| ShellRun {
-            stdout: stdout.into(),
-            stderr: stderr.into(),
-            code: Some(0),
-            interrupted: false,
-        };
+        let text = bash::success_text;
         assert_eq!(
-            shell_text(&run("\r\nPinging 127.0.0.1\r\n    Minimum = 0ms\r\n", "")),
+            text("\r\nPinging 127.0.0.1\r\n    Minimum = 0ms\r\n"),
             "Pinging 127.0.0.1\r\n    Minimum = 0ms"
         );
-        assert_eq!(shell_text(&run(" \n\n  indented\n", "")), "  indented");
-        assert_eq!(shell_text(&run("out\n", "\n err \n")), "out\nerr");
-        assert_eq!(shell_text(&run("\r\n", " ")), NO_OUTPUT);
+        assert_eq!(text(" \n\n  indented\n"), "  indented");
+        assert_eq!(text("out\nerr \n"), "out\nerr");
+        assert_eq!(text("\r\n "), bash::NO_OUTPUT);
     }
 
     /// Once a call is refused, each later call of the same reply gets the cancellation without

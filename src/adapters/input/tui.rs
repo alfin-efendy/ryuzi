@@ -30,11 +30,12 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::Opened;
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, process, profile,
-    settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, journal, process,
+    profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
+use crate::application::tools::bash::Timeouts;
 use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
@@ -233,7 +234,11 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
         Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
     let mut policy = Policy::new(launch, &sources, true);
     policy.mode = permission::Mode::Default;
-    Arc::new(Mutex::new(Actions::new(policy, places, effects)))
+    let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
+    let actions = Actions::new(policy, places, effects)
+        .with_timeouts(timeouts)
+        .interactive();
+    Arc::new(Mutex::new(actions))
 }
 
 /// The folders `--add-dir` names that the launch asks about: each existing folder outside the
@@ -394,8 +399,16 @@ fn session<P: Profile>(
         shell,
     );
     chat.set_context(context);
-    if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {
-        shared.attach_with(Box::new(attachments));
+    if let Ok(mut shared) = actions.lock() {
+        if let Some(attachments) = attachments {
+            shared.attach_with(Box::new(attachments));
+        }
+        // A command's long output is saved with the Session's journal
+        // (fixtures/authorization/bash-failures-120x40.json).
+        if let Some(data) = profile::data_dir() {
+            let results = journal::tool_results(&data, &workspace, &launch.opened.id);
+            shared.set_session(&launch.opened.id, results);
+        }
     }
     let opened = launch.opened;
     let mut conversation = conversation(chat, launch.models, &workspace, save)

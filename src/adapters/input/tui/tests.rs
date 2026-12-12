@@ -2567,10 +2567,10 @@ impl Effects for MemoryEffects {
 
     fn bash(
         &mut self,
-        command: &str,
-        _cwd: &Path,
+        shell: &crate::application::tools::ShellCommand<'_>,
         cancel: &crate::application::tools::Cancel,
     ) -> Result<crate::application::tools::ShellRun, String> {
+        let command = shell.command;
         self.ran.lock().unwrap().push(command.to_owned());
         if let Some((held, release)) = &self.held {
             if command == *held {
