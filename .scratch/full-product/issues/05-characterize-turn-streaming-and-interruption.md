@@ -47,6 +47,26 @@ Observe a partial Turn, interrupt it, then submit another.
   - print text mode with a 400 on every attempt: 6 main requests, each with fewer `anthropic-beta` values (8, 7, 7, 7, 6, 6), then `API Error: 400 mock-provider: invalid request` and LF on stdout, stderr empty, exit 1;
   - the same with `--output-format json`: an error result on stdout (`is_error` true, `subtype` success, `stop_reason` stop_sequence, `terminal_reason` api_error, `api_error_status` 400, an `api_error_type` key, `result` the same message), exit 1;
   - one 400 and then a reply: the second request (fewer features) is answered and the run exits 0 with the reply or the success result.
+- [ ] Queued by [P10](24-bound-and-interrupt-a-turn.md) in wave 9 on `p10/w9-p10-retry-engine-and-interrupts`, which is not integrated. Its retry-engine clearances rest on the fixtures and on static reading for these points, which no fixture records:
+  - the repeated-529 limit for a Model outside the comparator's opus, fable and mythos families with an API key and no `--fallback-model` (static reading of `chunk-apeq4vjx.js`: no limit, ten retries); every fixture measured `claude-opus-5-5`;
+  - json output (`--output-format json`) for a failure before response content after the retries, and for a console Ctrl+C before the first event or during a wait;
+  - Esc with a draft before the first event or during a retry wait, interactively;
+  - after eleven streaming attempts cut right after the status line, the request without streaming answered with a reply, and its `max_tokens` for a Model outside the comparator's catalog;
+  - the retry row's label for 529 and 503 answers from the third attempt, and the reset time of a rate limit more than 24 hours ahead;
+  - the stderr notice on a terminal for a 429, a 401 and a `retry-after` wait (only 500 and 529 were measured).
+- [ ] Queued by [P10](24-bound-and-interrupt-a-turn.md)'s wave 9 fix round on the same branch, for points its clearances leave unverified:
+  - the composer's placeholder at 120x40 after a Turn that ends on a 4xx status other than 400, 401 and 429 (403, 404, 408, 409, 413, 422); by static reading of `chunk-7efwbsvy.js` (`aRo`, `sRo`) it follows the comparator's error class, and an `unknown` error gets 'Resend your message to try again' unless it is marked as one a resend cannot cure;
+  - the placeholder after a 429 that carries `anthropic-ratelimit-unified-overage-disabled-reason` (other than `fetch_error` or `unknown`) or names the error code `enforced_spend_limit_reached` or `contract_spend_limit_reached`; by static reading of `chunk-apeq4vjx.js` (`Mjs`) the comparator takes it as an account limit and shows none, as after `x-should-retry: false`;
+  - text output's console Ctrl+C during a retry wait (only stream-json was measured there, and text output only before the first event and after the first text delta).
+- [ ] Queued at the record of [P10](24-bound-and-interrupt-a-turn.md)'s verified delivery on the same branch, from its Parity check (evidence `29ff2c87-aa38-4aa6-8085-7e30a8d48156`, at `1aa55d0`) and its Spec and Standards reviews. P10's clearances rely on these comparator observations or static readings, and no fixture records them:
+  - Ctrl+Break before the first event, in stream-json and text output (observed in P10's differentials `da260bbf-862c-42a2-aef9-11670da3e0ce` batch 2 and `daa7155b-82f0-43c4-bbe3-ec07d9958cfb`, in `dd4be1f8-a44c-4481-a7e1-944e525bc3af` `runs/I` and in `29ff2c87` `runs/I/before-first-break-sj`; [interrupt-held-stream](../../../fixtures/print/interrupt-held-stream.json) measures it only after 3 of 7 events);
+  - the placeholder at 120x40 after a 429 without unified headers on every attempt (observed in `dd4be1f8` `tui/T2/rl429-persistent` and `29ff2c87`'s rl429-persistent; [rate-limit-429-120x40](../../../fixtures/terminal/rate-limit-429-120x40.json) does not cover a persistent 429);
+  - the placeholder at 120x40 after three 529s in a row (static reading of `chunk-7efwbsvy.js`, `aRo` and `lRo`: 'Resend your message to try again');
+  - Esc, and print mode's console Ctrl+C, after `message_start` or `content_block_start` but before the first delta;
+  - print mode's console Ctrl+C after the Turn has ended, while the process writes its result or exits, and between two Turns of stream-json input;
+  - Esc with the command menu open during a Turn;
+  - the result's `time_to_request_ms` and `duration_api_ms` after retries, in json and stream-json output (`29ff2c87` `runs/J`: the comparator's time_to_request_ms 80-177 ms, the time to the first request, and duration_api_ms spanning all attempts; every fixture normalizes both as {ms});
+  - now observed in `29ff2c87`, for points queued above: json output's Ctrl+C before the first event (`runs/I/before-first-json`: the result/error_during_execution object, terminal_reason aborted_streaming, num_turns 2, and LF, exit 0), json output after the retries (`runs/J`), Esc with a draft during a retry wait (`tui/T3/esc-draft-wait`: the prompt kept with '∷ Interrupted · What should Claude do instead?', the draft kept, 4 requests) and text output's Ctrl+C in the second retry wait (`runs/I/retry-wait-text`).
 
 ### Probe conditions
 

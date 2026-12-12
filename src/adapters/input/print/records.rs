@@ -10,8 +10,12 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::{cli, connection_dropped, fail, json_line, model_usage, object, string, uuid_v4, Turn};
+use super::{
+    cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_usage,
+    ms, object, string, subagent_stats, uuid_v4, Failure, Turn, INTERRUPTED,
+};
 use crate::adapters::output::process;
+use crate::application::retry::Retrying;
 use crate::domain::model::ModelRef;
 use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, Reply, TurnError, Usage};
 
@@ -97,6 +101,7 @@ impl Records {
         let outcome = send(&mut |event| match event {
             Event::Block(part) => self.part(&part),
             Event::FollowUp(text) => self.follow_up(text),
+            Event::Retry(retrying) => self.api_retry(&retrying),
             event => {
                 let (estimate, count) = estimate(thinking, &event);
                 thinking = estimate;
@@ -110,11 +115,13 @@ impl Records {
             Err(TurnError::Dropped { usage, gateway }) => {
                 (usage.as_ref(), Err(connection_dropped(gateway)))
             }
+            Err(error) if is_unanswered(error) => return Err(self.failed(error, started)),
+            Err(TurnError::Interrupted) => return Err(self.interrupted(started)),
             Err(error) => return Err(fail(error)),
         };
         self.total = std::mem::take(&mut self.total) + usage.clone();
-        if let Err(message) = &ended {
-            self.synthetic(message);
+        if let Err(error) = &outcome {
+            self.synthetic(error);
         }
         let turn = Turn {
             session: &self.session,
@@ -238,15 +245,113 @@ impl Records {
         write(&object(&members));
     }
 
-    /// The comparator's synthetic assistant record for a dropped connection, holding its
-    /// `message`.
-    fn synthetic(&self, message: &str) {
+    /// Writes system/api_retry before a wait: the retry's number, the most retries, the time left
+    /// and the failure it follows, by its status and the comparator's category for it
+    /// (fixtures/print/retry-before-stream.json).
+    fn api_retry(&self, retrying: &Retrying) {
+        let (status, category) = match &retrying.error {
+            TurnError::Answered(answer) => (
+                answer.status.to_string(),
+                match answer.status {
+                    529 => "overloaded",
+                    429 => "rate_limit",
+                    401 => "authentication_failed",
+                    500.. => "server_error",
+                    _ => "unknown",
+                },
+            ),
+            _ => ("null".to_owned(), "unknown"),
+        };
+        write(&object(&[
+            ("type", string("system")),
+            ("subtype", string("api_retry")),
+            ("attempt", retrying.attempt.to_string()),
+            ("max_retries", retrying.max_retries.to_string()),
+            ("retry_delay_ms", retrying.delay.as_millis().to_string()),
+            ("error_status", status),
+            ("error", string(category)),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("written_at", string(&now())),
+        ]));
+    }
+
+    /// Writes the records of a Turn that failed before any response content: the synthetic
+    /// assistant record with the comparator's message and the error result; the run fails.
+    fn failed(&mut self, error: &TurnError, started: Instant) -> ExitCode {
+        self.synthetic(error);
+        let mut members = Failure::new(error, started).result(&self.session, self.results);
+        members.extend([
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]);
+        write(&object(&members));
+        self.results += 1;
+        ExitCode::FAILURE
+    }
+
+    /// Writes the records of a Turn the user interrupted before any reply content: the user
+    /// record that says so and the error result, in the order and with the values of
+    /// fixtures/print/interrupt-before-first-event.json and interrupt-during-retry-wait.json; the
+    /// run succeeds.
+    fn interrupted(&mut self, started: Instant) -> ExitCode {
+        let content = object(&[("type", string("text")), ("text", string(INTERRUPTED))]);
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{content}]")),
+        ]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+        ]));
+        let zero = || "0".to_owned();
+        let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
+        write(&object(&[
+            ("duration_api_ms", zero()),
+            ("stop_reason", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("total_cost_usd", zero()),
+            ("usage", failure_usage()),
+            ("modelUsage", "{}".to_owned()),
+            ("permission_denials", "[]".to_owned()),
+            ("terminal_reason", string("aborted_streaming")),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", "true".to_owned()),
+            ("num_turns", "2".to_owned()),
+            ("subtype", string("error_during_execution")),
+            ("errors", format!("[{}]", string(diagnostic))),
+            ("type", string("result")),
+            ("duration_ms", ms(started, Instant::now())),
+            ("uuid", string(&uuid_v4())),
+            ("queued_turn_count", zero()),
+            ("result_index", self.results.to_string()),
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]));
+        self.results += 1;
+        ExitCode::SUCCESS
+    }
+
+    /// The comparator's synthetic assistant record for a Turn that failed: its message as the
+    /// text, the comparator's category for the failure, and for an error status the request's ID
+    /// and the status and error type, or for a connection that failed `connection_failed`
+    /// (fixtures/print/invalid-key-401.json, rate-limit-429.json, x-should-retry.json and
+    /// connection-error-before-response.json).
+    fn synthetic(&self, error: &TurnError) {
         let zeros = r#"{"web_search_requests":0,"web_fetch_requests":0}"#;
         let cache = r#"{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}"#;
         let usage = format!(
             r#"{{"output_tokens_details":null,"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{zeros},"service_tier":null,"cache_creation":{cache},"inference_geo":null,"iterations":null,"speed":null,"fallback_credit":null}}"#
         );
-        let content = format!(r#"[{{"type":"text","text":{}}}]"#, string(message));
+        let text = failure::reason(error);
+        let content = format!(r#"[{{"type":"text","text":{}}}]"#, string(&text));
         let message = object(&[
             ("diagnostics", "null".to_owned()),
             ("id", string(&uuid_v4())),
@@ -261,17 +366,45 @@ impl Records {
             ("content", content),
             ("context_management", "null".to_owned()),
         ]);
-        write(&object(&[
+        let answer = match error {
+            TurnError::Answered(answer) | TurnError::Overloaded(answer) => Some(answer),
+            _ => None,
+        };
+        let category = match answer.map(|answer| answer.status) {
+            None | Some(500..) => "server_error",
+            Some(429) => "rate_limit",
+            Some(401) => "authentication_failed",
+            Some(_) => "unknown",
+        };
+        let mut members = vec![
             ("type", string("assistant")),
             ("message", message),
             ("parent_tool_use_id", "null".to_owned()),
             ("session_id", string(&self.session)),
             ("uuid", string(&uuid_v4())),
             ("timestamp", string(&now())),
-            ("error", string("server_error")),
-            ("is_api_error_message", "true".to_owned()),
-            ("api_error", string("connection_failed")),
-        ]));
+            ("error", string(category)),
+        ];
+        match answer {
+            Some(answer) => {
+                if let Some(id) = &answer.request_id {
+                    members.push(("request_id", string(id)));
+                }
+                members.extend([
+                    ("is_api_error_message", "true".to_owned()),
+                    ("api_error_status", answer.status.to_string()),
+                    (
+                        "api_error_type",
+                        answer.kind.as_deref().map_or("null".to_owned(), string),
+                    ),
+                ]);
+            }
+            None => members.extend([
+                ("is_api_error_message", "true".to_owned()),
+                ("api_error", string("connection_failed")),
+            ]),
+        }
+        write(&object(&members));
     }
 }
 

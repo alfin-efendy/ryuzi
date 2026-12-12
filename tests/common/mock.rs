@@ -90,14 +90,21 @@ impl MockProvider {
     }
 
     /// Stops the mock and returns the requests it logged, in the order they arrived.
-    pub fn finish(mut self) -> Vec<Json> {
+    pub fn finish(self) -> Vec<Json> {
+        self.finish_log()
+            .into_iter()
+            .filter(|record| record["type"].str() == "request")
+            .collect()
+    }
+
+    /// Stops the mock and returns every record it logged, in order.
+    pub fn finish_log(mut self) -> Vec<Json> {
         self.control("/__mock/shutdown");
         let _ = self.child.wait();
         fs::read_to_string(&self.log)
             .unwrap_or_default()
             .lines()
             .map(Json::parse)
-            .filter(|record| record["type"].str() == "request")
             .collect()
     }
 }

@@ -8,7 +8,7 @@ use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -18,10 +18,11 @@ use super::selection;
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
 use crate::application::chat::{Chat, Outgoing};
+use crate::application::retry::{Interrupt, Retrying};
 use crate::domain::model::ModelRef;
 use crate::domain::session::Denied;
 pub(super) use crate::domain::turn::is_blank;
-use crate::domain::turn::{Event, Reply, TurnError, Usage};
+use crate::domain::turn::{Answer, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
 use records::Records;
 
@@ -30,6 +31,10 @@ const NO_INPUT: &str =
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
 const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
+/// What text output says of a Turn the user interrupted.
+const EXECUTION_ERROR: &str = "Execution error";
+/// The user record an interrupted Turn adds (fixtures/print/interrupt-before-first-event.json).
+const INTERRUPTED: &str = "[Request interrupted by user]";
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
@@ -46,12 +51,13 @@ pub enum Unconfigured {
 }
 
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
-/// ID as requests name it with the registry ID of the Provider they go to, and the housekeeping
-/// to do once, before the run's first request.
+/// ID as requests name it with the registry ID of the Provider they go to, the housekeeping to do
+/// once, before the run's first request, and what interrupts the running Turn.
 pub struct Configured<P> {
     pub chat: Chat,
     pub model: ModelRef,
     pub prepare: Option<P>,
+    pub interrupt: Interrupt,
 }
 
 impl<P: FnOnce()> Configured<P> {
@@ -73,7 +79,7 @@ impl<P: FnOnce()> Configured<P> {
         outgoing: Outgoing,
         event: &mut dyn FnMut(Event),
     ) -> Result<Reply, TurnError> {
-        let outcome = outgoing.reply(event);
+        let outcome = outgoing.reply(event, &self.interrupt);
         match &outcome {
             Ok(reply) => self.chat.finish(&reply.text),
             Err(_) => self.chat.fail(),
@@ -120,7 +126,20 @@ pub fn run<P: FnOnce()>(
             Err(code) => code,
         };
     }
-    match run.send(outgoing, &mut |_| {}) {
+    let console = tells_console(
+        options.output,
+        io::stderr().is_terminal(),
+        io::stdout().is_terminal(),
+    );
+    let mut notices = Notices::new(started);
+    let outcome = run.send(outgoing, &mut |event| {
+        if let (true, Event::Retry(retrying)) = (console, event) {
+            if let Some(notice) = notices.notice(&retrying, Instant::now()) {
+                cli::report(notice);
+            }
+        }
+    });
+    match outcome {
         Ok(reply) => cli::answer(&match options.output {
             OutputFormat::Json => json_line(&result(&reply, &run.model.provider, started)),
             OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
@@ -134,8 +153,196 @@ pub fn run<P: FnOnce()>(
             let _ = cli::answer(&format!("{}\n", connection_dropped(gateway)));
             ExitCode::FAILURE
         }
+        // Ctrl+C ends the Turn with the comparator's text, with no line feed, and the run
+        // succeeds (fixtures/print/interrupt-text-output.json); json output's is unmeasured and
+        // takes the same text.
+        Err(TurnError::Interrupted) => cli::answer(EXECUTION_ERROR),
+        // After its retries, a failure before response content is the turn's result, on stdout
+        // and, on a terminal, on stderr too (fixtures/print/invalid-key-401.json,
+        // retry-notice-terminal-stderr.json).
+        Err(error) if is_unanswered(&error) => {
+            let message = failure::reason(&error);
+            let _ = cli::answer(&match options.output {
+                OutputFormat::Json => {
+                    let failure = Failure::new(&error, started);
+                    json_line(&object(&failure.result(&uuid_v4(), 0)))
+                }
+                OutputFormat::Text | OutputFormat::StreamJson => format!("{message}\n"),
+            });
+            if console {
+                cli::report(&message);
+            }
+            ExitCode::FAILURE
+        }
         Err(error) => fail(&error),
     }
+}
+
+/// Whether `error` is a failure before response content that ends the Turn with the comparator's
+/// message as its result.
+fn is_unanswered(error: &TurnError) -> bool {
+    matches!(
+        error,
+        TurnError::Answered(_)
+            | TurnError::Overloaded(_)
+            | TurnError::Unreachable(_)
+            | TurnError::Cut
+    )
+}
+
+/// Whether print mode writes its retry notices and the message of a Turn that failed to stderr as
+/// well: only when stderr is a terminal, for text output, and for json output only while stdout is
+/// not one; never for stream-json (fixtures/print/retry-notice-terminal-stderr.json, noticeRule).
+fn tells_console(output: OutputFormat, stderr_terminal: bool, stdout_terminal: bool) -> bool {
+    stderr_terminal
+        && match output {
+            OutputFormat::Text => true,
+            OutputFormat::Json => !stdout_terminal,
+            OutputFormat::StreamJson => false,
+        }
+}
+
+/// The notices about retry waits that print mode writes to a terminal stderr: one before a wait
+/// once the time since the Turn started plus the wait reaches 5 s, at most one per retry, as
+/// `{label} · retrying in {seconds}s · attempt {n} of {max}`, the seconds rounded up
+/// (fixtures/print/retry-notice-terminal-stderr.json, 500x4; static reading of the comparator's
+/// notice rule).
+struct Notices {
+    started: Instant,
+    last: u32,
+}
+
+impl Notices {
+    fn new(started: Instant) -> Notices {
+        Notices { started, last: 0 }
+    }
+
+    /// The notice to write for `retrying`, announced at `now`, if any.
+    fn notice(&mut self, retrying: &Retrying, now: Instant) -> Option<String> {
+        let waited = now.saturating_duration_since(self.started) + retrying.delay;
+        if retrying.attempt <= self.last || waited < Duration::from_secs(5) {
+            return None;
+        }
+        self.last = retrying.attempt;
+        let label = match &retrying.error {
+            TurnError::Answered(answer) => match answer.status {
+                429 => "Rate limited",
+                529 => "API overloaded",
+                401 | 403 => "Authentication failed",
+                _ => "API error",
+            },
+            _ => "API error",
+        };
+        let seconds = retrying.delay.as_millis().div_ceil(1000);
+        Some(format!(
+            "{label} · retrying in {seconds}s · attempt {} of {}",
+            retrying.attempt, retrying.max_retries
+        ))
+    }
+}
+
+/// A Turn that failed before any response content, as its error result reports it: the
+/// comparator's message, the error's status and type or its connection failure, and when the Turn
+/// started (fixtures/print/invalid-key-401.json, rate-limit-429.json and
+/// connection-error-before-response.json, the error results).
+struct Failure<'a> {
+    error: &'a TurnError,
+    started: Instant,
+}
+
+impl<'a> Failure<'a> {
+    fn new(error: &'a TurnError, started: Instant) -> Failure<'a> {
+        Failure { error, started }
+    }
+
+    /// The answer the Turn failed with, if it was one.
+    fn answer(&self) -> Option<&'a Answer> {
+        match self.error {
+            TurnError::Answered(answer) | TurnError::Overloaded(answer) => Some(answer),
+            _ => None,
+        }
+    }
+
+    /// The error result's members, in the fixtures' order, for `session`'s result number `index`.
+    fn result(&self, session: &str, index: usize) -> Vec<(&'static str, String)> {
+        let zero = || "0".to_owned();
+        let mut members = vec![
+            ("duration_api_ms", zero()),
+            ("stop_reason", string("stop_sequence")),
+            ("session_id", string(session)),
+            ("total_cost_usd", zero()),
+            ("usage", failure_usage()),
+            ("modelUsage", "{}".to_owned()),
+            ("permission_denials", "[]".to_owned()),
+            ("terminal_reason", string("api_error")),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", "true".to_owned()),
+            ("num_turns", "1".to_owned()),
+            ("subtype", string("success")),
+        ];
+        members.extend(self.kind());
+        members.extend([
+            ("result", string(&failure::reason(self.error))),
+            ("type", string("result")),
+            ("duration_ms", ms(self.started, Instant::now())),
+            ("uuid", string(&uuid_v4())),
+            ("queued_turn_count", zero()),
+            ("result_index", index.to_string()),
+        ]);
+        members
+    }
+
+    /// What kind of failure it was: an answer's status and error type, or, for a request that got
+    /// no response, no status and a failed connection.
+    fn kind(&self) -> Vec<(&'static str, String)> {
+        match self.answer() {
+            Some(answer) => vec![
+                ("api_error_status", answer.status.to_string()),
+                (
+                    "api_error_type",
+                    answer.kind.as_deref().map_or("null".to_owned(), string),
+                ),
+            ],
+            None => vec![
+                ("api_error_status", "null".to_owned()),
+                ("api_error", string("connection_failed")),
+            ],
+        }
+    }
+}
+
+/// The all-zero usage of an error result, in the order the comparator writes it there.
+fn failure_usage() -> String {
+    let zero = || "0".to_owned();
+    object(&[
+        (
+            "output_tokens_details",
+            object(&[("thinking_tokens", zero())]),
+        ),
+        ("input_tokens", zero()),
+        ("cache_creation_input_tokens", zero()),
+        ("cache_read_input_tokens", zero()),
+        ("output_tokens", zero()),
+        (
+            "server_tool_use",
+            object(&zeros(&["web_search_requests", "web_fetch_requests"])),
+        ),
+        ("service_tier", string("standard")),
+        (
+            "cache_creation",
+            object(&zeros(&[
+                "ephemeral_1h_input_tokens",
+                "ephemeral_5m_input_tokens",
+            ])),
+        ),
+        ("inference_geo", string("")),
+        ("iterations", "[]".to_owned()),
+        ("speed", string("standard")),
+        ("fallback_credit", "null".to_owned()),
+    ])
 }
 
 /// Answers the user records on stdin as stream-json records: the first record in a Turn of its
@@ -607,6 +814,156 @@ fn uuid_v4() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::turn::Connection;
+
+    /// A wait of `delay_ms` before retry `attempt` of 10, after `error`.
+    fn retrying(attempt: u32, delay_ms: u64, error: TurnError) -> Retrying {
+        Retrying {
+            attempt,
+            max_retries: 10,
+            delay: Duration::from_millis(delay_ms),
+            error,
+        }
+    }
+
+    fn answered(status: u16) -> TurnError {
+        TurnError::Answered(Box::new(Answer {
+            status,
+            ..Answer::default()
+        }))
+    }
+
+    /// The notices for waits announced at `at_ms` since the Turn started, with their delay and
+    /// error, in order.
+    fn notices(waits: &[(u64, u64, TurnError)]) -> Vec<Option<String>> {
+        let started = Instant::now();
+        let mut notices = Notices::new(started);
+        waits
+            .iter()
+            .enumerate()
+            .map(|(index, (at_ms, delay_ms, error))| {
+                let wait = retrying(index as u32 + 1, *delay_ms, error.clone());
+                notices.notice(&wait, started + Duration::from_millis(*at_ms))
+            })
+            .collect()
+    }
+
+    /// fixtures/print/retry-notice-terminal-stderr.json, 500x4 (run cmd-retry-500x4-1's waits,
+    /// 592, 1220, 2084 and 4876 ms, each announced as the failed request ends): only the fourth wait
+    /// brings the time since the Turn started past 5 s, and its notice rounds the delay up; 529x2
+    /// (run cmd-retry-529x2-1, 627 and 1064 ms) writes none.
+    #[test]
+    fn only_a_wait_that_ends_5_s_or_more_into_the_turn_is_noticed() {
+        let error = || answered(500);
+        assert_eq!(
+            notices(&[
+                (40, 592, error()),
+                (660, 1_220, error()),
+                (1_910, 2_084, error()),
+                (4_020, 4_876, error()),
+            ]),
+            [
+                None,
+                None,
+                None,
+                Some("API error · retrying in 5s · attempt 4 of 10".to_owned())
+            ]
+        );
+        let overloaded = || answered(529);
+        assert_eq!(
+            notices(&[(40, 627, overloaded()), (700, 1_064, overloaded())]),
+            [None, None]
+        );
+        // The threshold itself is reached; the seconds are rounded up.
+        assert_eq!(
+            notices(&[(1_000, 4_000, error()), (1_000, 3_999, error())]),
+            [
+                Some("API error · retrying in 4s · attempt 1 of 10".to_owned()),
+                None
+            ]
+        );
+        assert_eq!(
+            notices(&[(0, 5_001, error())]),
+            [Some(
+                "API error · retrying in 6s · attempt 1 of 10".to_owned()
+            )]
+        );
+    }
+
+    /// The notice's label names a 429, a 529, and a 401 or 403; anything else, a connection that
+    /// failed included, is an API error (fixtures/print/retry-notice-terminal-stderr.json,
+    /// noticeRule).
+    #[test]
+    fn the_notice_names_what_failed() {
+        let label = |error: TurnError| {
+            let notice = notices(&[(0, 8_000, error)]).remove(0).unwrap();
+            notice.split(" · ").next().unwrap().to_owned()
+        };
+        assert_eq!(label(answered(429)), "Rate limited");
+        assert_eq!(label(answered(529)), "API overloaded");
+        assert_eq!(label(answered(401)), "Authentication failed");
+        assert_eq!(label(answered(403)), "Authentication failed");
+        assert_eq!(label(answered(500)), "API error");
+        assert_eq!(label(answered(408)), "API error");
+        assert_eq!(
+            label(TurnError::Unreachable(Connection::Refused)),
+            "API error"
+        );
+        assert_eq!(
+            label(TurnError::Unreachable(Connection::Dropped)),
+            "API error"
+        );
+        assert_eq!(label(TurnError::Cut), "API error");
+    }
+
+    /// A wait over a minute is announced again every 30 s with the same attempt; only its first
+    /// announcement is noticed.
+    #[test]
+    fn each_attempt_is_noticed_at_most_once() {
+        let started = Instant::now();
+        let mut notices = Notices::new(started);
+        let at = |ms| started + Duration::from_millis(ms);
+        let limited = || answered(429);
+        assert_eq!(
+            notices.notice(&retrying(1, 90_000, limited()), at(10)),
+            Some("Rate limited · retrying in 90s · attempt 1 of 10".to_owned())
+        );
+        assert_eq!(
+            notices.notice(&retrying(1, 60_000, limited()), at(30_010)),
+            None
+        );
+        assert_eq!(
+            notices.notice(&retrying(1, 30_000, limited()), at(60_010)),
+            None
+        );
+        assert_eq!(
+            notices.notice(&retrying(2, 1_000, limited()), at(91_000)),
+            Some("Rate limited · retrying in 1s · attempt 2 of 10".to_owned())
+        );
+    }
+
+    /// Text output tells a terminal stderr; json output only while stdout is not a terminal;
+    /// stream-json never; nothing is told to a stderr that is not a terminal
+    /// (fixtures/print/retry-notice-terminal-stderr.json, noticeRule).
+    #[test]
+    fn only_a_terminal_stderr_is_told_and_json_only_with_stdout_elsewhere() {
+        use OutputFormat::{Json, StreamJson, Text};
+        for (output, stdout_terminal, told) in [
+            (Text, false, true),
+            (Text, true, true),
+            (Json, false, true),
+            (Json, true, false),
+            (StreamJson, false, false),
+            (StreamJson, true, false),
+        ] {
+            assert_eq!(
+                tells_console(output, true, stdout_terminal),
+                told,
+                "{output:?}, stdout on a terminal: {stdout_terminal}"
+            );
+            assert!(!tells_console(output, false, stdout_terminal));
+        }
+    }
 
     #[test]
     fn untrusted_notices_name_what_is_ignored_and_the_record_that_trusts() {

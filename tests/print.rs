@@ -385,15 +385,30 @@ fn print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp() {
 /// directory, which ADR 0031 leaves to an owner edit: Ryuzi makes no `ryuzi/`. `SystemRoot` and
 /// `windir` name empty directories beside the observed ones, or are unset, as the fixture states.
 /// Stdout, stderr and the exit status are not compared: under these variables neither side's
-/// socket layer can open a connection, and ADR 0031 decides only where `ryuzi/` goes.
+/// socket layer can open a connection, and ADR 0031 decides only where `ryuzi/` goes. Each such
+/// request is retried as the comparator retries it (P10, ADR 0040), so the cases run side by side.
 #[cfg(windows)]
 #[test]
 fn print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir() {
     let fixture = common::fixture("print/temporary-root-without-temp-or-tmp.json");
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 5, "the fixture's cases");
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = cases
+            .iter()
+            .map(|case| scope.spawn(|| temporary_root_case(&fixture, case)))
+            .collect();
+        for run in runs {
+            run.join().unwrap();
+        }
+    });
+}
+
+/// One case of `print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir`.
+#[cfg(windows)]
+fn temporary_root_case(fixture: &Json, case: &Json) {
     let model = fixture["comparatorEnvironment"]["ANTHROPIC_MODEL"].str();
-    let mut count = 0;
-    for case in fixture["cases"].array() {
-        count += 1;
+    {
         let name = case["name"].str();
         let dirs = FreshDirs::new();
         let placed = |placeholder: &str| match placeholder {
@@ -460,7 +475,6 @@ fn print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir() 
         }
         dirs.assert_untouched();
     }
-    assert_eq!(count, 5, "the fixture's cases");
 }
 
 /// Test infrastructure (`P05-test-root-drive-root.json`): the root every test's fresh directories

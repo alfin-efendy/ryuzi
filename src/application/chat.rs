@@ -6,6 +6,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use super::retry::{Interrupt, Retrying};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, Reply, TurnError};
@@ -23,14 +24,16 @@ pub trait Provider: Send + Sync {
     fn unread(&self) -> Option<&[String]> {
         None
     }
-    /// Sends `request`, reports each part of the streamed reply to `delta` and the stream's events
-    /// to `event` as they arrive, and returns the complete reply.
+    /// Sends `request`, with the retries ADR 0009 allows before response content, reports each
+    /// part of the streamed reply, and each wait before a retry, to `delta` and the stream's
+    /// events to `event` as they arrive, and returns the complete reply; `interrupt` ends it.
     fn stream(
         &self,
         request: &Request,
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
         event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError>;
 }
 
@@ -60,6 +63,10 @@ pub enum Delta {
     Thinking(String),
     /// The text or thinking block is complete.
     BlockEnd,
+    /// The request failed before any response content and is sent again after this wait.
+    Retry(Retrying),
+    /// The wait is over and the request is being sent again.
+    Resent,
 }
 
 /// A secret that gives access to a Provider. Only API keys exist so far.
@@ -209,18 +216,38 @@ impl Outgoing {
         self.provider.id()
     }
 
-    /// Sends the request and reports the reply's parts as they arrive, as the shell draws them.
-    pub fn run(&self, delta: &mut dyn FnMut(Delta)) -> Result<(), TurnError> {
+    /// Sends the request and reports the reply's parts as they arrive, as the shell draws them;
+    /// `interrupt` ends it.
+    pub fn run(
+        &self,
+        delta: &mut dyn FnMut(Delta),
+        interrupt: &Interrupt,
+    ) -> Result<(), TurnError> {
         self.provider
-            .stream(&self.request, &self.credential, delta, &mut |_| {})
+            .stream(
+                &self.request,
+                &self.credential,
+                delta,
+                &mut |_| {},
+                interrupt,
+            )
             .map(|_| ())
     }
 
     /// Sends the request, reports the stream's events as they arrive, and returns the complete
-    /// reply, as print mode writes it.
-    pub fn reply(&self, event: &mut dyn FnMut(Event)) -> Result<Reply, TurnError> {
-        self.provider
-            .stream(&self.request, &self.credential, &mut |_| {}, event)
+    /// reply, as print mode writes it; `interrupt` ends it.
+    pub fn reply(
+        &self,
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        self.provider.stream(
+            &self.request,
+            &self.credential,
+            &mut |_| {},
+            event,
+            interrupt,
+        )
     }
 }
 

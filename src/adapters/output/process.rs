@@ -1,6 +1,6 @@
 //! What the boot record needs to know about this machine: whether a process id still names a
-//! running process, the host name, the platform name and the time; and the local time of day a
-//! finished Turn shows.
+//! running process, the host name, the platform name and the time; the local time of day a
+//! finished Turn shows; and the console's control events, which interrupt print mode's Turn.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,16 +17,21 @@ pub fn platform() -> &'static str {
 }
 
 #[cfg(windows)]
-pub use windows::{gone, host_name, local_time};
+pub use windows::{gone, host_name, interrupt_on_console_events, local_time};
 
 #[cfg(windows)]
 mod windows {
     use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    use crate::application::retry::Interrupt;
 
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const ERROR_INVALID_PARAMETER: u32 = 87;
     const STILL_ACTIVE: u32 = 259;
     const COMPUTER_NAME_DNS_HOSTNAME: i32 = 1;
+    const CTRL_C_EVENT: u32 = 0;
+    const CTRL_BREAK_EVENT: u32 = 1;
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -36,6 +41,36 @@ mod windows {
         fn GetLastError() -> u32;
         fn GetComputerNameExW(format: i32, buffer: *mut u16, size: *mut u32) -> i32;
         fn GetLocalTime(time: *mut [u16; 8]);
+        fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
+    }
+
+    /// The Turn a console Ctrl+C interrupts.
+    static INTERRUPTED: OnceLock<Interrupt> = OnceLock::new();
+
+    /// Lets the console's control events end print mode's Turn as the comparator's do
+    /// (fixtures/print/interrupt-held-stream.json): Ctrl+C interrupts `interrupt`, and Ctrl+Break
+    /// ends the process at once with exit status 0 and no more output.
+    pub fn interrupt_on_console_events(interrupt: Interrupt) {
+        if INTERRUPTED.set(interrupt).is_ok() {
+            // SAFETY: the handler is a plain function that lives as long as the process.
+            unsafe { SetConsoleCtrlHandler(Some(on_event), 1) };
+        }
+    }
+
+    unsafe extern "system" fn on_event(kind: u32) -> i32 {
+        match kind {
+            CTRL_C_EVENT => {
+                if let Some(interrupt) = INTERRUPTED.get() {
+                    interrupt.set();
+                }
+                1
+            }
+            CTRL_BREAK_EVENT => std::process::exit(0),
+            _ => 0,
+        }
     }
 
     /// Whether `pid` no longer names a running process. A process this one may not open, such
@@ -77,6 +112,10 @@ mod windows {
         (time[4], time[5])
     }
 }
+
+/// Console control events are Windows's; elsewhere print mode is not interrupted yet.
+#[cfg(not(windows))]
+pub fn interrupt_on_console_events(_interrupt: crate::application::retry::Interrupt) {}
 
 #[cfg(not(windows))]
 pub fn gone(pid: u32) -> bool {

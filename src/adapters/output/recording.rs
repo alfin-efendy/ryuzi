@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::retry::Interrupt;
 use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
 
 pub struct Recording {
@@ -131,6 +132,7 @@ impl Provider for Recording {
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
         _event: &mut dyn FnMut(Event),
+        _interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let sent = Instant::now();
         self.keys

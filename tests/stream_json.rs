@@ -1,8 +1,9 @@
 //! Print mode's stream-json formats (P08, ADR 0028): `--output-format stream-json` with the
 //! `--verbose` it requires, `--input-format stream-json` with user records, and a stream cut after
-//! its response started (ADR 0009), checked against C05's print fixtures with the packaged binary
-//! and `tools/mock-provider` (seams S1 and S3). The live lane runs against the local Ollama
-//! server (S6, ADR 0017).
+//! its response started (ADR 0009); and print mode's retries before response content, in text and
+//! stream-json (P10, ADR 0009, ADR 0040). They are checked against C05's print fixtures with the
+//! packaged binary and `tools/mock-provider` (seams S1 and S3). The live lane runs against the
+//! local Ollama server (S6, ADR 0017).
 
 mod common;
 
@@ -25,13 +26,15 @@ const MODEL: &str = "claude-opus-5-5";
 const DROPPED: &str = "API Error: Connection dropped (ECONNRESET). Check the gateway set in \
                        ANTHROPIC_BASE_URL, then try again.";
 
-/// One finished run: its streams, exit status, the requests the mock received and its
-/// directories.
+/// One finished run: its streams, exit status, the requests the mock received, everything it
+/// logged, its port and the run's directories.
 struct Run {
     stdout: String,
     stderr: String,
     code: Option<i32>,
     requests: Vec<Json>,
+    log: Vec<Json>,
+    port: u16,
     dirs: FreshDirs,
 }
 
@@ -54,11 +57,19 @@ impl Run {
         let mut command = command(&dirs, &argv);
         command.env("ANTHROPIC_BASE_URL", provider.base_url());
         let output = feed(&mut command, stdin);
+        let port = provider.port();
+        let log = provider.finish_log();
         Run {
             stdout: String::from_utf8(output.stdout).expect("UTF-8 stdout"),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
             code: output.status.code(),
-            requests: provider.finish(),
+            requests: log
+                .iter()
+                .filter(|record| record["type"].str() == "request")
+                .cloned()
+                .collect(),
+            log,
+            port,
             dirs,
         }
     }
@@ -1689,6 +1700,685 @@ data: {\"type\":\"content_block_stop\",\"index\":0}
 event: message_delta
 data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}
 ";
+
+// Retries before response content (P10, ADR 0009 and ADR 0040): C05's print fixtures with their
+// mock plans, text and stream-json, compared record by record.
+
+/// The mock arguments of a retry fixture's variant: the targeted Model, the fixture's canned reply
+/// if it names one, and the variant's plan, with `(N times)` repeating the plan before it and
+/// `{httpDate+Ns}` an HTTP-date N seconds ahead.
+fn plan_args(fixture: &Json, variant: &Json) -> Vec<String> {
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
+    let provider = fixture["provider"]["args"].strings();
+    if let Some(at) = provider.iter().position(|arg| arg == "--reply") {
+        args.extend(["--reply".to_owned(), provider[at + 1].clone()]);
+    }
+    for arg in variant["providerPlan"].strings() {
+        let times = arg
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(" times)"))
+            .and_then(|count| count.parse::<usize>().ok());
+        match times {
+            Some(count) => {
+                let respond = args[args.len() - 2..].to_vec();
+                for _ in 1..count {
+                    args.extend(respond.iter().cloned());
+                }
+            }
+            None => args.push(fill_dates(&arg)),
+        }
+    }
+    args
+}
+
+/// `text` with each `{httpDate+Ns}` an HTTP-date N seconds from now and `{resetEpoch}` the Unix
+/// time an hour from now.
+fn fill_dates(text: &str) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mut text = text.replace("{resetEpoch}", &(now + 3600).to_string());
+    while let Some(start) = text.find("{httpDate+") {
+        let end = start + text[start..].find("s}").expect("an HTTP-date placeholder");
+        let ahead: u64 = text[start + 10..end].parse().unwrap();
+        text.replace_range(start..end + 2, &http_date(now + ahead));
+    }
+    text
+}
+
+/// `seconds` since the Unix epoch as an IMF-fixdate.
+fn http_date(seconds: u64) -> String {
+    const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (days, of_day) = (seconds / 86_400, seconds % 86_400);
+    let shifted = days as i64 + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let of_era = shifted.rem_euclid(146_097);
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * march_month + 2) / 5 + 1;
+    let month = if march_month < 10 {
+        march_month + 3
+    } else {
+        march_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{}, {day:02} {} {year} {:02}:{:02}:{:02} GMT",
+        DAYS[(days % 7) as usize],
+        MONTHS[month as usize - 1],
+        of_day / 3600,
+        of_day / 60 % 60,
+        of_day % 60
+    )
+}
+
+/// Runs a retry fixture's variant with its argv, the fixture's stdin and its mock plan.
+fn run_plan(fixture: &Json, variant: &Json) -> Run {
+    let args = plan_args(fixture, variant);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    Run::new(
+        &variant["argv"].strings(),
+        fixture["stdinUtf8"].str(),
+        &args,
+        &[],
+    )
+}
+
+/// Runs the named variants of `fixture` at the same time, each in its own directories and with
+/// its own mock, and returns each variant with its run, in the given order.
+fn run_plans(fixture: &Json, names: &[&str]) -> Vec<(Json, Run)> {
+    thread::scope(|scope| {
+        let runs: Vec<_> = names
+            .iter()
+            .map(|name| {
+                let variant = variant(fixture, name).clone();
+                scope.spawn(move || {
+                    let run = run_plan(fixture, &variant);
+                    (variant, run)
+                })
+            })
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    })
+}
+
+/// The status and `retry-after` header of each `status:` plan of a variant, in order; `None` for
+/// any other plan.
+fn plan_answers(variant: &Json) -> Vec<Option<(u16, Option<String>)>> {
+    variant["providerPlan"]
+        .strings()
+        .iter()
+        .filter(|arg| *arg != "--respond" && !arg.starts_with('('))
+        .map(|plan| {
+            let rest = plan.strip_prefix("status:")?;
+            let mut parts = rest.split(';');
+            let status = parts.next()?.parse().ok()?;
+            let retry_after = parts
+                .find_map(|part| part.strip_prefix("retry-after="))
+                .map(str::to_owned);
+            Some((status, retry_after))
+        })
+        .collect()
+}
+
+/// The wait the rule allows before retry `attempt` after an answer with `retry_after`, in ms:
+/// min(500 × 2^(n−1), 32000) plus up to a quarter, or the header's whole seconds plus up to a
+/// quarter where that is longer (an HTTP-date is not read).
+fn wait_range(attempt: usize, retry_after: Option<&str>) -> (u64, u64) {
+    let base = (500u64 << (attempt - 1).min(6)).min(32_000);
+    let seconds = retry_after
+        .and_then(|value| value.split('.').next())
+        .and_then(|whole| whole.trim().parse::<u64>().ok());
+    match seconds {
+        Some(seconds) => (base.max(seconds * 1000), (base * 5 / 4).max(seconds * 1250)),
+        None => (base, base * 5 / 4),
+    }
+}
+
+/// The time from each failed attempt's end to the next request, on the mock's clock, in ms.
+fn request_gaps(run: &Run) -> Vec<u64> {
+    let time = |record: &Json| record["tMs"].integer() as u64;
+    run.requests
+        .windows(2)
+        .map(|pair| {
+            let seq = pair[0]["seq"].integer();
+            let ended = run
+                .log
+                .iter()
+                .filter(|record| record["type"].str() == "response")
+                .find(|record| record["seq"].integer() == seq)
+                .map(time)
+                .unwrap_or_else(|| panic!("no response for request {seq}"));
+            time(&pair[1]) - ended
+        })
+        .collect()
+}
+
+/// Every request is the first one again: the same target, headers in the same order and the same
+/// body, byte for byte.
+fn assert_identical_requests(run: &Run, context: &str) {
+    let first = &run.requests[0];
+    for request in &run.requests[1..] {
+        for key in ["target", "headers", "bodyUtf8"] {
+            assert_eq!(request[key], first[key], "{context}: {key} changed");
+        }
+    }
+}
+
+/// The template a retry fixture gives for a record, resolved: system/init and the assistant and
+/// result records of `print/retry-before-stream.json` where it refers to them, the placeholders
+/// `req_mock_{seq}` and `{mockPort}` and a referenced subagent_stats filled in, and the API
+/// duration as a number of ms, which the fixtures write either way.
+fn resolve_template(record: &Json, requests: usize, port: u16) -> Json {
+    fill_port(resolve_records(record, requests), &port.to_string())
+}
+
+/// `json` with `{mockPort}` in each string replaced by `port`.
+fn fill_port(json: Json, port: &str) -> Json {
+    match json {
+        Json::String(text) => Json::String(text.replace("{mockPort}", port)),
+        Json::Array(items) => Json::Array(
+            items
+                .into_iter()
+                .map(|item| fill_port(item, port))
+                .collect(),
+        ),
+        Json::Object(members) => Json::Object(
+            members
+                .into_iter()
+                .map(|(name, value)| (name, fill_port(value, port)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// The template of `resolve_template` before `{mockPort}` is filled in.
+fn resolve_records(record: &Json, requests: usize) -> Json {
+    let before = common::fixture("print/retry-before-stream.json");
+    let canonical = templates(&variant(&before, "529-sj")["expected"]);
+    let id = |prefix: &str| Json::String(format!("{prefix}_{requests:06}"));
+    let template = match &record["template"] {
+        Json::String(text) if text.contains("stream-json-two-deltas") => {
+            return templates(&Json::Object(vec![(
+                "records".into(),
+                Json::Array(vec![record.clone()]),
+            )]))[0]
+                .clone()
+        }
+        Json::String(text) if text.starts_with("the assistant record") => {
+            let mut assistant = canonical[3].clone();
+            set(&mut assistant, &["message", "id"], id("msg_mock"));
+            set(&mut assistant, &["request_id"], id("req_mock"));
+            assistant
+        }
+        Json::String(text) if text.starts_with("the result/success record") => canonical[4].clone(),
+        template => template.clone(),
+    };
+    let mut template = template;
+    if matches!(template.get("request_id"), Some(Json::String(text)) if text.contains("{seq}")) {
+        set(&mut template, &["request_id"], id("req_mock"));
+    }
+    if matches!(template.get("subagent_stats"), Some(Json::String(_))) {
+        set(
+            &mut template,
+            &["subagent_stats"],
+            canonical[4]["subagent_stats"].clone(),
+        );
+    }
+    if template.get("duration_api_ms").is_some() {
+        set(
+            &mut template,
+            &["duration_api_ms"],
+            Json::String("{ms}".into()),
+        );
+    }
+    template
+}
+
+/// Sets the member at `path` of an object.
+fn set(json: &mut Json, path: &[&str], value: Json) {
+    let Json::Object(members) = json else {
+        panic!("not an object: {json:?}");
+    };
+    let member = members
+        .iter_mut()
+        .find(|(name, _)| name == path[0])
+        .unwrap_or_else(|| panic!("no member {}", path[0]));
+    match path {
+        [_] => member.1 = value,
+        [_, rest @ ..] => set(&mut member.1, rest, value),
+        [] => unreachable!(),
+    }
+}
+
+/// Checks a retry fixture's variant against its run: stdout with the mock's port, an empty
+/// stderr, the exit status, the number of requests, each one the first again, each wait within
+/// the rule on the mock's clock, and for stream-json every record against its template, each
+/// api_retry record announcing a wait within the rule.
+fn assert_retry_variant(variant: &Json, run: &Run) {
+    let name = variant["variant"].str();
+    let expected = &variant["expected"];
+    let port = run.port.to_string();
+    if let Some(stdout) = expected.get("stdoutUtf8") {
+        assert_eq!(
+            run.stdout,
+            stdout.str().replace("{mockPort}", &port),
+            "{name}"
+        );
+    }
+    assert_eq!(run.stderr, "", "{name}");
+    assert_eq!(
+        run.code,
+        Some(expected["exitCode"].integer() as i32),
+        "{name}: {}",
+        run.stdout
+    );
+    let requests = expected["providerRequests"].integer() as usize;
+    assert_eq!(run.requests.len(), requests, "{name}: {}", run.stdout);
+    assert_identical_requests(run, name);
+    let answers = plan_answers(variant);
+    for (at, gap) in request_gaps(run).into_iter().enumerate() {
+        let retry_after = answers
+            .get(at)
+            .cloned()
+            .flatten()
+            .and_then(|(_, header)| header);
+        let (low, high) = wait_range(at + 1, retry_after.as_deref());
+        assert!(
+            gap + 2 >= low && gap <= high + 1500,
+            "{name}: wait {} took {gap} ms, outside {low}-{high} ms",
+            at + 1
+        );
+    }
+    let Some(records) = expected.get("records") else {
+        return;
+    };
+    let records_run = run.records();
+    let templates = records.array();
+    assert_eq!(
+        records_run.len(),
+        templates.len(),
+        "{name}: {:?}",
+        kinds(&records_run)
+    );
+    assert_one_session(&records_run);
+    let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+    let mut announced = 0;
+    for (record, template) in records_run.iter().zip(templates) {
+        let resolved = resolve_template(template, requests, run.port);
+        assert_like(record, &resolved, "", &workspace, &no_extra);
+        if record.get("subtype").map(Json::str) == Some("api_retry") {
+            let attempt = record["attempt"].integer() as usize;
+            let delay = record["retry_delay_ms"].integer() as u64;
+            let retry_after = answers
+                .get(attempt - 1)
+                .cloned()
+                .flatten()
+                .and_then(|(_, header)| header);
+            let (low, high) = wait_range(attempt, retry_after.as_deref());
+            if announced < attempt {
+                assert!(
+                    (low..=high).contains(&delay),
+                    "{name}: attempt {attempt} announced {delay} ms, outside {low}-{high} ms"
+                );
+            }
+            announced = attempt;
+        }
+    }
+}
+
+/// `print/retry-before-stream.json` (evidence 5788674f-5fec-4724-9528-e722033fbf10): two 529s or
+/// two 500s before streaming are sent again to the same destination, byte for byte, after waits
+/// of 500-625 and 1000-1250 ms; stream-json announces each wait with system/api_retry, text output
+/// says nothing of them, and the third request's reply ends the Turn with exit 0.
+#[test]
+fn errors_before_the_stream_are_retried_after_the_backoff_rules_waits() {
+    let fixture = common::fixture("print/retry-before-stream.json");
+    for (variant, run) in run_plans(&fixture, &["529-text", "529-sj", "500-text", "500-sj"]) {
+        assert_retry_variant(&variant, &run);
+        run.assert_entries();
+    }
+}
+
+/// `print/invalid-key-401.json` (evidence ef6cd06c-f10f-4ede-b5c8-e7202ae848f0): a 401 is retried
+/// like a server error. One 401 is followed by the reply; a persistent one makes 11 requests, the
+/// waits growing to 32-40 s, then 'Invalid API key · Fix external API key' ends the Turn with exit
+/// 1, in stream-json as a synthetic assistant record and an error result.
+#[test]
+fn a_401_is_retried_and_eleven_end_the_turn_with_the_invalid_key_message() {
+    let fixture = common::fixture("print/invalid-key-401.json");
+    let names = ["401-text", "401-sj", "401-always-text", "401-always-sj"];
+    for (variant, run) in run_plans(&fixture, &names) {
+        assert_retry_variant(&variant, &run);
+    }
+}
+
+/// `print/rate-limit-429.json` (evidence 61f7fc77-199f-4dcd-a337-7e5de57d26a9): a 429 is retried
+/// like a 529; `retry-after: 2` makes each wait 2.0-2.5 s and `retry-after-ms` is not read;
+/// `retry-after: 61` ends the Turn after one request with 'API Error: Request rejected (429) · …';
+/// a persistent 429 ends it after 11.
+#[test]
+fn a_429_is_retried_and_its_retry_after_header_sets_or_refuses_the_wait() {
+    let fixture = common::fixture("print/rate-limit-429.json");
+    let names: Vec<&str> = fixture["variants"]
+        .array()
+        .iter()
+        .map(|variant| variant["variant"].str())
+        .collect();
+    for (variant, run) in run_plans(&fixture, &names) {
+        assert_retry_variant(&variant, &run);
+    }
+}
+
+/// `print/rate-limit-unified-429.json` (evidence fec2f29f-ec8a-42e4-aee8-b94e51a6fab8): with the
+/// `anthropic-ratelimit-unified-*` headers print mode behaves as without them.
+#[test]
+fn unified_rate_limit_headers_change_nothing_in_print_mode() {
+    let fixture = common::fixture("print/rate-limit-unified-429.json");
+    let names = [
+        "unified-429-twice-then-reply-text",
+        "unified-429-twice-then-reply-sj",
+        "unified-429-persistent-text",
+        "unified-429-persistent-sj",
+    ];
+    for (variant, run) in run_plans(&fixture, &names) {
+        assert_retry_variant(&variant, &run);
+    }
+}
+
+/// `print/retry-after-529-500.json` (evidence 3152df38-b23c-42bb-bd0e-3a7f0377df45) and
+/// `print/retry-after-529-long-and-short.json` (evidence 566e7210-2249-4f0c-aaa4-47ced321e4db):
+/// `retry-after` replaces the backoff where it asks for longer and is ignored where the backoff
+/// is longer; above 60 s it ends the Turn after one request with the status's own message.
+#[test]
+fn retry_after_on_a_529_or_500_sets_a_longer_wait_or_ends_the_turn() {
+    for name in [
+        "print/retry-after-529-500.json",
+        "print/retry-after-529-long-and-short.json",
+    ] {
+        let fixture = common::fixture(name);
+        let names: Vec<&str> = fixture["variants"]
+            .array()
+            .iter()
+            .map(|variant| variant["variant"].str())
+            .collect();
+        for (variant, run) in run_plans(&fixture, &names) {
+            assert_retry_variant(&variant, &run);
+        }
+    }
+}
+
+/// `print/retry-after-http-date-and-sixty.json` (evidence 3f38301a-c57b-459b-bbe5-4e8c2c58681a): an
+/// HTTP-date is not read, so the backoff sets the wait, even for a date two minutes ahead;
+/// `retry-after: 60` and `60.5` are waited for, 60-75 s, and stream-json announces such a wait
+/// three times, with the time left every 30 s.
+#[test]
+fn retry_after_as_an_http_date_is_ignored_and_sixty_seconds_is_waited_for() {
+    let fixture = common::fixture("print/retry-after-http-date-and-sixty.json");
+    let names: Vec<&str> = fixture["variants"]
+        .array()
+        .iter()
+        .map(|variant| variant["variant"].str())
+        .collect();
+    for (variant, run) in run_plans(&fixture, &names) {
+        assert_retry_variant(&variant, &run);
+        let records = match variant["variant"].str().ends_with("-sj") {
+            true => run.records(),
+            false => continue,
+        };
+        // The heartbeats count down from the whole delay by 30 s.
+        let delays: Vec<i64> = records
+            .iter()
+            .filter(|record| record.get("subtype").map(Json::str) == Some("api_retry"))
+            .map(|record| record["retry_delay_ms"].integer())
+            .collect();
+        for pair in delays.windows(2) {
+            assert_eq!(pair[0] - pair[1], 30_000, "{delays:?}");
+        }
+    }
+}
+
+/// `print/x-should-retry.json` (evidence 9930ffde-18f1-41c8-a7ac-877ec4171bf4) and
+/// `print/x-should-retry-429.json` (evidence a67ddc89-870f-467b-befa-55a157971c80):
+/// `x-should-retry: false` on a 500, a 529 or a 429 ends the Turn after one request with no wait
+/// and no api_retry record; `true` on a 429 changes nothing.
+#[test]
+fn x_should_retry_false_ends_the_turn_after_one_request() {
+    let fixture = common::fixture("print/x-should-retry.json");
+    let names = [
+        "500-x-should-retry-false-text",
+        "500-x-should-retry-false-sj",
+        "529-x-should-retry-false-text",
+        "529-x-should-retry-false-sj",
+    ];
+    for (variant, run) in run_plans(&fixture, &names) {
+        assert_retry_variant(&variant, &run);
+    }
+    let fixture = common::fixture("print/x-should-retry-429.json");
+    let names: Vec<&str> = fixture["variants"]
+        .array()
+        .iter()
+        .map(|variant| variant["variant"].str())
+        .collect();
+    for (variant, run) in run_plans(&fixture, &names) {
+        assert_retry_variant(&variant, &run);
+    }
+}
+
+/// `print/connection-error-before-response.json` (evidence 134efd8f-7755-4aa3-a5cc-6e390e701459)
+/// and `print/connection-reset-before-response.json` (evidence
+/// b1e1b875-76ba-495b-a7fb-0212530b902d): a connection closed or reset before the status line is
+/// retried like a 529, two such failures then the reply exit 0, and eleven end the Turn with
+/// 'API Error: Connection dropped (ECONNRESET). …' and exit 1; stream-json's api_retry records
+/// carry no status and the error 'unknown'.
+#[test]
+fn connections_closed_or_reset_before_the_status_line_are_retried() {
+    let fixture = common::fixture("print/connection-reset-before-response.json");
+    let names: Vec<&str> = fixture["variants"]
+        .array()
+        .iter()
+        .map(|variant| variant["variant"].str())
+        .collect();
+    for (variant, run) in run_plans(&fixture, &names) {
+        assert_retry_variant(&variant, &run);
+    }
+}
+
+/// `print/connection-error-before-response.json`, refused: nothing listens on the port, so no
+/// request arrives; each of the 11 attempts is refused and the Turn ends with 'API Error:
+/// Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)' and exit 1, after
+/// ten api_retry records with no status and the error 'unknown', the synthetic assistant record
+/// and the error result.
+#[test]
+fn a_refused_connection_is_retried_ten_times() {
+    let fixture = common::fixture("print/connection-error-before-response.json");
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    thread::scope(|scope| {
+        let runs: Vec<_> = ["refused-text", "refused-sj"]
+            .iter()
+            .map(|name| {
+                let variant = variant(&fixture, name);
+                let fixture = &fixture;
+                scope.spawn(move || {
+                    let dirs = FreshDirs::new();
+                    let argv = variant["argv"].strings();
+                    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+                    let mut command = command(&dirs, &argv);
+                    command.env("ANTHROPIC_BASE_URL", format!("http://127.0.0.1:{port}"));
+                    let started = Instant::now();
+                    let output = feed(&mut command, fixture["stdinUtf8"].str());
+                    (variant, output, started.elapsed(), dirs)
+                })
+            })
+            .collect();
+        for run in runs {
+            let (variant, output, took, dirs) = run.join().unwrap();
+            let name = variant["variant"].str();
+            let expected = &variant["expected"];
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            assert!(output.stderr.is_empty(), "{name}");
+            assert_eq!(output.status.code(), Some(1), "{name}");
+            // The ten waits add up to 159.5-199.4 s by the rule.
+            assert!(took >= Duration::from_millis(159_500), "{name}: {took:?}");
+            if let Some(text) = expected.get("stdoutUtf8") {
+                assert_eq!(stdout, text.str(), "{name}");
+                continue;
+            }
+            let records = records(&stdout);
+            let templates = expected["records"].array();
+            assert_eq!(
+                records.len(),
+                templates.len(),
+                "{name}: {:?}",
+                kinds(&records)
+            );
+            assert_one_session(&records);
+            let workspace = dirs.workspace.to_string_lossy().into_owned();
+            for (record, template) in records.iter().zip(templates) {
+                let template = resolve_template(template, 0, port);
+                assert_like(record, &template, "", &workspace, &no_extra);
+            }
+        }
+    });
+}
+
+/// `print/retry-notice-terminal-stderr.json`, 529x3, with stderr piped (evidence
+/// 5d437463-f5b5-4284-8e18-85c590e08275): a third 529 in a row ends the Turn after three requests
+/// with the repeated-529 message on stdout and exit 1, and two 529s and then the reply exit 0.
+#[test]
+fn three_529s_in_a_row_end_the_turn() {
+    let fixture = common::fixture("print/retry-notice-terminal-stderr.json");
+    for (name, plan) in [
+        ("529x3", &["status:529", "status:529", "status:529"][..]),
+        ("529x2", &["status:529", "status:529"][..]),
+    ] {
+        let expected = &variant(&fixture, name)["expected"];
+        let mut mock = vec!["--target-model", MODEL];
+        for step in plan {
+            mock.extend(["--respond", step]);
+        }
+        mock.extend(["--respond", "reply:Hello world."]);
+        let run = Run::new(&["-p", "Say hello."], "", &mock, &[]);
+        let stdout = expected["stdoutFileUtf8"]
+            .str()
+            .replace("{mockHostPort}", &format!("127.0.0.1:{}", run.port));
+        assert_eq!(run.stdout, stdout, "{name}");
+        assert_eq!(run.stderr, "", "{name}");
+        assert_eq!(
+            run.code,
+            Some(expected["exitCode"].integer() as i32),
+            "{name}"
+        );
+        assert_eq!(
+            run.requests.len(),
+            expected["providerRequests"].integer() as usize,
+            "{name}"
+        );
+        assert_identical_requests(&run, name);
+    }
+}
+
+/// `print/connection-reset-after-response-start.json` (evidence
+/// a0a55cfb-ac31-4603-93c2-8e09bb532611): a connection reset or closed right after the status line
+/// and headers, before message_start, carries no response content, so ADR 0009 retries it as the
+/// comparator does (P08-dropped-stream.json's boundary): one cut and then the reply exit 0 with no
+/// extra usage; eleven cuts are followed by one request without streaming to the same
+/// destination, and when that fails too the Turn ends with the dropped-connection message.
+#[test]
+fn a_cut_after_the_status_line_is_retried_and_then_sent_once_without_streaming() {
+    let fixture = common::fixture("print/connection-reset-after-response-start.json");
+    let short = [
+        "reset-after-status-line-then-reply-text",
+        "reset-after-status-line-then-reply-sj",
+        "close-after-status-line-then-reply-text",
+        "close-after-status-line-then-reply-sj",
+    ];
+    let every = [
+        "reset-after-status-line-on-every-attempt-text",
+        "reset-after-status-line-on-every-attempt-sj",
+    ];
+    let names: Vec<&str> = short.iter().chain(&every).copied().collect();
+    // Eleven cuts, then a reply to the request without streaming, which the Turn takes; a case
+    // the comparator was not measured in after cuts at this point (P10-after-status-line-cut.json).
+    let answered = thread::spawn(|| {
+        let mut mock = vec!["--target-model", MODEL];
+        for _ in 0..11 {
+            mock.extend(["--respond", "reset:0"]);
+        }
+        mock.extend(["--respond", "reply:Hello world."]);
+        Run::new(&["-p"], "Say hello.\n", &mock, &[])
+    });
+    for (variant, run) in run_plans(&fixture, &names) {
+        let name = variant["variant"].str();
+        if short.contains(&name) {
+            assert_retry_variant(&variant, &run);
+            continue;
+        }
+        // Eleven streaming attempts, byte for byte, then the same request without streaming.
+        let expected = &variant["expected"];
+        assert_eq!(run.stderr, "", "{name}");
+        assert_eq!(run.code, Some(1), "{name}");
+        assert_eq!(run.requests.len(), 12, "{name}");
+        let bodies = run.bodies();
+        for body in &bodies[1..11] {
+            assert_eq!(body, &bodies[0], "{name}");
+        }
+        // The same headers, but for the length of the longer body.
+        let headers = |request: &Json| -> Vec<Json> {
+            request["headers"]
+                .array()
+                .iter()
+                .filter(|header| header[0].str() != "Content-Length")
+                .cloned()
+                .collect()
+        };
+        assert_eq!(
+            headers(&run.requests[11]),
+            headers(&run.requests[0]),
+            "{name}"
+        );
+        let mut unstreamed = bodies[0].clone();
+        set(&mut unstreamed, &["stream"], Json::Bool(false));
+        assert_eq!(bodies[11], unstreamed, "{name}");
+        let gaps = request_gaps(&run);
+        assert!(
+            gaps[10] < 500,
+            "{name}: the request without streaming waited {gaps:?}"
+        );
+        if let Some(stdout) = expected.get("stdoutUtf8") {
+            assert_eq!(run.stdout, stdout.str(), "{name}");
+            continue;
+        }
+        let records = run.records();
+        let templates = expected["records"].array();
+        assert_eq!(
+            records.len(),
+            templates.len(),
+            "{name}: {:?}",
+            kinds(&records)
+        );
+        let workspace = run.dirs.workspace.to_string_lossy().into_owned();
+        for (record, template) in records.iter().zip(templates) {
+            let template = resolve_template(template, 12, run.port);
+            assert_like(record, &template, "", &workspace, &no_extra);
+        }
+    }
+    let run = answered.join().unwrap();
+    assert_eq!(
+        (run.stdout.as_str(), run.stderr.as_str(), run.code),
+        ("Hello world.\n", "", Some(0))
+    );
+    assert_eq!(run.requests.len(), 12);
+    assert!(!run.bodies()[11]["stream"].bool());
+}
 
 /// The live lane (ADR 0017): stream-json output from the local Ollama server's `/v1/messages`.
 /// The reply, its usage and the timings are the server's and are not compared.

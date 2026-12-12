@@ -13,9 +13,10 @@ use adapters::output::anthropic::Anthropic;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::profile::{self, GlobalState};
-use adapters::output::{git_ignore, repository, settings, temporary};
+use adapters::output::{git_ignore, process, repository, settings, temporary};
 use application::chat::{BareLogout, Chat, Credential, LogoutError, Provider};
 use application::model::ModelSources;
+use application::retry::Interrupt;
 use application::workspace::{Opening, Profile};
 use domain::model::ModelRef;
 use domain::workspace::{ProjectValues, TrustRoot};
@@ -105,17 +106,24 @@ fn main() -> ExitCode {
                             true => Err(print::Unconfigured::Unsupported),
                             false => {
                                 let ignore_local_settings = print_ignores_local_settings();
+                                let interrupt = Interrupt::default();
+                                let console = interrupt.clone();
                                 // Housekeeping, as on the comparator, once before the run's
-                                // first request: a failure does not stop the turn.
+                                // first request: a failure does not stop the turn. From then on
+                                // Ctrl+C on the console interrupts the Turn (ADR 0040); before
+                                // it, the input is still being read and Ctrl+C ends the process
+                                // as before.
                                 let prepare = move || {
                                     if ignore_local_settings {
                                         let _ = git_ignore::ignore_local_settings();
                                     }
+                                    process::interrupt_on_console_events(console);
                                 };
                                 Ok(print::Configured {
                                     chat,
                                     model: ModelRef { provider, id },
                                     prepare: Some(prepare),
+                                    interrupt,
                                 })
                             }
                         }

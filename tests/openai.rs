@@ -322,10 +322,10 @@ fn a_bare_model_id_never_resolves_to_the_openai_provider() {
     assert_eq!(run.paths(), ["/v1/chat/completions"]);
 }
 
-/// A 400, 401 or 500 before streaming ends the Turn at once with one stderr line naming the
-/// status and the error body's message, exit 1 and nothing on stdout. One request is sent: no
-/// retry, since ADR 0009's retry engine is P10's (ADR 0040), and no reroute to the Anthropic
-/// Provider configured beside it.
+/// A 400, 401 or 500 before streaming ends the Turn at once with the message P10's display
+/// (ADR 0040) gives the status and the error body's message, as the Turn's text result on stdout,
+/// stderr empty and exit 1. One request is sent: P10's retry engine is the Anthropic adapter's
+/// only, and there is no reroute to the Anthropic Provider configured beside it.
 #[test]
 fn an_openai_error_status_before_streaming_ends_the_run_once() {
     let anthropic = [
@@ -334,9 +334,13 @@ fn an_openai_error_status_before_streaming_ends_the_run_once() {
     ];
     let selector = format!("openai::{MODEL}");
     let cases = [
-        (400, "mock-provider: invalid request"),
-        (401, "Incorrect API key provided"),
-        (500, "The server had an error while processing your request"),
+        (400, "API Error: 400 mock-provider: invalid request"),
+        (401, "Invalid API key · Fix external API key"),
+        (
+            500,
+            "API Error: 500 The server had an error while processing your request. This is a \
+             server-side issue, usually temporary — try again in a moment.",
+        ),
     ];
     for (status, message) in cases {
         let plan = format!("status:{status}");
@@ -346,12 +350,8 @@ fn an_openai_error_status_before_streaming_ends_the_run_once() {
             &["--respond", &plan],
             &anthropic,
         );
-        assert_eq!(run.stdout(), "", "{status}");
-        assert_eq!(
-            run.stderr(),
-            format!("ryuzi: the Provider answered {status}: {message}\n"),
-            "{status}"
-        );
+        assert_eq!(run.stdout(), format!("{message}\n"), "{status}");
+        assert_eq!(run.stderr(), "", "{status}");
         assert_eq!(run.code(), Some(1), "{status}");
         assert_eq!(run.paths(), ["/v1/chat/completions"], "{status}");
         assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{status}");

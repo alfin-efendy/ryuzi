@@ -4,6 +4,7 @@
 //! User-Agent and sends only the headers the API defines (ADR 0017, ADR 0037).
 
 use std::io::Read;
+use std::net::{Shutdown, TcpStream};
 use std::time::Instant;
 
 use serde_json::Value;
@@ -11,8 +12,9 @@ use serde_json::Value;
 use super::http::{self, Endpoint};
 use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
+use crate::application::retry::Interrupt;
 use crate::domain::session::Message;
-use crate::domain::turn::{Event, Reply, Timeline, TurnError, Usage};
+use crate::domain::turn::{Answer, Event, Reply, Timeline, TurnError, Usage};
 
 /// Ryuzi's own User-Agent.
 const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
@@ -62,13 +64,15 @@ impl OpenAi {
 
     /// Sends `messages` to `model` with `api_key`, reports each part of the reply to `delta` as it
     /// arrives, and reads the reply to its end: one request, never re-sent (ADR 0009). A base URL
-    /// this build cannot reach refuses the Turn before any request.
+    /// this build cannot reach refuses the Turn before any request. `interrupt` closes the
+    /// connection and ends the Turn.
     fn send(
         &self,
         model: &str,
         messages: &[Message],
         api_key: &str,
         delta: &mut dyn FnMut(Delta),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let endpoint = self
             .endpoint
@@ -84,21 +88,39 @@ impl OpenAi {
         ];
         let target = endpoint.target("/chat/completions");
         let sent = Instant::now();
-        let response = http::post(endpoint, &target, &headers, body.as_bytes())
-            .map_err(|error| failed(format!("cannot reach the Provider: {error}")))?;
-        let status = response.status;
-        let mut body = response.body();
-        if status != 200 {
-            let mut text = String::new();
-            let _ = body.read_to_string(&mut text);
-            return Err(TurnError::Answered {
-                status,
-                message: error_message(&text).unwrap_or(text),
+        let mut connected = |stream: &TcpStream| {
+            if let Ok(stream) = stream.try_clone() {
+                interrupt.on_set(Box::new(move || {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }));
+            }
+        };
+        let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
+            .map_err(|failure| {
+                let (http::Failure::Connect(error) | http::Failure::Exchange(error)) = failure;
+                failed(format!("cannot reach the Provider: {error}"))
+            })
+            .and_then(|response| {
+                let status = response.status;
+                let mut body = response.body();
+                if status != 200 {
+                    let mut text = String::new();
+                    let _ = body.read_to_string(&mut text);
+                    return Err(TurnError::Answered(Box::new(Answer {
+                        status,
+                        message: error_message(&text).unwrap_or(text),
+                        ..Answer::default()
+                    })));
+                }
+                let mut stream = Stream::new(sent);
+                read_events(body, |data| stream.apply(data, delta))?;
+                stream.finish(model)
             });
-        }
-        let mut stream = Stream::new(sent);
-        read_events(body, |data| stream.apply(data, delta))?;
-        stream.finish(model)
+        interrupt.clear_close();
+        outcome.map_err(|error| match interrupt.is_set() {
+            true => TurnError::Interrupted,
+            false => error,
+        })
     }
 }
 
@@ -133,12 +155,14 @@ impl Provider for OpenAi {
         credential: &Credential,
         delta: &mut dyn FnMut(Delta),
         _event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         self.send(
             &request.model,
             &request.messages,
             credential.secret(),
             delta,
+            interrupt,
         )
     }
 }
@@ -554,7 +578,8 @@ mod tests {
                         &request,
                         &Credential::api_key("k"),
                         &mut |_| {},
-                        &mut |_| {}
+                        &mut |_| {},
+                        &Interrupt::default()
                     )
                     .err(),
                 Some(TurnError::Failed(format!(

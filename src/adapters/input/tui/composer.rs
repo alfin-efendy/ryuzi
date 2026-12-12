@@ -235,6 +235,14 @@ impl Composer {
         self.busy = busy;
     }
 
+    /// A withdrawn Turn's `prompt` comes back as the draft, the cursor at its end; a draft typed
+    /// meanwhile stays instead.
+    pub fn restore(&mut self, prompt: &str) {
+        if self.draft.is_empty() {
+            self.draft.set(prompt, true);
+        }
+    }
+
     /// Offers the commands of `renderer`.
     pub fn set_renderer(&mut self, renderer: Renderer) {
         self.catalog.set_classic(renderer == Renderer::Classic);
