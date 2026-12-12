@@ -201,7 +201,7 @@ Measured in wave 10:
     - Observed: Ctrl+C twice exits with status 0 and prints `Resume this session with:` and `claude --model claude-haiku-4-5 --resume <id>`, or `claude --resume <id>` without `--model`.
     - Negative path: with an approved key the prompt is sent (entry 6). With a declined key the refusal adds a second row (entry 22).
     - Static reading: the placeholder is the bundle's follow-up hint for setup errors. Transient errors get `Resend your message to try again`.
-    - This is the characterized record of P06's x-no-key-prompt (evidence `b3e62910-7893-4e11-94e4-2ef709f620f0` and `cf36ea9b-…`), whose rows 6 and 7 match.
+    - This is the characterized record of P06's x-no-key-prompt (evidence `b3e62910-7893-4e11-94e4-2ef709f620f0` and `cf36ea9b-91af-4e49-8525-f345a1740034`), whose rows 6 and 7 match.
 
 ### Selection
 
@@ -415,6 +415,29 @@ Measured in wave 7:
     - Observed, print: every case makes one request, to `claude-opus-5-5` with 14 tools, and no session-naming request. Stdout is `Mock reply.`, stderr is empty and nothing warns about two credentials. No output contains any part of the key or the token.
     - Negative path: without these variables the key form decides (entry 16).
     - Unmeasured: a gateway, another provider and an account.
+
+Measured in wave 10:
+
+32. **`/model`'s result rows: a project pin, `ANTHROPIC_MODEL`, read-only user settings, and no key.** [model-command-result-rows-120x40](../../../fixtures/selection/model-command-result-rows-120x40.json), evidence `94980284-7888-483d-ad08-6acdd2bcf00c`.
+    - Invocation: interactive launches, each ending with Ctrl+C twice:
+      - with a project file `{"model": "claude-haiku-4-5"}`: `/model claude-sonnet-4-6`, then `/model claude-haiku-4-5`;
+      - with `ANTHROPIC_MODEL=claude-haiku-4-5`: the same two, then `/model` and Esc;
+      - with user `settings.json` read-only: `/model claude-sonnet-4-6`;
+      - the same: `/model`, Down three times and Enter;
+      - with no key: `/model` and Esc, then `/model`, Down three times and Enter;
+      - with no key: `/model claude-sonnet-4-6`, then `/model sonnet`.
+    - Preconditions: the mock answers any model. Keyed cases have an approved dummy key.
+    - Observed: `/model <id>` with a key first sends a one-token validation request (`POST /v1/messages?beta=true`, `max_tokens` 1, user text `Hi`, not streamed). It then switches and saves `"model": "<id>"` to user settings, under `  ⎿  Set model to Sonnet 4.6 and saved as your default for new sessions`. The picker and aliases send no request.
+    - Observed, pin: a second row reads `          .claude\settings.json pins Haiku 4.5 — that applies on restart`, with ten leading spaces. It is absent when the choice equals the pin. The origin notice disappears once the result is drawn.
+    - Observed, `ANTHROPIC_MODEL`: the second row reads `          ANTHROPIC_MODEL is set to Haiku 4.5 — new sessions use that while it is set`. It is absent when the choice equals the variable. The choice is still saved. The picker shows `  ❯ 6. Haiku 4.5 ✔            Newer version available · select Haiku for Haiku 5.5` and `  ○ Effort not supported for Haiku 4.5`.
+    - Observed, read-only user settings: both the argument and the picker's Enter switch for this session only. The row reads `  ⎿  Set model to Sonnet 4.6 for this session only · couldn't save it as your default: ~\profile\settings.json can't be`, wrapped to `     written (EPERM)`. The file keeps its bytes and its read-only attribute, and no temporary settings file appears.
+    - Observed, no key: the picker opens, switches and saves as with a key (`Set model to Sonnet 5.5 and saved as your default for new sessions`; Esc gives `Kept model as Opus 5.5 (default)`). An alias does the same.
+    - Observed, no key: a full ID fails validation without a request, in two rows: `  ⎿  Unable to validate model: Could not resolve authentication method. Expected one of apiKey, authToken, credentials,` and `     config, or profile to be set. Or for one of the "X-Api-Key" or "Authorization" headers to be explicitly omitted`. The model is unchanged and nothing is saved. Row 35 keeps `Not logged in · run /login`.
+    - Observed: after two saves in one session the file reads `{"model": …, "theme": "auto"}`, with `model` first. After one save it reads `{"theme": "auto", "model": …}`. Both use LF line ends.
+    - Negative path: a choice equal to the pin or variable draws no second row. Esc writes nothing.
+    - Static reading: also has pin rows for local and managed settings, organization-default rows, and a `couldn't confirm it was saved` form after a 3 s save timeout. All unmeasured.
+    - Pilot note: a second Ctrl+C 1052 ms after the first did not exit, and the hint lapsed. The compared runs press twice about 0.5 s apart.
+    - This is the characterized record of P06's a-project-haiku rows (evidence `9073b279-a8ab-44a8-8a15-b92411b8c6d4`), whose result and pin rows match.
 
 ### Multi-provider differences (ADR 0001)
 
