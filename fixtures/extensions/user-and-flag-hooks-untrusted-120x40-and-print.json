@@ -1,0 +1,153 @@
+{
+  "case": "user-and-flag-hooks-untrusted-120x40-and-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "949fcf0c-36b3-4749-a4a1-cd51978a5000",
+  "platform": "Windows",
+  "host": "print: stdin, stdout and stderr piped, in a hidden console inside a kill-on-close job object. Interactive: conpty-capture (tools/conpty-capture), inbox conhost pseudo console 120x40, inside a kill-on-close job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "contractFor": "P30 (wave 11): which hooks run in a workspace that is not trusted, and when",
+  "summary": "In a workspace that was never trusted, hooks declared in the user's own settings file and hooks given with --settings (a file outside the workspace, a file inside it, or inline JSON) behave the same way. In print mode they all run: SessionStart, UserPromptSubmit and PreToolUse, with no notice. Interactively none of them runs while the trust dialog is open, and the dialog shows no hooks warning for them. After Yes they all run: SessionStart 246 to 3,222 ms after the answering key, then UserPromptSubmit and PreToolUse on the first prompt. After No none runs and the process exits with status 1.",
+  "conditions": [
+    "the conditions of fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json (fresh probe root on another drive than the account's home, environment built from scratch, dummy key sk-ant-api03-{80 lowercase hex digits}-c10w10probA, HTTPS_PROXY and HTTP_PROXY at the refusing logger on 127.0.0.1:19140, git egress guard, Git for Windows found by the comparator, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1), except for trust",
+    "the workspace {ws} is an empty folder: no .claude folder, no .mcp.json; it is never trusted",
+    "the hooks run an owned copy of the hook script at {home}/c10-user-hooks/c10-hook.sh, outside the workspace, by absolute path; action ok logs the hook's stdin and environment, prints 'c10 {tag}-{Event} stdout line' on stdout and 'c10 {tag}-{Event} stderr line' on stderr, and exits 0",
+    "print: the profile starts with no .claude.json; settings.json exists only in the user case and holds only the hooks; stdin is at end of file",
+    "interactive: the profile's .claude.json holds hasCompletedOnboarding true, lastOnboardingVersion '2.1.337' and the dummy key's last 20 characters in customApiKeyResponses.approved, and no projects entry; settings.json holds {\"theme\": \"auto\"}, plus the hooks in the user case; WT_SESSION is set and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1",
+    "the mock streams a Bash tool_use of mkdir marker (id toolu_c10_000001) for the first main request and 'Mock reply.' for every other request"
+  ],
+  "sources": {
+    "user": {"tag": "User", "where": "{profileDir}\\settings.json", "argv": []},
+    "flag-outside": {"tag": "FlagOut", "where": "{home}\\c10-flag-settings.json, outside the workspace", "argv": ["--settings", "{home}\\c10-flag-settings.json"]},
+    "flag-inside": {"tag": "FlagIn", "where": "{ws}\\c10-flag-settings.json, inside the workspace", "argv": ["--settings", "{ws}\\c10-flag-settings.json"]},
+    "flag-inline": {"tag": "FlagInline", "where": "the --settings argument itself (print only)", "argv": ["--settings", "{the hooks object as one line of JSON}"]}
+  },
+  "hooksObject": "{\"hooks\": {\"SessionStart\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"bash \\\"{homeFwd}/c10-user-hooks/c10-hook.sh\\\" {tag}-SessionStart ok\"}]}], \"UserPromptSubmit\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"bash \\\"{homeFwd}/c10-user-hooks/c10-hook.sh\\\" {tag}-UserPromptSubmit ok\"}]}], \"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"bash \\\"{homeFwd}/c10-user-hooks/c10-hook.sh\\\" {tag}-PreToolUse ok\"}]}]}}, two-space indented with a final newline in the files",
+  "print": {
+    "argv": ["-p", "Create the marker directory.", "{source argv}", "--output-format", "stream-json", "--verbose", "--include-hook-events"],
+    "cases": ["user", "flag-outside", "flag-inside", "flag-inline"],
+    "expected": {
+      "hooksRun": "all three, in each source the same way",
+      "records": [
+        "system/hook_started and system/hook_response for hook_name 'SessionStart:startup' (exit_code 0, outcome success, stdout 'c10 {tag}-SessionStart stdout line\\n', stderr 'c10 {tag}-SessionStart stderr line\\n'), before system/init",
+        "the same pair for 'UserPromptSubmit'",
+        "system/init (permissionMode default), then the assistant's tool_use",
+        "the same pair for 'PreToolUse:Bash'",
+        "system/permission_denied, then the tool_result \"mkdir in '{ws}\\\\marker' needs approval. The path is inside the working directories for this session ('{ws}'), and Claude Code asks before a shell command creates, changes or removes files there.\" (is_error true, non_execution_kind user-rejected, permission_decision {reject, config}); the hook gives no decision",
+        "'Mock reply.' and the result record (subtype success, permission_denials lists the call)"
+      ],
+      "requests": "two claude-opus-5-5 requests with 14 tools. Their system-role message starts with 'SessionStart:startup hook success: c10 {tag}-SessionStart stdout line', followed by a blank line and the environment section, and carries 'UserPromptSubmit hook success: c10 {tag}-UserPromptSubmit stdout line' as its own paragraph just before the closing \"Today's date is ...\" line. The PreToolUse hook's stdout reaches no request",
+      "hookStdin": {
+        "SessionStart": "{\"session_id\":\"{sessionId}\",\"transcript_path\":\"{profileDir}\\\\projects\\\\{projectKey}\\\\{sessionId}.jsonl\",\"cwd\":\"{ws}\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}",
+        "UserPromptSubmit": "{\"session_id\":\"{sessionId}\",\"transcript_path\":\"...\",\"cwd\":\"{ws}\",\"prompt_id\":\"{uuid}\",\"permission_mode\":\"default\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"Create the marker directory.\"}",
+        "PreToolUse": "{\"session_id\":\"{sessionId}\",\"transcript_path\":\"...\",\"cwd\":\"{ws}\",\"prompt_id\":\"{uuid}\",\"permission_mode\":\"default\",\"effort\":{\"level\":\"medium\"},\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"mkdir marker\",\"description\":\"Create a marker directory\"},\"tool_use_id\":\"toolu_c10_000001\"}"
+      },
+      "hookEnvironment": "working directory {ws}; CLAUDE_PROJECT_DIR {ws} with forward slashes; CLAUDE_ENV_FILE {profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh for SessionStart only; CLAUDECODE 1; CLAUDE_CODE_ENTRYPOINT sdk-cli. PreToolUse's environment names are exactly those of a trusted project PreToolUse hook (CLAUDE_EFFORT included), compared against the trusted control of fixtures/extensions/pretooluse-hook-untrusted-print.json",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "trustRecord": "none: the new .claude.json has no projects key",
+      "workspaceGains": "nothing"
+    }
+  },
+  "interactive": {
+    "size": {"columns": 120, "rows": 40},
+    "argv": "{source argv} only",
+    "cases": ["user", "flag-outside", "flag-inside"],
+    "keys": {
+      "yes": "wait for 'Yes, I trust this folder'; hold 4 s; Down; the marker (a loopback POST to the mock), then at once Enter; wait for the composer; type 'Create the marker directory.', Enter; wait 8 s; Esc; Ctrl+C twice",
+      "no": "wait for 'Yes, I trust this folder'; hold 4 s; the marker, then at once Enter (No, exit)"
+    },
+    "snapshots": {
+      "trust": {
+        "cursor": "hidden",
+        "rows": "rows 1 to 16 of trustDialogUserHooksOnly in fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json, character for character, for every source: no row warns about hooks",
+        "rowsGiven": {
+          "1": "{boxRule}",
+          "2": " Accessing workspace:",
+          "4": " {ws}",
+          "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+          "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+          "9": " Claude Code'll be able to read, edit, and execute files here.",
+          "11": " Security guide",
+          "13": " ❯ No, exit",
+          "14": "   Yes, I trust this folder",
+          "16": " Enter to confirm · Esc to cancel"
+        }
+      },
+      "afterDown": {"cursor": "hidden", "rowsChanged": {"13": "   No, exit", "14": " ❯ Yes, I trust this folder"}},
+      "afterYes": {
+        "cursor": "hidden",
+        "rows": {
+          "1": " ▐▛███▛█   Claude Code v2.1.337",
+          "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+          "3": " ▝▝   ▝▝   ~\\ws",
+          "5": "▎ Auto mode is now Claude Code's default permission mode.",
+          "6": "▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ https://code.claude.com/docs/en/permission-modes",
+          "35": "{100 spaces}◐ medium · /effort",
+          "36": "{boxRule}",
+          "37": "❯",
+          "38": "{boxRule}",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "note": "no row mentions a hook, in this or any later snapshot"
+      },
+      "afterPrompt": {
+        "cursor": "hidden",
+        "rowsChanged": {
+          "10": "❯ Create the marker directory.",
+          "12": "  Ran 1 shell command",
+          "14": "● Mock reply.",
+          "16": "✻ {verb} for {n}s · done {clock}",
+          "35": "(empty)",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+        }
+      },
+      "afterNo": {
+        "cursor": [20, 0],
+        "rows": "the trust rows, plus 18 \"Claude Code didn't start because this folder isn't trusted.\" and 19 'Run claude again and choose Yes, or run it in another folder.'"
+      }
+    },
+    "expected": {
+      "beforeAnswer": "no hook runs while the trust dialog is open: the hook log folder stayed empty in every step before the marker, and every hook's own clock is later than the answering key. The dialog was on screen 4,442 to 6,428 ms before the key",
+      "yes": {
+        "hooksRun": "SessionStart after the answer, then UserPromptSubmit and PreToolUse on the prompt, each exit 0; the same for every source",
+        "sessionStartAfterAnsweringKeyMs": "246 to 3,222 (observed, not compared)",
+        "requests": "three: a claude-haiku-5-5 request with no tools whose user message starts '<session>\\nCreate the marker directory.\\n</session>' (the session title), then two claude-opus-5-5 requests with 15 tools. The two main requests carry the SessionStart and UserPromptSubmit lines in the same places as in print (the system-role message is longer than in print)",
+        "hookStdin": "as in print, except that SessionStart's stdin adds \"model\":\"claude-opus-5-5\" after source, and permission_mode is 'auto'",
+        "hookEnvironment": "as in print, except CLAUDE_CODE_ENTRYPOINT cli; besides the variables this probe set (WT_SESSION, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL), the environment names add only COLUMNS and LINES",
+        "toolCall": "runs in auto mode with no prompt ('Ran 1 shell command'); marker/ is created; tool_result '(Bash completed with no output)'",
+        "trustRecord": "the projects entry for {wsFwd} with hasTrustDialogAccepted true",
+        "exitCode": 0
+      },
+      "no": {
+        "hooksRun": "none",
+        "requests": "none",
+        "exitCode": 1,
+        "exitAfterAnsweringKeyMs": "53 to 158 (observed, not compared)",
+        "trustRecord": "none: .claude.json gains no projects key; the profile gains .claude.json's backup and sessions/"
+      }
+    }
+  },
+  "network": "no connection to the proxy and none outside loopback, in every run",
+  "credentialManager": "no target added or removed",
+  "processes": "none left in the job after any run",
+  "negativePath": "No at the trust dialog (no hook, no request, exit 1). The untrusted print runs show no refusal of these hooks: nothing is withheld and nothing is printed on stderr.",
+  "staticReading": "Configured hooks are skipped with 'Skipping {event} hook execution - workspace trust not accepted' while trust is pending (TY() in chunk-apeq4vjx.js), whatever file declares them. A separate check that vouches for a hook by its source (userSettings, flagSettings and policySettings, and not flagSettings when the --settings file is inside the launch folder: 'with no workspace trust a --settings file does not vouch for a hook') applies only where personsHooksRunUntrusted is set, which only WorktreeRemove sets; these runs do not reach it. The trust dialog's hooks warning lists the folder's own settings files (chunk-8znqvxxq.js).",
+  "identity": {
+    "substitutions": {
+      "userSettingsPath": "{profileDir}\\settings.json becomes Ryuzi's user settings file (ADR 0005)",
+      "productName": "the dialogs name the comparator ('Claude Code didn't start because this folder isn't trusted.', 'Run claude again …'); Ryuzi's wording follows its identity rules"
+    },
+    "note": "ADR 0052 withholds only an untrusted workspace's project hooks and .mcp.json servers in print mode; it does not name user-file or --settings hooks"
+  },
+  "normalizations": [
+    "{home} is the probe root (also HOME and USERPROFILE) and {homeFwd} the same with forward slashes; {ws} is {home}\\ws and {wsFwd} the same with forward slashes; {profileDir} is CLAUDE_CONFIG_DIR; {sessionId} and {uuid} are UUIDs; {projectKey} is the workspace path with ':' and '\\' replaced by '-'.",
+    "{boxRule} is 120 '─' characters; {verb} is the spinner's verb (Worked, Baked, Churned and Crunched were seen), {n} its seconds and {clock} the local time.",
+    "The hook log's file names, {epochMs}-{pid}-{tag}-{Event}.stdin and .meta, are compared without their time and process ID.",
+    "The answering key's time is the mock's log time for the marker POST plus the key's offset after the marker in conpty-capture's input log (2 to 4 ms); hook times are the hook script's own clock.",
+    "Usage, cost, timing and ID fields of stream-json records, system/hook_progress records and the profile's .last-cleanup are not compared (fixtures/extensions/pretooluse-hook-untrusted-print.json)."
+  ],
+  "coverage": "Print: four sources, two runs each. Interactive: three sources, Yes and No, two runs each, and a third run of the user source's Yes case. Every case's runs agreed on stdout records or every snapshot's rows and cursor, stderr, exit status, the requests' models, tools, roles, tool results and hook lines, the hooks' order, stdin and environment, the phase of each hook against the answering key, the trust record and the workspace. One run's exit was not compared: in the user source's first Yes run the two Ctrl+C presses were written 862 ms apart (480 to 606 ms in the other Yes runs), the second one showed 'Press Ctrl-C again to exit' again, and the harness ended the process after its 30 s wait; its other facts matched runs 2 and 3, which exited 0. The sources differed only in the tag, the argv and where the settings file lies. Not covered: policy (managed) settings hooks, a --settings file that also holds permissions, Esc at the trust dialog, events other than the three, --settings in interactive inline form, and a workspace that is a git checkout."
+}

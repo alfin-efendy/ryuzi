@@ -55,6 +55,10 @@ Raised by the owner rulings of 2026-12-12, open:
 - [x] Print, piped, mock `tool_use`, a trusted Workspace ([ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit, D58): a PreToolUse hook's `permissionDecision` (`allow`, `deny`, `ask`) against a deny rule and against an ask rule for the same call: entry 14, for ticket 44.
 - [ ] Blocked: the same decisions under managed settings, which stay blocked until the orchestrator's end-of-parity pass ([delivery map](../../../plans/README.md)).
 
+Wave 10 assignment, measured as entry 16:
+
+- [x] Print, and interactive 120x40 on conhost, an untrusted Workspace: hooks from the user's own settings file and from `--settings` on the command line (SessionStart, UserPromptSubmit, PreToolUse). Which run, and interactively whether they run before or after the trust dialog: entry 16, the contract for P30 in wave 11.
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:
@@ -86,7 +90,11 @@ Wave 10 (entries 14 to 16) used the conditions above, with these differences:
 - Environment: the dummy key ends `-c10w10probA` (same length as before). The proxy variables point at `127.0.0.1:19140`, this runner's port, where a logger refused every request with 403. Print runs did not connect to it.
 - Git egress guard in every run, as in wave 8; git is never on `PATH`. The stub logged no line in any run.
 - Untrusted print runs (entries 15 and 16) start with no `.claude.json` in the profile. Entry 16's user and `--settings` hooks run an owned copy of the hook script under the home directory, outside the workspace, by absolute path.
-- Timed runs: none. No case compares a millisecond bound, so no run held the serial lock; times are observed only.
+- Interactive runs (entry 16) are seeded with completed onboarding and the key's approved tail but no `projects` entry, so each opens at the trust dialog. `settings.json` is `{"theme": "auto"}`, plus the hooks in the user case. `WT_SESSION` and `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` are set, as in wave 9. The mock streams the Bash `tool_use` for the first main request and `Mock reply.` for every other. Just before the answering key, the harness posts a tick to the mock. The mock's log time for that tick, plus the key's offset in conpty-capture's input log (2 to 4 ms), gives the key's time on the hook script's clock. No interactive run connected to the proxy logger.
+- Timed runs: none. No case compares a millisecond bound, so no run held the serial lock; times are observed only. Other builds loaded the machine during the runs: print runs took 1.6 to 19.9 s.
+- Agreement: as above. Not compared: `system/hook_progress` records, the comparator's 1000 ms poll of a running hook's output, which appear only when a hook outlives a poll. Also not compared: the profile's `.last-cleanup`, the hidden console's `conhost.exe` in the job at the exit instant (gone 0.5 s later), and the spinner's verb. In entry 16, one run's exit was not compared: entry 16 says why.
+- Cleanup: no Credential Manager target was created or removed, and no process stayed in a job after a run.
+- Hygiene: the print captures needed no redaction. In the interactive captures, the account name or the host name appeared in three kinds of file: the harness's mid-run copies of `.claude.json` and `sessions/{pid}.*`, and Git Bash's shell snapshots. Each was replaced by `<user>` or `<host>`, and the capture's `REDACTIONS.md` lists the files. No capture held content of the real profile.
 
 ### Entries
 
@@ -196,6 +204,17 @@ Wave 10 (entries 14 to 16) used the conditions above, with these differences:
    - Notices: none. Stderr is empty, because the project has no allow entry to withhold, and nothing says the hook came from an untrusted folder. No run writes a `projects` entry. The exit status is 0.
    - Negative path: the refusals above, and the baseline's `needs approval` result as in wave 9's untrusted run.
    - Load-dependent, not compared: `system/hook_progress` records, a 1000 ms poll of a running hook's output, appeared in runs where a hook outlived a poll under machine load (runs took 1.6 to 19.9 s). The profile's `.last-cleanup` is not compared either.
+16. **User and `--settings` hooks in an untrusted Workspace, print and interactive 120x40.** [user-and-flag-hooks-untrusted-120x40-and-print](../../../fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json), evidence `949fcf0c-36b3-4749-a4a1-cd51978a5000`. This is the contract for P30 in wave 11.
+   - Invocation: print, `-p "Create the marker directory." [--settings …] --output-format stream-json --verbose --include-hook-events`. Interactive, no argument or `--settings …`, then Yes or No at the trust dialog. For Yes, the prompt `Create the marker directory.` follows.
+   - Sources: the user `settings.json`; `--settings` with a file outside the workspace; with a file inside it; and, in print only, inline JSON. Each declares SessionStart, UserPromptSubmit and PreToolUse (matcher `Bash`), which run the owned script by absolute path with a tag naming the source. Precondition: the workspace is empty and never trusted.
+   - Print: every source's three hooks run, with no notice. The records are SessionStart's `hook_started` and `hook_response` before `system/init`, then UserPromptSubmit, then `PreToolUse:Bash`. Stdin and environment are entries 1 and 2's (`permission_mode` default, `CLAUDE_CODE_ENTRYPOINT=sdk-cli`). The `SessionStart:startup hook success: …` line opens the system-role message of both requests, and the `UserPromptSubmit hook success: …` line sits just before the date line, as in entry 1. The hook gives no decision, so the call is refused with wave 9's `needs approval` result. Stderr is empty, the exit status is 0, and no `projects` entry is written.
+   - Interactive: no hook runs while the trust dialog is open. The dialog was on screen 4,442 to 6,428 ms before the answering key, the hook log stayed empty in every step before the key, and every hook's own clock reads later than it. The dialog's rows are wave 9's `trustDialogUserHooksOnly`, character for character, for every source: no hooks warning.
+   - Yes: SessionStart runs 246 to 3,222 ms after the key, then UserPromptSubmit and PreToolUse run on the prompt. Stdin is as in print, except that SessionStart adds `model` and `permission_mode` is auto. The environment has `CLAUDE_CODE_ENTRYPOINT=cli`. Beyond the probe's own variables, it adds only `COLUMNS` and `LINES` to the print names. There are three requests: the haiku title request with no tools, then two `claude-opus-5-5` requests with 15 tools, which carry the hook lines in the same places as print. The call runs in auto mode (`Ran 1 shell command`), `marker/` is created, and `hasTrustDialogAccepted` true is written. No screen row mentions a hook.
+   - No: no hook runs and no request is sent. Rows 18 and 19 say `Claude Code didn't start because this folder isn't trusted.` and `Run claude again and choose Yes, or run it in another folder.`. The exit status is 1, 53 to 158 ms after the key, and no `projects` entry is written.
+   - The sources differ only in the tag, the argument and where the file lies. A `--settings` file inside the workspace is treated like one outside it.
+   - Static reading agrees: while trust is pending, every configured hook is skipped (`Skipping {event} hook execution - workspace trust not accepted`), whatever file declares it. The check that vouches for a hook by its source applies only to WorktreeRemove. That check would refuse a `--settings` file inside the launch folder.
+   - Not compared: the first user-source Yes run's exit. Its two Ctrl+C presses were written 862 ms apart, against 480 to 606 ms in the other Yes runs. The second press showed `Press Ctrl-C again to exit` again, and the harness ended the process after its 30 s wait. A third run was added; runs 2 and 3 exited 0, and run 1's other facts matched theirs.
+   - Negative path: No at the dialog. In print nothing is withheld.
 
 ### Raised for the owner
 
