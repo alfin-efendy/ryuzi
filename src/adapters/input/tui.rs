@@ -36,6 +36,7 @@ use crate::adapters::output::{
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
+use crate::application::policy::{self, NotSaved};
 use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
@@ -275,18 +276,29 @@ fn rule_saver(workspace: &Path) -> SaveRule {
 }
 
 /// The /permissions panel's settings files: the user file and `workspace`'s project and local
-/// files (ADR 0004, ADR 0005). A change to the local file lists it in the global git ignore file,
-/// as a prompt's lasting rule does.
+/// files (ADR 0004, ADR 0005), and the disk a typed folder is looked up on. A change to the local
+/// file lists it in the global git ignore file, as a prompt's lasting rule does.
 struct SettingsFiles(PathBuf);
 
 impl SettingsFiles {
-    fn file(&self, source: Source) -> Result<PathBuf, String> {
-        settings::source_file(&self.0, source)
-            .ok_or_else(|| format!("No settings file for {source:?}"))
-    }
-
-    fn saved(&self, source: Source, result: io::Result<()>) -> Result<(), String> {
-        result.map_err(|error| error.to_string())?;
+    /// Saves a change of `source` with `change`, or says why it was not saved.
+    fn save(
+        &self,
+        source: Source,
+        change: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<(), NotSaved> {
+        let Some(file) = settings::source_file(&self.0, source) else {
+            return Err(NotSaved {
+                source,
+                file: None,
+                reason: "no settings file".to_owned(),
+            });
+        };
+        change(&file).map_err(|error| NotSaved {
+            source,
+            reason: error.to_string(),
+            file: Some(file),
+        })?;
         if source == Source::Local {
             let _ = git_ignore::ignore_local_settings();
         }
@@ -294,20 +306,25 @@ impl SettingsFiles {
     }
 }
 
-impl permissions::Files for SettingsFiles {
-    fn add_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), String> {
-        let file = self.file(source)?;
-        self.saved(source, settings::add_rule(&file, kind, rule))
+impl policy::Files for SettingsFiles {
+    fn add_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), NotSaved> {
+        self.save(source, |file| settings::add_rule(file, kind, rule))
     }
 
-    fn delete_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), String> {
-        let file = self.file(source)?;
-        self.saved(source, settings::delete_rule(&file, kind, rule))
+    fn delete_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), NotSaved> {
+        self.save(source, |file| settings::delete_rule(file, kind, rule))
     }
 
-    fn remember_directory(&mut self, folder: &Path) -> Result<(), String> {
-        let file = self.file(Source::Local)?;
-        self.saved(Source::Local, settings::add_directory(&file, folder))
+    fn remember_directory(&mut self, folder: &Path) -> Result<(), NotSaved> {
+        self.save(Source::Local, |file| settings::add_directory(file, folder))
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        path.is_dir()
     }
 }
 

@@ -10,14 +10,14 @@ pub mod search;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::context::nested_reminder;
 use crate::domain::permission::{
-    self, Ask, Call, Decision, Denial, Grant, Kind, Mode, Places, Policy, Rule, Source,
+    self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
 };
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
@@ -363,17 +363,100 @@ pub enum Folder {
     Missing(PathBuf),
     /// A file, not a folder.
     File(PathBuf),
-    /// The project root.
-    Working(PathBuf),
+    /// A working directory already: the project root (`root`) or one added to it.
+    Working {
+        path: PathBuf,
+        root: bool,
+    },
+    /// A folder inside the working directory `working`: the project root (`root`) or one added
+    /// to it.
+    Within {
+        path: PathBuf,
+        working: PathBuf,
+        root: bool,
+    },
     /// A folder that can be added.
     New(PathBuf),
 }
 
-/// The Actions of a Session: the policy and places calls are judged against, the effects they
-/// may have, the files read so far, which Edit may change, and what a read attaches.
+/// What a Session's calls are judged against: its policy and the places its paths resolve in.
+/// The shell shows and changes it while a Turn runs (the /permissions panel and /add-dir), so the
+/// Actions share it behind its own lock, which they hold only while they judge a call or resolve
+/// a path, never while a Turn waits for a reply, an answer or an effect.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Judgement {
+    pub policy: Policy,
+    pub places: Places,
+}
+
+/// A Session's [`Judgement`], shared by its Actions and the shell.
+pub type SharedJudgement = Arc<Mutex<Judgement>>;
+
+/// The judgement behind `shared`, locked. Each change to it is a single call, so a thread that
+/// panicked while it held the lock left it whole.
+pub fn judged(shared: &SharedJudgement) -> MutexGuard<'_, Judgement> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Judgement {
+    /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
+    /// `shell`; none without a workspace to judge calls against.
+    pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
+        if self.places.root().is_none() {
+            return Vec::new();
+        }
+        TOOLS
+            .into_iter()
+            .filter(|tool| !self.policy.disables(tool.name))
+            .filter(|tool| tool.name != "Bash" || shell)
+            .collect()
+    }
+
+    /// What `/add-dir` makes of `entry`: the folder it names, from the project root, or `~` from
+    /// the home directory, and whether it can be added, `exists` and `is_dir` telling what is on
+    /// disk (fixtures/settings/add-dir-120x40-and-print.json, errors; a folder already added, or
+    /// inside a working directory, by static reading of the comparator's bundle,
+    /// chunk-3q0hzbrw.js).
+    pub fn folder(
+        &self,
+        entry: &str,
+        exists: impl Fn(&Path) -> bool,
+        is_dir: impl Fn(&Path) -> bool,
+    ) -> Folder {
+        let path = self.places.directory(entry);
+        let root = |dir: &Path| self.places.root() == Some(dir);
+        if let Some(working) = self
+            .places
+            .working
+            .iter()
+            .find(|dir| permission::same_path(dir, &path))
+        {
+            return Folder::Working {
+                root: root(working),
+                path,
+            };
+        }
+        if !exists(&path) {
+            return Folder::Missing(path);
+        }
+        if !is_dir(&path) {
+            return Folder::File(path);
+        }
+        match self.places.holding(&path) {
+            Some(working) => Folder::Within {
+                root: root(working),
+                working: working.to_path_buf(),
+                path,
+            },
+            None => Folder::New(path),
+        }
+    }
+}
+
+/// The Actions of a Session: the judgement calls are judged against, the effects they may have,
+/// the files read so far, which Edit may change, and what a read attaches.
 pub struct Actions<E: Effects> {
-    policy: Policy,
-    places: Places,
+    judgement: SharedJudgement,
     effects: E,
     read: Vec<PathBuf>,
     attachments: Option<Box<dyn Attachments + Send>>,
@@ -382,12 +465,21 @@ pub struct Actions<E: Effects> {
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         Actions {
-            policy,
-            places,
+            judgement: Arc::new(Mutex::new(Judgement { policy, places })),
             effects,
             read: Vec::new(),
             attachments: None,
         }
+    }
+
+    /// The policy and places calls are judged against, shared with whoever shows or changes them
+    /// while a Turn runs.
+    pub fn judgement(&self) -> SharedJudgement {
+        self.judgement.clone()
+    }
+
+    fn judged(&self) -> MutexGuard<'_, Judgement> {
+        judged(&self.judgement)
     }
 
     /// Attaches what `attachments` finds after each read that runs.
@@ -397,17 +489,22 @@ impl<E: Effects> Actions<E> {
 
     /// The files the read `call` that ran attaches, each with its text.
     fn after_read(&mut self, call: &ToolUse) -> Vec<(PathBuf, String)> {
-        let (Some(attachments), Some(path)) = (&mut self.attachments, call.text("file_path"))
-        else {
+        let Some(path) = call.text("file_path") else {
             return Vec::new();
         };
-        attachments.after_read(&self.places.resolve(Path::new(path)))
+        let path = self.judged().places.resolve(Path::new(path));
+        match &mut self.attachments {
+            Some(attachments) => attachments.after_read(&path),
+            None => Vec::new(),
+        }
     }
 
     /// `path` as the transcript names it: relative to the working directory when it is inside
     /// it.
     fn shown(&self, path: &Path) -> String {
-        self.places
+        let judged = self.judged();
+        judged
+            .places
             .root()
             .and_then(|root| path.strip_prefix(root).ok())
             .unwrap_or(path)
@@ -439,7 +536,7 @@ impl<E: Effects> Actions<E> {
             (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
             // In acceptEdits, a read an ask rule matches asks with Yes and No only
             // (webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.afterAcceptEdits).
-            (Ask::Rule, _) if reading && self.policy.mode == Mode::AcceptEdits => Offer::Nothing,
+            (Ask::Rule, _) if reading && self.mode() == Mode::AcceptEdits => Offer::Nothing,
             (Ask::Rule, _) if reading => Offer::AcceptEdits,
             (_, "Write" | "Edit") => Offer::AcceptEdits,
             _ => Offer::Nothing,
@@ -451,21 +548,23 @@ impl<E: Effects> Actions<E> {
     /// working directories, or switches to acceptEdits. Returns the grant the call then runs
     /// under, and the directory when it was new.
     fn accept(&mut self, offer: &Offer) -> (Grant, Option<PathBuf>) {
+        let mut judged = self.judged();
         match offer {
             Offer::Rule(rule) => {
-                self.policy.allow(rule.clone(), Source::Local);
+                judged.policy.allow(rule.clone(), Source::Local);
                 (Grant::Rule(Source::Local), None)
             }
             Offer::Directory(dir) => {
-                let added = self.places.add(dir.clone()).then(|| dir.clone());
+                let added = judged.places.add(dir.clone()).then(|| dir.clone());
                 (Grant::Rule(Source::Session), added)
             }
             Offer::AcceptEdits => {
-                self.set_mode(Mode::AcceptEdits);
+                judged.policy.mode = Mode::AcceptEdits;
                 (Grant::Mode, None)
             }
             Offer::ReadFolder(dir) => {
-                self.policy
+                judged
+                    .policy
                     .allow(permission::read_folder_rule(dir), Source::Session);
                 (Grant::Rule(Source::Session), None)
             }
@@ -474,74 +573,24 @@ impl<E: Effects> Actions<E> {
     }
 
     pub fn mode(&self) -> Mode {
-        self.policy.mode
+        self.judged().policy.mode
     }
 
-    /// The places calls are judged against.
-    pub fn places(&self) -> &Places {
-        &self.places
+    /// The places calls are judged against now.
+    pub fn places(&self) -> Places {
+        self.judged().places.clone()
     }
 
-    pub fn set_mode(&mut self, mode: Mode) {
-        self.policy.mode = mode;
-    }
-
-    /// The `kind` rules in effect, each with its source.
-    pub fn rules(&self, kind: Kind) -> &[(Rule, Source)] {
-        self.policy.rules(kind)
-    }
-
-    /// Applies a `kind` rule from `source` from now on.
-    pub fn add_rule(&mut self, kind: Kind, rule: Rule, source: Source) {
-        self.policy.add(kind, rule, source);
-    }
-
-    /// Stops applying the `kind` rule `rule` from `source`; whether it applied.
-    pub fn remove_rule(&mut self, kind: Kind, rule: &Rule, source: Source) -> bool {
-        self.policy.remove(kind, rule, source)
-    }
-
-    /// Adds `dir` to the working directories; whether it was new.
-    pub fn add_directory(&mut self, dir: PathBuf) -> bool {
-        self.places.add(dir)
-    }
-
-    /// Removes `dir` from the working directories besides the project root; whether it was one.
-    pub fn remove_directory(&mut self, dir: &Path) -> bool {
-        self.places.remove(dir)
-    }
-
-    /// What `/add-dir` makes of `entry`: the folder it names, from the project root, or `~` from
-    /// the home directory, and whether it can be added
-    /// (fixtures/settings/add-dir-120x40-and-print.json, errors).
-    pub fn folder(&self, entry: &str) -> Folder {
-        let path = self.places.directory(entry);
-        if self
-            .places
-            .root()
-            .is_some_and(|root| permission::same_path(root, &path))
-        {
-            Folder::Working(path)
-        } else if !self.effects.exists(&path) {
-            Folder::Missing(path)
-        } else if !self.effects.is_dir(&path) {
-            Folder::File(path)
-        } else {
-            Folder::New(path)
-        }
+    /// Whether the effects have a shell to run Bash in.
+    pub fn has_shell(&self) -> bool {
+        self.effects.has_shell()
     }
 
     /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
     /// shell; none without a workspace to judge calls against.
     pub fn offered(&self) -> Vec<ToolSpec> {
-        if self.places.root().is_none() {
-            return Vec::new();
-        }
-        TOOLS
-            .into_iter()
-            .filter(|tool| !self.policy.disables(tool.name))
-            .filter(|tool| tool.name != "Bash" || self.effects.has_shell())
-            .collect()
+        let shell = self.effects.has_shell();
+        self.judged().offered(shell)
     }
 
     /// The decision for `call` before any effect.
@@ -580,12 +629,14 @@ impl<E: Effects> Actions<E> {
         }
         let path = call
             .text("file_path")
-            .map(|path| self.places.resolve(Path::new(path)));
+            .map(|path| self.judged().places.resolve(Path::new(path)));
+        let decide = |call: Call| {
+            let judged = self.judged();
+            judged.policy.decide(call, &judged.places)
+        };
         let decision = match (name, call.text("command"), path.as_deref()) {
-            ("Bash", Some(command), _) => self.policy.decide(Call::Bash(command), &self.places),
-            ("Write" | "Edit", _, Some(path)) => self
-                .policy
-                .decide(Call::Edit { tool: name, path }, &self.places),
+            ("Bash", Some(command), _) => decide(Call::Bash(command)),
+            ("Write" | "Edit", _, Some(path)) => decide(Call::Edit { tool: name, path }),
             ("Read", _, Some(path)) => self.read_decision(path),
             ("Glob", ..) if call.text("pattern").is_some() => {
                 self.read_decision(&self.glob_target(call).0)
@@ -615,13 +666,17 @@ impl<E: Effects> Actions<E> {
                 Report::Refused,
             )
         };
-        let path = call
-            .text("file_path")
-            .map(|path| self.places.resolve(Path::new(path)));
+        let (path, root) = {
+            let judged = self.judged();
+            let path = call
+                .text("file_path")
+                .map(|path| judged.places.resolve(Path::new(path)));
+            (path, judged.places.root().map(Path::to_path_buf))
+        };
         match (call.name.as_str(), path) {
             ("Bash", _) => {
                 let command = call.text("command").unwrap_or_default();
-                let Some(cwd) = self.places.root().map(Path::to_path_buf) else {
+                let Some(cwd) = root else {
                     return failed("No working directory to run the command in".into());
                 };
                 match self.effects.bash(command, &cwd, cancel) {
@@ -731,7 +786,8 @@ impl<E: Effects> Actions<E> {
     /// The working directory: the project root, which relative paths start from and results are
     /// shown from.
     fn cwd(&self) -> PathBuf {
-        self.places
+        self.judged()
+            .places
             .root()
             .map(Path::to_path_buf)
             .unwrap_or_default()
@@ -742,7 +798,9 @@ impl<E: Effects> Actions<E> {
     /// against the working directories' own places, so that it widens nothing; the question still
     /// names the path asked for.
     fn read_decision(&self, path: &Path) -> Decision {
-        let decision = self.policy.decide(Call::Read(path), &self.places);
+        // A copy, so that no lock is held while the effects resolve the paths.
+        let judged = self.judged().clone();
+        let decision = judged.policy.decide(Call::Read(path), &judged.places);
         if decision != Decision::Allow(Grant::Workspace) {
             return decision;
         }
@@ -750,15 +808,15 @@ impl<E: Effects> Actions<E> {
             return decision;
         };
         let places = Places {
-            working: self
+            working: judged
                 .places
                 .working
                 .iter()
                 .map(|dir| self.effects.resolved(dir).unwrap_or_else(|| dir.clone()))
                 .collect(),
-            home: self.places.home.clone(),
+            home: judged.places.home.clone(),
         };
-        match self.policy.decide(Call::Read(&resolved), &places) {
+        match judged.policy.decide(Call::Read(&resolved), &places) {
             Decision::Ask(Ask::Read(_)) => Decision::Ask(Ask::Read(path.to_path_buf())),
             decision => decision,
         }
@@ -779,7 +837,8 @@ impl<E: Effects> Actions<E> {
                     folder => folder.to_owned(),
                 };
                 let rest = &pattern[at + 1..];
-                return (self.places.resolve(Path::new(&folder)), rest.to_owned());
+                let folder = self.judged().places.resolve(Path::new(&folder));
+                return (folder, rest.to_owned());
             }
         }
         (self.search_target(call), pattern.to_owned())
@@ -789,7 +848,7 @@ impl<E: Effects> Actions<E> {
     /// against the working directory, or the working directory.
     fn search_target(&self, call: &ToolUse) -> PathBuf {
         match call.text("path").filter(|path| !path.is_empty()) {
-            Some(path) => self.places.resolve(Path::new(path)),
+            Some(path) => self.judged().places.resolve(Path::new(path)),
             None => self.cwd(),
         }
     }
@@ -806,8 +865,9 @@ impl<E: Effects> Actions<E> {
 
     /// Whether a Read deny rule refuses `path`, which a search then leaves out of its results.
     fn read_denied(&self, path: &Path) -> bool {
+        let judged = self.judged();
         matches!(
-            self.policy.decide(Call::Read(path), &self.places),
+            judged.policy.decide(Call::Read(path), &judged.places),
             Decision::Deny(Denial::Path)
         )
     }
@@ -1998,7 +2058,7 @@ mod tests {
   - D:\p\ws\marker";
         assert_eq!(sent[1].last(), Some(&Message::System(update.into())));
         assert!(matches!(sent[1][sent[1].len() - 2], Message::UserBlocks(_)));
-        assert_eq!(actions.places.working.len(), 2);
+        assert_eq!(actions.places().working.len(), 2);
         assert_eq!(
             actions.accept(&Offer::Directory(marker)),
             (Grant::Rule(Source::Session), None)

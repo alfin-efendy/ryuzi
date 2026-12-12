@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::keys::Key;
-use super::permissions::{AddDir, Files, Host, Permissions};
+use super::permissions::{AddDir, Host, Permissions, View};
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{failure, selection};
@@ -19,6 +19,7 @@ use crate::adapters::output::process;
 use crate::application::chat::{
     BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
+use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::{
@@ -97,8 +98,9 @@ pub struct Conversation {
     /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
     /// the Session is not kept.
     journal: Option<SharedRecorder>,
-    /// The settings files the /permissions panel and /add-dir save changes in.
-    files: Option<Box<dyn Files>>,
+    /// The Session's policy and working directories as the /permissions panel and /add-dir show
+    /// and change them, with the settings files they save changes in; none without Actions.
+    policy: Option<Editor>,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -743,7 +745,7 @@ impl Conversation {
             actions: None,
             places: None,
             journal: None,
-            files: None,
+            policy: None,
         }
     }
 
@@ -775,23 +777,32 @@ impl Conversation {
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
         if let Ok(shared) = actions.lock() {
             self.chat.offer(shared.offered());
-            self.places = Some(shared.places().clone());
+            self.places = Some(shared.places());
         }
         self.actions = Some((actions, save_rule));
         self
     }
 
-    /// Saves the /permissions panel's and /add-dir's changes in `files`.
+    /// Shows and changes the Actions' policy and working directories in the /permissions panel
+    /// and /add-dir, saving the changes in `files`, which also tell what a typed folder is. It
+    /// takes the Actions [`Conversation::with_actions`] gave.
     pub fn with_files(mut self, files: Box<dyn Files>) -> Conversation {
-        self.files = Some(files);
+        if let Some((actions, _)) = &self.actions {
+            if let Ok(shared) = actions.lock() {
+                self.policy = Some(Editor::new(shared.judgement(), files, shared.has_shell()));
+            }
+        }
         self
     }
 
     /// The places the Actions judge calls against now.
     #[cfg(test)]
     pub fn places(&self) -> Option<Places> {
-        let (actions, _) = self.actions.as_ref()?;
-        Some(actions.lock().ok()?.places().clone())
+        let working = self.policy.as_ref()?.working();
+        Some(Places {
+            working,
+            home: self.places.as_ref()?.home.clone(),
+        })
     }
 
     /// Adds the notice under the header that the Session's Model came from `file`.
@@ -910,9 +921,8 @@ impl Conversation {
             }
             Some(Panel::Permissions { panel, line }) => {
                 let mut host = PanelHost {
-                    actions: self.actions.as_ref().map(|(actions, _)| actions),
-                    files: self.files.as_deref_mut(),
-                    chat: Some(&mut self.chat),
+                    policy: self.policy.as_mut(),
+                    chat: &mut self.chat,
                 };
                 if let Some(result) = panel.key(key, &mut host) {
                     let line = std::mem::take(line);
@@ -924,9 +934,8 @@ impl Conversation {
             }
             Some(Panel::AddDir { dialog, line }) => {
                 let mut host = PanelHost {
-                    actions: self.actions.as_ref().map(|(actions, _)| actions),
-                    files: self.files.as_deref_mut(),
-                    chat: Some(&mut self.chat),
+                    policy: self.policy.as_mut(),
+                    chat: &mut self.chat,
                 };
                 if let Some(result) = dialog.key(key, &mut host) {
                     let line = std::mem::take(line);
@@ -1563,7 +1572,7 @@ impl Conversation {
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
             Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
-            Panel::Permissions { panel, .. } => Some(panel.rows(width, &self.host())),
+            Panel::Permissions { panel, .. } => Some(panel.rows(width, self.host())),
             Panel::AddDir { dialog, .. } => Some(dialog.rows(width)),
         }
     }
@@ -1578,11 +1587,10 @@ impl Conversation {
     }
 
     /// The Session as the panel reads it, changing nothing.
-    fn host(&self) -> PanelHost<'_> {
-        PanelHost {
-            actions: self.actions.as_ref().map(|(actions, _)| actions),
-            files: None,
-            chat: None,
+    fn host(&self) -> &dyn View {
+        match &self.policy {
+            Some(policy) => policy,
+            None => &NoPolicy,
         }
     }
 
@@ -1597,7 +1605,7 @@ impl Conversation {
     /// /add-dir with `path`, typed as `line`: the path form or the trust question, or the row
     /// that says why the folder cannot be added.
     pub fn add_directory(&mut self, path: &str, line: String, transcript: &mut Vec<Entry>) {
-        match AddDir::start(path, &self.host()) {
+        match AddDir::start(path, self.host()) {
             Ok(dialog) => self.panel = Some(Panel::AddDir { dialog, line }),
             Err(refusal) => transcript.push(Entry::Submitted {
                 line,
@@ -1613,7 +1621,7 @@ impl Conversation {
     pub fn panel_cursor(&self, width: usize) -> Option<(usize, usize)> {
         let prompt = match self.panel.as_ref()? {
             Panel::Permission(prompt) => prompt,
-            Panel::Permissions { panel, .. } => return panel.cursor(width, &self.host()),
+            Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
             Panel::AddDir { dialog, .. } => return dialog.cursor(width),
             _ => return None,
         };
@@ -1647,74 +1655,76 @@ impl Conversation {
     }
 }
 
-/// The Session as the /permissions panel and /add-dir see and change it: the Actions' rules and
-/// working directories, the settings files a change is saved in, and the chat that announces an
-/// added folder. Without the files and the chat it only reads.
-struct PanelHost<'a> {
-    actions: Option<&'a SharedActions>,
-    files: Option<&'a mut (dyn Files + 'static)>,
-    chat: Option<&'a mut Chat>,
-}
+/// No policy to show or change: a shell without Actions.
+struct NoPolicy;
 
-impl PanelHost<'_> {
-    /// Runs `change` on the Actions, then offers the tools they offer now, as a deny rule
-    /// without content removes its tool.
-    fn change<T>(
-        &mut self,
-        change: impl FnOnce(&mut Actions<Box<dyn Effects + Send>>) -> T,
-    ) -> Option<T> {
-        let mut actions = self.actions?.lock().ok()?;
-        let changed = change(&mut actions);
-        if let Some(chat) = self.chat.as_deref_mut() {
-            chat.offer(actions.offered());
-        }
-        Some(changed)
-    }
-}
-
-/// Whether the settings file of `source` holds its rules.
-fn in_file(source: permission::Source) -> bool {
-    matches!(
-        source,
-        permission::Source::User | permission::Source::Project | permission::Source::Local
-    )
-}
-
-impl Host for PanelHost<'_> {
-    fn rules(&self, kind: permission::Kind) -> Vec<(Rule, permission::Source)> {
-        self.actions
-            .and_then(|actions| Some(actions.lock().ok()?.rules(kind).to_vec()))
-            .unwrap_or_default()
+impl View for NoPolicy {
+    fn rules(&self, _: permission::Kind) -> Vec<(Rule, permission::Source)> {
+        Vec::new()
     }
 
     fn working(&self) -> Vec<std::path::PathBuf> {
-        self.actions
-            .and_then(|actions| Some(actions.lock().ok()?.places().working.clone()))
-            .unwrap_or_default()
+        Vec::new()
     }
 
     fn folder(&self, entry: &str) -> tools::Folder {
-        self.actions
-            .and_then(|actions| Some(actions.lock().ok()?.folder(entry)))
-            .unwrap_or_else(|| tools::Folder::Missing(entry.into()))
+        tools::Folder::Missing(entry.into())
+    }
+}
+
+/// The Session as the /permissions panel and /add-dir change it: its policy and working
+/// directories, which a running Turn judges its calls against, and the chat that offers the
+/// tools a deny rule leaves and tells the Model of a folder added or removed.
+struct PanelHost<'a> {
+    policy: Option<&'a mut Editor>,
+    chat: &'a mut Chat,
+}
+
+impl PanelHost<'_> {
+    /// Runs `change` on the policy, then offers the tools offered now, as a deny rule without
+    /// content removes its tool. Without a policy nothing changes.
+    fn change(
+        &mut self,
+        change: impl FnOnce(&mut Editor) -> Result<(), NotSaved>,
+    ) -> Result<(), NotSaved> {
+        let Some(policy) = self.policy.as_deref_mut() else {
+            return Ok(());
+        };
+        let changed = change(policy);
+        self.chat.offer(policy.offered());
+        changed
     }
 
+    fn view(&self) -> &dyn View {
+        match self.policy.as_deref() {
+            Some(policy) => policy,
+            None => &NoPolicy,
+        }
+    }
+}
+
+impl View for PanelHost<'_> {
+    fn rules(&self, kind: permission::Kind) -> Vec<(Rule, permission::Source)> {
+        self.view().rules(kind)
+    }
+
+    fn working(&self) -> Vec<std::path::PathBuf> {
+        self.view().working()
+    }
+
+    fn folder(&self, entry: &str) -> tools::Folder {
+        self.view().folder(entry)
+    }
+}
+
+impl Host for PanelHost<'_> {
     fn add_rule(
         &mut self,
         kind: permission::Kind,
         rule: &Rule,
         source: permission::Source,
-    ) -> bool {
-        if in_file(source) {
-            let Some(files) = self.files.as_deref_mut() else {
-                return false;
-            };
-            if files.add_rule(source, kind, rule).is_err() {
-                return false;
-            }
-        }
-        self.change(|actions| actions.add_rule(kind, rule.clone(), source))
-            .is_some()
+    ) -> Result<(), NotSaved> {
+        self.change(|policy| policy.add_rule(kind, rule, source))
     }
 
     fn delete_rule(
@@ -1722,38 +1732,34 @@ impl Host for PanelHost<'_> {
         kind: permission::Kind,
         rule: &Rule,
         source: permission::Source,
-    ) -> bool {
-        if in_file(source) {
-            let Some(files) = self.files.as_deref_mut() else {
-                return false;
-            };
-            if files.delete_rule(source, kind, rule).is_err() {
-                return false;
-            }
-        }
-        self.change(|actions| actions.remove_rule(kind, rule, source))
-            .unwrap_or(false)
+    ) -> Result<(), NotSaved> {
+        self.change(|policy| policy.delete_rule(kind, rule, source))
     }
 
     fn add_directory(&mut self, folder: &std::path::Path) {
-        let added = self
-            .change(|actions| actions.add_directory(folder.to_path_buf()))
-            .unwrap_or(false);
-        if let (true, Some(chat)) = (added, self.chat.as_deref_mut()) {
-            chat.add_directory(folder);
+        if let Some(policy) = self.policy.as_deref_mut() {
+            if policy.add_directory(folder) {
+                self.chat.add_directory(folder);
+            }
         }
     }
 
-    fn remember_directory(&mut self, folder: &std::path::Path) -> bool {
-        self.files
-            .as_deref_mut()
-            .is_some_and(|files| files.remember_directory(folder).is_ok())
+    fn remember_directory(&mut self, folder: &std::path::Path) -> Result<(), NotSaved> {
+        match self.policy.as_deref_mut() {
+            Some(policy) => policy.remember_directory(folder),
+            None => Ok(()),
+        }
     }
 
     fn remove_directory(&mut self, folder: &std::path::Path) {
-        self.change(|actions| actions.remove_directory(folder));
+        if let Some(policy) = self.policy.as_deref_mut() {
+            if policy.remove_directory(folder) {
+                self.chat.remove_directory(folder);
+            }
+        }
     }
 }
+
 /// The cells before a permission prompt's choice label, ' ❯ 2. ', which its further rows are
 /// indented by.
 const CHOICE_INDENT: usize = 6;

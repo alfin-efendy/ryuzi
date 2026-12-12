@@ -128,14 +128,17 @@ impl Session {
         &self.history
     }
 
-    /// Whether a prompt was sent: a Turn runs or has joined the history.
-    pub fn started(&self) -> bool {
-        self.running.is_some() || !self.history.is_empty()
-    }
-
     /// Sends `message` after the next submitted prompt, and keeps it there in the history.
     pub fn note(&mut self, message: Message) {
         self.notes.push(message);
+    }
+
+    /// Takes back `message`, noted for the next submitted prompt and not sent yet; whether it
+    /// was.
+    pub fn withdraw(&mut self, message: &Message) -> bool {
+        let noted = self.notes.len();
+        self.notes.retain(|note| note != message);
+        self.notes.len() < noted
     }
 
     /// The messages that follow the running Turn's prompt.

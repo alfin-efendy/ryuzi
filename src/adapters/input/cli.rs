@@ -252,8 +252,8 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             }),
             _ => Ok(Invocation::Unsupported),
         },
-        Some(args) if interactive_with_directories(args).is_some() => {
-            interactive_with_directories(args).expect("an interactive launch")
+        Some(args) if interactive_with_options(args).is_some() => {
+            interactive_with_options(args).expect("an interactive launch")
         }
         Some(["--model", model]) if !model.is_empty() && !model.starts_with('-') => {
             Ok(Invocation::Interactive {
@@ -390,26 +390,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 permissions.directories.extend(directories(&mut words)?);
                 continue;
             }
-            // A variadic option: every following word that is not an option is a value.
             "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools" => {
-                let allow = matches!(word, "--allowedTools" | "--allowed-tools");
-                let mut values = vec![];
-                while let Some(value) = words.next_if(|value| !value.starts_with('-')) {
-                    values.push(value);
-                }
-                if values.is_empty() {
-                    let signature = if allow {
-                        ALLOWED_TOOLS
-                    } else {
-                        DISALLOWED_TOOLS
-                    };
-                    return Err(UsageError::MissingValue(signature));
-                }
-                let rules = values.iter().flat_map(|value| Rule::list(value));
-                match allow {
-                    true => permissions.allow.extend(rules),
-                    false => permissions.deny.extend(rules),
-                }
+                tool_rules(word, &mut words, &mut permissions)?;
                 continue;
             }
             // The system prompt options: each takes one value; the last one given counts.
@@ -565,15 +547,57 @@ fn directories<'a>(
     }
 }
 
-/// An interactive launch with only `--permission-mode` and `--add-dir`, in any order and with at
-/// least one `--add-dir`: the shell, in the default mode only (as a launch with
-/// `--permission-mode` alone), with the directories to ask about
-/// (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and cases[2]).
-fn interactive_with_directories(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
-    if !args.contains(&"--add-dir") {
+/// The rules of a variadic `--allowedTools` or `--disallowedTools` (`option`), added to
+/// `permissions`: every following word that is not an option is a value, at least one.
+fn tool_rules<'a>(
+    option: &str,
+    words: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
+    permissions: &mut Launch,
+) -> Result<(), UsageError> {
+    let allow = matches!(option, "--allowedTools" | "--allowed-tools");
+    let mut values = vec![];
+    while let Some(value) = words.next_if(|value| !value.starts_with('-')) {
+        values.push(value);
+    }
+    if values.is_empty() {
+        let signature = if allow {
+            ALLOWED_TOOLS
+        } else {
+            DISALLOWED_TOOLS
+        };
+        return Err(UsageError::MissingValue(signature));
+    }
+    let rules = values.iter().flat_map(|value| Rule::list(value));
+    match allow {
+        true => permissions.allow.extend(rules),
+        false => permissions.deny.extend(rules),
+    }
+    Ok(())
+}
+
+/// The options [`interactive_with_options`] reads besides `--model`.
+const LAUNCH_OPTIONS: [&str; 6] = [
+    "--add-dir",
+    "--permission-mode",
+    "--allowedTools",
+    "--allowed-tools",
+    "--disallowedTools",
+    "--disallowed-tools",
+];
+
+/// An interactive launch with `--permission-mode`, `--add-dir`, `--allowedTools`,
+/// `--disallowedTools` and `--model` once, in any order and with at least one of the first four:
+/// the shell, in the default mode only (as a launch with `--permission-mode` alone), with the
+/// directories to ask about (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and
+/// cases[2]), the command-line rules (fixtures/settings/permissions-panel-120x40.json, its argv)
+/// and the Model (add-dir-120x40-and-print.json, session-default-mode; evidence
+/// aee0dd99-94c1-454d-9b45-46b9230430c2, ad-default). A list with any other word is not one.
+fn interactive_with_options(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
+    if !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
         return None;
     }
     let mut permissions = Launch::default();
+    let mut model = None;
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         match word {
@@ -591,12 +615,24 @@ fn interactive_with_directories(args: &[&str]) -> Option<Result<Invocation, Usag
                     Err(error) => return Some(Err(error)),
                 }
             }
+            "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools" => {
+                if let Err(error) = tool_rules(word, &mut words, &mut permissions) {
+                    return Some(Err(error));
+                }
+            }
+            "--model" => match words.next() {
+                None => return Some(Err(UsageError::MissingValue(help::MODEL))),
+                Some(value) if model.is_none() && !value.is_empty() && !value.starts_with('-') => {
+                    model = Some(value.to_owned())
+                }
+                Some(_) => return Some(Ok(Invocation::Unsupported)),
+            },
             _ => return None,
         }
     }
     Some(Ok(Invocation::Interactive {
         slash_commands: true,
-        model: None,
+        model,
         permissions,
         reopen: Reopen::New,
     }))
@@ -907,6 +943,64 @@ mod tests {
         ));
         assert!(matches!(
             parsed(&["--add-dir", "x", "--permission-mode", "plan"]),
+            Ok(Invocation::Unsupported)
+        ));
+    }
+
+    /// The panel fixture's interactive argv (fixtures/settings/permissions-panel-120x40.json,
+    /// `--allowedTools "Bash(echo cli-allow)" --disallowedTools "Bash(echo cli-deny)"`) opens the
+    /// shell with the command-line rules, and `--permission-mode default` goes with `--model`
+    /// (add-dir-120x40-and-print.json, session-default-mode; evidence
+    /// aee0dd99-94c1-454d-9b45-46b9230430c2, cli and ad-default). A missing value is the parser's
+    /// error, and another mode or a second Model is not supported.
+    #[test]
+    fn an_interactive_launch_takes_the_rule_options_and_a_model() {
+        let Ok(Invocation::Interactive {
+            permissions, model, ..
+        }) = parsed(&[
+            "--allowedTools",
+            "Bash(echo cli-allow)",
+            "--disallowedTools",
+            "Bash(echo cli-deny)",
+        ])
+        else {
+            panic!("an interactive launch")
+        };
+        let rule = |text| Rule::parse(text).unwrap();
+        assert_eq!(permissions.allow, [rule("Bash(echo cli-allow)")]);
+        assert_eq!(permissions.deny, [rule("Bash(echo cli-deny)")]);
+        assert_eq!(permissions.mode, None);
+        assert_eq!(model, None);
+        let Ok(Invocation::Interactive {
+            permissions, model, ..
+        }) = parsed(&[
+            "--permission-mode",
+            "default",
+            "--model",
+            "claude-opus-5-5",
+            "--add-dir",
+            r"D:\p\extraA",
+        ])
+        else {
+            panic!("an interactive launch")
+        };
+        assert_eq!(permissions.mode, Some(Mode::Default));
+        assert_eq!(permissions.directories, [r"D:\p\extraA"]);
+        assert_eq!(model.as_deref(), Some("claude-opus-5-5"));
+        assert!(matches!(
+            parsed(&["--allowed-tools"]),
+            Err(UsageError::MissingValue(ALLOWED_TOOLS))
+        ));
+        assert!(matches!(
+            parsed(&["--disallowed-tools", "Read", "--model"]),
+            Err(UsageError::MissingValue(help::MODEL))
+        ));
+        assert!(matches!(
+            parsed(&["--allowedTools", "Read", "--model", "a", "--model", "b"]),
+            Ok(Invocation::Unsupported)
+        ));
+        assert!(matches!(
+            parsed(&["--allowedTools", "Read", "--permission-mode", "plan"]),
             Ok(Invocation::Unsupported)
         ));
     }

@@ -4,7 +4,7 @@
 //! and without the Auto mode tab (ADR 0025, ADR 0041).
 
 use super::*;
-use crate::adapters::input::tui::permissions::Files;
+use crate::application::policy::{Files, NotSaved};
 use crate::domain::context::{environment_text, Context, Environment};
 use crate::domain::permission::{Kind, Launch, Source, SourceSettings};
 
@@ -20,27 +20,51 @@ fn overline() -> String {
 /// The changes the panel saved, each as '{change} {source} {kind} {rule}' or 'remember {folder}'.
 type FileLog = Arc<Mutex<Vec<String>>>;
 
-struct MemoryFiles(FileLog);
+/// The settings files, as a log of the changes saved, and the disk, as `files` and their
+/// folders. The settings file of a source in `refused` takes no change.
+struct MemoryFiles {
+    log: FileLog,
+    files: Vec<PathBuf>,
+    refused: Vec<Source>,
+}
+
+impl MemoryFiles {
+    fn save(&mut self, source: Source, line: String) -> Result<(), NotSaved> {
+        if self.refused.contains(&source) {
+            return Err(NotSaved {
+                source,
+                file: Some(PathBuf::from(r"D:\p\ws\.ryuzi\settings.local.json")),
+                reason: "Access is denied. (os error 5)".to_owned(),
+            });
+        }
+        self.log.lock().unwrap().push(line);
+        Ok(())
+    }
+}
 
 impl Files for MemoryFiles {
-    fn add_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), String> {
+    fn add_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), NotSaved> {
         let line = format!("add {source:?} {} {}", kind.name(), rule.text());
-        self.0.lock().unwrap().push(line);
-        Ok(())
+        self.save(source, line)
     }
 
-    fn delete_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), String> {
+    fn delete_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), NotSaved> {
         let line = format!("delete {source:?} {} {}", kind.name(), rule.text());
-        self.0.lock().unwrap().push(line);
-        Ok(())
+        self.save(source, line)
     }
 
-    fn remember_directory(&mut self, folder: &Path) -> Result<(), String> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(format!("remember {}", folder.display()));
-        Ok(())
+    fn remember_directory(&mut self, folder: &Path) -> Result<(), NotSaved> {
+        self.save(Source::Local, format!("remember {}", folder.display()))
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        self.is_dir(path) || self.files.iter().any(|file| file == path)
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        self.files
+            .iter()
+            .any(|file| file.ancestors().skip(1).any(|folder| folder == path))
     }
 }
 
@@ -78,9 +102,21 @@ fn seeded() -> (Launch, Vec<(Source, SourceSettings)>) {
 fn panel_shell<'a>(
     boot: &'a mut Boot,
     turns: Vec<Vec<Content>>,
+    rules: (Launch, Vec<(Source, SourceSettings)>),
+    files: Vec<(PathBuf, Vec<u8>)>,
+    context: Option<Context>,
+) -> (Shell<'a>, ToolRecord, FileLog) {
+    refusing_shell(boot, turns, rules, files, context, Vec::new())
+}
+
+/// [`panel_shell`], whose settings files of `refused` take no change.
+fn refusing_shell<'a>(
+    boot: &'a mut Boot,
+    turns: Vec<Vec<Content>>,
     (launch, sources): (Launch, Vec<(Source, SourceSettings)>),
     files: Vec<(PathBuf, Vec<u8>)>,
     context: Option<Context>,
+    refused: Vec<Source>,
 ) -> (Shell<'a>, ToolRecord, FileLog) {
     let sources: Vec<(Source, &SourceSettings)> = sources
         .iter()
@@ -98,6 +134,7 @@ fn panel_shell<'a>(
     }
     let (conversation, _) = talk(chat);
     let ran = Arc::new(Mutex::new(Vec::new()));
+    let disk = files.iter().map(|(file, _)| file.clone()).collect();
     let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
         ran: ran.clone(),
         held: None,
@@ -110,7 +147,11 @@ fn panel_shell<'a>(
     let log = FileLog::default();
     let conversation = conversation
         .with_actions(actions, save_rule)
-        .with_files(Box::new(MemoryFiles(log.clone())));
+        .with_files(Box::new(MemoryFiles {
+            log: log.clone(),
+            files: disk,
+            refused,
+        }));
     let mut shell = shell(boot, conversation);
     shell.enter("/login anthropic");
     shell.transcript.clear();
@@ -280,6 +321,313 @@ fn the_permissions_tabs_cycle_and_wrap() {
     assert_panel(&shell, &recent);
     shell.key(Key::Left);
     assert_panel(&shell, &workspace_tab(&[], None, footer));
+}
+
+/// Evidence aee0dd99-94c1-454d-9b45-46b9230430c2, c-tabs (allow-right, a-add, ask-tab, k-add,
+/// deny-tab, d-add): Right from Recently blocked opens Allow with its search field focused; once
+/// the list has focus, Right and Tab keep it on the next tab, on 'Add a new rule…', so the next
+/// Down marks the first rule. Leaving Recently blocked returns the focus to the field.
+#[test]
+fn switching_tabs_keeps_the_list_focused_except_from_recently_blocked() {
+    let mut boot = Boot::default();
+    let launch_free = (Launch::default(), seeded().1);
+    let (mut shell, _, _) = panel_shell(&mut boot, Vec::new(), launch_free, Vec::new(), None);
+    shell.enter("/permissions");
+    shell.key(Key::Left);
+    shell.key(Key::Right);
+    let allow = [
+        "Add a new rule…",
+        "Bash(echo local-allow)",
+        "Bash(echo project-allow)",
+        "Bash(echo user-allow)",
+    ];
+    assert_panel(
+        &shell,
+        &list_tab(ALLOW, "type to search", &allow, 0, SEARCH_FOOTER),
+    );
+    shell.key(Key::Down);
+    assert_panel(
+        &shell,
+        &list_tab(ALLOW, "type to search", &allow, 0, LIST_FOOTER),
+    );
+    shell.key(Key::Right);
+    let ask = [
+        "Add a new rule…",
+        "Bash(echo local-ask)",
+        "Bash(echo project-ask)",
+        "Bash(echo user-ask)",
+    ];
+    assert_panel(
+        &shell,
+        &list_tab(ASK, "type to search", &ask, 0, LIST_FOOTER),
+    );
+    shell.key(Key::Down);
+    assert_panel(
+        &shell,
+        &list_tab(ASK, "type to search", &ask, 1, LIST_FOOTER),
+    );
+    shell.key(Key::Tab);
+    let deny = [
+        "Add a new rule…",
+        "Bash(echo local-deny)",
+        "Bash(echo project-deny)",
+        "Bash(echo user-deny)",
+    ];
+    assert_panel(
+        &shell,
+        &list_tab(DENY, "type to search", &deny, 0, LIST_FOOTER),
+    );
+    shell.key(Key::Down);
+    assert_panel(
+        &shell,
+        &list_tab(DENY, "type to search", &deny, 1, LIST_FOOTER),
+    );
+    for _ in 0..3 {
+        shell.key(Key::Right);
+    }
+    assert_panel(
+        &shell,
+        &list_tab(ALLOW, "type to search", &allow, 0, SEARCH_FOOTER),
+    );
+}
+
+/// The rules of a tab are sorted by their text in lower case, as the comparator compares them
+/// (static reading of its bundle, chunk-tghfrfc6.js): 'Bash(echo apple)' before
+/// 'Bash(echo Zed)'.
+#[test]
+fn the_rules_sort_by_their_text_in_lower_case() {
+    let mut boot = Boot::default();
+    let user = SourceSettings {
+        allow: vec![
+            rule("Read"),
+            rule("Bash(echo Zed)"),
+            rule("Bash(echo apple)"),
+        ],
+        ..SourceSettings::default()
+    };
+    let rules = (Launch::default(), vec![(Source::User, user)]);
+    let (mut shell, _, _) = panel_shell(&mut boot, Vec::new(), rules, Vec::new(), None);
+    shell.enter("/permissions");
+    let items = [
+        "Add a new rule…",
+        "Bash(echo apple)",
+        "Bash(echo Zed)",
+        "Read",
+    ];
+    assert_panel(
+        &shell,
+        &list_tab(ALLOW, "type to search", &items, 0, SEARCH_FOOTER),
+    );
+}
+
+/// The rule form after its field: `error`'s rows, or the example row without one.
+fn rule_form(kind: &str, input: &str, error: &[&str]) -> Vec<String> {
+    let mut rows = vec![
+        overline(),
+        format!("  Add {kind} permission rule"),
+        String::new(),
+        "  Permission rules are a tool name, optionally followed by a specifier in parentheses."
+            .to_owned(),
+        String::new(),
+        "  Rule".to_owned(),
+        format!("  > {input}").trim_end().to_owned(),
+    ];
+    match error {
+        [] => rows.push("  e.g., WebFetch or Bash(ls *)".to_owned()),
+        error => rows.extend(strings(error)),
+    }
+    rows.extend(strings(&["", "  Enter to continue · Esc to cancel"]));
+    rows
+}
+
+/// The rule form refuses what is not a rule under its field, in the comparator's words (static
+/// reading of its bundle, chunk-1xv6egbk.js, chunk-tghfrfc6.js and chunk-w5hzhzjk.js; only the
+/// malformed rule is measured): an empty rule, empty parentheses, a tool name in lower case and
+/// an empty prefix before ':*'. A key that changes the text clears the error, and an allow rule
+/// of a file tool may give empty parentheses.
+#[test]
+fn the_rule_form_refuses_empty_rules_parentheses_lower_case_and_empty_prefixes() {
+    let mut boot = Boot::default();
+    let (mut shell, _, log) = panel_shell(&mut boot, Vec::new(), seeded(), Vec::new(), None);
+    shell.enter("/permissions");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    assert_panel(&shell, &rule_form("allow", "", &["  ✘ Rule is required"]));
+    let cases: [(&str, &[&str]); 5] = [
+        (
+            "Bash()",
+            &[
+                "  ✘ Empty parentheses.",
+                "    Either specify a pattern or use just \"Bash\" without parentheses",
+            ],
+        ),
+        (
+            "()",
+            &[
+                "  ✘ Empty parentheses with no tool name.",
+                "    Specify a tool name before the parentheses",
+            ],
+        ),
+        (
+            "bash",
+            &[
+                "  ✘ Tool names must start with uppercase.",
+                "    Use \"Bash\"",
+            ],
+        ),
+        (
+            "bash(ls)",
+            &[
+                "  ✘ Tool names must start with uppercase.",
+                "    Use a rule like Bash(ls *) or Edit(src/**)",
+            ],
+        ),
+        (
+            "Bash(:*)",
+            &[
+                "  ✘ Prefix cannot be empty before :*.",
+                "    Specify a command prefix before :*",
+            ],
+        ),
+    ];
+    for (input, error) in cases {
+        typed(&mut shell, input);
+        shell.key(Key::Enter);
+        assert_panel(&shell, &rule_form("allow", input, error));
+        for _ in input.chars() {
+            shell.key(Key::Backspace);
+        }
+        assert_panel(&shell, &rule_form("allow", "", &[]));
+    }
+    typed(&mut shell, "Read()");
+    shell.key(Key::Enter);
+    let screen = shell.screen();
+    assert!(
+        screen.contains(&"  Where should this rule be saved?".to_owned())
+            && screen.contains(&"    Read".to_owned()),
+        "{screen:#?}"
+    );
+    shell.key(Key::Esc);
+    assert!(log.lock().unwrap().is_empty());
+}
+
+/// A change the settings file does not take still applies to the Session, and the result rows
+/// warn that it was not saved (static reading of the comparator's bundle, chunk-jr8btpsj.js);
+/// /add-dir's remembered folder that the local file does not take is added for the Session, with
+/// the comparator's words for it (chunk-bj73c309.js).
+#[test]
+fn a_change_the_settings_file_refuses_still_applies_and_warns() {
+    let mut boot = Boot::default();
+    let turns = vec![
+        vec![bash_call("toolu_p27_000003", "echo added", "Print a word")],
+        text("Done."),
+    ];
+    let refused = vec![Source::Local];
+    let (mut shell, record, log) =
+        refusing_shell(&mut boot, turns, seeded(), extra_files(), None, refused);
+    shell.enter("/permissions");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    typed(&mut shell, "Bash(echo added)");
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    shell.key(Key::Esc);
+    let warning = r"⚠ Couldn't save this change to D:\p\ws\.ryuzi\settings.local.json, so it may stop applying when settings change or Ryuzi restarts. Check that the file holds valid JSON and that you can write to it and its folder, then restart Ryuzi and make the change again.";
+    assert_eq!(
+        shell.transcript,
+        [Entry::Submitted {
+            line: "/permissions".into(),
+            result: vec!["Added allow rule Bash(echo added)".into(), warning.into()],
+        }]
+    );
+    assert!(log.lock().unwrap().is_empty());
+    shell.prompt("Print it.");
+    assert_eq!(
+        record.ran(),
+        ["echo added"],
+        "the rule applies all the same"
+    );
+
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            r"/add-dir D:\p\extraA",
+            r"Added D:\p\extraA as a working directory. Couldn't save it to local settings: Access is denied. (os error 5)"
+        ))
+    );
+    assert_eq!(shell.conversation.places().unwrap().working.len(), 2);
+}
+
+/// Standards review of c281ae5: /permissions and /add-dir opened while a Turn's call waits for an
+/// answer show and change the Session's policy and folders at once, though the Turn holds its
+/// Actions until it ends. The call's prompt opens once each closes.
+#[test]
+fn the_panel_and_add_dir_work_while_a_turns_call_waits_for_an_answer() {
+    let mut boot = Boot::default();
+    let ping = |id| bash_call(id, "ping -n 1 127.0.0.1", "Ping the loopback address once");
+    let turns = vec![
+        vec![ping("toolu_p27_000006")],
+        text("Done."),
+        vec![ping("toolu_p27_000007")],
+        text("Again."),
+    ];
+    let (mut shell, record, log) = panel_shell(&mut boot, turns, seeded(), extra_files(), None);
+    let asking = |shell: &Shell| {
+        let rows = shell.conversation.group(Instant::now(), WIDTH);
+        rows.is_some_and(|rows| rows[0].ends_with("Pinging the loopback address once"))
+    };
+    let prompt_open = |shell: &Shell| {
+        let rows = shell.conversation.panel(WIDTH).unwrap_or_default();
+        rows.iter().any(|row| row == " Bash command")
+    };
+
+    shell.enter("Ping it.");
+    shell.enter("/permissions");
+    shell.wait(asking);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    typed(&mut shell, "Bash(echo panel)");
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    let items = [
+        "Add a new rule…",
+        "Bash(echo cli-allow)",
+        "Bash(echo local-allow)",
+        "Bash(echo panel)",
+        "Bash(echo project-allow)",
+        "Bash(echo user-allow)",
+    ];
+    assert_panel(
+        &shell,
+        &list_tab(ALLOW, "type to search", &items, 0, LIST_FOOTER),
+    );
+    assert_eq!(*log.lock().unwrap(), ["add Local allow Bash(echo panel)"]);
+    shell.key(Key::Esc);
+    shell.wait(prompt_open);
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+
+    shell.enter("Ping again.");
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.wait(asking);
+    assert_panel(&shell, &trust_question(r"D:\p\extraA", 0));
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    assert_eq!(
+        shell.conversation.places().unwrap().working,
+        [PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\extraA")]
+    );
+    shell.wait(prompt_open);
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["ping -n 1 127.0.0.1", "ping -n 1 127.0.0.1"]);
 }
 
 /// add-ask-user and add-allow: Down focuses the list, Enter on 'Add a new rule…' opens the form,
@@ -518,8 +866,20 @@ fn a_rule_deleted_in_the_panel_leaves_its_file_and_the_session() {
         &list_tab(ASK, "type to search", &ask, 0, LIST_FOOTER),
     );
 
+    // Left keeps the list focused, on 'Add a new rule…', so the next Down marks the first rule
+    // (evidence aee0dd99-94c1-454d-9b45-46b9230430c2, c-tabs, delete-a).
     shell.key(Key::Left);
-    shell.key(Key::Down);
+    let allow = [
+        "Add a new rule…",
+        "Bash(echo cli-allow)",
+        "Bash(echo local-allow)",
+        "Bash(echo project-allow)",
+        "Bash(echo user-allow)",
+    ];
+    assert_panel(
+        &shell,
+        &list_tab(ALLOW, "type to search", &allow, 0, LIST_FOOTER),
+    );
     shell.key(Key::Down);
     shell.key(Key::Enter);
     let cli = |yes| {
@@ -889,6 +1249,156 @@ fn add_dir_refuses_a_missing_path_a_file_and_the_working_directory() {
     assert!(shell.conversation.panel(WIDTH).is_none());
     assert_eq!(shell.conversation.places().unwrap().working.len(), 1);
     assert!(log.lock().unwrap().is_empty());
+}
+
+/// A folder already added, or inside a working directory, is refused with the comparator's words
+/// (static reading of its bundle, chunk-3q0hzbrw.js). In the bare form a refusal shows under the
+/// field, which stays open, until the text changes (chunk-edc31d1t.js; not measured).
+#[test]
+fn add_dir_refuses_a_folder_already_added_or_inside_a_working_directory() {
+    let mut boot = Boot::default();
+    let none = (Launch::default(), Vec::new());
+    let inner = [
+        (PathBuf::from(r"D:\p\ws\sub\s.txt"), b"s\n".to_vec()),
+        (PathBuf::from(r"D:\p\extraA\inner\i.txt"), b"i\n".to_vec()),
+    ];
+    let files = [extra_files(), inner.to_vec()].concat();
+    let (mut shell, _, log) = panel_shell(&mut boot, Vec::new(), none, files, None);
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    shell.transcript.clear();
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.enter(r"/add-dir D:\p\ws\sub");
+    shell.enter(r"/add-dir D:\p\extraA\inner");
+    assert_eq!(
+        shell.transcript,
+        [
+            result(
+                r"/add-dir D:\p\extraA",
+                r"D:\p\extraA is already added as a working directory."
+            ),
+            result(
+                r"/add-dir D:\p\ws\sub",
+                r"D:\p\ws\sub is already accessible within the current working directory D:\p\ws."
+            ),
+            result(
+                r"/add-dir D:\p\extraA\inner",
+                r"D:\p\extraA\inner is already accessible within the additional working directory D:\p\extraA."
+            ),
+        ]
+    );
+
+    shell.enter("/add-dir");
+    typed(&mut shell, r"D:\p\afile.txt");
+    shell.key(Key::Enter);
+    let form = |input: &str, error: &[&str]| {
+        let mut rows = strings(&[
+            "",
+            "  Add directory to workspace",
+            "",
+            "  Ryuzi will be able to read files in this directory and make edits when auto-accept edits is on.",
+            "",
+            "  Directory path",
+            &format!("  > {input}"),
+        ]);
+        rows[0] = overline();
+        rows.extend(strings(error));
+        rows.extend(strings(&["", "  Enter to add · Esc to cancel"]));
+        rows
+    };
+    let refused = [
+        r"  ✘ D:\p\afile.txt is not a directory.",
+        r"    Did you mean to add the parent directory D:\p?",
+    ];
+    assert_panel(&shell, &form(r"D:\p\afile.txt", &refused));
+    shell.key(Key::Backspace);
+    assert_panel(&shell, &form(r"D:\p\afile.tx", &[]));
+    shell.key(Key::Esc);
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/add-dir", "Did not add a working directory."))
+    );
+    assert_eq!(shell.conversation.places().unwrap().working.len(), 2);
+    assert!(log.lock().unwrap().is_empty());
+}
+
+/// A folder /add-dir adds changes how the Session's calls are judged at once: a Read in it, which
+/// asked before, runs without asking after (spec review of c281ae5).
+#[test]
+fn an_added_folder_changes_how_a_call_in_it_is_judged() {
+    let mut boot = Boot::default();
+    let none = (Launch::default(), Vec::new());
+    let read = |id| read_call(id, r"D:\p\extraA\a.txt");
+    let turns = vec![
+        vec![read("toolu_p27_000008")],
+        text("One."),
+        vec![read("toolu_p27_000009")],
+        text("Two."),
+    ];
+    let (mut shell, record, _) = panel_shell(&mut boot, turns, none, extra_files(), None);
+    shell.enter("Read it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 2);
+
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    shell.enter("Read it again.");
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4, "no prompt stopped the second Read");
+    let result = ToolResult::ran("toolu_p27_000009", "1\talpha\n2\t", None);
+    assert_eq!(
+        requests[3].messages.last(),
+        Some(&Message::UserBlocks(vec![Content::ToolResult(result)]))
+    );
+}
+
+/// A folder the Workspace tab removes before the Session's first request is no longer listed in
+/// that request's environment message. What the comparator sends then is not measured.
+#[test]
+fn a_folder_removed_before_the_first_request_leaves_the_environment() {
+    let mut boot = Boot::default();
+    let none = (Launch::default(), Vec::new());
+    let environment = Environment {
+        working: PathBuf::from(r"D:\p\ws"),
+        repository: false,
+        additional: Vec::new(),
+        platform: "win32".into(),
+    };
+    let context = Context {
+        environment: Some(environment_text(&environment)),
+        ..Context::default()
+    };
+    let turns = vec![text("One.")];
+    let (mut shell, record, _) = panel_shell(&mut boot, turns, none, extra_files(), Some(context));
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    shell.enter("/permissions");
+    for _ in 0..3 {
+        shell.key(Key::Right);
+    }
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.key(Key::Esc);
+    assert_eq!(shell.conversation.places().unwrap().working.len(), 1);
+    shell.prompt("Hi");
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[0].context.environment.as_deref(),
+        Some(environment_text(&environment).as_str())
+    );
+    assert_eq!(requests[0].messages, [user("Hi")]);
 }
 
 /// dialog-no and the declined trust question: choice 3, Esc at the dialog and No at the trust

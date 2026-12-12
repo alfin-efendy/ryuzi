@@ -48,7 +48,7 @@ fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
         // (fixtures/terminal/tui-noops-120x40.json).
         let before = settings.get("tui").cloned();
         set_tui(settings, renderer);
-        settings.get("tui") != before.as_ref()
+        Ok(settings.get("tui") != before.as_ref())
     })
 }
 
@@ -65,7 +65,7 @@ pub fn set_user_model(model: &str) -> io::Result<()> {
 fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
     change(file, |settings| {
         settings.insert("model".into(), model.into());
-        true
+        Ok(true)
     })
 }
 
@@ -81,19 +81,19 @@ pub fn add_local_allow_rule(workspace: &Path, rule: &str) -> io::Result<()> {
             .entry("permissions")
             .or_insert_with(|| Value::Object(Map::new()));
         let Some(permissions) = permissions.as_object_mut() else {
-            return false;
+            return Ok(false);
         };
         let allow = permissions
             .entry("allow")
             .or_insert_with(|| Value::Array(Vec::new()));
         let Some(allow) = allow.as_array_mut() else {
-            return false;
+            return Ok(false);
         };
         if allow.iter().any(|known| known.as_str() == Some(rule)) {
-            return false;
+            return Ok(false);
         }
         allow.push(rule.into());
-        true
+        Ok(true)
     })
 }
 
@@ -131,27 +131,36 @@ fn ordered(object: &mut Map<String, Value>, order: &[&str]) {
 /// in: the file's keys in its order, and a key the change adds last in its object (ADR 0005;
 /// fixtures/settings/settings-key-order-and-detailed-view-120x40.json, order-perm-add-mixed and
 /// order-perm-add-ask-only). An emptied list stays (permissions-panel-flows-120x40.json,
-/// delete-project-ask).
+/// delete-project-ask). A `permissions` that is not an object, or a list that is not an array,
+/// is left as it is, and the error is of the kind `InvalidData`.
 fn change_permissions(
     file: &Path,
     list: &str,
     edit: impl FnOnce(&mut Vec<Value>) -> bool,
 ) -> io::Result<()> {
+    let invalid = |what: String| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{}: {what}", file.display()),
+        )
+    };
     change(file, |settings| {
         ordered(settings, &KEY_ORDER);
         let permissions = settings
             .entry("permissions")
             .or_insert_with(|| Value::Object(Map::new()));
         let Some(permissions) = permissions.as_object_mut() else {
-            return false;
+            return Err(invalid("\"permissions\" is not a JSON object".to_owned()));
         };
         ordered(permissions, &PERMISSION_ORDER);
         let entries = permissions
             .entry(list)
             .or_insert_with(|| Value::Array(Vec::new()));
         match entries.as_array_mut() {
-            Some(entries) => edit(entries),
-            None => false,
+            Some(entries) => Ok(edit(entries)),
+            None => Err(invalid(format!(
+                "\"permissions.{list}\" is not a JSON array"
+            ))),
         }
     })
 }
@@ -206,9 +215,13 @@ pub fn source_file(workspace: &Path, source: Source) -> Option<PathBuf> {
 }
 
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
-/// is no file, and writes the result when `edit` returns true. A file that is not a JSON object
-/// is left as it is, and the error is of the kind `InvalidData`. A missing directory is made.
-fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>) -> bool) -> io::Result<()> {
+/// is no file, and writes the result when `edit` returns true. A file that is not a JSON object,
+/// or that `edit` refuses, is left as it is, and the error is of the kind `InvalidData`. A
+/// missing directory is made.
+fn change(
+    file: &Path,
+    edit: impl FnOnce(&mut Map<String, Value>) -> io::Result<bool>,
+) -> io::Result<()> {
     let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
@@ -222,7 +235,7 @@ fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>) -> bool) -> io
         Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
         Err(error) => return Err(error),
     };
-    if !edit(&mut settings) {
+    if !edit(&mut settings)? {
         return Ok(());
     }
     let mut text = serde_json::to_string_pretty(&settings)?;
@@ -596,6 +609,30 @@ mod tests {
             fs::read_to_string(&local).unwrap(),
             "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"D:\\\\p\\\\extraA\"\n    ]\n  }\n}\n"
         );
+    }
+
+    /// A settings file whose `permissions` is not an object, or whose list is not an array, takes
+    /// no change and says so, so that the panel can warn that the change was not saved.
+    #[test]
+    fn a_permission_change_to_a_file_of_another_shape_fails_and_writes_nothing() {
+        let scratch = profile::tests::Scratch::new("permission-shape");
+        let file = scratch.0.join("settings.json");
+        let rule = Rule::parse("Bash(echo c09)").unwrap();
+        for seed in [
+            r#"{"permissions": []}"#,
+            r#"{"permissions": {"allow": "Bash"}}"#,
+            "[]",
+        ] {
+            fs::write(&file, seed).unwrap();
+            let error = add_rule(&file, Kind::Allow, &rule).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{seed}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), seed);
+        }
+        fs::write(&file, r#"{"permissions": {"additionalDirectories": {}}}"#).unwrap();
+        let error = add_directory(&file, Path::new(r"D:\p\extraA")).unwrap_err();
+        assert!(error
+            .to_string()
+            .ends_with("\"permissions.additionalDirectories\" is not a JSON array"));
     }
 
     #[test]

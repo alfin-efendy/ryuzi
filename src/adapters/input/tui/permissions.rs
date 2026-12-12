@@ -10,38 +10,47 @@ use std::path::{Path, PathBuf};
 use super::keys::Key;
 use super::view::PRODUCT;
 use super::wrap;
-use crate::application::tools::Folder;
+use crate::application::policy::{Editor, NotSaved};
+use crate::application::tools::{Folder, TOOLS};
 use crate::domain::permission::{Kind, Rule, Source};
 
-/// Where the panel's changes are saved: the Workspace's settings files.
-pub trait Files {
-    /// Adds `rule` to the `kind` rules of the settings file of `source` (user, project or local).
-    fn add_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), String>;
-    /// Removes `rule` from the `kind` rules of the settings file of `source`.
-    fn delete_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), String>;
-    /// Adds `folder` to the local settings file's additional directories.
-    fn remember_directory(&mut self, folder: &Path) -> Result<(), String>;
-}
-
-/// The Session as the panel sees and changes it.
-pub trait Host {
+/// The Session as the panel reads it.
+pub trait View {
     /// The `kind` rules in effect, each with its source.
     fn rules(&self, kind: Kind) -> Vec<(Rule, Source)>;
     /// The working directories, the project root first.
     fn working(&self) -> Vec<PathBuf>;
     /// What a typed path names.
     fn folder(&self, entry: &str) -> Folder;
-    /// Saves a `kind` rule in the file of `source` and applies it; whether it was saved.
-    fn add_rule(&mut self, kind: Kind, rule: &Rule, source: Source) -> bool;
-    /// Removes a `kind` rule from the file of `source`, if it has one, and stops applying it;
-    /// whether it was removed.
-    fn delete_rule(&mut self, kind: Kind, rule: &Rule, source: Source) -> bool;
+}
+
+/// The Session as the panel changes it: each change applies at once, then is saved where it
+/// belongs, and says where it could not be saved.
+pub trait Host: View {
+    /// Applies a `kind` rule from `source` and saves it in the file of `source`, if it has one.
+    fn add_rule(&mut self, kind: Kind, rule: &Rule, source: Source) -> Result<(), NotSaved>;
+    /// Stops applying a `kind` rule and removes it from the file of `source`, if it has one.
+    fn delete_rule(&mut self, kind: Kind, rule: &Rule, source: Source) -> Result<(), NotSaved>;
     /// Makes `folder` a working directory of the Session.
     fn add_directory(&mut self, folder: &Path);
-    /// Saves `folder` in the local settings file; whether it was saved.
-    fn remember_directory(&mut self, folder: &Path) -> bool;
+    /// Saves `folder` in the local settings file.
+    fn remember_directory(&mut self, folder: &Path) -> Result<(), NotSaved>;
     /// Removes `folder` from the Session's working directories.
     fn remove_directory(&mut self, folder: &Path);
+}
+
+impl View for Editor {
+    fn rules(&self, kind: Kind) -> Vec<(Rule, Source)> {
+        Editor::rules(self, kind)
+    }
+
+    fn working(&self) -> Vec<PathBuf> {
+        Editor::working(self)
+    }
+
+    fn folder(&self, entry: &str) -> Folder {
+        Editor::folder(self, entry)
+    }
 }
 
 /// The panel's tabs, in the comparator's order without its Auto mode tab.
@@ -75,8 +84,8 @@ impl Tab {
 /// Where the keys go on a tab's list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Focus {
-    /// The search field (the first state of every tab, also on tabs without a search):
-    /// `searching` once text was typed or '/' was pressed.
+    /// The search field, the tab row's focus (the first state of the panel, also on tabs without
+    /// a search): `searching` once text was typed or '/' was pressed.
     Field {
         searching: bool,
     },
@@ -87,9 +96,10 @@ enum Focus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Step {
     List,
+    /// The rule form, with the error its last Enter earned until the input changes.
     AddRule {
         input: String,
-        malformed: bool,
+        error: Option<String>,
     },
     Destination {
         rule: Rule,
@@ -100,8 +110,10 @@ enum Step {
         source: Source,
         focus: usize,
     },
+    /// The path form, with the error its last Enter earned until the input changes.
     AddDirectory {
         input: String,
+        error: Option<String>,
     },
     Trust {
         folder: PathBuf,
@@ -172,14 +184,16 @@ impl Permissions {
     }
 
     /// The items of the tab's list as shown: on a rules tab 'Add a new rule…' and its rules
-    /// sorted by text, or the rules that hold the search text; on Workspace 'Add directory…' and
-    /// the working directories besides the project root.
-    fn items(&self, host: &dyn Host) -> Vec<Item> {
+    /// sorted by their text in lower case, as the comparator sorts them (static reading of its
+    /// bundle, chunk-tghfrfc6.js; it compares with the locale's order, which for the measured
+    /// rules is this one), or the rules that hold the search text; on Workspace 'Add directory…'
+    /// and the working directories besides the project root.
+    fn items(&self, host: &dyn View) -> Vec<Item> {
         match self.tab() {
             Tab::Recent => Vec::new(),
             Tab::Rules(kind) => {
                 let mut rules = host.rules(kind);
-                rules.sort_by_key(|(rule, _)| rule.text());
+                rules.sort_by_cached_key(|(rule, _)| rule.text().to_lowercase());
                 let query = self.query.to_lowercase();
                 let found = rules
                     .into_iter()
@@ -198,40 +212,32 @@ impl Permissions {
 
     /// Takes `key`; the result rows when the panel closes.
     pub fn key(&mut self, key: Key, host: &mut dyn Host) -> Option<Vec<String>> {
+        let kind = match self.tab() {
+            Tab::Rules(kind) => kind,
+            _ => Kind::Allow,
+        };
         match std::mem::replace(&mut self.step, Step::List) {
             Step::List => return self.list_key(key, host),
-            Step::AddRule {
-                mut input,
-                malformed,
-            } => match key {
+            Step::AddRule { mut input, error } => match key {
                 Key::Char(c) => {
                     input.push(c);
-                    self.step = Step::AddRule {
-                        input,
-                        malformed: false,
-                    };
+                    self.step = Step::AddRule { input, error: None };
                 }
                 Key::Backspace => {
                     input.pop();
-                    self.step = Step::AddRule {
-                        input,
-                        malformed: false,
-                    };
+                    self.step = Step::AddRule { input, error: None };
                 }
-                Key::Enter if input.trim().is_empty() => {
-                    self.step = Step::AddRule { input, malformed };
-                }
-                Key::Enter => match Rule::parse(&input) {
-                    Some(rule) => self.step = Step::Destination { rule, focus: 0 },
-                    None => {
+                Key::Enter => match validated(&input, kind) {
+                    Ok(rule) => self.step = Step::Destination { rule, focus: 0 },
+                    Err(error) => {
                         self.step = Step::AddRule {
                             input,
-                            malformed: true,
+                            error: Some(error),
                         }
                     }
                 },
                 Key::Esc => self.back_to_list(0),
-                _ => self.step = Step::AddRule { input, malformed },
+                _ => self.step = Step::AddRule { input, error },
             },
             Step::Destination { rule, focus } => match key {
                 Key::Up => {
@@ -247,16 +253,11 @@ impl Permissions {
                     }
                 }
                 Key::Enter => {
-                    if let Tab::Rules(kind) = self.tab() {
-                        let (source, _, _) = DESTINATIONS[focus];
-                        if host.add_rule(kind, &rule, source) {
-                            self.changes.push(format!(
-                                "Added {} rule {}",
-                                kind.name(),
-                                rule.text()
-                            ));
-                        }
-                    }
+                    let (source, _, _) = DESTINATIONS[focus];
+                    let saved = host.add_rule(kind, &rule, source);
+                    self.changes
+                        .push(format!("Added {} rule {}", kind.name(), rule.text()));
+                    self.changes.extend(saved.err().as_ref().map(not_saved));
                     self.back_to_list(0);
                 }
                 Key::Esc => self.back_to_list(0),
@@ -276,15 +277,10 @@ impl Permissions {
                     };
                 }
                 Key::Enter if focus == 0 => {
-                    if let Tab::Rules(kind) = self.tab() {
-                        if host.delete_rule(kind, &rule, source) {
-                            self.changes.push(format!(
-                                "Deleted {} rule {}",
-                                kind.name(),
-                                rule.text()
-                            ));
-                        }
-                    }
+                    let saved = host.delete_rule(kind, &rule, source);
+                    self.changes
+                        .push(format!("Deleted {} rule {}", kind.name(), rule.text()));
+                    self.changes.extend(saved.err().as_ref().map(not_saved));
                     let last = self.items(host).len().saturating_sub(1);
                     self.back_to_list(self.selected.min(last));
                 }
@@ -297,23 +293,29 @@ impl Permissions {
                     }
                 }
             },
-            Step::AddDirectory { mut input } => match key {
+            Step::AddDirectory { mut input, error } => match key {
                 Key::Char(c) => {
                     input.push(c);
-                    self.step = Step::AddDirectory { input };
+                    self.step = Step::AddDirectory { input, error: None };
                 }
                 Key::Backspace => {
                     input.pop();
-                    self.step = Step::AddDirectory { input };
+                    self.step = Step::AddDirectory { input, error: None };
                 }
-                Key::Enter => match host.folder(input.trim()) {
-                    Folder::New(folder) if !input.trim().is_empty() => {
-                        self.step = Step::Trust { folder, focus: 0 }
+                Key::Enter if input.trim().is_empty() => {
+                    self.step = Step::AddDirectory { input, error }
+                }
+                Key::Enter => match checked(input.trim(), host) {
+                    Ok(folder) => self.step = Step::Trust { folder, focus: 0 },
+                    Err(refusal) => {
+                        self.step = Step::AddDirectory {
+                            input,
+                            error: Some(refusal),
+                        }
                     }
-                    _ => self.step = Step::AddDirectory { input },
                 },
                 Key::Esc => self.back_to_list(0),
-                _ => self.step = Step::AddDirectory { input },
+                _ => self.step = Step::AddDirectory { input, error },
             },
             Step::Trust { folder, focus } => match key {
                 Key::Up | Key::Down => {
@@ -363,16 +365,23 @@ impl Permissions {
         self.selected = selected;
     }
 
-    /// Goes to the tab `by` places on, wrapping, with focus in its search field.
+    /// Goes to the tab `by` places on, wrapping, with its first item marked. The focus stays
+    /// where it was, in the tab row's search field or in the list, as the comparator's tabs keep
+    /// it (evidence aee0dd99-94c1-454d-9b45-46b9230430c2, c-tabs: Right from a focused Allow list
+    /// opens Ask with its list focused), except that it returns to the field when it leaves
+    /// Recently blocked, whose empty text hands the focus to the tab row (c-tabs, rb-left and
+    /// allow-right; static reading of its bundle, chunk-tghfrfc6.js).
     fn switch(&mut self, by: usize) {
+        if self.tab() == Tab::Recent || self.focus != Focus::List {
+            self.focus = Focus::Field { searching: false };
+        }
         self.tab = (self.tab + by) % TABS.len();
-        self.focus = Focus::Field { searching: false };
         self.query.clear();
         self.selected = 0;
     }
 
     /// A key on the tab's list or in its search field.
-    fn list_key(&mut self, key: Key, host: &mut dyn Host) -> Option<Vec<String>> {
+    fn list_key(&mut self, key: Key, host: &dyn View) -> Option<Vec<String>> {
         let items = self.items(host);
         let searches = matches!(self.tab(), Tab::Rules(_));
         match (self.focus, key) {
@@ -420,7 +429,7 @@ impl Permissions {
                 Some(Item::AddRule) => {
                     self.step = Step::AddRule {
                         input: String::new(),
-                        malformed: false,
+                        error: None,
                     }
                 }
                 Some(Item::Rule(rule, source)) => {
@@ -433,6 +442,7 @@ impl Permissions {
                 Some(Item::AddDirectory) => {
                     self.step = Step::AddDirectory {
                         input: String::new(),
+                        error: None,
                     }
                 }
                 Some(Item::Folder(folder)) => self.step = Step::Remove { folder, focus: 1 },
@@ -450,7 +460,7 @@ impl Permissions {
     }
 
     /// The panel's rows on a screen `width` columns wide, from its rule to its footer.
-    pub fn rows(&self, width: usize, host: &dyn Host) -> Vec<String> {
+    pub fn rows(&self, width: usize, host: &dyn View) -> Vec<String> {
         let mut rows = vec![UPPER_RULE.to_string().repeat(width)];
         let kind = match self.tab() {
             Tab::Rules(kind) => kind,
@@ -458,7 +468,7 @@ impl Permissions {
         };
         match &self.step {
             Step::List => rows.extend(self.list_rows(width, host)),
-            Step::AddRule { input, malformed } => {
+            Step::AddRule { input, error } => {
                 rows.extend([
                     format!("  Add {} permission rule", kind.name()),
                     String::new(),
@@ -470,17 +480,9 @@ impl Permissions {
                     2,
                 ));
                 rows.extend([String::new(), "  Rule".to_owned(), format!("  > {input}")]);
-                match malformed {
-                    true => {
-                        rows.push("  ✘ Malformed Tool(content) rule.".to_owned());
-                        rows.extend(indented(
-                            "Rules take the form Tool or Tool(content) and must end at the \
-                             closing \")\"; parentheses inside the content are literal",
-                            width,
-                            4,
-                        ));
-                    }
-                    false => rows.push("  e.g., WebFetch or Bash(ls *)".to_owned()),
+                match error {
+                    Some(error) => rows.extend(error_rows(error, width)),
+                    None => rows.push("  e.g., WebFetch or Bash(ls *)".to_owned()),
                 }
                 rows.extend([
                     String::new(),
@@ -530,7 +532,9 @@ impl Permissions {
                 ]);
                 rows.extend(yes_no(*focus, "Yes, delete"));
             }
-            Step::AddDirectory { input } => rows.extend(directory_form(width, input)),
+            Step::AddDirectory { input, error } => {
+                rows.extend(directory_form(width, input, error.as_deref()))
+            }
             Step::Trust { folder, focus } => rows.extend(trust_question(width, folder, *focus)),
             Step::Remove { folder, focus } => {
                 rows.extend([
@@ -547,7 +551,7 @@ impl Permissions {
     }
 
     /// A tab's rows below the rule: the tab row, its description and its list or text.
-    fn list_rows(&self, width: usize, host: &dyn Host) -> Vec<String> {
+    fn list_rows(&self, width: usize, host: &dyn View) -> Vec<String> {
         let (tabs, _) = tab_row();
         let mut rows = vec![tabs, String::new()];
         let items = self.items(host);
@@ -568,7 +572,7 @@ impl Permissions {
                 "←/→ to switch · Esc to close".to_owned()
             }
             Tab::Rules(kind) => {
-                rows.extend(indented(rules_description(kind), width, 2));
+                rows.extend(indented(&rules_description(kind), width, 2));
                 rows.push(String::new());
                 let search = match self.query.is_empty() {
                     true => "type to search",
@@ -628,15 +632,16 @@ impl Permissions {
     /// The cursor cell the panel draws, as its row from the panel's first and its column: after
     /// the text typed in a rule or directory form, and in the search field while it takes text
     /// (evidence 2536c73b-9e09-4414-b880-6b397057026d).
-    pub fn cursor(&self, width: usize, host: &dyn Host) -> Option<(usize, usize)> {
+    pub fn cursor(&self, width: usize, host: &dyn View) -> Option<(usize, usize)> {
         let (field, typed) = match &self.step {
             Step::List if self.focus == (Focus::Field { searching: true }) => ("  ⌕ ", &self.query),
             Step::List => return None,
-            Step::AddRule { input, .. } | Step::AddDirectory { input } => ("  > ", input),
+            Step::AddRule { input, .. } | Step::AddDirectory { input, .. } => ("  > ", input),
             _ => return None,
         };
         field_cursor(&self.rows(width, host), field, typed)
     }
+
     /// The cells of the active tab, drawn in inverse video, as (row, first column, cells) from
     /// the panel's first row.
     pub fn inverse(&self) -> Option<(usize, usize, usize)> {
@@ -690,12 +695,129 @@ fn tab_row() -> (String, Vec<(usize, usize)>) {
     (row.trim_end().to_owned(), spans)
 }
 
-fn rules_description(kind: Kind) -> &'static str {
+fn rules_description(kind: Kind) -> String {
     match kind {
-        Kind::Allow => "Ryuzi won't ask before using allowed tools.",
-        Kind::Ask => "Ryuzi will always ask for confirmation before using these tools.",
-        Kind::Deny => "Ryuzi will always reject requests to use denied tools.",
+        Kind::Allow => format!("{PRODUCT} won't ask before using allowed tools."),
+        Kind::Ask => {
+            format!("{PRODUCT} will always ask for confirmation before using these tools.")
+        }
+        Kind::Deny => format!("{PRODUCT} will always reject requests to use denied tools."),
     }
+}
+
+/// The file tools an allow rule may give empty parentheses or `(*)`, which mean the tool alone
+/// (static reading of the comparator's bundle, chunk-aybx9gr0.js).
+const FILE_TOOLS: [&str; 5] = ["Read", "Edit", "Write", "Glob", "Grep"];
+
+/// The `kind` rule `input` names, or why it is not one, in the comparator's words: a rule is
+/// required, and must not be malformed, have empty parentheses (unless an allow rule of a file
+/// tool), a tool name in lower case or an empty prefix before `:*` (the malformed rule measured,
+/// fixtures/settings/permissions-panel-120x40.json; the rest by static reading of its bundle,
+/// chunk-1xv6egbk.js, chunk-tghfrfc6.js and chunk-w5hzhzjk.js).
+fn validated(input: &str, kind: Kind) -> Result<Rule, String> {
+    let text = input.trim();
+    if text.is_empty() {
+        return Err("Rule is required".to_owned());
+    }
+    let call = text
+        .split_once('(')
+        .and_then(|(tool, rest)| Some((tool.trim(), rest.strip_suffix(')')?)));
+    if let Some((tool, "")) = call {
+        if tool.is_empty() {
+            return Err(
+                "Empty parentheses with no tool name. Specify a tool name before the parentheses"
+                    .to_owned(),
+            );
+        }
+        if kind != Kind::Allow || !FILE_TOOLS.contains(&tool) {
+            return Err(format!(
+                "Empty parentheses. Either specify a pattern or use just \"{tool}\" without \
+                 parentheses"
+            ));
+        }
+    }
+    let Some(rule) = Rule::parse(text) else {
+        return Err(
+            "Malformed Tool(content) rule. Rules take the form Tool or Tool(content) and \
+                    must end at the closing \")\"; parentheses inside the content are literal"
+                .to_owned(),
+        );
+    };
+    if !rule.tool.contains('_') && rule.tool.starts_with(|c: char| c.is_lowercase()) {
+        let capital = |text: &str| {
+            let mut chars = text.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect::<String>())
+                .unwrap_or_default()
+        };
+        let known = TOOLS.iter().any(|tool| tool.name == capital(text));
+        let suggestion = match known {
+            true => format!("Use \"{}\"", capital(&rule.tool)),
+            false => "Use a rule like Bash(ls *) or Edit(src/**)".to_owned(),
+        };
+        return Err(format!(
+            "Tool names must start with uppercase. {suggestion}"
+        ));
+    }
+    if rule.tool == "Bash" && rule.content.as_deref() == Some(":*") {
+        return Err(
+            "Prefix cannot be empty before :*. Specify a command prefix before :*".to_owned(),
+        );
+    }
+    Ok(rule)
+}
+
+/// A form's error rows: its first sentence after a cross, the rest wrapped four cells in, as the
+/// comparator's text input shows an error (fixtures/settings/permissions-panel-120x40.json,
+/// malformed rule).
+fn error_rows(error: &str, width: usize) -> Vec<String> {
+    let end = error
+        .char_indices()
+        .find(|&(at, c)| c == '\n' || (".!?".contains(c) && error[at + 1..].starts_with(' ')));
+    let (first, rest) = match end {
+        Some((at, '\n')) => (&error[..at], &error[at + 1..]),
+        Some((at, _)) => (&error[..=at], &error[at + 2..]),
+        None => (error, ""),
+    };
+    let mut rows = vec![format!("  ✘ {first}")];
+    if !rest.is_empty() {
+        rows.extend(indented(rest, width, 4));
+    }
+    rows
+}
+
+/// The settings source a change that was not saved was to be saved in, as the comparator names
+/// it.
+fn source_name(source: Source) -> &'static str {
+    match source {
+        Source::CliArg => "CLI argument",
+        Source::User => "user settings",
+        Source::Project => "shared project settings",
+        Source::Local => "project local settings",
+        Source::Session => "current session",
+    }
+}
+
+/// The warning row of a change that applies to the Session but was not saved, which may stop
+/// applying when the settings change or the Session ends (static reading of the comparator's
+/// bundle, chunk-jr8btpsj.js).
+fn not_saved(not_saved: &NotSaved) -> String {
+    let place = match &not_saved.file {
+        Some(file) => file.display().to_string(),
+        None => source_name(not_saved.source).to_owned(),
+    };
+    let mut row = format!(
+        "⚠ Couldn't save this change to {place}, so it may stop applying when settings change or \
+         {PRODUCT} restarts."
+    );
+    if not_saved.file.is_some() {
+        row.push_str(&format!(
+            " Check that the file holds valid JSON and that you can write to it and its folder, \
+             then restart {PRODUCT} and make the change again."
+        ));
+    }
+    row
 }
 
 /// The list footer's first hint, with more than one item to move between.
@@ -756,12 +878,14 @@ fn source_line(source: Source) -> &'static str {
         Source::User => "From user settings",
         Source::Project => "From shared project settings",
         Source::Local => "From project local settings",
-        Source::Session => "From this session",
+        Source::Session => "From current session",
     }
 }
 
-/// The path form of /add-dir and of the Workspace tab, after the panel's rule.
-fn directory_form(width: usize, input: &str) -> Vec<String> {
+/// The path form of /add-dir and of the Workspace tab, after the panel's rule, with the error
+/// its last Enter earned below the path (static reading of the comparator's bundle,
+/// chunk-edc31d1t.js).
+fn directory_form(width: usize, input: &str, error: Option<&str>) -> Vec<String> {
     let mut rows = vec!["  Add directory to workspace".to_owned(), String::new()];
     rows.extend(indented(&will_be_able(), width, 2));
     let shown = match input.is_empty() {
@@ -772,9 +896,13 @@ fn directory_form(width: usize, input: &str) -> Vec<String> {
         String::new(),
         "  Directory path".to_owned(),
         format!("  > {shown}"),
-        String::new(),
-        "  Enter to add · Esc to cancel".to_owned(),
     ]);
+    rows.extend(
+        error
+            .map(|error| error_rows(error, width))
+            .unwrap_or_default(),
+    );
+    rows.extend([String::new(), "  Enter to add · Esc to cancel".to_owned()]);
     rows
 }
 
@@ -826,8 +954,10 @@ pub struct AddDir {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum AddStep {
+    /// The path form, with the error its last Enter earned until the input changes.
     Form {
         input: String,
+        error: Option<String>,
     },
     /// `typed`: the folder came from the path form, and Yes adds it for the Session at once.
     Trust {
@@ -844,11 +974,12 @@ enum AddStep {
 impl AddDir {
     /// /add-dir with `path`: the path form when it is empty, the trust question for a folder that
     /// can be added, and otherwise why it cannot.
-    pub fn start(path: &str, host: &dyn Host) -> Result<AddDir, String> {
+    pub fn start(path: &str, host: &dyn View) -> Result<AddDir, String> {
         if path.is_empty() {
             return Ok(AddDir {
                 step: AddStep::Form {
                     input: String::new(),
+                    error: None,
                 },
             });
         }
@@ -865,10 +996,14 @@ impl AddDir {
     /// Takes `key`; the result row once the dialogs end.
     pub fn key(&mut self, key: Key, host: &mut dyn Host) -> Option<String> {
         match &mut self.step {
-            AddStep::Form { input } => match key {
-                Key::Char(c) => input.push(c),
+            AddStep::Form { input, error } => match key {
+                Key::Char(c) => {
+                    input.push(c);
+                    *error = None;
+                }
                 Key::Backspace => {
                     input.pop();
+                    *error = None;
                 }
                 Key::Enter if input.trim().is_empty() => {}
                 Key::Enter => match checked(input.trim(), host) {
@@ -879,7 +1014,7 @@ impl AddDir {
                             typed: true,
                         }
                     }
-                    Err(refusal) => return Some(refusal),
+                    Err(refusal) => *error = Some(refusal),
                 },
                 Key::Esc => return Some("Did not add a working directory.".to_owned()),
                 _ => {}
@@ -915,7 +1050,7 @@ impl AddDir {
     /// first and its column.
     pub fn cursor(&self, width: usize) -> Option<(usize, usize)> {
         match &self.step {
-            AddStep::Form { input } => field_cursor(&self.rows(width), "  > ", input),
+            AddStep::Form { input, .. } => field_cursor(&self.rows(width), "  > ", input),
             _ => None,
         }
     }
@@ -924,7 +1059,9 @@ impl AddDir {
     pub fn rows(&self, width: usize) -> Vec<String> {
         let mut rows = vec![UPPER_RULE.to_string().repeat(width)];
         match &self.step {
-            AddStep::Form { input } => rows.extend(directory_form(width, input)),
+            AddStep::Form { input, error } => {
+                rows.extend(directory_form(width, input, error.as_deref()))
+            }
             AddStep::Trust { folder, focus, .. } => {
                 rows.extend(trust_question(width, folder, *focus))
             }
@@ -960,8 +1097,9 @@ impl AddDir {
 }
 
 /// The folder `path` names when it can be added, or the row that says why not
-/// (fixtures/settings/add-dir-120x40-and-print.json, errors).
-fn checked(path: &str, host: &dyn Host) -> Result<PathBuf, String> {
+/// (fixtures/settings/add-dir-120x40-and-print.json, errors; a folder already added, or inside a
+/// working directory, by static reading of the comparator's bundle, chunk-3q0hzbrw.js).
+fn checked(path: &str, host: &dyn View) -> Result<PathBuf, String> {
     match host.folder(path) {
         Folder::New(folder) => Ok(folder),
         Folder::Missing(path) => Err(format!("Path {} was not found.", path.display())),
@@ -972,20 +1110,47 @@ fn checked(path: &str, host: &dyn Host) -> Result<PathBuf, String> {
                 path.display()
             ))
         }
-        Folder::Working(path) => Err(format!(
+        Folder::Working { path, root: true } => Err(format!(
             "{} is already the current working directory.",
             path.display()
         )),
+        Folder::Working { path, root: false } => Err(format!(
+            "{} is already added as a working directory.",
+            path.display()
+        )),
+        Folder::Within {
+            path,
+            working,
+            root,
+        } => {
+            let which = match root {
+                true => "the current working directory",
+                false => "the additional working directory",
+            };
+            Err(format!(
+                "{} is already accessible within {which} {}.",
+                path.display(),
+                working.display()
+            ))
+        }
     }
 }
 
-/// Adds `folder` for the Session, and with `remember` to the local settings file too.
+/// Adds `folder` for the Session, and with `remember` to the local settings file too; a folder
+/// the file did not take is still added, with the comparator's words (static reading of its
+/// bundle, chunk-bj73c309.js).
 fn added(host: &mut dyn Host, folder: &Path, remember: bool) -> String {
     host.add_directory(folder);
-    let saved = remember && host.remember_directory(folder);
-    let how = match saved {
-        true => "and saved to local settings",
-        false => "for this session",
+    let how = match remember.then(|| host.remember_directory(folder)) {
+        Some(Err(not_saved)) => {
+            return format!(
+                "Added {} as a working directory. Couldn't save it to local settings: {}",
+                folder.display(),
+                not_saved.reason
+            )
+        }
+        Some(Ok(())) => "and saved to local settings",
+        None => "for this session",
     };
     format!(
         "Added {} as a working directory {how} · /permissions to manage",

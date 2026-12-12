@@ -211,6 +211,20 @@ pub fn with_directory(text: &str, dir: &Path) -> String {
     format!("{before}{heading}  - {}\n{after}", dir.display())
 }
 
+/// The environment message's `text` without `dir` among the additional working directories, and
+/// without their heading once none is left: a folder the Workspace tab removed before the
+/// Session's first request.
+pub fn without_directory(text: &str, dir: &Path) -> String {
+    let heading = " - Additional working directories:\n";
+    let text = text.replacen(&format!("  - {}\n", dir.display()), "", 1);
+    match text.find(heading) {
+        Some(at) if !text[at + heading.len()..].starts_with("  - ") => {
+            text.replacen(heading, "", 1)
+        }
+        _ => text,
+    }
+}
+
 /// One block of the system field, and whether it carries an ephemeral cache breakpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemBlock {
