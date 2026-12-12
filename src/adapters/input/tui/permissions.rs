@@ -577,6 +577,12 @@ impl Permissions {
                 rows.extend([format!("  ⌕ {search}"), String::new()]);
                 mark(&mut rows);
                 match self.focus {
+                    // A search no rule matches says so (evidence
+                    // 2536c73b-9e09-4414-b880-6b397057026d).
+                    Focus::Field { .. } if !self.query.is_empty() && items.is_empty() => {
+                        rows.push(format!("  No rules match \"{}\"", self.query));
+                        "Esc to clear".to_owned()
+                    }
                     Focus::Field { .. } if !self.query.is_empty() => {
                         "↓ to navigate · Esc to clear".to_owned()
                     }
@@ -619,6 +625,18 @@ impl Permissions {
         rows
     }
 
+    /// The cursor cell the panel draws, as its row from the panel's first and its column: after
+    /// the text typed in a rule or directory form, and in the search field while it takes text
+    /// (evidence 2536c73b-9e09-4414-b880-6b397057026d).
+    pub fn cursor(&self, width: usize, host: &dyn Host) -> Option<(usize, usize)> {
+        let (field, typed) = match &self.step {
+            Step::List if self.focus == (Focus::Field { searching: true }) => ("  ⌕ ", &self.query),
+            Step::List => return None,
+            Step::AddRule { input, .. } | Step::AddDirectory { input } => ("  > ", input),
+            _ => return None,
+        };
+        field_cursor(&self.rows(width, host), field, typed)
+    }
     /// The cells of the active tab, drawn in inverse video, as (row, first column, cells) from
     /// the panel's first row.
     pub fn inverse(&self) -> Option<(usize, usize, usize)> {
@@ -649,6 +667,12 @@ impl Item {
             Item::Folder(folder) => folder.display().to_string(),
         }
     }
+}
+
+/// The cell after `typed` in the row of `rows` that starts with `field`.
+fn field_cursor(rows: &[String], field: &str, typed: &str) -> Option<(usize, usize)> {
+    let row = rows.iter().position(|row| row.starts_with(field))?;
+    Some((row, wrap::cells(field) + wrap::cells(typed)))
 }
 
 /// The tab row, and each tab's first column and cells, its label with a space on each side.
@@ -885,6 +909,15 @@ impl AddDir {
             },
         }
         None
+    }
+
+    /// The cursor cell the path form draws after its typed text, as its row from the dialog's
+    /// first and its column.
+    pub fn cursor(&self, width: usize) -> Option<(usize, usize)> {
+        match &self.step {
+            AddStep::Form { input } => field_cursor(&self.rows(width), "  > ", input),
+            _ => None,
+        }
     }
 
     /// The dialog's rows on a screen `width` columns wide, from its rule to its footer.

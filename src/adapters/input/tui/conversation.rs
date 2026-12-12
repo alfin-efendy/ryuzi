@@ -1608,10 +1608,14 @@ impl Conversation {
 
     /// The cursor cell the open panel draws on a screen `width` columns wide, as its row from the
     /// panel's first and its column: after the rule's words while the permission prompt's rule
-    /// choice has focus.
+    /// choice has focus, and after the typed text of the /permissions panel's and /add-dir's text
+    /// fields.
     pub fn panel_cursor(&self, width: usize) -> Option<(usize, usize)> {
-        let Some(Panel::Permission(prompt)) = self.panel.as_ref() else {
-            return None;
+        let prompt = match self.panel.as_ref()? {
+            Panel::Permission(prompt) => prompt,
+            Panel::Permissions { panel, .. } => return panel.cursor(width, &self.host()),
+            Panel::AddDir { dialog, .. } => return dialog.cursor(width),
+            _ => return None,
         };
         if !prompt.rule_focused() {
             return None;

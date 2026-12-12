@@ -520,6 +520,9 @@ fn print_refuses_the_add_dir_command() {
         assert_eq!(run.stderr(), "");
         assert_eq!(run.output.status.code(), Some(0));
         run.assert_no_request();
+        // The comparator creates its temporary directory first (evidence
+        // 2536c73b-9e09-4414-b880-6b397057026d).
+        assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
     }
 }
 

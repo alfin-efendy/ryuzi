@@ -619,6 +619,40 @@ fn the_panel_search_filters_clears_and_returns() {
     assert!(shell.transcript.is_empty());
 }
 
+/// Evidence 2536c73b-9e09-4414-b880-6b397057026d: a search no rule matches says so above 'Esc to
+/// clear'; the search field draws its cursor cell after the typed text while it takes text, and
+/// the rule form after its input, also once the rule is refused.
+#[test]
+fn a_search_without_a_match_says_so_and_the_fields_draw_their_cursor() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = panel_shell(&mut boot, Vec::new(), seeded(), Vec::new(), None);
+    shell.enter("/permissions");
+    let tab =
+        |row: usize| -> Vec<(usize, usize)> { (33..40).map(|column| (row, column)).collect() };
+    assert_eq!(
+        shell.inverse(),
+        tab(27),
+        "no cursor before the field takes text"
+    );
+    typed(&mut shell, "zz");
+    let mut rows = list_tab(ALLOW, "zz", &[], 0, "  Esc to clear");
+    rows.insert(7, "  No rules match \"zz\"".to_owned());
+    assert_panel(&shell, &rows);
+    let mut cells = tab(31);
+    cells.push((35, 6));
+    assert_eq!(shell.inverse(), cells);
+    shell.key(Key::Esc);
+    let mut cells = tab(27);
+    cells.push((31, 4));
+    assert_eq!(shell.inverse(), cells, "the cleared field still takes text");
+    shell.key(Key::Esc);
+    shell.key(Key::Enter);
+    typed(&mut shell, "Bash(x");
+    assert_eq!(shell.inverse(), [(36, 10)]);
+    shell.key(Key::Enter);
+    assert_eq!(shell.inverse(), [(34, 10)]);
+}
+
 /// workspace-add-remove: 'Add directory…' takes a path, the trust question asks about the folder,
 /// and Yes adds it for the Session only; Enter on it asks to remove it, and Yes removes it again.
 /// No file changes, and the transcript holds a row for each change.

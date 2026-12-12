@@ -158,8 +158,11 @@ pub fn run<P: FnOnce(), E: Effects>(
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
     // /add-dir is the shell's: print mode answers it on stdout and sends nothing
-    // (fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg).
+    // (fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg), after
+    // creating the temporary directory as the comparator does (evidence
+    // 2536c73b-9e09-4414-b880-6b397057026d).
     if options.output == OutputFormat::Text && is_add_dir(&prompt) {
+        temporary::create_directory();
         println!("{ADD_DIR_UNAVAILABLE}");
         return ExitCode::SUCCESS;
     }
