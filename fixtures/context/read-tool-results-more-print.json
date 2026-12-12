@@ -63,14 +63,14 @@
       "providerRequests": 3,
       "countTokensRequest": "as in the many-tokens case below, but its content is the numbered result (the 317930 characters below), not the file's text",
       "toolResult": { "content": "the whole file numbered: '1\\tbig line 00001 …' to '3798\\tbig line 03798 …' and a last '3799\\t' (317930 characters)" },
-      "note": "allow_large lifts the size limit, and the token check still asks count_tokens (answered 12 here)"
+      "note": "allow_large lifts the size limit; this file's local estimate passes the token check's threshold, so it still asks count_tokens (answered 12 here). allow_large alone does not send the request: see the 2500-line case"
     },
     {
       "name": "file over the 2000 lines the tool description names",
       "files": { "{ws}\\rows.txt": "2500 lines 'row NNNN\\n' (22500 bytes)" },
       "input": { "file_path": "{ws}\\rows.txt" },
       "toolResult": { "content": "all 2500 lines numbered and a last '2501\\t' (33898 characters)" },
-      "note": "the description sent with the tool says 'Reads up to 2000 lines by default.', but the measured result is not cut at 2000 lines; the same with allow_large true"
+      "note": "the description the comparator sends with the tool names a default of 2000 lines (bundled prose, not recorded here), but the measured result is not cut at 2000 lines; the same with allow_large true, which sends no count_tokens request for this file (two Messages requests only)"
     },
     {
       "name": "file with many tokens under the size limit",
@@ -104,8 +104,8 @@
       "name": "notebook",
       "files": { "{ws}\\probe.ipynb": "nbformat 4 JSON: a markdown cell ['# C07 probe notebook\\n', 'A markdown cell.'] and a code cell ['print(\\'c07 probe\\')'] with one stream output 'c07 probe\\n'" },
       "input": { "file_path": "{ws}\\probe.ipynb" },
-      "toolResult": { "content": [ { "type": "text", "text": "<cell id=\"cell-0\"><cell_type>markdown</cell_type># C07 probe notebook\nA markdown cell.</cell id=\"cell-0\">\n<cell id=\"cell-1\">print('c07 probe')</cell id=\"cell-1\">\n\nc07 probe\n" } ] },
-      "note": "a list of one text block; cells without an id get cell-N; a code cell has no cell_type tag; the output follows after a blank line"
+      "toolResult": { "content": [ { "text": "<cell id=\"cell-0\"><cell_type>markdown</cell_type># C07 probe notebook\nA markdown cell.</cell id=\"cell-0\">\n<cell id=\"cell-1\">print('c07 probe')</cell id=\"cell-1\">\n\nc07 probe\n", "type": "text" } ] },
+      "note": "a list of one text block whose members are text, then type (the reverse of the PDF case's text block); cells without an id get cell-N; a code cell has no cell_type tag; the output follows after a blank line"
     },
     {
       "name": "JPEG",
@@ -200,5 +200,14 @@
     "{home}, {ws} and {profile} as in instruction-files-print.json; the tool_result is compared member for member and in wire order; image and document data are compared as base64; the PDF's creation and modification dates are the probe generator's, not the comparator's.",
     "stdout timings, session and message IDs and usage as in print/json-result.json; the transient fswatch probe in the temporary directory (ADR 0015) is not compared."
   ],
-  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, every Messages request body and the count_tokens request (body and headers but Host, Content-Length, the key and the session ID) after the normalizations, and on the files each run added. No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run. Not measured: the token-limit error (the mock's count is fixed), a notebook over the size limit, a PDF over 10 pages or with pdftoppm present, an image over the base64 limit, a PNG with an alpha channel, a file changed between two reads, a file read after an Edit, and interactive rows."
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, every Messages request body and the count_tokens request (body and headers but Host, Content-Length, the key and the session ID) after the normalizations, and on the files each run added. No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run. Not measured: the token-limit error (the mock's count is fixed), a notebook over the size limit, a PDF over 10 pages or with pdftoppm present, an image over the base64 limit, a PNG with an alpha channel, a file changed between two reads, a file read after an Edit, and interactive rows.",
+  "remeasure": {
+    "evidenceId": "6cba633c-25d0-4098-b620-23becd1306b2",
+    "cases": ["notebook"],
+    "conditions": [
+      "the conditions, argv, mock turn and notebook file of this fixture, two runs (r-notebook/run-1 and run-2), each in a fresh home under its own probe directory; HTTPS_PROXY and HTTP_PROXY named the fix round's assigned loopback port (19131), where nothing listened before or during either run"
+    ],
+    "observed": "both runs agreed with each other and with the main evidence's two runs: two Messages requests, and in the second one's tool_result, read from the bytes sent, the members tool_use_id, type, content and cache_control, and in content one block whose members are text, then type, with the text this case gives; exit 0, empty stderr. The Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run",
+    "correction": "the earlier version wrote the notebook's text block as type, then text, although the case is compared member for member and in wire order; the wire order is text, then type in every run of the main evidence, of the re-measurement and of an independent verifier's run (0580f676-8466-4489-8817-a414ecb1a8aa, which checked commit 65d3e9a). It also quoted a sentence of the Read tool's bundled description, which ADR 0025 does not copy; the 2500-line case now names the 2000-line default without quoting it"
+  }
 }
