@@ -380,7 +380,7 @@ These are comparator observations, not verification of a Ryuzi binary. F06 is pa
 
 Wave 8's [probe conditions](#probe-conditions-1) apply, with these differences:
 
-- Label `c06-w10`. Probe roots are new per run under `D:\ryuzi-probes\c06-w10\runs`. Before each batch the driver confirmed that no directory between the probe root and the drive root holds `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git`.
+- Label `c06-w10`. Probe roots are new per run, under the node's own probe base on another drive than the account's home. Before each batch the driver confirmed that no directory between the probe root and the drive root holds `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `.git`.
 - The proxy variables point at the node's assigned loopback port, where a refusing logger listened during each batch. One batch is the exception, the empty-profile case of entry 3. There a responder held the port instead. It answered only `CONNECT api.anthropic.com:443` and `platform.claude.com:443`, and it ended those tunnels locally under a throwaway probe CA, which the comparator alone trusted through `NODE_EXTRA_CA_CERTS`. It forwarded nothing. The CA was made in the scratch folder and deleted after the wave.
 - Git is on `PATH` only in entry 1's envfields case, whose git repository the driver made with a fixed author and date.
 - The comparator's pin was checked at the start and end of every batch and never changed. Credential Manager target names were listed before and after each batch.
