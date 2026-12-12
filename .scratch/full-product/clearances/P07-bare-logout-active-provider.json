@@ -1,0 +1,48 @@
+{
+  "ticket": "P07",
+  "entry": "ADR 0035: bare /logout and bare `ryuzi auth logout` disconnect only the active Provider, found through ADR 0036's resolver, and print 'Successfully logged out from your <Provider> account.'; `/logout <provider>` and `ryuzi auth logout <provider>` print the same line for the Provider they name (status-and-logout-interactive-120x40, auth-logout-no-credential).",
+  "seam": "S3 (chat use cases with two recording Providers), S2 cells on the Ratatui test backend, S1 (auth logout piped), S2 on the pseudo console (tools/conpty-capture with the loopback mock)",
+  "conditions": "Eligibility: D0 Approved; M1 does not hold the ticket back (ADR 0029); predecessor P06 passed its wave 9 checks on p06/w9-p06-single-resolver-print-submit at 7ddb044 (verified delivery recorded there, evidence 06ec11a1), the base of this branch, with its integration pending with the owner; p07/w7-p07-save-reload-disconnect-provider and main (c6633a9) are already ancestors of that base, so no merge was needed. Contracts: ADR 0035 (D32) with ADR 0036 (D33) for the active Provider; fixtures/access/auth-logout-no-credential.json (evidence 91ea82dd-b939-41fa-a8cf-c167492f0f6f) and fixtures/access/status-and-logout-interactive-120x40.json (evidence 333b4f01-4c0e-4acd-9c24-b9bbba3275be) for the line. Behavior: the active Provider is the Provider of the Active Model; when the build has one Provider it counts as active even with no Model. Bare /logout in the shell logs out of it exactly as `/logout <its id>` does under P07-disconnect-one-provider.json: its saved credential is removed from credentials.json, its environment credential is no longer used in this process, its access goes and an Active Model there is unset; every other Provider keeps its saved credential, environment credential, access and Active Model; the history stays and the shell does not exit. The result row is '❯ /logout' then '  ⎿  Successfully logged out from your <Name> account.' (for Anthropic the comparator's line byte for byte). `/logout <provider>` gives the same line for the Provider it names, in place of 'Logged out of <Name>'. A removal that fails changes nothing and reads 'Couldn''t log out of <Name>: <reason>'. Bare `ryuzi auth logout` has no Session: it reads the Model a launch with the same settings and environment would select, by logging in to every Provider with a credential (no request is sent: the adapters connect locally, ADR 0021) and selecting the configured Model (`ANTHROPIC_MODEL` from the process environment, then the local, project and user `model` settings of the current directory, as an interactive launch reads them) with the one resolver (ADR 0036), in that order, as an interactive launch does (the environment key is used without the approval dialog, as `auth status` uses it), and logs out of that Model's Provider only, printing the line and LF on stdout, or with --json '{\"message\":\"<line>\"}' and LF, exit 0. `auth logout <provider>` is unchanged; an unknown Provider gives 'Unknown provider: <id>' on stderr, exit 1; a failed removal 'Couldn''t log out: <reason>' on stderr, exit 1. In this build (one Provider, Anthropic) every bare form disconnects Anthropic, so the measured bytes are unchanged whatever Model is configured or whether it resolves. Deliberate differences kept from P07-disconnect-one-provider.json and ADR 0035: no exit after /logout, no onboarding reset, the key approvals and trust records kept, no profile write when nothing is stored. Not compared: the comparator's cleared screen and exit after /logout and the first-run screen of its next launch (single-account effects ADR 0035 does not copy; the next launch's reachability check is ADR 0021's difference). Several Providers with none active are P07-bare-logout-no-active-provider.json. Unverified: a second Provider at binary level (this build has only Anthropic), so the active-Provider choice among several Providers is checked at S3 and on the Ratatui backend only.",
+  "evidence": {
+    "F04": [
+      "docs/adr/0035-log-out-of-the-active-provider-only.md",
+      "docs/adr/0036-one-model-resolver-for-print-and-interactive-modes.md",
+      "docs/adr/0001-parity-contract.md",
+      "docs/adr/0002-user-bound-credentials.md",
+      "fixtures/access/auth-logout-no-credential.json",
+      "fixtures/access/status-and-logout-interactive-120x40.json",
+      "evidence 91ea82dd-b939-41fa-a8cf-c167492f0f6f",
+      "evidence 333b4f01-4c0e-4acd-9c24-b9bbba3275be"
+    ]
+  },
+  "testName": "a_bare_logout_disconnects_only_the_active_provider; in_a_build_with_one_provider_a_bare_logout_disconnects_it_even_without_a_model; auth_logout_finds_the_active_provider_as_a_launch_would; a_bare_logout_disconnects_the_active_provider_and_keeps_the_history; logout_removes_one_saved_key_and_keeps_the_other; a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model; auth_logout_with_no_credential_still_succeeds; a_bare_auth_logout_keeps_the_measured_bytes_whatever_model_is_configured; a_bare_logout_disconnects_the_active_provider_and_keeps_the_session",
+  "read": [
+    "fixtures/access/auth-logout-no-credential.json",
+    "fixtures/access/status-and-logout-interactive-120x40.json"
+  ],
+  "tests": [
+    "src/application/chat/tests.rs",
+    "src/adapters/input/tui/tests.rs",
+    "src/adapters/input/selection.rs",
+    "tests/cli_auth.rs",
+    "tests/terminal_access.rs"
+  ],
+  "source": [
+    "src/application/chat.rs",
+    "src/adapters/input/selection.rs",
+    "src/adapters/input/cli.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/main.rs"
+  ],
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [
+    "P06"
+  ],
+  "builtOn": "p06/w9-p06-single-resolver-print-submit at 7ddb044 (P06's wave 9 delivery verified on that branch; integration pending with the owner)",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

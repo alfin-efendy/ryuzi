@@ -1,0 +1,39 @@
+{
+  "ticket": "P08",
+  "entry": "ADR 0037, amending ADR 0020: stream-json system/init keeps every key of the comparator's, claude_code_version holds Ryuzi's version, apiKeySource names the source Ryuzi used, each vendor feature key takes the value that describes Ryuzi, and requests carry User-Agent ryuzi/<version>.",
+  "seam": "S1 and S3 (tools/mock-provider, which logs each request's headers)",
+  "conditions": "Contract: fixtures/print/stream-json-two-deltas.json's init template (evidence 727d90c9-94e7-4dd2-bbac-a2c9ab9fa941) and ADR 0037. The init record has the template's keys in its order and JSON types; the values ADR 0037 sets are apiKeySource 'ANTHROPIC_API_KEY' (the key came from that variable), claude_code_version Ryuzi's package version, analytics_disabled and product_feedback_disabled true, served_by_anthropic and sandbox_enabled false, memory_paths {auto: ''}, messaging_socket_path and powershell_path '', fast_mode_state 'off' with fast_mode_disabled_reason 'sdk_opt_in_required', per_turn_effort_active, ultrathink_available and ultrathink_typed_raises false, and view_mode 'default'; the inventories (tools, slash_commands, terminal_slash_commands, agents, skills, plugins, capabilities) stay empty lists, as P08.json states. These are the values P08.json marked for Decide; ADR 0037 settles them, so this entry changes no code and adds the test that names them. Requests: Ryuzi sends Accept, Content-Type, User-Agent 'ryuzi/0.1.0', anthropic-version and x-api-key, and none of the comparator's own headers (x-app, anthropic-beta, the X-Stainless-* set, X-Claude-Code-Session-Id, anthropic-dangerous-direct-browser-access), as ADR 0037 states. Differential, evidence 84d6d299-1239-40a5-8921-59d29076ec92, conditions as in P08-fix-round-c9084acf.json: i-init-two-deltas and every stream-json run of this cycle (t00 to t04, n06 to n08 and n13 to n16, the a-, b- and c-two runs) have the same init keys in the same order on both targets, every other init value equal after P08.json's normalizations, and the values above on Ryuzi; the mock's log of i-init-two-deltas shows the headers above. Unverified: apiKeySource for a key saved at /login or another source (print mode here reads only the environment key), and the headers of a Provider other than Anthropic.",
+  "evidence": {
+    "F05": [
+      "docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md",
+      "docs/adr/0020-require-a-configured-model-in-print-mode.md",
+      "fixtures/print/stream-json-two-deltas.json",
+      "evidence 727d90c9-94e7-4dd2-bbac-a2c9ab9fa941",
+      "evidence 84d6d299-1239-40a5-8921-59d29076ec92"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [
+    "P06 (verified on p06/w7-p06-offline-routing-and-consent at bda50d0, code e413f0f, evidence cf36ea9b-91af-4e49-8525-f345a1740034; carried by main at 36a5cc9)"
+  ],
+  "builtOn": "p08/w7-p08-stream-anthropic-reply at f6e5b13, with c05/w8-c05-p08-record-queue merged (1674c68), which carries main at 36a5cc9 and C05's wave 8 fixtures",
+  "testName": [
+    "system_init_keeps_every_key_with_ryuzis_values",
+    "stream_json_writes_init_one_assistant_record_per_block_and_the_result"
+  ],
+  "read": [
+    "docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md",
+    "fixtures/print/stream-json-two-deltas.json"
+  ],
+  "tests": [
+    "tests/stream_json.rs"
+  ],
+  "source": [
+    "src/adapters/input/print/records.rs",
+    "src/adapters/output/anthropic.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-08)"
+}

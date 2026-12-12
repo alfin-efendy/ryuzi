@@ -158,7 +158,7 @@
       "temporary directory": ["claude/"],
       "others": "none: the workspace, home, local app data and roaming app data stay empty (fixtures/print/no-input.json)"
     },
-    "entriesAnswered": "fixtures/print/stdin-text.json expected.entriesAfterExit (profile and temporary directory)",
+    "entriesAnswered": "fixtures/print/stdin-text.json expected.entriesAfterExit (profile and temporary directory), the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json",
     "stillEmptyAfterExit": ["workspace", "home (excluding the probe directories inside it)", "local app data", "roaming app data"]
   },
   "staticReading": "Order of checks: the parser first (missing values, invalid choices); then, during start-up, --input-format=stream-json without --output-format=stream-json; then the reading of stdin and the session set-up; then the empty-input and whitespace-only checks on the joined input; then --output-format=stream-json without --verbose; then the turn.",

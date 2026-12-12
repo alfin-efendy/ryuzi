@@ -1,0 +1,189 @@
+{
+  "case": "mcp-http-client-lifecycle-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "5c27eb2f-17cc-45da-8677-a2001f58c750",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the run directory {root} is the home directory and the workspace's parent, and also holds the profile, app data and temporary directories, the mcp/ folder of the peer's configuration and log, and the stubs/ folder",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c11w9probeA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160, NO_COLOR=1 and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1; ANTHROPIC_MODEL is not set",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a logging stub that exits 255; BROWSER at a logging stub that exits 0. Neither stub was started in any run",
+    "127.0.0.1:19160 is held by a logger that refuses every request with 403; no comparator process connected to it in any run of the batch, and every socket of the comparator and its descendants had a loopback remote address",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no settings file",
+    "stdin is a pipe closed at once (end of file)",
+    "the peer is tools/mcp-peer, built from this branch, started by the driver before the comparator (not by the comparator) as mcp-peer --listen 127.0.0.1:0 --log {root}\\mcp\\peer.jsonl --name peer-server plus the case's peerArgs; it logs every request with its headers in arrival order and name case, every response, every stream event and every connection. It was stopped after the comparator exited",
+    "the mock (tools/mock-provider --queue-events queue-1.sse, no other option) answers the first request with the six-event tool_use turn of mcp-client-lifecycle-print (tool_use id toolu_c11_000001, name mcp__peer__echo, input {\"text\": \"hello 1\"}). Every later request gets the mock's default streamed reply 'Mock reply.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "peer": {
+    "tool": "tools/mcp-peer",
+    "start": ["--listen", "127.0.0.1:0", "--log", "{root}\\mcp\\peer.jsonl", "--name", "peer-server"],
+    "config": {
+      "mcpServers": {
+        "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp" }
+      }
+    },
+    "configNote": "{root}\\mcp\\config.json, written with 2-space indent and a final LF, passed with --mcp-config",
+    "serverInfo": { "name": "peer-server", "version": "0.1.0" },
+    "capabilities": { "tools": { "listChanged": false } },
+    "tools": ["echo: {\"text\": string}, required; answers one text block 'echo: <text>'"],
+    "transport": "Streamable HTTP on /mcp: initialize opens session mcp-peer-session-1 (Mcp-Session-Id response header); a POST carrying a request is answered with one application/json body; a notification or response gets 202 with no body; GET opens a text/event-stream (chunked) that stays open; an unknown session ID gets 404; a request without a session header is served"
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+  "stdinUtf8": "",
+  "wire": {
+    "note": "what the peer received and sent in the allowed case, in order. Header lines are as received (name case and order kept); {peerPort} is the peer's port. Connection 1 carries the start-up POSTs and then the GET stream; connection 2 is opened for the next POST while the stream is open. Bodies are compact JSON with the key order sent",
+    "exchanges": [
+      {
+        "conn": 1,
+        "request": "POST /mcp",
+        "headers": ["Accept: application/json, text/event-stream", "Accept-Encoding: identity", "Content-Type: application/json", "User-Agent: claude-code/2.1.337 (sdk-cli)", "mcp-method: server/discover", "mcp-protocol-version: 2026-07-28", "Connection: keep-alive", "Host: 127.0.0.1:{peerPort}", "Content-Length: 458"],
+        "body": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}}}}}",
+        "response": "200 application/json {\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"error\":{\"code\":-32601,\"message\":\"Method not found: server/discover\"}}"
+      },
+      {
+        "conn": 1,
+        "request": "POST /mcp",
+        "headers": ["Accept: application/json, text/event-stream", "Accept-Encoding: identity", "Content-Type: application/json", "User-Agent: claude-code/2.1.337 (sdk-cli)", "Connection: keep-alive", "Host: 127.0.0.1:{peerPort}", "Content-Length: 341"],
+        "body": "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}}},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"}},\"jsonrpc\":\"2.0\",\"id\":0}",
+        "response": "200 application/json, mcp-session-id: mcp-peer-session-1, {\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"peer-server\",\"version\":\"0.1.0\"}}}"
+      },
+      {
+        "conn": 1,
+        "request": "POST /mcp",
+        "headers": ["Accept: application/json, text/event-stream", "Accept-Encoding: identity", "Content-Type: application/json", "User-Agent: claude-code/2.1.337 (sdk-cli)", "mcp-protocol-version: 2025-11-25", "mcp-session-id: mcp-peer-session-1", "Connection: keep-alive", "Host: 127.0.0.1:{peerPort}", "Content-Length: 54"],
+        "body": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+        "response": "202, no body"
+      },
+      {
+        "conn": 1,
+        "request": "GET /mcp",
+        "headers": ["Accept: text/event-stream", "Accept-Encoding: identity", "User-Agent: claude-code/2.1.337 (sdk-cli)", "mcp-protocol-version: 2025-11-25", "mcp-session-id: mcp-peer-session-1", "Connection: keep-alive", "Host: 127.0.0.1:{peerPort}"],
+        "response": "200 text/event-stream, held open; no event is sent on it in this case"
+      },
+      {
+        "conn": 2,
+        "request": "POST /mcp",
+        "headers": ["Accept: application/json, text/event-stream", "Accept-Encoding: identity", "Content-Type: application/json", "User-Agent: claude-code/2.1.337 (sdk-cli)", "mcp-protocol-version: 2025-11-25", "mcp-session-id: mcp-peer-session-1", "Connection: keep-alive", "Host: 127.0.0.1:{peerPort}", "Content-Length: 46"],
+        "body": "{\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":1}",
+        "response": "200 application/json {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"echo\",...}]}}"
+      },
+      {
+        "conn": 2,
+        "request": "POST /mcp",
+        "headers": ["Accept: application/json, text/event-stream", "Accept-Encoding: identity", "Content-Type: application/json", "User-Agent: claude-code/2.1.337 (sdk-cli)", "mcp-protocol-version: 2025-11-25", "mcp-session-id: mcp-peer-session-1", "Connection: keep-alive", "Host: 127.0.0.1:{peerPort}", "Content-Length: 172"],
+        "body": "{\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"hello 1\"},\"_meta\":{\"claudecode/toolUseId\":\"toolu_c11_000001\",\"progressToken\":2}},\"jsonrpc\":\"2.0\",\"id\":2}",
+        "response": "200 application/json {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"echo: hello 1\"}]}}"
+      }
+    ],
+    "atExit": "no DELETE and no other request. Both connections end without a request: the peer reads a TCP reset (os error 10054) on connection 2 and end of stream on connection 1, which ends the GET stream; the two closings interleave differently across runs and are compared as a set",
+    "rules": [
+      "server/discover is the first POST, with mcp-method: server/discover and mcp-protocol-version: 2026-07-28 headers derived from its body; a -32601 answer does not stop the connection",
+      "initialize carries neither mcp-protocol-version nor mcp-session-id; every later request carries mcp-protocol-version: 2025-11-25 (the negotiated version) and the session ID the initialize response named",
+      "every POST sends Accept: application/json, text/event-stream and Content-Type: application/json; the GET sends Accept: text/event-stream; every request sends Accept-Encoding: identity and User-Agent: claude-code/2.1.337 (sdk-cli)",
+      "the GET stream is opened right after the 202 to notifications/initialized and before tools/list",
+      "the start-up sequence (server/discover, initialize, notifications/initialized, GET, tools/list) completes before the first provider request; tools/call follows the tool_use",
+      "request ids, the _meta of tools/call and its progressToken are as in the stdio lifecycle (mcp-client-lifecycle-print)",
+      "the session is not deleted at exit: no DELETE is sent in print mode"
+    ]
+  },
+  "cases": [
+    {
+      "name": "allowed: --allowedTools mcp__peer__echo",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+      "expect": {
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "init": {
+          "mcp_servers": [{ "name": "peer", "status": "connected", "source": "dynamic" }],
+          "toolsTail": "mcp__peer__echo is the last entry of tools, after the 24 built-in names"
+        },
+        "assistantToolUseMeta": [{ "id": "toolu_c11_000001", "display_name": "Echo", "server_display_name": "peer-server", "tool_name": "echo" }],
+        "userRecord": {
+          "message": { "role": "user", "content": [{ "tool_use_id": "toolu_c11_000001", "type": "tool_result", "content": [{ "type": "text", "text": "echo: hello 1" }] }] },
+          "tool_use_result": [{ "type": "text", "text": "echo: hello 1" }],
+          "tool_result_meta": [{ "id": "toolu_c11_000001", "permission_decision": { "decision": "accept", "source": "config", "reason_type": "rule" } }]
+        },
+        "secondRequestToolResult": { "tool_use_id": "toolu_c11_000001", "type": "tool_result", "content": [{ "type": "text", "text": "echo: hello 1" }] },
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2, "permission_denials": [], "terminal_reason": "completed" },
+        "peer": "the wire exchanges above",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "no rule: default mode",
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose"],
+      "expect": {
+        "records": ["system/init", "assistant", "system/permission_denied", "user", "assistant", "result/success"],
+        "permissionDeniedRecord": { "type": "system", "subtype": "permission_denied", "tool_name": "mcp__peer__echo", "tool_use_id": "toolu_c11_000001", "message": "Claude requested permissions to use mcp__peer__echo, but you haven't granted it yet." },
+        "userRecord": {
+          "tool_use_result": "Error: Claude requested permissions to use mcp__peer__echo, but you haven't granted it yet.",
+          "tool_result_meta": [{ "id": "toolu_c11_000001", "non_execution_kind": "user-rejected", "permission_decision": { "decision": "reject", "source": "config" } }]
+        },
+        "secondRequestToolResult": { "type": "tool_result", "content": "Claude requested permissions to use mcp__peer__echo, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "permission_denials": [{ "tool_name": "mcp__peer__echo", "tool_use_id": "toolu_c11_000001", "tool_input": { "text": "hello 1" } }] },
+        "peer": "the start-up exchanges above (server/discover, initialize, notifications/initialized, GET, tools/list); no tools/call; no DELETE",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "stateless server: no session ID and GET answered 405",
+      "peerArgs": ["--no-session", "--no-get-stream"],
+      "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+      "expect": {
+        "sameAs": "the allowed case for records, tool_result, stderr and exit status",
+        "peer": "the same requests in the same order, all on connection 1, with no mcp-session-id header on any request (the initialize response named none); mcp-protocol-version: 2025-11-25 is still sent after initialize. The GET is answered 405 with allow: POST, DELETE and is not retried; tools/list follows on the same connection. No DELETE at exit",
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "A --mcp-config server of type http is connected at launch over Streamable HTTP: server/discover, initialize, notifications/initialized, a GET notification stream and tools/list, all before the first provider request. Its tools are deferred tools named mcp__<server>__<tool>, offered and permitted exactly as for a stdio server. The session ID from initialize is sent on every later request, and the session is never deleted in print mode.",
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5 in both requests (the built-in default)",
+    "toolsOffered": ["Agent", "Bash", "Edit", "Glob", "Grep", "ListAgents", "Read", "ReportFindings", "ScheduleWakeup", "Skill", "ToolSearch", "Workflow", "DeferredToolPlaceholder", "Write"],
+    "toolsOfferedNote": "the same 14 tool definitions as without a server; the MCP tool's name ends the deferred-tool list of the first request's system-role message, as for a stdio server",
+    "entriesAfterExit": {
+      "workspace": [],
+      "profile": [".claude.json", "backups/", "backups/.claude.json.backup.{timestamp}", "plugins/", "plugins/store/", "plugins/store/cc-plugin-agents-md_builtin-b049b47b3618.json", "projects/", "projects/{projectKey}/", "projects/{projectKey}/{sessionId}.jsonl", "projects/{projectKey}/memory/", "sessions/"],
+      "local app data": ["claude-cli-nodejs/", "claude-cli-nodejs/Cache/", "claude-cli-nodejs/Cache/{projectKey}/", "claude-cli-nodejs/Cache/{projectKey}/mcp-logs-peer/", "claude-cli-nodejs/Cache/{projectKey}/mcp-logs-peer/{logTimestamp}.jsonl"],
+      "temporary directory": "claude/ only, apart from the transient claude/fswatch-probe-{hex12}/ (ADR 0015)"
+    },
+    "mcpLog": "the allowed case logs: Initializing HTTP transport to http://127.0.0.1:{peerPort}/mcp; Node version: v26.12.1, Platform: win32; Environment: {\"NODE_OPTIONS\":\"not set\",\"UV_THREADPOOL_SIZE\":\"default\",\"HTTP_PROXY\":\"http://127.0.0.1:19160\",\"HTTPS_PROXY\":\"http://127.0.0.1:19160\",\"NO_PROXY\":\"127.0.0.1,localhost\"}; HTTP transport options: {\"url\":...,\"headers\":{\"User-Agent\":\"claude-code/2.1.337 (sdk-cli)\",\"Accept-Encoding\":\"identity\"},\"hasAuthProvider\":true,\"timeoutMs\":60000}; HTTP transport created successfully; Starting connection with timeout of 30000ms; Testing basic HTTP connectivity to ...; Parsed URL: host=127.0.0.1, port={peerPort}, protocol=http:; Using loopback address: 127.0.0.1; No token data found (several); Successfully connected (transport: http) in {n}ms; Connection established with capabilities: {... \"protocolEra\":\"legacy\",\"negotiatedProtocolVersion\":\"2025-11-25\"}; Calling MCP tool: echo; Tool 'echo' completed successfully in {n}ms; HTTP connection closed after {n}s (cleanly); Cleared connection cache for reconnection",
+    "credentialManager": "no target added or removed (41 target names before and after the batch); the MCP log's 'No token data found' lines are lookups only",
+    "network": "every socket of the comparator went to the peer or the mock on loopback; none to the proxy logger",
+    "staticReading": "connection management is in chunk-bh762e2f.js: 'Initializing HTTP transport', the transport options line, '<TYPE> connection closed after <n>s (cleanly|with errors)', and a fallback that retries the server as legacy HTTP+SSE when the initialize POST is rejected ('initialize POST rejected (...); trying legacy HTTP+SSE', behind the feature gate tengu_mcp_legacy_sse_fallback, default on; not measured). The Streamable HTTP client, its session header, the body-derived mcp-method header and terminateSession (the DELETE) are in chunk-841v65wt.js; terminateSession appears once in the modules, at its definition, so no code path sends the DELETE"
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "ADR 0037: keys stay; the name, title, version, description and website take Ryuzi's values",
+      "metaKey": "ADR 0037 (owner edit 2026-12-09): claudecode/toolUseId becomes ryuzi/toolUseId",
+      "serverDiscover": "ADR 0037 (owner edit 2026-12-09): parity, with Ryuzi's client info",
+      "permissionText": "the denial text names the comparator's assistant, as in mcp-client-lifecycle-print"
+    },
+    "undecided": {
+      "userAgent": "User-Agent: claude-code/2.1.337 (sdk-cli) names the comparator. ADR 0037's value rule gives Ryuzi's name and version; whether the entrypoint suffix ' (sdk-cli)' is kept (ADR 0046 keeps the comparator's entrypoint values for RYUZI_ENTRYPOINT) is not decided"
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory and {ws} the workspace ({root}\\ws), with backslashes; {dummyKey} and {mockPort} as in print/json-result.json; {peerPort} is the port the peer bound (a free loopback port in the ephemeral range); {projectKey} is the workspace path with every non-alphanumeric character replaced by '-'.",
+    "{productDescription} and {productUrl} stand for the clientInfo description and websiteUrl strings, which are recorded verbatim in the evidence.",
+    "Usage, cost, timing, uuid and session_id fields of the records are not compared.",
+    "Times in the peer log and the comparator's MCP log are not compared. The peer's connect, disconnect, read-error and client-side stream-end records are compared as an unordered set, because two sockets close at once at exit.",
+    "The client port of each connection is not compared.",
+    "MCP log lines are compared between the runs with digits normalized (a check run on the capture after export): equal in order in every case."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record (times and client ports removed; connection set-up and teardown as a set) and every directory entry except the transient file-watch probe. Not covered: a server whose initialize POST is refused (the comparator's legacy HTTP+SSE fallback), batched JSON-RPC, resumption with Last-Event-ID, an HTTPS URL, interactive mode, and the JSON and text output formats."
+}

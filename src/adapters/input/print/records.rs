@@ -1,0 +1,805 @@
+//! Print mode's stream-json records (ADR 0028): system/init at each Turn's start, one assistant
+//! record per content block as it completes, and the Turn's result, one compact JSON object per
+//! line, each written at once (fixtures/print/stream-json-two-deltas.json,
+//! stream-json-thinking-and-tool.json and stream-json-input.json); and the user records
+//! stream-json input reads.
+
+use std::env;
+use std::process::ExitCode;
+use std::time::Instant;
+
+use serde_json::Value;
+
+use super::{
+    cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_usage,
+    ms, object, string, subagent_stats, uuid_v4, Failure, Turn, INTERRUPTED,
+};
+use crate::adapters::output::anthropic::tool_result_json;
+use crate::adapters::output::process;
+use crate::application::retry::Retrying;
+use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects, Report, Step};
+use crate::domain::action::{ToolResult, ToolUse};
+use crate::domain::model::ModelRef;
+use crate::domain::permission::{Grant, Mode, Source};
+use crate::domain::session::Message;
+use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
+
+/// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
+/// and the results written so far with their usage.
+pub struct Records {
+    session: String,
+    model: String,
+    provider: String,
+    mode: Mode,
+    cwd: String,
+    results: usize,
+    total: Usage,
+}
+
+impl Records {
+    /// The records of a run in Session `session`.
+    pub fn new(model: ModelRef, mode: Mode, session: String) -> Records {
+        Records {
+            session,
+            model: model.id,
+            provider: model.provider,
+            mode,
+            cwd: env::current_dir()
+                .map(|cwd| cwd.display().to_string())
+                .unwrap_or_default(),
+            results: 0,
+            total: Usage::default(),
+        }
+    }
+
+    /// Writes system/init, with the names of the tools `actions` offers and the permission mode.
+    /// Where the comparator reports its other built-in inventories, vendor features or paths
+    /// Ryuzi has no equivalent of, Ryuzi reports empty lists, its own state and ADR 0020's zero
+    /// values (.scratch/full-product/clearances/P08.json).
+    pub fn init<E: Effects>(&self, actions: &Actions<E>) {
+        let empty = || "[]".to_owned();
+        let (yes, no) = (|| "true".to_owned(), || "false".to_owned());
+        let tools: Vec<String> = actions
+            .offered()
+            .iter()
+            .map(|tool| string(tool.name))
+            .collect();
+        write(&object(&[
+            ("type", string("system")),
+            ("subtype", string("init")),
+            ("cwd", string(&self.cwd)),
+            ("session_id", string(&self.session)),
+            ("tools", format!("[{}]", tools.join(","))),
+            ("mcp_servers", empty()),
+            ("model", string(&self.model)),
+            ("permissionMode", string(self.mode.name())),
+            ("slash_commands", empty()),
+            ("terminal_slash_commands", empty()),
+            ("apiKeySource", string("ANTHROPIC_API_KEY")),
+            ("claude_code_version", string(env!("CARGO_PKG_VERSION"))),
+            ("output_style", string("default")),
+            ("agents", empty()),
+            ("skills", empty()),
+            ("plugins", empty()),
+            ("capabilities", empty()),
+            ("analytics_disabled", yes()),
+            ("product_feedback_disabled", yes()),
+            ("served_by_anthropic", no()),
+            ("uuid", string(&uuid_v4())),
+            ("sandbox_enabled", no()),
+            ("memory_paths", object(&[("auto", string(""))])),
+            ("original_cwd", string(&self.cwd)),
+            ("additional_directories", empty()),
+            ("messaging_socket_path", string("")),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("per_turn_effort_active", no()),
+            ("ultrathink_available", no()),
+            ("ultrathink_typed_raises", no()),
+            ("view_mode", string("default")),
+            ("powershell_path", string("")),
+            ("written_at", string(&now())),
+        ]));
+    }
+
+    /// Runs a Turn from `messages` with `send` and `actions` and writes its records as its events
+    /// arrive: a retry notice before each wait, a thinking estimate as thinking streams, a block's
+    /// assistant record as it completes, a user record for each tool call's result, the
+    /// interruption after an interrupted call, then the Turn's result. A dropped connection writes
+    /// the comparator's synthetic assistant record and an error result; the run then fails, as it
+    /// does after any other failure. The Turn's messages go to `record`, the Session's journal, as
+    /// they come.
+    pub fn turn<E: Effects>(
+        &mut self,
+        send: &mut super::Send<'_>,
+        actions: &mut Actions<E>,
+        messages: &[Message],
+        started: Instant,
+        record: &mut dyn FnMut(&Message) -> Result<(), String>,
+    ) -> Result<tools::Turn, ExitCode> {
+        let mut thinking = 0.0;
+        let outcome = run_turn(
+            actions,
+            messages,
+            &mut |wire| {
+                send(wire, &mut |event| match event {
+                    Event::Block(part) => self.part(&part),
+                    Event::FollowUp(text) => self.follow_up(text),
+                    Event::Retry(retrying) => self.api_retry(&retrying),
+                    event => {
+                        let (estimate, count) = estimate(thinking, &event);
+                        thinking = estimate;
+                        if let Some(count) = count {
+                            self.thinking_tokens(count);
+                        }
+                    }
+                })
+            },
+            &mut |_, _| Answer::Unanswerable,
+            &mut |step| {
+                if let Step::Answered(call, result, report) = step {
+                    self.tool_result(call, result, report)
+                }
+            },
+            &Cancel::default(),
+            record,
+        );
+        let (usage, ended, denied, stopped) = match &outcome {
+            Ok(turn) => (
+                turn.reply.usage.clone(),
+                Ok(&turn.reply),
+                turn.denials.as_slice(),
+                turn.stopped,
+            ),
+            Err(TurnError::Dropped { usage, gateway }) => (
+                (**usage).clone(),
+                Err(connection_dropped(gateway)),
+                &[][..],
+                false,
+            ),
+            Err(error) if is_unanswered(error) => return Err(self.failed(error, started)),
+            Err(TurnError::Interrupted) => return Err(self.interrupted(started)),
+            Err(error) => return Err(fail(error)),
+        };
+        self.total = std::mem::take(&mut self.total) + usage.clone();
+        if let Err(error) = &outcome {
+            self.synthetic(error);
+        }
+        if stopped {
+            self.interruption(tools::INTERRUPTED);
+        }
+        let turn = Turn {
+            session: &self.session,
+            model: &self.model,
+            provider: &self.provider,
+            usage: &usage,
+            total: &self.total,
+            index: self.results,
+            started,
+            denials: denied,
+        };
+        let mut members = turn.result(
+            ended.as_ref().map(|reply| *reply).map_err(String::as_str),
+            stopped,
+        );
+        members.extend([
+            (
+                "model_usage_since_last_result",
+                model_usage(&self.model, &self.provider, &usage),
+            ),
+            ("written_at", string(&now())),
+        ]);
+        write(&object(&members));
+        self.results += 1;
+        outcome.map_err(|_| ExitCode::FAILURE)
+    }
+    /// Writes the user record of a tool call's result: the tool_result as the next request
+    /// carries it, then what the tool reported and why it ran or did not
+    /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
+    /// interrupt-during-tool-call.json).
+    fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report) {
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{}]", tool_result_json(result))),
+        ]);
+        let entry = |member: (&'static str, String)| {
+            format!("[{}]", object(&[("id", string(&call.id)), member]))
+        };
+        let (used, meta) = match report {
+            Report::Ran { grant, shell } => {
+                let used = match shell {
+                    Some(run) => object(&[
+                        ("stdout", string(run.stdout.trim_end_matches(['\n', '\r']))),
+                        ("stderr", string(run.stderr.trim_end_matches(['\n', '\r']))),
+                        ("interrupted", run.interrupted.to_string()),
+                        ("isImage", "false".to_owned()),
+                        ("noOutputExpected", "false".to_owned()),
+                    ]),
+                    None => string(&result.content),
+                };
+                (used, entry(("permission_decision", decision(*grant))))
+            }
+            Report::Rejected => (
+                string("User rejected tool use"),
+                entry(("non_execution_kind", string("user-rejected"))),
+            ),
+            Report::Denied => (
+                string(&format!("Error: {}", result.content)),
+                entry(("non_execution_kind", string("permission-denied"))),
+            ),
+            Report::Refused => (
+                string(&format!("Error: {}", result.content)),
+                entry(("non_execution_kind", string("tool-error"))),
+            ),
+        };
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+            ("tool_use_result", used),
+            ("tool_result_meta", meta),
+        ]));
+    }
+
+    /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
+    /// before any reply content.
+    fn interruption(&self, text: &str) {
+        let content = object(&[("type", string("text")), ("text", string(text))]);
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{content}]")),
+        ]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+        ]));
+    }
+
+    /// Writes system/thinking_tokens with the thinking block's estimate so far and its change.
+    fn thinking_tokens(&self, count: Count) {
+        write(&object(&[
+            ("type", string("system")),
+            ("subtype", string("thinking_tokens")),
+            ("estimated_tokens", count.estimate.to_string()),
+            ("estimated_tokens_delta", count.delta.to_string()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+        ]));
+    }
+
+    /// Writes the user record of the text that follows up a reply with no visible output, as the
+    /// comparator marks it: synthetic (ADR 0039).
+    fn follow_up(&self, text: &str) {
+        let content = object(&[("type", string("text")), ("text", string(text))]);
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{content}]")),
+        ]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+            ("isSynthetic", "true".to_owned()),
+        ]));
+    }
+
+    /// Writes the assistant record of a completed block; a text block with nothing but whitespace
+    /// has none (fixtures/print/no-content-block-follow-up.json, whitespace-only-text-sj).
+    /// request_id is there only when the response named its request, as on the comparator.
+    fn part(&self, part: &Part) {
+        let (content, extra) = match &part.block {
+            Block::Text(text) if is_blank(text) => return,
+            Block::Text(text) => (
+                object(&[("type", string("text")), ("text", string(text))]),
+                vec![],
+            ),
+            Block::Thinking {
+                thinking: text,
+                signature,
+                duration,
+            } => (
+                object(&[
+                    ("type", string("thinking")),
+                    ("thinking", string(text)),
+                    ("signature", string(signature)),
+                ]),
+                vec![
+                    ("thinking_duration_ms", duration.as_millis().to_string()),
+                    ("thinking_display", string("updates")),
+                ],
+            ),
+            Block::ToolUse(call) => (
+                object(&[
+                    ("type", string("tool_use")),
+                    ("id", string(&call.id)),
+                    ("name", string(&call.name)),
+                    ("input", Value::Object(call.input.clone()).to_string()),
+                ]),
+                vec![],
+            ),
+        };
+        let usage = &part.usage;
+        let null = || "null".to_owned();
+        // The comparator copies message_start's usage object as the Provider sent it.
+        let usage = part.started_usage.clone().unwrap_or_else(|| {
+            object(&[
+                ("input_tokens", usage.input_tokens.to_string()),
+                (
+                    "cache_creation_input_tokens",
+                    usage.cache_creation_input_tokens.to_string(),
+                ),
+                (
+                    "cache_read_input_tokens",
+                    usage.cache_read_input_tokens.to_string(),
+                ),
+                ("output_tokens", usage.output_tokens.to_string()),
+            ])
+        });
+        let message = object(&[
+            ("id", string(&part.message_id)),
+            ("type", string("message")),
+            ("role", string("assistant")),
+            ("model", string(&part.model)),
+            ("content", format!("[{content}]")),
+            ("stop_reason", null()),
+            ("stop_sequence", null()),
+            ("usage", usage),
+            ("context_management", null()),
+        ]);
+        let mut members = vec![
+            ("type", string("assistant")),
+            ("message", message),
+            ("parent_tool_use_id", null()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+        ];
+        if let Some(id) = &part.request_id {
+            members.push(("request_id", string(id)));
+        }
+        members.extend(extra);
+        write(&object(&members));
+    }
+
+    /// Writes system/api_retry before a wait: the retry's number, the most retries, the time left
+    /// and the failure it follows, by its status and the comparator's category for it
+    /// (fixtures/print/retry-before-stream.json).
+    fn api_retry(&self, retrying: &Retrying) {
+        let (status, category) = match &retrying.error {
+            TurnError::Answered(answer) => (
+                answer.status.to_string(),
+                match answer.status {
+                    529 => "overloaded",
+                    429 => "rate_limit",
+                    401 => "authentication_failed",
+                    500.. => "server_error",
+                    _ => "unknown",
+                },
+            ),
+            _ => ("null".to_owned(), "unknown"),
+        };
+        write(&object(&[
+            ("type", string("system")),
+            ("subtype", string("api_retry")),
+            ("attempt", retrying.attempt.to_string()),
+            ("max_retries", retrying.max_retries.to_string()),
+            ("retry_delay_ms", retrying.delay.as_millis().to_string()),
+            ("error_status", status),
+            ("error", string(category)),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("written_at", string(&now())),
+        ]));
+    }
+
+    /// Writes the records of a Turn that failed before any response content: the synthetic
+    /// assistant record with the comparator's message and the error result; the run fails.
+    fn failed(&mut self, error: &TurnError, started: Instant) -> ExitCode {
+        self.synthetic(error);
+        let mut members = Failure::new(error, started).result(&self.session, self.results);
+        members.extend([
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]);
+        write(&object(&members));
+        self.results += 1;
+        ExitCode::FAILURE
+    }
+
+    /// Writes the records of a Turn the user interrupted before any reply content: the user
+    /// record that says so and the error result, in the order and with the values of
+    /// fixtures/print/interrupt-before-first-event.json and interrupt-during-retry-wait.json; the
+    /// run succeeds.
+    fn interrupted(&mut self, started: Instant) -> ExitCode {
+        self.interruption(INTERRUPTED);
+        let zero = || "0".to_owned();
+        let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
+        write(&object(&[
+            ("duration_api_ms", zero()),
+            ("stop_reason", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("total_cost_usd", zero()),
+            ("usage", failure_usage()),
+            ("modelUsage", "{}".to_owned()),
+            ("permission_denials", "[]".to_owned()),
+            ("terminal_reason", string("aborted_streaming")),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", "true".to_owned()),
+            ("num_turns", "2".to_owned()),
+            ("subtype", string("error_during_execution")),
+            ("errors", format!("[{}]", string(diagnostic))),
+            ("type", string("result")),
+            ("duration_ms", ms(started, Instant::now())),
+            ("uuid", string(&uuid_v4())),
+            ("queued_turn_count", zero()),
+            ("result_index", self.results.to_string()),
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]));
+        self.results += 1;
+        ExitCode::SUCCESS
+    }
+
+    /// The comparator's synthetic assistant record for a Turn that failed: its message as the
+    /// text, the comparator's category for the failure, and for an error status the request's ID
+    /// and the status and error type, or for a connection that failed `connection_failed`
+    /// (fixtures/print/invalid-key-401.json, rate-limit-429.json, x-should-retry.json and
+    /// connection-error-before-response.json).
+    fn synthetic(&self, error: &TurnError) {
+        let zeros = r#"{"web_search_requests":0,"web_fetch_requests":0}"#;
+        let cache = r#"{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}"#;
+        let usage = format!(
+            r#"{{"output_tokens_details":null,"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{zeros},"service_tier":null,"cache_creation":{cache},"inference_geo":null,"iterations":null,"speed":null,"fallback_credit":null}}"#
+        );
+        let text = failure::reason(error);
+        let content = format!(r#"[{{"type":"text","text":{}}}]"#, string(&text));
+        let message = object(&[
+            ("diagnostics", "null".to_owned()),
+            ("id", string(&uuid_v4())),
+            ("container", "null".to_owned()),
+            ("model", string("<synthetic>")),
+            ("role", string("assistant")),
+            ("stop_details", "null".to_owned()),
+            ("stop_reason", string("stop_sequence")),
+            ("stop_sequence", string("")),
+            ("type", string("message")),
+            ("usage", usage),
+            ("content", content),
+            ("context_management", "null".to_owned()),
+        ]);
+        let answer = match error {
+            TurnError::Answered(answer) | TurnError::Overloaded(answer) => Some(answer),
+            _ => None,
+        };
+        let category = match answer.map(|answer| answer.status) {
+            None | Some(500..) => "server_error",
+            Some(429) => "rate_limit",
+            Some(401) => "authentication_failed",
+            Some(_) => "unknown",
+        };
+        let mut members = vec![
+            ("type", string("assistant")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+            ("error", string(category)),
+        ];
+        match answer {
+            Some(answer) => {
+                if let Some(id) = &answer.request_id {
+                    members.push(("request_id", string(id)));
+                }
+                members.extend([
+                    ("is_api_error_message", "true".to_owned()),
+                    ("api_error_status", answer.status.to_string()),
+                    (
+                        "api_error_type",
+                        answer.kind.as_deref().map_or("null".to_owned(), string),
+                    ),
+                ]);
+            }
+            None => members.extend([
+                ("is_api_error_message", "true".to_owned()),
+                ("api_error", string("connection_failed")),
+            ]),
+        }
+        write(&object(&members));
+    }
+}
+
+/// The permission decision of a call that ran: an allow rule from a settings file is the user's
+/// lasting decision, as the comparator reports one from the user file
+/// (fixtures/print/stream-json-thinking-and-tool.json); a rule from the command line or the
+/// Session is temporary; the mode or the workspace is the configuration's.
+fn decision(grant: Grant) -> String {
+    let (source, reason) = match grant {
+        Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
+        Grant::Rule(Source::CliArg | Source::Session) => ("user_temporary", "rule"),
+        Grant::Mode | Grant::Workspace => ("config", "mode"),
+    };
+    object(&[
+        ("decision", string("accept")),
+        ("source", string(source)),
+        ("reason_type", string(reason)),
+    ])
+}
+
+/// A thinking estimate system/thinking_tokens reports: the block's tokens so far, and how many
+/// the event that changed it added. They are JSON numbers, as a carried estimate may be any
+/// (fixtures/print/stream-json-thinking-tokens-and-signatures.json: 7.5, then 8.5), and are
+/// written as the comparator writes numbers: 7.0 as 7.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Count {
+    estimate: f64,
+    delta: f64,
+}
+
+/// The comparator's thinking estimate after `event`, from the current block's `estimate` before
+/// it, and the count to report if the event changed it. Each block starts from zero. A thinking
+/// delta adds the estimate it carries, or else the ceiling of its UTF-16 length over four; an
+/// empty one adds nothing. Once a block has an estimate, a signature delta raises it to the
+/// ceiling of three quarters of its length, rounded, over four, when that is more.
+fn estimate(estimate: f64, event: &Event) -> (f64, Option<Count>) {
+    let utf16 = |text: &str| text.encode_utf16().count() as u64;
+    match event {
+        Event::BlockStart => (0.0, None),
+        Event::Thinking {
+            estimated_tokens: Some(delta),
+            ..
+        } => counted(estimate + delta, *delta),
+        Event::Thinking { text, .. } if !text.is_empty() => {
+            let delta = utf16(text).div_ceil(4) as f64;
+            counted(estimate + delta, delta)
+        }
+        Event::Signature(signature) if estimate > 0.0 => {
+            // Three quarters of the length, rounded half up.
+            let tokens = ((utf16(signature) * 3 + 2) / 4).div_ceil(4) as f64;
+            match tokens > estimate {
+                true => counted(tokens, tokens - estimate),
+                false => (estimate, None),
+            }
+        }
+        _ => (estimate, None),
+    }
+}
+
+fn counted(estimate: f64, delta: f64) -> (f64, Option<Count>) {
+    (estimate, Some(Count { estimate, delta }))
+}
+
+/// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a
+/// closed stdout is not a failure.
+fn write(record: &str) {
+    let _ = cli::answer(&json_line(record));
+}
+
+/// Why stream-json input gave no prompts to answer.
+pub enum Unread {
+    /// A line is not JSON; holds the message that names it.
+    Malformed(String),
+    /// A record this build does not read yet.
+    Unsupported,
+}
+
+/// The prompts of the user records in `input`, one per line, in order. Blank lines are skipped.
+/// Any line that is not JSON refuses the whole input, before any Turn
+/// (fixtures/print/stream-json-input.json).
+pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
+    let mut prompts = Vec::new();
+    for line in input.split('\n').filter(|line| !line.trim().is_empty()) {
+        let record: Value =
+            serde_json::from_str(line).map_err(|_| Unread::Malformed(malformed(line)))?;
+        let message = &record["message"];
+        match (record["type"].as_str(), message["role"].as_str()) {
+            (Some("user"), Some("user")) => match text_content(&message["content"]) {
+                Some(text) => prompts.push(text.to_owned()),
+                None => return Err(Unread::Unsupported),
+            },
+            _ => return Err(Unread::Unsupported),
+        }
+    }
+    Ok(prompts)
+}
+
+/// A user record's text: its string content, or a list of one text block, which is sent as the
+/// one text block it is (fixtures/context/prompt-sources-print.json, two stream-json user records).
+/// Other lists are not read yet.
+fn text_content(content: &Value) -> Option<&str> {
+    match content {
+        Value::String(text) => Some(text),
+        Value::Array(blocks) => match blocks.as_slice() {
+            [block] if block["type"] == "text" => block["text"].as_str(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The prompts of the Turns that user records written at once run: the first record's as soon
+/// as it is read, then, as every later record is queued while that Turn runs, theirs joined with
+/// LF, as written, into one more Turn, as the comparator joins a batch of queued prompts
+/// (chunk-7pst6nva.js).
+pub fn turns(prompts: Vec<String>) -> Vec<String> {
+    let mut prompts = prompts.into_iter();
+    let first = prompts.next();
+    let queued: Vec<String> = prompts.collect();
+    first
+        .into_iter()
+        .chain((!queued.is_empty()).then(|| queued.join("\n")))
+        .collect()
+}
+
+/// The comparator's message for a line that is not JSON: the type the line names, or `unknown`,
+/// its length in UTF-16 units, as its runtime counts, and the parse error's name.
+fn malformed(line: &str) -> String {
+    let kind = named_type(line).unwrap_or("unknown");
+    let length = line.encode_utf16().count();
+    format!("Error parsing streaming input line (type={kind}, {length} chars): SyntaxError")
+}
+
+/// The type the first `"type"` member that the comparator's pattern matches in `line` names
+/// (`/"type"\s*:\s*"([\w-]{1,40})"/`): whitespace as ECMAScript counts it is allowed around the
+/// colon, and the value is 1 to 40 ASCII letters, digits, `_` or `-`.
+fn named_type(line: &str) -> Option<&str> {
+    const KEY: &str = "\"type\"";
+    line.match_indices('"').find_map(|(at, _)| {
+        let rest = line[at..]
+            .strip_prefix(KEY)?
+            .trim_start_matches(is_whitespace);
+        let rest = rest.strip_prefix(':')?.trim_start_matches(is_whitespace);
+        let rest = rest.strip_prefix('"')?;
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        let end = rest.find(|c| !word(c)).unwrap_or(rest.len());
+        ((1..=40).contains(&end) && rest[end..].starts_with('"')).then(|| &rest[..end])
+    })
+}
+
+/// The current UTC time in ISO 8601 with milliseconds.
+fn now() -> String {
+    process::iso_time(process::now_ms())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_records_give_their_prompts_and_a_malformed_line_refuses_all() {
+        let user = r#"{"type":"user","message":{"role":"user","content":"Say hello."}}"#;
+        let input = format!("{user}\n\n{user}\n");
+        assert_eq!(
+            read_prompts(&input).ok(),
+            Some(vec!["Say hello.".to_owned(), "Say hello.".to_owned()])
+        );
+        assert_eq!(read_prompts("").ok(), Some(vec![]));
+        let Err(Unread::Malformed(message)) = read_prompts(&format!("{user}\nthis is not json\n"))
+        else {
+            panic!("a malformed line was read");
+        };
+        assert_eq!(
+            message,
+            "Error parsing streaming input line (type=unknown, 16 chars): SyntaxError"
+        );
+        assert_eq!(
+            malformed(r#"{"type":"user","message":"#),
+            "Error parsing streaming input line (type=user, 25 chars): SyntaxError"
+        );
+        assert!(matches!(
+            read_prompts(r#"{"type":"control_request"}"#),
+            Err(Unread::Unsupported)
+        ));
+    }
+
+    /// Records read at once: the first runs alone, and the comparator joins every record queued
+    /// behind it with LF, as written, into one more Turn (evidence
+    /// f9391fa4-092d-4289-bc24-c02191e9f370, q-three, q-five, q-multiline and q-padded; evidence
+    /// 86ddc7f9-361b-4d5f-9466-1a56d1fa8512, b-three and b-four; static: chunk-7pst6nva.js).
+    #[test]
+    fn the_records_queued_behind_the_first_join_into_one_turn() {
+        let turns_of = |prompts: &[&str]| turns(prompts.iter().map(|p| p.to_string()).collect());
+        assert!(turns_of(&[]).is_empty());
+        assert_eq!(turns_of(&["a"]), ["a"]);
+        assert_eq!(turns_of(&["a", "b"]), ["a", "b"]);
+        assert_eq!(turns_of(&["a", "b", "c"]), ["a", "b\nc"]);
+        assert_eq!(
+            turns_of(&["a", "b\n", "  c  ", "\td\n\n", "e"]),
+            ["a", "b\n\n  c  \n\td\n\n\ne"]
+        );
+    }
+
+    /// The type is the first that the comparator's pattern matches (chunk-f1f52pf1.js; evidence
+    /// b3333d0e-73a6-4ba7-bec1-2b08caa6d01d for the spaced, empty, spaced-value and 41-character
+    /// cases).
+    #[test]
+    fn a_malformed_line_names_the_first_type_the_pattern_matches() {
+        let (u40, u41) = ("u".repeat(40), "u".repeat(41));
+        let cases = [
+            (r#"{"type":"user","message":"#.to_owned(), Some("user")),
+            (r#"{"type": "user", "message": "#.to_owned(), Some("user")),
+            ("{\"type\"\u{A0}:\u{FEFF}\"user\"".to_owned(), Some("user")),
+            ("{\"type\"\u{85}:\"user\"".to_owned(), None),
+            (r#"{"type":"","message":"#.to_owned(), None),
+            (r#"{"type":"a b","message":"#.to_owned(), None),
+            (r#"{"type":"é","message":"#.to_owned(), None),
+            (format!(r#"{{"type":"{u41}""#), None),
+            (format!(r#"{{"type":"{u40}""#), Some(u40.as_str())),
+            (
+                r#"{"type":"","x":{"type":"control_request""#.to_owned(),
+                Some("control_request"),
+            ),
+            (r#""type"type": "a-b""#.to_owned(), Some("a-b")),
+            (r#"{"kind":"user"}"#.to_owned(), None),
+            (r#"{"type":user"#.to_owned(), None),
+            ("this is not json".to_owned(), None),
+        ];
+        for (line, kind) in &cases {
+            assert_eq!(named_type(line), *kind, "{line}");
+        }
+        assert_eq!(
+            malformed("{\"type\": \"user\", \"x\": \u{1F600}"),
+            "Error parsing streaming input line (type=user, 24 chars): SyntaxError"
+        );
+    }
+
+    /// The comparator's estimate (chunk-nnhbb6n2.js and chunk-apeq4vjx.js; evidence
+    /// b3333d0e-73a6-4ba7-bec1-2b08caa6d01d: 29 characters give 8, two deltas give 4 then 9, and
+    /// a 200-character signature after 8 gives 38).
+    #[test]
+    fn thinking_is_estimated_per_delta_and_from_a_longer_signature() {
+        let thinking = |text: &str| Event::Thinking {
+            text: text.to_owned(),
+            estimated_tokens: None,
+        };
+        let signature = |length: usize| Event::Signature("s".repeat(length));
+        let count = |estimate, delta| Some(Count { estimate, delta });
+        let carried = |tokens| Event::Thinking {
+            text: "ignored".to_owned(),
+            estimated_tokens: Some(tokens),
+        };
+        let steps = [
+            (0.0, thinking(&"x".repeat(32)), 8.0, count(8.0, 8.0)),
+            (0.0, thinking(&"x".repeat(29)), 8.0, count(8.0, 8.0)),
+            (0.0, thinking("x"), 1.0, count(1.0, 1.0)),
+            (0.0, thinking("The user wants "), 4.0, count(4.0, 4.0)),
+            (4.0, thinking("a short greeting."), 9.0, count(9.0, 5.0)),
+            // UTF-16 units, not characters: three of these are six units.
+            (
+                0.0,
+                thinking("\u{1F600}\u{1F600}\u{1F600}"),
+                2.0,
+                count(2.0, 2.0),
+            ),
+            (3.0, thinking(""), 3.0, None),
+            (3.0, carried(0.0), 3.0, count(3.0, 0.0)),
+            // Any JSON number is taken as carried (evidence 51c71dfe-daf7-47d6-bb02-83575a9cad7d).
+            (0.0, carried(7.5), 7.5, count(7.5, 7.5)),
+            (7.5, thinking("y"), 8.5, count(8.5, 1.0)),
+            (8.0, signature(200), 38.0, count(38.0, 30.0)),
+            (8.0, signature(20), 8.0, None),
+            (8.0, signature(43), 8.0, None),
+            (8.0, signature(44), 9.0, count(9.0, 1.0)),
+            // round(6 * 0.75) = 5, as 4.5 rounds up, and 5 / 4 gives 2.
+            (1.0, signature(6), 2.0, count(2.0, 1.0)),
+            (0.0, signature(200), 0.0, None),
+            (9.0, Event::BlockStart, 0.0, None),
+        ];
+        for (before, event, after, reported) in steps {
+            assert_eq!(estimate(before, &event), (after, reported), "{event:?}");
+        }
+    }
+}

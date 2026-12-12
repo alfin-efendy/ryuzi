@@ -49,6 +49,12 @@ Wave 8 assignments, measured as a rider to entry 6 and as entries 7 to 13:
 - [x] Print: skill front-matter variants and `-p '/skill args'`: entry 12.
 - [x] Print: `enabledPlugins` and `disableAllHooks` in user and project settings: entry 13.
 
+Raised by the owner rulings of 2026-12-12, open:
+
+- [ ] Print, piped, mock `tool_use`, an untrusted Workspace: whether a project PreToolUse hook's `permissionDecision: allow` runs a call that has no allow rule, and whether a hook's other outputs take effect. This records the comparator only: Ryuzi does not run such a hook ([ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md), D54).
+- [ ] Print, piped, mock `tool_use`, a trusted Workspace ([ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit, D58): a PreToolUse hook's `permissionDecision` (`allow`, `deny`, `ask`) against a deny rule and against an ask rule for the same call.
+- [ ] Blocked: the same decisions under managed settings, which stay blocked until the orchestrator's end-of-parity pass ([delivery map](../../../plans/README.md)).
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:
@@ -306,3 +312,9 @@ Not yet characterized: user and local scope installs, "Disable for me", git-host
   - `/plugin` sends no request to a vendor-hosted marketplace and installs no official marketplace, while a marketplace the user adds is fetched when the comparator would fetch it;
   - skill and command folders are watched exactly as the comparator watches them.
   - Not decided by D44: the provider-facing command text and the hook notice prefixes follow ADR 0025's rule as P28–P30 clear them, and the comparator's built-in plugins are not copied.
+- 2026-12-12, owner rulings under delegation:
+  - [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit (D58): for a hook that runs, a PreToolUse hook's `permissionDecision` acts as entry 10 records (parity). What entry 10 does not record waits for this ticket: the decision against a deny rule, against an ask rule and under managed settings.
+  - D54 stays open with the owner. The untrusted print case of a project hook is queued above.
+  - [ADR 0050](../../../docs/adr/0050-speak-mcp-over-http-under-ryuzis-identity-and-protect-its-sign-in-state.md) lists `AI_AGENT`, which entry 1's hook environment also carries, as open decision D59, for one ruling over the hook, server and helper environments.
+  - The new items are under "Raised by the owner rulings of 2026-12-12".
+- 2026-12-12, owner ruling given by the owner in person: D54 is settled by [ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md). In print mode Ryuzi does not run an untrusted Workspace's project or local hooks. The queued measurement of such a hook's permission decision stays as a record of the comparator and decides nothing any more. The line above that calls D54 open is superseded.

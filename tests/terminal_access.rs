@@ -564,9 +564,114 @@ fn ctrl_c_twice_on_the_key_dialog_ends_the_launch_and_records_nothing() {
     probe.assert_no_provider_request();
 }
 
+/// The row after the last row of `screen` that reads `echo`.
+fn result_of(screen: &Json, echo: &str) -> String {
+    let rows = screen["rows"].array().len();
+    let at = (0..rows)
+        .rev()
+        .find(|&index| row(screen, index) == echo)
+        .unwrap_or_else(|| panic!("{echo:?} is not shown: {:#?}", screen["rows"]));
+    row(screen, at + 1)
+}
+
+/// ADR 0035 (fixtures/access/status-and-logout-interactive-120x40.json for the line): with a key
+/// saved at `/login`, a Model set and a prompt answered, bare `/logout` disconnects the active
+/// Provider, this build's only one, and shows the comparator's line as its result. The transcript
+/// stays, header row 2 loses the Model, the shell goes on and the next prompt sends nothing.
+/// `/logout anthropic` gives the same line; afterwards `auth status` finds no key, and bare `auth
+/// logout` keeps its measured bytes.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_session() {
+    const LINE: &str = "Successfully logged out from your Anthropic account.";
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Mock reply.");
+    let extra = [
+        ("ANTHROPIC_API_KEY", String::new()),
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+    ];
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("login", "/login anthropic"),
+        sleep("typed", 300),
+        keys("login-enter", &["Enter"]),
+        wait_for("asked", "Paste your Anthropic API key"),
+        paste("key", KEY),
+        sleep("pasted", 300),
+        keys("save", &["Enter"]),
+        wait_for("saved", "Logged in to Anthropic"),
+        text("model", &format!("/model {MODEL}")),
+        sleep("model-typed", 300),
+        keys("model-enter", &["Enter"]),
+        wait_for("model-set", "Set model to"),
+        text("prompt", "Reply with one line."),
+        sleep("prompt-typed", 300),
+        keys("send", &["Enter"]),
+        wait_for("replied", "Mock reply."),
+        text("logout", "/logout"),
+        sleep("logout-typed", 300),
+        keys("logout-enter", &["Enter"]),
+        wait_for("logged-out", LINE),
+        text("again", "Second prompt."),
+        sleep("again-typed", 300),
+        keys("again-enter", &["Enter"]),
+        wait_for("refused", "No model selected"),
+        text("named", "/logout anthropic"),
+        sleep("named-typed", 300),
+        keys("named-enter", &["Enter"]),
+        wait_for("named-done", "❯ /logout anthropic"),
+        sleep("named-settled", 500),
+        keys("exit-1", &["Ctrl+C"]),
+        keys("exit-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+    let model_row = format!("{} {MODEL} · API Usage Billing", LOGO[1]);
+    assert_rows(capture.screen("replied"), &[(2, model_row)], "before");
+    let screen = capture.screen("logged-out");
+    assert_eq!(result_of(screen, "❯ /logout"), format!("  ⎿ \u{a0}{LINE}"));
+    assert_rows(screen, &[(2, LOGO[1].trim_end().into())], "header");
+    for kept in [
+        "❯ /login anthropic",
+        "❯ Reply with one line.",
+        "● Mock reply.",
+    ] {
+        assert_shows(screen, kept);
+    }
+    assert_eq!(
+        result_of(capture.screen("refused"), "❯ Second prompt."),
+        "  ⎿ \u{a0}No model selected · Run /model to choose one"
+    );
+    assert_eq!(
+        result_of(capture.screen("named-settled"), "❯ /logout anthropic"),
+        format!("  ⎿ \u{a0}{LINE}")
+    );
+    assert_no_key_on_screen(&capture, KEY);
+    let requests = mock.finish();
+    assert_eq!(api_keys(&requests), [KEY]);
+    let saved = fs::read_to_string(probe.profile.join("credentials.json")).unwrap();
+    assert_eq!(Json::parse(&saved), Json::parse("{}"));
+
+    let status = probe.run_piped_with(&["auth", "status", "--text"], &workspace, &extra);
+    assert_eq!(
+        String::from_utf8_lossy(&status.stdout),
+        "Not logged in. Run /login in ryuzi to authenticate.\n"
+    );
+    assert_eq!(status.status.code(), Some(1));
+    let logout = probe.run_piped_with(&["auth", "logout"], &workspace, &extra);
+    assert_eq!(String::from_utf8_lossy(&logout.stdout), format!("{LINE}\n"));
+    assert_eq!(String::from_utf8_lossy(&logout.stderr), "");
+    assert_eq!(logout.status.code(), Some(0));
+    probe.assert_no_provider_request();
+}
+
 /// Entry 5: bare `/login` lists the Providers in the pattern of the comparator's method menu,
-/// replacing the composer and its footer; Esc closes it with 'Login interrupted'. Nothing is
-/// saved or sent.
+/// one option per Provider of the build (Anthropic, then OpenAI since P09), replacing the
+/// composer and its footer; Down moves the focus; Esc closes it with 'Login interrupted'.
+/// Nothing is saved or sent.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn bare_login_lists_the_providers_and_esc_interrupts_it() {
@@ -590,21 +695,32 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
         wait_exit("exit"),
     ];
     let capture = probe.launch(&workspace, SIZE, &steps);
-    let menu = vec![
-        (30, "▔".repeat(SIZE.0)),
-        (31, "  Login".into()),
-        (
-            33,
-            "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
-             Windows account only."
-                .into(),
-        ),
-        (35, "  Select a provider:".into()),
-        (37, "  ❯ 1. Anthropic · API key".into()),
-        (39, "  Esc to cancel".into()),
-    ];
-    assert_rows(capture.screen("menu"), &menu, "menu");
-    assert_rows(capture.screen("wrapped"), &menu, "Down wraps on one option");
+    let menu = |focus: usize| {
+        let option = |index: usize, name: &str| {
+            let marker = if index == focus { '❯' } else { ' ' };
+            format!("  {marker} {}. {name} · API key", index + 1)
+        };
+        vec![
+            (29, "▔".repeat(SIZE.0)),
+            (30, "  Login".into()),
+            (31, String::new()),
+            (
+                32,
+                "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
+                 Windows account only."
+                    .into(),
+            ),
+            (33, String::new()),
+            (34, "  Select a provider:".into()),
+            (35, String::new()),
+            (36, option(0, "Anthropic")),
+            (37, option(1, "OpenAI")),
+            (38, String::new()),
+            (39, "  Esc to cancel".into()),
+        ]
+    };
+    assert_rows(capture.screen("menu"), &menu(0), "menu");
+    assert_rows(capture.screen("wrapped"), &menu(1), "Down moves to OpenAI");
     // The command menu stays closed after Esc (evidence 18f1a5d8, login-menu-cancel).
     let mut interrupted = vec![
         (5, String::new()),

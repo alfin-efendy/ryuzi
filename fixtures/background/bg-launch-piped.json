@@ -1,0 +1,97 @@
+{
+  "case": "bg-launch-piped",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "each run in a fresh probe root on another drive than the account's home; no ancestor holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git. The root is HOME and USERPROFILE and holds the workspace ws (the cwd), the profile (CLAUDE_CONFIG_DIR), AppData and TEMP/TMP",
+    "environment built from scratch: minimal PATH without git, WT_SESSION, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at the runner's assigned loopback port (a logger that refuses every request), GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND a stub that logs its arguments and exits 255",
+    "profile seeded with hasCompletedOnboarding, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters approved and the workspace trusted",
+    "mock: --manual-ticks --target-model claude-opus-5-5 --reply 'C12 probe greeting', with --respond plans 'Hello from the mock.', 'Second reply from the mock.', 'Third reply from the mock.' and 'Fourth reply from the mock.' for the successive claude-opus-5-5 requests. Each claude-opus-5-5 stream is held and one event is released per tick; every other request gets 'C12 probe greeting' at once",
+    "the background service is created by WMI, outside the client's process tree and job object; the driver follows it through profile/daemon.lock (pid and procStartFt) and tracks its descendants every 15 ms"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "argv": ["--bg", "Say hello."],
+  "stdinUtf8": "",
+  "summary": "--bg prints a short id and four hint lines and exits 0 at once; a transient background service owns the session, which runs the prompt as an interactive Turn in a 200x50 pseudo terminal. The first launch in a profile also starts the service and says so on stderr.",
+  "expected": {
+    "launches": [
+      {
+        "when": "no background service runs for the profile",
+        "exitCode": 0,
+        "stdoutUtf8": "backgrounded · {short}\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n",
+        "stderrUtf8": "Starting background service…\n",
+        "elapsedMs": "1330.8 to 1609.6, observed in 6 launches, not compared"
+      },
+      {
+        "when": "the service already runs (a later --bg in the same profile, within its idle time)",
+        "exitCode": 0,
+        "stdoutUtf8": "as above, with the new {short}",
+        "stderrUtf8": "",
+        "elapsedMs": "302.8 to 426.5, observed in 4 launches, not compared"
+      }
+    ],
+    "shortId": "{short} is the first 8 characters of the new session UUID {S}, which the session and its transcript use. Every launch gets a new UUID.",
+    "streams": "stdout and stderr reach end of file before the client's exit is observed; the client returns before the Turn's first request",
+    "processes": [
+      "the client starts powershell.exe -NoProfile -NonInteractive -EncodedCommand with a script that copies its environment into a Win32_ProcessStartup (ShowWindow 0, CreateFlags 8, DETACHED_PROCESS) and calls Win32_Process.Create with `{installPath}\\claude.exe daemon run --origin transient --spawned-by {\"label\":\"claude --bg\",\"cwd\":\"{ws}\",\"pid\":{clientPid}}` in the current directory USERPROFILE. {installPath} is the comparator's resolved install directory",
+      "the service (the supervisor) starts one worker per session: `claude.exe --bg-pty-host \\\\.\\pipe\\cc-daemon-{nonce}-pty-{short} 200 50 -- claude.exe --session-id {S} \"Say hello.\"`, which owns a `conhost.exe --headless --width 200 --height 50` and the session process `claude.exe --session-id {S} \"Say hello.\"`",
+      "the service's only children are the pty hosts. The session process runs short-lived children of its own: `cmd.exe /d /s /c \"tasklist | findstr /I \"Code.exe Cursor.exe Windsurf.exe ...\"\"` (a list of editor and IDE executables), with tasklist.exe, findstr.exe and a conhost.exe under that cmd.exe; `reg.exe query HKEY_CLASSES_ROOT\\claude /ve` and `reg.exe query HKEY_CURRENT_USER\\Software\\Classes\\claude-cli\\shell\\open\\command /ve`; and claude.exe started as the bundled ripgrep, `rg --no-config --files --follow --hidden --glob !.git/ --glob !.svn/ --glob !.hg/ --glob !.bzr/ --glob !.jj/ --glob !.sl/ {ws}`. Counts are not compared: the tracker (15 ms polling) can miss a child that ends quickly (remeasured in bea29665-78fd-4a57-b699-55dc46a91286, both lifecycle runs)",
+      "the session keeps running after the client exits and after its Turn ends; it waits at an empty prompt"
+    ],
+    "profile": {
+      "afterClient": [
+        "daemon.lock {pid, version 2.1.337, jsonPath, logPath, startedAt, origin 'transient', spawnedBy {label 'claude --bg', cwd, pid}, procStartFt, launchTarget, processWrapper ''}",
+        "daemon.log, daemon.status.json {supervisorPid, supervisorProcStart, writtenAt, workers}",
+        "daemon/control.key, daemon/pipe.key, daemon/dispatch/, daemon/gateway-routed/{short}, daemon/pty-pids/{short}.pid (and a transient daemon/pty-pids/cc-daemon-{nonce}-pty-{short}.err), daemon/roster.json",
+        "jobs/{short}/state.json and jobs/{short}/tmp/"
+      ],
+      "afterWorkerStarts": [
+        "history.jsonl, jobs/pins.json, sessions/{pid}.json and sessions/{pid}.{hash}.key, projects/{projectKey}/{S}.jsonl"
+      ],
+      "afterTurn": [
+        "jobs/{short}/timeline.jsonl"
+      ],
+      "roster": "workers.{short}: {pid (the pty host), procStart, sessionId, rendezvousSock \\\\.\\pipe\\cc-daemon-{nonce}-rv-{short}, ptySock \\\\.\\pipe\\cc-daemon-{nonce}-pty-{short}, cliVersion, startedAt, attempt 1, cwd, dispatch {proto 1, short, nonce, sessionId, createdAt, source 'shell', cwd, launch {mode 'prompt', args ['--session-id', S, 'Say hello.'], restoresTranscript false}, env {CLAUDE_CONFIG_DIR, CLAUDE_BG_SESSION_CREDENTIAL 'env-key', CLAUDE_CODE_HOST_SHORT_TEMP_DIRS '1', BUN_ENABLE_CRASH_REPORTING '0', CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS ','}, isolation 'none', respawnFlags ['Say hello.'], crashUploadJudged true, seed {intent}}, decModes [1004, 2004, 2031, 1000, 1002, 1003, 1006], rvAuth, ptyAuth}",
+      "job": "jobs/{short}/state.json starts as {state 'working', detail 'starting…', tempo 'active', template 'bg', intent 'Say hello.', sessionId S, resumeSessionId S, daemonShort, cwd, backend 'daemon', providerEnv {CLAUDE_CONFIG_DIR, CLAUDE_BG_SESSION_CREDENTIAL 'env-key'}, ...}. After the Turn: detail is the reply's text, tempo 'idle', tokens, cliVersion, name 'c12 probe greeting', nameSource 'auto'",
+      "session": "sessions/{pid}.json has kind 'bg', entrypoint 'cli', jobId {short}, pidDomain 'win32:{host}', peerProtocol 1, peerFeatures ['notify_idle', 'artifact_yield'], a messaging pipe, unwatched true, name 'Say hello.' (the prompt) and status 'busy' during the Turn; name 'c12 probe greeting', nameSource 'auto' and status 'idle' after it"
+    },
+    "requests": [
+      "every request carries User-Agent 'claude-cli/2.1.337 (external, cli)', X-Claude-Code-Session-Id {S} and x-app 'cli-bg'",
+      "claude-haiku-5-5, streamed, no tools: the session-title request for '<session>\\nSay hello.\\n</session>'",
+      "claude-opus-5-5, streamed, 16 tools, roles [user, system]: the Turn, last user text 'Say hello.'; the session runs in auto mode (footer '⏵⏵ auto mode on')",
+      "after the reply, claude-haiku-5-5, not streamed: a state classification of the reply's tail ('A user kicked off a Claude Code agent ... decide which of four states it's in'); the mock's plain-text answer is retried once with 'Previous response was not valid JSON. Respond with ONLY the JSON object, nothing else.'",
+      "claude-haiku-5-5, not streamed: '2-4 word lowercase label for this job.' with the prompt and the reply; the answer 'C12 probe greeting' becomes the session name 'c12 probe greeting'"
+    ]
+  },
+  "negativePaths": [
+    { "argv": ["--bg", "-p", "Say hello."], "alsoArgv": ["-p", "--bg", "Say hello."], "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "--bg and --print conflict: --print never starts the interactive session that `claude agents` attaches to, so the job would be unattachable. The prompt is the positional — drop --print: `claude --bg '<task>'`.\n" },
+    { "argv": ["--bg", "Say hello."], "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'--bg' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" },
+    { "argv": ["--bg", "Say hello."], "workingDirectory": "ws2, a workspace without a trust entry", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Workspace not trusted. Run `claude` in {ws2} once and accept the trust prompt, then retry.\n", "effect": "no service is started and no job is written" },
+    { "argv": ["--bg", "--session-id", "0c12c12c-1111-4222-8333-c12c12c00001", "Say hello."], "exitCode": 0, "stdoutUtf8": "the usual block with a new random {short}", "stderrUtf8": "warning: --bg manages the session id; ignoring --session-id (use --resume <id> to continue an existing session)\nStarting background service…\n" },
+    { "argv": ["--bg"], "exitCode": 0, "stdoutUtf8": "backgrounded · {short} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {short}    open in this terminal\n  claude logs {short}      show recent output\n  claude stop {short}      stop this session\n", "stderrUtf8": "", "effect": "a session without a Turn: no request and no transcript; the job's detail is '(idle — send a prompt to start)' and intent ''; the session's name is {short}; agents --json lists it with status 'idle' and state 'blocked'; logs shows the empty composer" }
+  ],
+  "static": "The --bg block, its conflict and --session-id messages are in chunk-06334fgv.js; the service start (`daemon run --origin transient --spawned-by`) in chunk-1wrt1neb.js; the WMI launcher script in chunk-b0yqd7z6.js; the gate ('is disabled by') in chunk-5kmbjrwz.js; the trust message in chunk-evx9g0e7.js; '(idle — send a prompt to start)' in chunk-fhsb242g.js; the state-classification and label requests in chunk-tg43g3rb.js.",
+  "normalizations": [
+    "{short}, {S}, pids, {nonce} (16 hex characters of daemon/pipe.key), {projectKey}, {hash}, {mockPort}, the dummy key, times and procStart values are substituted.",
+    "Profile entries are the comparator's own layout under its configuration directory; they are recorded, not prescribed. The transient .err file under daemon/pty-pids/ is observed, not compared.",
+    "Times are not compared. Process lists are compared by role (service, pty host, headless conhost, session) and parent link, not by pid."
+  ],
+  "remeasure": {
+    "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+    "cases": ["the lifecycle scenario (four launches per run)"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found the parents in expected.processes[2] wrong"],
+    "observed": "both runs agree with each other and with the original run-1 on every command's exit status, stdout and stderr, and the tracker shows the same parent links in both: client → powershell.exe launcher; service → pty host → headless conhost and session process; session process → cmd.exe (→ tasklist.exe, findstr.exe, conhost.exe), reg.exe and claude.exe as rg",
+    "correction": "the earlier version said the service ran the cmd.exe, tasklist.exe, findstr.exe and reg.exe children; the session process runs cmd.exe and reg.exe, and tasklist.exe and findstr.exe run under that cmd.exe"
+  },
+  "coverage": "Two runs of the lifecycle scenario (four launches each) and two of the negatives scenario agreed on every compared value. Not covered: --bg with --add-dir, --exec, flags mistaken for prompt text, a launch with a wrapper or launcher configured, a service that fails to start, and macOS or Linux."
+}

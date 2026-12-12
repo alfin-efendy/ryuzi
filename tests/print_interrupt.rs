@@ -1,0 +1,439 @@
+//! Print mode's console interrupts (P10, ADR 0040): Ctrl+C before the reply's first event and
+//! during a wait before a retry, and Ctrl+Break, raised as console control events on the packaged
+//! binary's own hidden console while the loopback mock holds the stream (seams S1 and S3).
+#![cfg(windows)]
+
+mod common;
+
+use std::env;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::windows::process::CommandExt;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::json::Json;
+use common::mock::MockProvider;
+use common::FreshDirs;
+
+const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
+const MODEL: &str = "claude-opus-5-5";
+/// A console application started with this flag gets a console of its own, without a window.
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// The variables that make `console_event_helper` raise an event: the process whose console it
+/// raises it on, and the event's number.
+const TARGET: &str = "RYUZI_TEST_CONSOLE_EVENT_PID";
+const EVENT: &str = "RYUZI_TEST_CONSOLE_EVENT";
+const CTRL_C_EVENT: u32 = 0;
+const CTRL_BREAK_EVENT: u32 = 1;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn FreeConsole() -> i32;
+    fn AttachConsole(pid: u32) -> i32;
+    fn SetConsoleCtrlHandler(
+        handler: Option<unsafe extern "system" fn(u32) -> i32>,
+        add: i32,
+    ) -> i32;
+    fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+}
+
+/// Not a test of its own: run by `raise` in a process of its own, it attaches to the console of
+/// the process `TARGET` names and raises the event `EVENT` names for every process attached to
+/// it, as a shell's Ctrl+C or Ctrl+Break does; without them it does nothing.
+#[test]
+fn console_event_helper() {
+    let (Ok(pid), Ok(event)) = (env::var(TARGET), env::var(EVENT)) else {
+        return;
+    };
+    let (pid, event): (u32, u32) = (pid.parse().unwrap(), event.parse().unwrap());
+    // SAFETY: plain calls on this process's console state; the handler, a plain function, makes
+    // this process ignore the event it raises.
+    unsafe {
+        FreeConsole();
+        assert_ne!(AttachConsole(pid), 0, "attach to {pid}'s console");
+        SetConsoleCtrlHandler(Some(ignore), 1);
+        assert_ne!(GenerateConsoleCtrlEvent(event, 0), 0, "raise {event}");
+        // Leave time for the event to reach this process's own handler before it detaches.
+        std::thread::sleep(Duration::from_millis(100));
+        FreeConsole();
+    }
+}
+
+/// Takes every console control event, so that the helper is not ended by the one it raises.
+unsafe extern "system" fn ignore(_event: u32) -> i32 {
+    1
+}
+
+/// Raises console control `event` on the console of `child`, from a helper process.
+fn raise(child: &Child, event: u32) {
+    let status = Command::new(env::current_exe().unwrap())
+        .args(["console_event_helper", "--exact", "--test-threads=1"])
+        .env(TARGET, child.id().to_string())
+        .env(EVENT, event.to_string())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "the helper failed: {status}");
+}
+
+/// A running packaged binary on a hidden console of its own, its stdout read line by line.
+struct Running {
+    child: Child,
+    lines: Receiver<String>,
+    stdout: String,
+    mock: MockProvider,
+    _dirs: FreshDirs,
+}
+
+impl Running {
+    /// Starts `argv`, with stdin at EOF, against the mock started with `mock`.
+    fn start(argv: &[&str], mock: &[&str]) -> Running {
+        let dirs = FreshDirs::new();
+        let mut args = vec!["--target-model", MODEL];
+        args.extend(mock);
+        let provider = MockProvider::start_with(dirs.harness(), &args);
+        let mut child = dirs
+            .command(argv)
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", MODEL)
+            .env("ANTHROPIC_BASE_URL", provider.base_url())
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdin.take());
+        let (send, lines) = mpsc::channel();
+        let stdout = child.stdout.take().unwrap();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if send.send(line).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Running {
+            child,
+            lines,
+            stdout: String::new(),
+            mock: provider,
+            _dirs: dirs,
+        }
+    }
+
+    /// Reads stdout until a line contains `text`.
+    fn wait_for_line(&mut self, text: &str) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while !self.stdout.lines().any(|line| line.contains(text)) {
+            let left = until.saturating_duration_since(Instant::now());
+            let line = self
+                .lines
+                .recv_timeout(left)
+                .unwrap_or_else(|_| panic!("no {text:?} on stdout: {:?}", self.stdout));
+            self.stdout.push_str(&line);
+        }
+    }
+
+    /// Waits until the mock has logged `count` requests.
+    fn wait_for_requests(&self, count: usize) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while self.requests() < count {
+            assert!(Instant::now() < until, "{count} requests never arrived");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Waits until the mock has written `count` stream events.
+    fn wait_for_events(&self, count: usize) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while self.logged("event") < count {
+            assert!(Instant::now() < until, "{count} events were never written");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn requests(&self) -> usize {
+        self.logged("request")
+    }
+
+    /// How many records of `kind` the mock has logged.
+    fn logged(&self, kind: &str) -> usize {
+        self.mock
+            .log()
+            .iter()
+            .filter(|record| record["type"].str() == kind)
+            .count()
+    }
+
+    /// Waits for the process to exit and returns all of stdout, stderr and the exit status.
+    fn finish(mut self) -> (String, String, Option<i32>, Vec<Json>) {
+        let until = Instant::now() + Duration::from_secs(20);
+        let status = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() > until {
+                let _ = self.child.kill();
+                panic!("the process did not exit: {:?}", self.stdout);
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        while let Ok(line) = self.lines.recv_timeout(Duration::from_millis(500)) {
+            self.stdout.push_str(&line);
+        }
+        let mut stderr = String::new();
+        let _ = self
+            .child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut stderr);
+        let log = self.mock.finish_log();
+        (self.stdout, stderr, status.code(), log)
+    }
+}
+
+/// The records of stream-json output.
+fn records(stdout: &str) -> Vec<Json> {
+    stdout.lines().map(Json::parse).collect()
+}
+
+/// `type` and `subtype` of each record, joined by `/`.
+fn kinds(records: &[Json]) -> Vec<String> {
+    records
+        .iter()
+        .map(|record| match record.get("subtype") {
+            Some(subtype) => format!("{}/{}", record["type"].str(), subtype.str()),
+            None => record["type"].str().to_owned(),
+        })
+        .collect()
+}
+
+/// The member names of an object, in order.
+fn names(object: &Json) -> Vec<&str> {
+    match object {
+        Json::Object(members) => members.iter().map(|(name, _)| name.as_str()).collect(),
+        other => panic!("not an object: {other:?}"),
+    }
+}
+
+/// The user record and the error result an interrupt writes, as the fixture gives them: the
+/// interruption's text, and the result's keys in order with its values for an interrupt before
+/// any reply content (fixtures/print/interrupt-before-first-event.json).
+fn assert_interrupted(user: &Json, result: &Json, fixture: &Json) {
+    let expected = &fixture["expected"]["records"];
+    let user_template = expected
+        .array()
+        .iter()
+        .find(|record| record["record"].str() == "user")
+        .unwrap();
+    assert_eq!(names(user), user_template["keys"].strings());
+    assert_eq!(user["message"], user_template["message"]);
+    let result_template = expected
+        .array()
+        .iter()
+        .find(|record| record["record"].str() == "result/error_during_execution")
+        .unwrap();
+    let order = result_template["note"].str();
+    let keys = order
+        .split("in order: ")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let keys: Vec<&str> = keys.split(", ").collect();
+    assert_eq!(names(result), keys);
+    let Json::Object(fields) = &result_template["fields"] else {
+        panic!("fields");
+    };
+    for (name, value) in fields {
+        assert_eq!(&result[name.as_str()], value, "{name}");
+    }
+    for zero in ["input_tokens", "output_tokens"] {
+        assert_eq!(result["usage"][zero], Json::Number(0.0));
+    }
+}
+
+/// `print/interrupt-before-first-event.json` (evidence 5e7877d0-51c4-4d69-8add-48cdcccbb50c):
+/// Ctrl+C while the mock holds the stream before its first event closes the held connection and
+/// ends the Turn with system/init, the user record '[Request interrupted by user]' and
+/// result/error_during_execution, with no assistant record; exit 0 and an empty stderr. In text
+/// output it writes 'Execution error' with no line feed
+/// (`print/interrupt-text-output.json`, evidence ac26de5e-7991-4f30-9096-732a56cd13b8).
+#[test]
+fn ctrl_c_before_the_first_event_ends_the_turn_as_interrupted() {
+    let fixture = common::fixture("print/interrupt-before-first-event.json");
+    let mock = ["--manual-ticks", "--respond", "reply:Hello world."];
+    let argv = [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let mut running = Running::start(&argv, &mock);
+    running.wait_for_line("\"subtype\":\"init\"");
+    running.wait_for_requests(1);
+    thread::sleep(Duration::from_millis(300));
+    raise(&running.child, CTRL_C_EVENT);
+    let (stdout, stderr, code, log) = running.finish();
+    assert_eq!((stderr.as_str(), code), ("", Some(0)), "{stdout}");
+    let records = records(&stdout);
+    assert_eq!(
+        kinds(&records),
+        ["system/init", "user", "result/error_during_execution"]
+    );
+    assert_interrupted(&records[1], &records[2], &fixture);
+    assert_eq!(records[2]["modelUsage"], Json::Object(vec![]));
+    // The client closed the held connection before any event.
+    assert!(
+        log.iter().any(|record| record["type"].str() == "closed"
+            || (record["type"].str() == "response" && !record["completed"].bool())),
+        "{log:?}"
+    );
+
+    let running = Running::start(&["-p", "Say hello."], &mock);
+    running.wait_for_requests(1);
+    thread::sleep(Duration::from_millis(300));
+    raise(&running.child, CTRL_C_EVENT);
+    let (stdout, stderr, code, _) = running.finish();
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str(), code),
+        ("Execution error", "", Some(0))
+    );
+}
+
+/// `print/interrupt-during-retry-wait.json` (evidence 87f6fad0-50d9-421f-a2ba-3e730f466a17):
+/// Ctrl+C in the wait after the second 529 cancels the pending retry: two system/api_retry
+/// records, then the records of an interrupt before the first event; no third request, exit 0.
+#[test]
+fn ctrl_c_during_a_retry_wait_cancels_the_retry() {
+    let fixture = common::fixture("print/interrupt-during-retry-wait.json");
+    let mock = [
+        "--manual-ticks",
+        "--respond",
+        "status:529",
+        "--respond",
+        "status:529",
+        "--respond",
+        "reply:Hello world.",
+    ];
+    let argv = [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    let mut running = Running::start(&argv, &mock);
+    running.wait_for_line("\"attempt\":2");
+    thread::sleep(Duration::from_millis(300));
+    raise(&running.child, CTRL_C_EVENT);
+    let (stdout, stderr, code, log) = running.finish();
+    assert_eq!((stderr.as_str(), code), ("", Some(0)), "{stdout}");
+    let records = records(&stdout);
+    assert_eq!(
+        kinds(&records),
+        [
+            "system/init",
+            "system/api_retry",
+            "system/api_retry",
+            "user",
+            "result/error_during_execution"
+        ]
+    );
+    assert_interrupted(&records[3], &records[4], &fixture);
+    let requests = log
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .count();
+    assert_eq!(requests, 2, "the pending retry was sent");
+}
+
+/// `print/interrupt-held-stream.json`, text-ctrlc (evidence 35525bb8-1915-4fe3-894d-459667d2d757):
+/// Ctrl+C in text output once the mock has written 3 of the stream's 7 events (message_start,
+/// content_block_start and the first text delta) writes 'Execution error' with no line feed and
+/// exits 0 with an empty stderr; the client closes the stream, which never completes, and sends
+/// nothing more.
+#[test]
+fn ctrl_c_after_reply_content_in_text_output_ends_the_turn_as_interrupted() {
+    let mock = ["--manual-ticks", "--respond", "reply:Hello world."];
+    let running = Running::start(&["-p", "Say hello."], &mock);
+    running.wait_for_requests(1);
+    running.mock.tick(3);
+    running.wait_for_events(3);
+    thread::sleep(Duration::from_millis(500));
+    raise(&running.child, CTRL_C_EVENT);
+    let (stdout, stderr, code, log) = running.finish();
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str(), code),
+        ("Execution error", "", Some(0))
+    );
+    let count = |kind: &str| {
+        log.iter()
+            .filter(|record| record["type"].str() == kind)
+            .count()
+    };
+    assert_eq!((count("request"), count("event")), (1, 3), "{log:?}");
+    assert!(
+        !log.iter()
+            .any(|record| record["type"].str() == "response" && record["completed"].bool()),
+        "{log:?}"
+    );
+}
+
+/// `print/interrupt-held-stream.json`, sj-break (evidence 35525bb8-1915-4fe3-894d-459667d2d757):
+/// Ctrl+Break ends the process at once with exit status 0 and no final record, once the mock has
+/// written 3 of the stream's 7 events (message_start, content_block_start and the first text
+/// delta), as measured, and also before its first event; the response never completes.
+#[test]
+fn ctrl_break_ends_the_process_with_no_final_record() {
+    let mock = ["--manual-ticks", "--respond", "reply:Hello world."];
+    let argv = [
+        "-p",
+        "Say hello.",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    for written in [3, 0] {
+        let mut running = Running::start(&argv, &mock);
+        running.wait_for_line("\"subtype\":\"init\"");
+        running.wait_for_requests(1);
+        if written > 0 {
+            running.mock.tick(written);
+            running.wait_for_events(written);
+        }
+        // As measured, the event comes a while after the last one written.
+        thread::sleep(Duration::from_millis(500));
+        raise(&running.child, CTRL_BREAK_EVENT);
+        let (stdout, stderr, code, log) = running.finish();
+        let context = format!("{written} events written");
+        assert_eq!((stderr.as_str(), code), ("", Some(0)), "{context}");
+        assert_eq!(kinds(&records(&stdout)), ["system/init"], "{context}");
+        let events = log
+            .iter()
+            .filter(|record| record["type"].str() == "event")
+            .count();
+        assert_eq!(events, written, "{context}");
+        assert!(
+            !log.iter()
+                .any(|record| record["type"].str() == "response" && record["completed"].bool()),
+            "{context}: {log:?}"
+        );
+    }
+    let _ = std::io::stdout().flush();
+}

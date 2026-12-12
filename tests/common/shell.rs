@@ -42,8 +42,13 @@ pub struct Step(String);
 
 /// Waits until `text` is visible, then lets the output settle.
 pub fn wait_for(label: &str, text: &str) -> Step {
+    wait_for_within(label, text, 20_000)
+}
+
+/// Waits up to `timeout_ms` until `text` is visible, then lets the output settle.
+pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     Step(format!(
-        r#"{{"label": {}, "waitFor": {}, "timeoutMs": 20000, "required": true}}"#,
+        r#"{{"label": {}, "waitFor": {}, "timeoutMs": {timeout_ms}, "required": true}}"#,
         quote(label),
         quote(text)
     ))
@@ -105,6 +110,16 @@ pub fn resize(label: &str, columns: usize, rows: usize) -> Step {
     ))
 }
 
+/// Sends an empty POST to `url`, a loopback address, such as a mock provider's tick route that
+/// releases held events, then lets the output settle.
+pub fn post(label: &str, url: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "post": {}, "required": true}}"#,
+        quote(label),
+        quote(url)
+    ))
+}
+
 /// Waits `ms` milliseconds, then takes a snapshot.
 pub fn sleep(label: &str, ms: u64) -> Step {
     Step(format!(r#"{{"label": {}, "sleepMs": {ms}}}"#, quote(label)))
@@ -127,8 +142,13 @@ pub fn quick(step: Step) -> Step {
 
 /// Waits for the program to exit.
 pub fn wait_exit(label: &str) -> Step {
+    wait_exit_within(label, 15_000)
+}
+
+/// Waits up to `timeout_ms` for the program to exit.
+pub fn wait_exit_within(label: &str, timeout_ms: u64) -> Step {
     Step(format!(
-        r#"{{"label": {}, "waitExit": true, "timeoutMs": 15000, "required": true}}"#,
+        r#"{{"label": {}, "waitExit": true, "timeoutMs": {timeout_ms}, "required": true}}"#,
         quote(label)
     ))
 }
@@ -293,6 +313,36 @@ impl Probe {
             .filter(|(_, entry)| entry.get("hasTrustDialogAccepted") == Some(&Json::Bool(true)))
             .map(|(key, _)| key.clone())
             .collect()
+    }
+
+    /// Saves `key` for the Provider `provider`, whose name the shell shows as `name`, in the
+    /// probe's profile through `/login <provider>` in a launch of its own at 120x40, as a user
+    /// does once (P07): the shell asks for the key, saves it with DPAPI and logs in. `extra` is
+    /// added to the launch's environment.
+    pub fn save_key(
+        &self,
+        cwd: &Path,
+        provider: &str,
+        name: &str,
+        key: &str,
+        extra: &[(&'static str, String)],
+    ) {
+        let steps = [
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("login", &format!("/login {provider}")),
+            sleep("typed", 300),
+            keys("login-enter", &["Enter"]),
+            wait_for("asked", &format!("Paste your {name} API key")),
+            paste("key", key),
+            sleep("pasted", 300),
+            keys("save", &["Enter"]),
+            wait_for("saved", &format!("Logged in to {name}")),
+            keys("exit-1", &["Ctrl+C"]),
+            keys("exit-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ];
+        let capture = self.launch_with(&[], cwd, (120, 40), &steps, extra);
+        assert_eq!(capture.exit_code(), 0, "saving the {name} key");
     }
 
     /// Runs the packaged binary with no arguments in `cwd` on a pseudo console of `size`

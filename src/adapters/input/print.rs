@@ -1,82 +1,540 @@
 //! Print mode: one prompt, from the prompt argument and piped stdin, answered on stdout as the
-//! reply's text or as one JSON result object.
+//! reply's text, as one JSON result object or as stream-json records; or, with stream-json input,
+//! a Turn for the first user record on stdin and one for the records queued behind it. Every run
+//! answers in a Session recorded in Ryuzi's journal: a new one, or the one `-c` or `--resume`
+//! reopens (ADR 0010, part 4; fixtures/sessions/print-create.json).
 
+mod records;
+
+use std::env;
+use std::fmt::Write;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::cli::{self, OutputFormat, PrintOptions};
+use super::cli::{self, OutputFormat, PrintOptions, Reopen};
+use super::failure::{self, connection_dropped};
+use super::selection;
+use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::PROJECT_FILE;
 use crate::adapters::output::temporary;
-use crate::domain::turn::{Reply, TurnError};
+use crate::application::chat::{Chat, Outgoing};
+use crate::application::retry::{Interrupt, Retrying};
+use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects};
+use crate::domain::action::ToolUse;
+use crate::domain::context::{Attachment, Context};
+use crate::domain::model::ModelRef;
+use crate::domain::session::{Denied, Message};
+pub(super) use crate::domain::turn::is_blank;
+use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
 use crate::domain::workspace::PrintValues;
+use records::Records;
 
 const NO_INPUT: &str =
     "Error: Input must be provided either through stdin or as a prompt argument when using --print";
 const WHITESPACE_ONLY: &str = "Error: Input contained only whitespace. Provide a prompt with text through stdin or as a prompt argument when using --print";
 const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
+/// What text output says of a Turn the user interrupted.
+const EXECUTION_ERROR: &str = "Execution error";
+/// The user record an interrupted Turn adds (fixtures/print/interrupt-before-first-event.json).
+const INTERRUPTED: &str = "[Request interrupted by user]";
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
-/// Why print mode has no Provider to send a prompt to.
+/// Reads the files a prompt's mentions attach, with the notices for those too large to attach.
+pub type Attach<'a> = dyn Fn(&str) -> (Vec<Attachment>, Vec<String>) + 'a;
+
+/// Why print mode has no Model to send a prompt to.
 pub enum Unconfigured {
     /// No Model is configured, and Ryuzi has none of its own (ADR 0020).
     NoModel,
-    /// The Model names a Provider other than print mode's Anthropic adapter, or its Provider or
-    /// model part is empty; or the Provider's key or base URL is missing or empty, or names a
-    /// server this build cannot reach yet.
+    /// The configured selection names no Model, or would need consent, for this reason (ADR
+    /// 0036, ADR 0010).
+    Refused(String),
+    /// The Provider has a key but a base URL this build cannot reach yet, or the output format is
+    /// one its Provider does not answer in yet.
     Unsupported,
 }
 
-/// Reads the prompt from the prompt argument and stdin and answers it on stdout with `reply`,
-/// the configured Provider, after writing `notices` to stderr. The input errors, then the
-/// stream-json output check, then a missing Model, are reported before `reply` is called, so they
-/// send nothing. Without a usable Provider the prompt is not answered yet; that, and a missing
-/// Model, leave nothing behind.
-pub fn run(
+/// What print mode answers with: the chat whose Session holds the configured Model, that Model's
+/// ID as requests name it with the registry ID of the Provider they go to, the housekeeping to do
+/// once, before the run's first request, and what interrupts the running Turn.
+pub struct Configured<P> {
+    pub chat: Chat,
+    pub model: ModelRef,
+    pub prepare: Option<P>,
+    pub interrupt: Interrupt,
+}
+
+impl<P: FnOnce()> Configured<P> {
+    /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the
+    /// request from the Session's history and the prompt; the housekeeping runs before the first
+    /// request.
+    fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
+        let outgoing = self.chat.submit(prompt)?;
+        if let Some(prepare) = self.prepare.take() {
+            prepare();
+        }
+        Ok(outgoing)
+    }
+
+    /// Runs the checked request's Turn with `turn`, which is given the request's messages, with
+    /// the files `attached` by the prompt's mentions just before the prompt, and the function that
+    /// sends each request of the Turn with the messages it carries, reporting the stream's events;
+    /// and records how the Turn ended: the messages it added join the Session's history, or the
+    /// prompt is dropped.
+    fn send<R>(
+        &mut self,
+        outgoing: Outgoing,
+        attached: Vec<Attachment>,
+        turn: impl FnOnce(&[Message], &mut Send<'_>) -> Result<tools::Turn, R>,
+    ) -> Result<tools::Turn, R> {
+        let interrupt = &self.interrupt;
+        let mut messages = outgoing.messages().to_vec();
+        if !attached.is_empty() {
+            let prompt = messages.len().saturating_sub(1);
+            messages.insert(prompt, Message::Attached(attached));
+        }
+        let outcome = turn(&messages, &mut |messages, event| {
+            outgoing.continue_with(messages, &mut |_| {}, event, interrupt)
+        });
+        match &outcome {
+            Ok(turn) => self.chat.finish_with(turn.messages.clone()),
+            Err(_) => self.chat.fail(),
+        }
+        outcome
+    }
+}
+
+/// Sends one request of a Turn with the messages it carries, reporting the stream's events.
+type Send<'a> = dyn FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError> + 'a;
+
+/// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
+/// chat's use cases with the `configured` Model and the Session's `context`, after writing
+/// `notices` to stderr, running the tool calls of its replies with `actions`. The files the
+/// prompt's mentions name are attached before it as `attach` reads them, and the notices for those
+/// too large open the environment message (fixtures/context/file-mentions-print.json). The input
+/// errors, then the stream-json output check, then a missing or refused Model, are reported before
+/// anything is sent and leave nothing behind; the Session's refusals (an unknown `--resume` value,
+/// a Session another process writes) come before the Model's. A prompt the dispatch check refuses
+/// sends nothing. With stream-json input the prompts are the user records on stdin instead.
+///
+/// The Session's journal records the prompt before the request and the Turn as it runs; a
+/// reopened Session first writes what it owes, and its history comes before the prompt (ADR 0010,
+/// part 4).
+pub fn run<P: FnOnce(), E: Effects>(
     options: PrintOptions,
     notices: &[String],
-    reply: Result<impl FnOnce(&str) -> Result<Reply, TurnError>, Unconfigured>,
+    configured: Result<Configured<P>, Unconfigured>,
+    mut actions: Actions<E>,
+    context: Context,
+    attach: &Attach<'_>,
 ) -> ExitCode {
     let started = Instant::now();
+    if options.records {
+        return answer_records(notices, configured, actions, &context, started);
+    }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
         temporary::create_directory();
         return cli::refuse(message, 1);
     }
-    if options.output == OutputFormat::StreamJson {
+    if options.output == OutputFormat::StreamJson && !options.verbose {
         temporary::create_directory();
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
-    let reply = match reply {
-        Ok(reply) => reply,
-        Err(Unconfigured::NoModel) => return cli::refuse(NO_MODEL, 1),
-        Err(Unconfigured::Unsupported) => return cli::unsupported(),
+    let mut session = match open(&options.reopen) {
+        Ok(session) => session,
+        Err(refusal) => {
+            temporary::create_directory();
+            return cli::refuse(&refusal, 1);
+        }
     };
-    temporary::create_directory();
-    for notice in notices {
-        cli::report(notice);
+    let Some(mut run) = set_up(configured, notices) else {
+        return ExitCode::FAILURE;
+    };
+    if !session.reopened.history.is_empty() {
+        run.chat.restore(session.reopened.history.clone());
     }
-    match reply(&prompt) {
-        Ok(reply) => cli::answer(&match options.output {
-            OutputFormat::Json => format!("{}\n", result(&reply, started)),
-            // Stream-json never gets here: it was refused above.
-            OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", reply.text),
+    let (attached, oversized) = attach(&prompt);
+    run.chat.set_context(context.with_notices(&oversized));
+    let outgoing = match run.submit(&prompt) {
+        Ok(outgoing) => outgoing,
+        Err(denied) => return refused(&denied, options.output),
+    };
+    if let Err(code) = record_prompt(&mut session, &prompt) {
+        return code;
+    }
+    let recorder = &mut session.recorder;
+    let record = &mut |message: &Message| recorder.message(message);
+    if options.output == OutputFormat::StreamJson {
+        let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
+        records.init(&actions);
+        return match run.send(outgoing, attached, |messages, send| {
+            records.turn(send, &mut actions, messages, started, record)
+        }) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(code) => code,
+        };
+    }
+    let console = tells_console(
+        options.output,
+        io::stderr().is_terminal(),
+        io::stdout().is_terminal(),
+    );
+    let mut notices = Notices::new(started);
+    let outcome = run.send(outgoing, attached, |messages, send| {
+        run_turn(
+            &mut actions,
+            messages,
+            &mut |wire| {
+                send(wire, &mut |event| {
+                    if let (true, Event::Retry(retrying)) = (console, event) {
+                        if let Some(notice) = notices.notice(&retrying, Instant::now()) {
+                            cli::report(notice);
+                        }
+                    }
+                })
+            },
+            &mut |_, _| Answer::Unanswerable,
+            &mut |_| {},
+            &Cancel::default(),
+            record,
+        )
+    });
+    match outcome {
+        Ok(turn) => cli::answer(&match options.output {
+            OutputFormat::Json => {
+                json_line(&result(&turn, &run.model.provider, started, &session.id))
+            }
+            OutputFormat::Text | OutputFormat::StreamJson => format!("{}\n", turn.reply.text),
         }),
         // As the comparator does, the message is the turn's text result, and the run fails.
         Err(TurnError::Invalid(message)) if options.output == OutputFormat::Text => {
             let _ = cli::answer(&format!("{message}\n"));
             ExitCode::FAILURE
         }
-        Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
-            cli::report(format_args!("ryuzi: {reason}"));
+        Err(TurnError::Dropped { gateway, .. }) if options.output == OutputFormat::Text => {
+            let _ = cli::answer(&format!("{}\n", connection_dropped(gateway)));
             ExitCode::FAILURE
         }
+        // Ctrl+C ends the Turn with the comparator's text, with no line feed, and the run
+        // succeeds (fixtures/print/interrupt-text-output.json); json output's is unmeasured and
+        // takes the same text.
+        Err(TurnError::Interrupted) => cli::answer(EXECUTION_ERROR),
+        // After its retries, a failure before response content is the turn's result, on stdout
+        // and, on a terminal, on stderr too (fixtures/print/invalid-key-401.json,
+        // retry-notice-terminal-stderr.json).
+        Err(error) if is_unanswered(&error) => {
+            let message = failure::reason(&error);
+            let _ = cli::answer(&match options.output {
+                OutputFormat::Json => {
+                    let failure = Failure::new(&error, started);
+                    json_line(&object(&failure.result(&session.id, 0)))
+                }
+                OutputFormat::Text | OutputFormat::StreamJson => format!("{message}\n"),
+            });
+            if console {
+                cli::report(&message);
+            }
+            ExitCode::FAILURE
+        }
+        Err(error) => fail(&error),
     }
+}
+
+/// Whether `error` is a failure before response content that ends the Turn with the comparator's
+/// message as its result.
+fn is_unanswered(error: &TurnError) -> bool {
+    matches!(
+        error,
+        TurnError::Answered(_)
+            | TurnError::Overloaded(_)
+            | TurnError::Unreachable(_)
+            | TurnError::Cut
+    )
+}
+
+/// Whether print mode writes its retry notices and the message of a Turn that failed to stderr as
+/// well: only when stderr is a terminal, for text output, and for json output only while stdout is
+/// not one; never for stream-json (fixtures/print/retry-notice-terminal-stderr.json, noticeRule).
+fn tells_console(output: OutputFormat, stderr_terminal: bool, stdout_terminal: bool) -> bool {
+    stderr_terminal
+        && match output {
+            OutputFormat::Text => true,
+            OutputFormat::Json => !stdout_terminal,
+            OutputFormat::StreamJson => false,
+        }
+}
+
+/// The notices about retry waits that print mode writes to a terminal stderr: one before a wait
+/// once the time since the Turn started plus the wait reaches 5 s, at most one per retry, as
+/// `{label} · retrying in {seconds}s · attempt {n} of {max}`, the seconds rounded up
+/// (fixtures/print/retry-notice-terminal-stderr.json, 500x4; static reading of the comparator's
+/// notice rule).
+struct Notices {
+    started: Instant,
+    last: u32,
+}
+
+impl Notices {
+    fn new(started: Instant) -> Notices {
+        Notices { started, last: 0 }
+    }
+
+    /// The notice to write for `retrying`, announced at `now`, if any.
+    fn notice(&mut self, retrying: &Retrying, now: Instant) -> Option<String> {
+        let waited = now.saturating_duration_since(self.started) + retrying.delay;
+        if retrying.attempt <= self.last || waited < Duration::from_secs(5) {
+            return None;
+        }
+        self.last = retrying.attempt;
+        let label = match &retrying.error {
+            TurnError::Answered(answer) => match answer.status {
+                429 => "Rate limited",
+                529 => "API overloaded",
+                401 | 403 => "Authentication failed",
+                _ => "API error",
+            },
+            _ => "API error",
+        };
+        let seconds = retrying.delay.as_millis().div_ceil(1000);
+        Some(format!(
+            "{label} · retrying in {seconds}s · attempt {} of {}",
+            retrying.attempt, retrying.max_retries
+        ))
+    }
+}
+
+/// A Turn that failed before any response content, as its error result reports it: the
+/// comparator's message, the error's status and type or its connection failure, and when the Turn
+/// started (fixtures/print/invalid-key-401.json, rate-limit-429.json and
+/// connection-error-before-response.json, the error results).
+struct Failure<'a> {
+    error: &'a TurnError,
+    started: Instant,
+}
+
+impl<'a> Failure<'a> {
+    fn new(error: &'a TurnError, started: Instant) -> Failure<'a> {
+        Failure { error, started }
+    }
+
+    /// The answer the Turn failed with, if it was one.
+    fn answer(&self) -> Option<&'a turn::Answer> {
+        match self.error {
+            TurnError::Answered(answer) | TurnError::Overloaded(answer) => Some(answer),
+            _ => None,
+        }
+    }
+
+    /// The error result's members, in the fixtures' order, for `session`'s result number `index`.
+    fn result(&self, session: &str, index: usize) -> Vec<(&'static str, String)> {
+        let zero = || "0".to_owned();
+        let mut members = vec![
+            ("duration_api_ms", zero()),
+            ("stop_reason", string("stop_sequence")),
+            ("session_id", string(session)),
+            ("total_cost_usd", zero()),
+            ("usage", failure_usage()),
+            ("modelUsage", "{}".to_owned()),
+            ("permission_denials", "[]".to_owned()),
+            ("terminal_reason", string("api_error")),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", "true".to_owned()),
+            ("num_turns", "1".to_owned()),
+            ("subtype", string("success")),
+        ];
+        members.extend(self.kind());
+        members.extend([
+            ("result", string(&failure::reason(self.error))),
+            ("type", string("result")),
+            ("duration_ms", ms(self.started, Instant::now())),
+            ("uuid", string(&uuid_v4())),
+            ("queued_turn_count", zero()),
+            ("result_index", index.to_string()),
+        ]);
+        members
+    }
+
+    /// What kind of failure it was: an answer's status and error type, or, for a request that got
+    /// no response, no status and a failed connection.
+    fn kind(&self) -> Vec<(&'static str, String)> {
+        match self.answer() {
+            Some(answer) => vec![
+                ("api_error_status", answer.status.to_string()),
+                (
+                    "api_error_type",
+                    answer.kind.as_deref().map_or("null".to_owned(), string),
+                ),
+            ],
+            None => vec![
+                ("api_error_status", "null".to_owned()),
+                ("api_error", string("connection_failed")),
+            ],
+        }
+    }
+}
+
+/// The all-zero usage of an error result, in the order the comparator writes it there.
+fn failure_usage() -> String {
+    let zero = || "0".to_owned();
+    object(&[
+        (
+            "output_tokens_details",
+            object(&[("thinking_tokens", zero())]),
+        ),
+        ("input_tokens", zero()),
+        ("cache_creation_input_tokens", zero()),
+        ("cache_read_input_tokens", zero()),
+        ("output_tokens", zero()),
+        (
+            "server_tool_use",
+            object(&zeros(&["web_search_requests", "web_fetch_requests"])),
+        ),
+        ("service_tier", string("standard")),
+        (
+            "cache_creation",
+            object(&zeros(&[
+                "ephemeral_1h_input_tokens",
+                "ephemeral_5m_input_tokens",
+            ])),
+        ),
+        ("inference_geo", string("")),
+        ("iterations", "[]".to_owned()),
+        ("speed", string("standard")),
+        ("fallback_credit", "null".to_owned()),
+    ])
+}
+
+/// Answers the user records on stdin as stream-json records: the first record in a Turn of its
+/// own, then the records queued behind it in one more Turn, each Turn's request carrying the
+/// Session's exchanges before it. A line that is not JSON ends the run before any Turn; no record
+/// at all ends it without output.
+fn answer_records<P: FnOnce(), E: Effects>(
+    notices: &[String],
+    configured: Result<Configured<P>, Unconfigured>,
+    mut actions: Actions<E>,
+    context: &Context,
+    started: Instant,
+) -> ExitCode {
+    let prompts = match records::read_prompts(&read_stdin()) {
+        Ok(prompts) => prompts,
+        Err(records::Unread::Malformed(message)) => {
+            temporary::create_directory();
+            return cli::refuse(&message, 1);
+        }
+        Err(records::Unread::Unsupported) => return cli::unsupported(),
+    };
+    if prompts.is_empty() {
+        temporary::create_directory();
+        return ExitCode::SUCCESS;
+    }
+    let mut session = match open(&Reopen::New) {
+        Ok(session) => session,
+        Err(refusal) => {
+            temporary::create_directory();
+            return cli::refuse(&refusal, 1);
+        }
+    };
+    let Some(mut run) = set_up(configured, notices) else {
+        return ExitCode::FAILURE;
+    };
+    run.chat.set_context(context.clone());
+    let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
+    for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
+        let started = if index == 0 { started } else { Instant::now() };
+        let outgoing = match run.submit(&prompt) {
+            Ok(outgoing) => outgoing,
+            Err(denied) => return refused(&denied, OutputFormat::StreamJson),
+        };
+        if let Err(code) = record_prompt(&mut session, &prompt) {
+            return code;
+        }
+        records.init(&actions);
+        let recorder = &mut session.recorder;
+        let record = &mut |message: &Message| recorder.message(message);
+        if let Err(code) = run.send(outgoing, Vec::new(), |messages, send| {
+            records.turn(send, &mut actions, messages, started, record)
+        }) {
+            return code;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Opens the Session `reopen` names in the current directory, or the line that refuses it.
+fn open(reopen: &Reopen) -> Result<Opened, String> {
+    let cwd = env::current_dir().unwrap_or_default();
+    session::open(reopen, Opener::Print, &cwd)
+}
+
+/// Records a submitted prompt before its request; a Session that cannot record it fails the run
+/// before anything is sent.
+fn record_prompt(session: &mut Opened, prompt: &str) -> Result<(), ExitCode> {
+    session.recorder.prompt(prompt).map_err(|why| {
+        fail(&TurnError::Failed(format!(
+            "the Session could not be recorded: {why}"
+        )))
+    })
+}
+
+/// The configured Model, after setting up the temporary directory and writing `notices`; `None`
+/// after reporting why there is none.
+fn set_up<P>(
+    configured: Result<Configured<P>, Unconfigured>,
+    notices: &[String],
+) -> Option<Configured<P>> {
+    let configured = match configured {
+        Ok(configured) => configured,
+        Err(Unconfigured::NoModel) => {
+            cli::report(NO_MODEL);
+            return None;
+        }
+        Err(Unconfigured::Refused(reason)) => {
+            cli::report(format_args!("Error: {reason}"));
+            return None;
+        }
+        Err(Unconfigured::Unsupported) => {
+            let _ = cli::unsupported();
+            return None;
+        }
+    };
+    temporary::create_directory();
+    for notice in notices {
+        cli::report(notice);
+    }
+    Some(configured)
+}
+
+/// A prompt the dispatch check refused, with nothing sent. When one Provider without access lists
+/// the Model, text output writes the comparator's turn result for a request without a credential
+/// on stdout (fixtures/print/input-and-value-errors.json, ADR 0036); otherwise the refusal goes to
+/// stderr. The run fails.
+fn refused(denied: &Denied, output: OutputFormat) -> ExitCode {
+    let message = selection::denied(denied);
+    match denied {
+        Denied::NotLoggedIn(model)
+            if model.providers.len() == 1 && output == OutputFormat::Text =>
+        {
+            let _ = cli::answer(&format!("{message}\n"));
+        }
+        _ => cli::report(format_args!("Error: {message}")),
+    }
+    ExitCode::FAILURE
+}
+
+/// Reports a Turn that got no reply on stderr; the run fails.
+fn fail(error: &TurnError) -> ExitCode {
+    cli::report(format_args!("ryuzi: {}", failure::reason(error)));
+    ExitCode::FAILURE
 }
 
 /// The lines written before the request about what an untrusted Workspace's project settings
@@ -96,6 +554,15 @@ pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> V
         notices.push(format!(
             "Ignoring {allow} permissions.allow {} from {PROJECT_FILE}: {remedy}",
             entries(allow)
+        ));
+    }
+    // fixtures/settings/additional-directories-print.json, untrustedProjectNotice.
+    let directories = values.ignored_additional_directories;
+    if directories > 0 {
+        notices.push(format!(
+            "Ignoring {directories} permissions.additionalDirectories {} from {PROJECT_FILE}: \
+             {remedy}",
+            entries(directories)
         ));
     }
     let withheld = &values.withheld_env;
@@ -146,65 +613,211 @@ fn join_input(argument: &str, stdin: &str) -> String {
         .join("\n")
 }
 
-/// Whether `text` is only whitespace; an empty text is.
-pub(super) fn is_blank(text: &str) -> bool {
-    text.chars().all(is_whitespace)
-}
-
-/// Whitespace and line terminators as the comparator trims them (ECMAScript's set).
-fn is_whitespace(c: char) -> bool {
-    const SINGLES: &str =
-        "\t\n\u{B}\u{C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
-    SINGLES.contains(c) || ('\u{2000}'..='\u{200A}').contains(&c)
-}
-
-/// The compact JSON result of a successful reply, its keys in the characterized order.
-fn result(reply: &Reply, started: Instant) -> String {
-    let usage = &reply.usage;
-    let timeline = &reply.timeline;
-    let finished = Instant::now();
-    let first_content = timeline.first_text.unwrap_or(timeline.first_event);
-    let zero = || "0".to_owned();
-    let zeros = |names: &[&'static str]| -> Vec<(&'static str, String)> {
-        names.iter().map(|name| (*name, zero())).collect()
+/// The compact JSON result of a Turn in Session `session` whose requests went to the Provider
+/// `provider`, its keys in the characterized order.
+fn result(turn: &tools::Turn, provider: &str, started: Instant, session: &str) -> String {
+    let reply = &turn.reply;
+    let result = Turn {
+        session,
+        model: &reply.model,
+        provider,
+        usage: &reply.usage,
+        total: &reply.usage,
+        index: 0,
+        started,
+        denials: &turn.denials,
     };
-    let usage_object = object(&[
-        ("input_tokens", usage.input_tokens.to_string()),
+    object(&result.result(Ok(reply), turn.stopped))
+}
+
+/// A Turn as its result reports it: the run's session ID, the Model ID as sent and its
+/// Provider's registry ID, the Turn's usage and the run's so far, the results before it, when it
+/// started, and the calls it denied.
+struct Turn<'a> {
+    session: &'a str,
+    model: &'a str,
+    provider: &'a str,
+    usage: &'a Usage,
+    total: &'a Usage,
+    index: usize,
+    started: Instant,
+    denials: &'a [ToolUse],
+}
+
+/// The diagnostic the comparator's result carries after a tool call was interrupted
+/// (fixtures/print/interrupt-during-tool-call.json).
+const INTERRUPTED_DIAGNOSTIC: &str =
+    "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use";
+
+impl Turn<'_> {
+    /// The result's members, in the characterized order: of `reply`, or with the message of a
+    /// Turn whose connection dropped after the response started
+    /// (fixtures/print/connection-reset-after-response-start.json), which has no first-content
+    /// timings. A Turn `stopped` by an interrupted tool call ends as an error during execution,
+    /// with the comparator's diagnostic and no result text.
+    fn result(&self, reply: Result<&Reply, &str>, stopped: bool) -> Vec<(&'static str, String)> {
+        let finished = Instant::now();
+        let zero = || "0".to_owned();
+        let null = || "null".to_owned();
+        let api_ms = reply.map_or(ms(self.started, finished), |reply| {
+            ms(reply.timeline.sent, reply.timeline.finished)
+        });
+        let stop_reason = match reply {
+            Ok(reply) => reply.stop_reason.as_deref().map_or(null(), string),
+            Err(_) => string("stop_sequence"),
+        };
+        let terminal = match (reply, stopped) {
+            (Err(_), _) => "api_error",
+            (Ok(_), true) => "aborted_tools",
+            (Ok(_), false) => "completed",
+        };
+        // The interrupted call's result and the interruption count as turns of their own.
+        let turns = reply.map_or(1, |reply| reply.requests + if stopped { 2 } else { 0 });
+        let mut members = vec![
+            ("duration_api_ms", api_ms),
+            ("stop_reason", stop_reason),
+            ("session_id", string(self.session)),
+            ("total_cost_usd", zero()),
+            ("usage", usage_object(self.usage)),
+            (
+                "modelUsage",
+                model_usage(self.model, self.provider, self.total),
+            ),
+            ("permission_denials", denials(self.denials)),
+            ("terminal_reason", string(terminal)),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", (reply.is_err() || stopped).to_string()),
+            ("num_turns", turns.to_string()),
+        ];
+        if stopped {
+            members.extend([
+                ("subtype", string("error_during_execution")),
+                ("errors", format!("[{}]", string(INTERRUPTED_DIAGNOSTIC))),
+                ("type", string("result")),
+                ("duration_ms", ms(self.started, finished)),
+                ("uuid", string(&uuid_v4())),
+                ("queued_turn_count", zero()),
+                ("result_index", self.index.to_string()),
+            ]);
+            return members;
+        }
+        members.extend([("subtype", string("success")), ("api_error_status", null())]);
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(message) => {
+                members.extend([
+                    ("api_error", string("connection_failed")),
+                    ("result", string(message)),
+                    ("type", string("result")),
+                    ("duration_ms", ms(self.started, finished)),
+                    ("uuid", string(&uuid_v4())),
+                    ("queued_turn_count", zero()),
+                    ("result_index", self.index.to_string()),
+                ]);
+                return members;
+            }
+        };
+        // A reply without text has no first-content timings
+        // (fixtures/print/no-content-block-follow-up.json, repeated-json).
+        let timeline = &reply.timeline;
+        let first_text = |name| timeline.first_text.map(|at| (name, ms(self.started, at)));
+        members.push(("result", string(&reply.text)));
+        members.extend(first_text("ttft_ms"));
+        members.extend([
+            ("type", string("result")),
+            ("duration_ms", ms(self.started, finished)),
+            ("uuid", string(&uuid_v4())),
+            ("ttft_stream_ms", ms(self.started, timeline.first_event)),
+            ("time_to_request_ms", ms(self.started, timeline.sent)),
+        ]);
+        members.extend(first_text("first_content_frame_ms"));
+        members.extend([
+            ("queued_turn_count", zero()),
+            ("result_index", self.index.to_string()),
+        ]);
+        members
+    }
+}
+/// The result's permission denials: each denied call's tool, ID and input as streamed.
+fn denials(calls: &[ToolUse]) -> String {
+    let denials: Vec<String> = calls
+        .iter()
+        .map(|call| {
+            object(&[
+                ("tool_name", string(&call.name)),
+                ("tool_use_id", string(&call.id)),
+                ("tool_input", Value::Object(call.input.clone()).to_string()),
+            ])
+        })
+        .collect();
+    format!("[{}]", denials.join(","))
+}
+
+fn zeros(names: &[&'static str]) -> Vec<(&'static str, String)> {
+    names.iter().map(|name| (*name, "0".to_owned())).collect()
+}
+
+/// A result's usage object: the Turn's counts and what the Provider said about serving it, with
+/// the comparator's values where it said nothing: tier and speed 'standard' and no region
+/// (fixtures/print/stream-json-usage-and-request-id.json).
+fn usage_object(usage: &Usage) -> String {
+    let count = |tokens: u64| tokens.to_string();
+    let named = |name: &Option<String>, otherwise| string(name.as_deref().unwrap_or(otherwise));
+    object(&[
+        ("input_tokens", count(usage.input_tokens)),
         (
             "cache_creation_input_tokens",
-            usage.cache_creation_input_tokens.to_string(),
+            count(usage.cache_creation_input_tokens),
         ),
         (
             "cache_read_input_tokens",
-            usage.cache_read_input_tokens.to_string(),
+            count(usage.cache_read_input_tokens),
         ),
-        ("output_tokens", usage.output_tokens.to_string()),
+        ("output_tokens", count(usage.output_tokens)),
         (
             "output_tokens_details",
-            object(&zeros(&["thinking_tokens"])),
+            object(&[("thinking_tokens", count(usage.thinking_tokens))]),
         ),
         (
             "server_tool_use",
-            object(&zeros(&["web_search_requests", "web_fetch_requests"])),
+            object(&[
+                ("web_search_requests", count(usage.web_search_requests)),
+                ("web_fetch_requests", count(usage.web_fetch_requests)),
+            ]),
         ),
-        ("service_tier", string("standard")),
+        ("service_tier", named(&usage.service_tier, "standard")),
         (
             "cache_creation",
-            object(&zeros(&[
-                "ephemeral_1h_input_tokens",
-                "ephemeral_5m_input_tokens",
-            ])),
+            object(&[
+                (
+                    "ephemeral_1h_input_tokens",
+                    count(usage.cache_creation_1h_tokens),
+                ),
+                (
+                    "ephemeral_5m_input_tokens",
+                    count(usage.cache_creation_5m_tokens),
+                ),
+            ]),
         ),
-        ("inference_geo", string("")),
+        ("inference_geo", named(&usage.inference_geo, "")),
         ("iterations", "[]".to_owned()),
-        ("speed", string("standard")),
+        ("speed", named(&usage.speed, "standard")),
         ("fallback_credit", "null".to_owned()),
-    ]);
-    // ADR 0020: no cost, and no context window or output limit without a model listing, which
-    // this Provider does not read; the Provider's registry ID; the Model ID as sent; and the
-    // comparator's own cost basis for a model with no known price.
-    let model_usage = object(&[(
-        reply.model.as_str(),
+    ])
+}
+
+/// A result's model usage of `usage` for `model` of the Provider `provider`. ADR 0020: no cost,
+/// and no context window or output limit without a model listing, which no Provider reads yet;
+/// the Provider's registry ID; the Model ID as sent; and the comparator's own cost basis for a
+/// model with no known price. The cache writes by duration are the counted ones, each request's
+/// capped by its own cache-creation count as the comparator counts them (chunk-48dbct1s.js, IKn).
+fn model_usage(model: &str, provider: &str, usage: &Usage) -> String {
+    let zero = || "0".to_owned();
+    object(&[(
+        model,
         object(&[
             ("inputTokens", usage.input_tokens.to_string()),
             ("outputTokens", usage.output_tokens.to_string()),
@@ -216,19 +829,30 @@ fn result(reply: &Reply, started: Instant) -> String {
                 "cacheCreationInputTokens",
                 usage.cache_creation_input_tokens.to_string(),
             ),
-            ("webSearchRequests", zero()),
+            ("webSearchRequests", usage.web_search_requests.to_string()),
             ("costUSD", zero()),
             ("contextWindow", zero()),
             ("maxOutputTokens", zero()),
-            ("thinkingTokens", zero()),
-            ("cacheCreationEphemeral5mInputTokens", zero()),
-            ("cacheCreationEphemeral1hInputTokens", zero()),
-            ("canonicalModel", string(&reply.model)),
-            ("provider", string("anthropic")),
+            ("thinkingTokens", usage.thinking_tokens.to_string()),
+            (
+                "cacheCreationEphemeral5mInputTokens",
+                usage.counted_5m_tokens.to_string(),
+            ),
+            (
+                "cacheCreationEphemeral1hInputTokens",
+                usage.counted_1h_tokens.to_string(),
+            ),
+            ("canonicalModel", string(model)),
+            ("provider", string(provider)),
             ("costBasis", string("unknown")),
         ]),
-    )]);
-    let subagent_stats = object(&[
+    )])
+}
+
+/// A result's subagent statistics: none.
+fn subagent_stats() -> String {
+    let zero = || "0".to_owned();
+    object(&[
         ("spawned", zero()),
         (
             "requested",
@@ -245,40 +869,6 @@ fn result(reply: &Reply, started: Instant) -> String {
             object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
         ),
         ("by_type", "{}".to_owned()),
-    ]);
-    object(&[
-        ("duration_api_ms", ms(timeline.sent, timeline.finished)),
-        (
-            "stop_reason",
-            reply
-                .stop_reason
-                .as_deref()
-                .map_or("null".to_owned(), string),
-        ),
-        ("session_id", string(&uuid_v4())),
-        ("total_cost_usd", zero()),
-        ("usage", usage_object),
-        ("modelUsage", model_usage),
-        ("permission_denials", "[]".to_owned()),
-        ("terminal_reason", string("completed")),
-        ("fast_mode_state", string("off")),
-        ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-        ("subagent_stats", subagent_stats),
-        ("safety_stops", zero()),
-        ("is_error", "false".to_owned()),
-        ("num_turns", "1".to_owned()),
-        ("subtype", string("success")),
-        ("api_error_status", "null".to_owned()),
-        ("result", string(&reply.text)),
-        ("ttft_ms", ms(started, first_content)),
-        ("type", string("result")),
-        ("duration_ms", ms(started, finished)),
-        ("uuid", string(&uuid_v4())),
-        ("ttft_stream_ms", ms(started, timeline.first_event)),
-        ("time_to_request_ms", ms(started, timeline.sent)),
-        ("first_content_frame_ms", ms(started, first_content)),
-        ("queued_turn_count", zero()),
-        ("result_index", zero()),
     ])
 }
 
@@ -294,6 +884,56 @@ fn object(members: &[(&str, String)]) -> String {
 /// A JSON string.
 fn string(text: &str) -> String {
     Value::from(text).to_string()
+}
+
+/// `json` as the comparator writes a JSON line on stdout: as it is, except that U+007F to U+009F,
+/// U+2028, U+2029 and the format characters (Cf), which can only stand in its strings, are
+/// written as lowercase `\uXXXX` escapes of their UTF-16 code units; then LF.
+fn json_line(json: &str) -> String {
+    let mut line = String::with_capacity(json.len() + 1);
+    for c in json.chars() {
+        if !is_escaped(c) {
+            line.push(c);
+            continue;
+        }
+        for unit in c.encode_utf16(&mut [0; 2]) {
+            let _ = write!(line, "\\u{unit:04x}");
+        }
+    }
+    line.push('\n');
+    line
+}
+
+/// Whether the comparator's writer escapes `c`: U+007F to U+009F, U+2028 and U+2029, and the
+/// format characters of its runtime's Unicode tables (evidence
+/// f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj and x-all-json, which cover every code point of
+/// the BMP and of planes 1 and 14; Unicode places no format character in the other planes).
+fn is_escaped(c: char) -> bool {
+    const RANGES: [(char, char); 22] = [
+        ('\u{7F}', '\u{9F}'),
+        ('\u{AD}', '\u{AD}'),
+        ('\u{600}', '\u{605}'),
+        ('\u{61C}', '\u{61C}'),
+        ('\u{6DD}', '\u{6DD}'),
+        ('\u{70F}', '\u{70F}'),
+        ('\u{890}', '\u{891}'),
+        ('\u{8E2}', '\u{8E2}'),
+        ('\u{180E}', '\u{180E}'),
+        ('\u{200B}', '\u{200F}'),
+        ('\u{2028}', '\u{202E}'),
+        ('\u{2060}', '\u{2064}'),
+        ('\u{2066}', '\u{206F}'),
+        ('\u{FEFF}', '\u{FEFF}'),
+        ('\u{FFF9}', '\u{FFFB}'),
+        ('\u{110BD}', '\u{110BD}'),
+        ('\u{110CD}', '\u{110CD}'),
+        ('\u{13430}', '\u{1343F}'),
+        ('\u{1BCA0}', '\u{1BCA3}'),
+        ('\u{1D173}', '\u{1D17A}'),
+        ('\u{E0001}', '\u{E0001}'),
+        ('\u{E0020}', '\u{E007F}'),
+    ];
+    RANGES.iter().any(|(low, high)| (*low..=*high).contains(&c))
 }
 
 /// Whole milliseconds from `from` to `to`.
@@ -320,6 +960,156 @@ fn uuid_v4() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::turn::{Answer, Connection};
+
+    /// A wait of `delay_ms` before retry `attempt` of 10, after `error`.
+    fn retrying(attempt: u32, delay_ms: u64, error: TurnError) -> Retrying {
+        Retrying {
+            attempt,
+            max_retries: 10,
+            delay: Duration::from_millis(delay_ms),
+            error,
+        }
+    }
+
+    fn answered(status: u16) -> TurnError {
+        TurnError::Answered(Box::new(Answer {
+            status,
+            ..Answer::default()
+        }))
+    }
+
+    /// The notices for waits announced at `at_ms` since the Turn started, with their delay and
+    /// error, in order.
+    fn notices(waits: &[(u64, u64, TurnError)]) -> Vec<Option<String>> {
+        let started = Instant::now();
+        let mut notices = Notices::new(started);
+        waits
+            .iter()
+            .enumerate()
+            .map(|(index, (at_ms, delay_ms, error))| {
+                let wait = retrying(index as u32 + 1, *delay_ms, error.clone());
+                notices.notice(&wait, started + Duration::from_millis(*at_ms))
+            })
+            .collect()
+    }
+
+    /// fixtures/print/retry-notice-terminal-stderr.json, 500x4 (run cmd-retry-500x4-1's waits,
+    /// 592, 1220, 2084 and 4876 ms, each announced as the failed request ends): only the fourth wait
+    /// brings the time since the Turn started past 5 s, and its notice rounds the delay up; 529x2
+    /// (run cmd-retry-529x2-1, 627 and 1064 ms) writes none.
+    #[test]
+    fn only_a_wait_that_ends_5_s_or_more_into_the_turn_is_noticed() {
+        let error = || answered(500);
+        assert_eq!(
+            notices(&[
+                (40, 592, error()),
+                (660, 1_220, error()),
+                (1_910, 2_084, error()),
+                (4_020, 4_876, error()),
+            ]),
+            [
+                None,
+                None,
+                None,
+                Some("API error · retrying in 5s · attempt 4 of 10".to_owned())
+            ]
+        );
+        let overloaded = || answered(529);
+        assert_eq!(
+            notices(&[(40, 627, overloaded()), (700, 1_064, overloaded())]),
+            [None, None]
+        );
+        // The threshold itself is reached; the seconds are rounded up.
+        assert_eq!(
+            notices(&[(1_000, 4_000, error()), (1_000, 3_999, error())]),
+            [
+                Some("API error · retrying in 4s · attempt 1 of 10".to_owned()),
+                None
+            ]
+        );
+        assert_eq!(
+            notices(&[(0, 5_001, error())]),
+            [Some(
+                "API error · retrying in 6s · attempt 1 of 10".to_owned()
+            )]
+        );
+    }
+
+    /// The notice's label names a 429, a 529, and a 401 or 403; anything else, a connection that
+    /// failed included, is an API error (fixtures/print/retry-notice-terminal-stderr.json,
+    /// noticeRule).
+    #[test]
+    fn the_notice_names_what_failed() {
+        let label = |error: TurnError| {
+            let notice = notices(&[(0, 8_000, error)]).remove(0).unwrap();
+            notice.split(" · ").next().unwrap().to_owned()
+        };
+        assert_eq!(label(answered(429)), "Rate limited");
+        assert_eq!(label(answered(529)), "API overloaded");
+        assert_eq!(label(answered(401)), "Authentication failed");
+        assert_eq!(label(answered(403)), "Authentication failed");
+        assert_eq!(label(answered(500)), "API error");
+        assert_eq!(label(answered(408)), "API error");
+        assert_eq!(
+            label(TurnError::Unreachable(Connection::Refused)),
+            "API error"
+        );
+        assert_eq!(
+            label(TurnError::Unreachable(Connection::Dropped)),
+            "API error"
+        );
+        assert_eq!(label(TurnError::Cut), "API error");
+    }
+
+    /// A wait over a minute is announced again every 30 s with the same attempt; only its first
+    /// announcement is noticed.
+    #[test]
+    fn each_attempt_is_noticed_at_most_once() {
+        let started = Instant::now();
+        let mut notices = Notices::new(started);
+        let at = |ms| started + Duration::from_millis(ms);
+        let limited = || answered(429);
+        assert_eq!(
+            notices.notice(&retrying(1, 90_000, limited()), at(10)),
+            Some("Rate limited · retrying in 90s · attempt 1 of 10".to_owned())
+        );
+        assert_eq!(
+            notices.notice(&retrying(1, 60_000, limited()), at(30_010)),
+            None
+        );
+        assert_eq!(
+            notices.notice(&retrying(1, 30_000, limited()), at(60_010)),
+            None
+        );
+        assert_eq!(
+            notices.notice(&retrying(2, 1_000, limited()), at(91_000)),
+            Some("Rate limited · retrying in 1s · attempt 2 of 10".to_owned())
+        );
+    }
+
+    /// Text output tells a terminal stderr; json output only while stdout is not a terminal;
+    /// stream-json never; nothing is told to a stderr that is not a terminal
+    /// (fixtures/print/retry-notice-terminal-stderr.json, noticeRule).
+    #[test]
+    fn only_a_terminal_stderr_is_told_and_json_only_with_stdout_elsewhere() {
+        use OutputFormat::{Json, StreamJson, Text};
+        for (output, stdout_terminal, told) in [
+            (Text, false, true),
+            (Text, true, true),
+            (Json, false, true),
+            (Json, true, false),
+            (StreamJson, false, false),
+            (StreamJson, true, false),
+        ] {
+            assert_eq!(
+                tells_console(output, true, stdout_terminal),
+                told,
+                "{output:?}, stdout on a terminal: {stdout_terminal}"
+            );
+            assert!(!tells_console(output, false, stdout_terminal));
+        }
+    }
 
     #[test]
     fn untrusted_notices_name_what_is_ignored_and_the_record_that_trusts() {
@@ -329,12 +1119,17 @@ mod tests {
         let values = PrintValues {
             env: vec![],
             ignored_allow_rules: 2,
+            ignored_additional_directories: 1,
             withheld_env: vec!["ANTHROPIC_BASE_URL".into()],
         };
         assert_eq!(
             untrusted_notices(&values, "D:/o/repo", r"D:\p\.ryuzi.json"),
             [
                 format!("Ignoring 2 permissions.allow entries from .ryuzi/settings.json: {remedy}"),
+                format!(
+                    "Ignoring 1 permissions.additionalDirectories entry from \
+                     .ryuzi/settings.json: {remedy}"
+                ),
                 format!(
                     "Ignoring 1 env entry from .ryuzi/settings.json that would change where \
                      requests go or the credentials they carry (ANTHROPIC_BASE_URL): {remedy}"
@@ -353,15 +1148,6 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_follows_the_comparators_trim() {
-        assert!(" \t\r\n\u{B}\u{C}\u{A0}\u{2007}\u{3000}\u{FEFF}"
-            .chars()
-            .all(is_whitespace));
-        assert!(!is_whitespace('\u{85}'));
-        assert!(!is_whitespace('\u{200B}'));
-    }
-
-    #[test]
     fn uuids_are_random_version_4() {
         let (one, two) = (uuid_v4(), uuid_v4());
         assert_ne!(one, two);
@@ -377,9 +1163,116 @@ mod tests {
         }
     }
 
+    /// fixtures/print/stream-json-usage-and-request-id.json: the result's usage with the
+    /// comparator's values where the Provider said nothing, and with what it said; the model
+    /// usage's cache writes by duration as counted, the usage's as reported.
+    #[test]
+    fn a_results_usage_reports_what_the_provider_said_about_serving_it() {
+        assert_eq!(
+            usage_object(&Usage::default()),
+            r#"{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}"#
+        );
+        let rich = Usage {
+            input_tokens: 21,
+            output_tokens: 9,
+            cache_creation_input_tokens: 3,
+            cache_read_input_tokens: 5,
+            thinking_tokens: 4,
+            web_search_requests: 1,
+            web_fetch_requests: 2,
+            cache_creation_1h_tokens: 2,
+            cache_creation_5m_tokens: 1,
+            counted_1h_tokens: 2,
+            counted_5m_tokens: 1,
+            service_tier: Some("priority".into()),
+            inference_geo: Some("us".into()),
+            speed: Some("fast".into()),
+        };
+        assert_eq!(
+            usage_object(&rich),
+            r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":5,"output_tokens":9,"output_tokens_details":{"thinking_tokens":4},"server_tool_use":{"web_search_requests":1,"web_fetch_requests":2},"service_tier":"priority","cache_creation":{"ephemeral_1h_input_tokens":2,"ephemeral_5m_input_tokens":1},"inference_geo":"us","iterations":[],"speed":"fast","fallback_credit":null}"#
+        );
+        assert_eq!(
+            model_usage("m", "anthropic", &rich),
+            r#"{"m":{"inputTokens":21,"outputTokens":9,"cacheReadInputTokens":5,"cacheCreationInputTokens":3,"webSearchRequests":1,"costUSD":0,"contextWindow":0,"maxOutputTokens":0,"thinkingTokens":4,"cacheCreationEphemeral5mInputTokens":1,"cacheCreationEphemeral1hInputTokens":2,"canonicalModel":"m","provider":"anthropic","costBasis":"unknown"}}"#
+        );
+        // Two requests, the second with more one-hour writes than its cache-creation count: the
+        // usage reports the writes as summed, the model usage as each request counted them
+        // (evidence 99829239-4ecb-4eff-95c9-c75187536876, j12 and j13).
+        let turn = Usage {
+            cache_creation_input_tokens: 5,
+            cache_creation_1h_tokens: 6,
+            cache_creation_5m_tokens: 2,
+            counted_1h_tokens: 4,
+            counted_5m_tokens: 1,
+            ..Usage::default()
+        };
+        let usage: Value = serde_json::from_str(&usage_object(&turn)).unwrap();
+        assert_eq!(
+            (
+                usage["cache_creation"]["ephemeral_1h_input_tokens"].as_u64(),
+                usage["cache_creation"]["ephemeral_5m_input_tokens"].as_u64(),
+            ),
+            (Some(6), Some(2))
+        );
+        let model: Value = serde_json::from_str(&model_usage("m", "openai", &turn)).unwrap();
+        assert_eq!(
+            (
+                model["m"]["cacheCreationInputTokens"].as_u64(),
+                model["m"]["cacheCreationEphemeral5mInputTokens"].as_u64(),
+                model["m"]["cacheCreationEphemeral1hInputTokens"].as_u64(),
+            ),
+            (Some(5), Some(1), Some(4))
+        );
+        // The Provider is named by its registry ID (ADR 0020).
+        assert_eq!(model["m"]["provider"], "openai");
+    }
+
     #[test]
     fn objects_keep_their_member_order_and_escape_names_and_strings() {
         let json = object(&[("b", "1".to_owned()), ("a\"", string("x\ny"))]);
         assert_eq!(json, r#"{"b":1,"a\"":"x\ny"}"#);
+    }
+
+    /// The comparator's JSON writer also escapes U+007F to U+009F, U+2028, U+2029 and every
+    /// format character (Cf), as lowercase `\uXXXX`, an astral one as its surrogate pair
+    /// (evidence f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj and x-all-json: every code point
+    /// of the BMP and of planes 1 and 14; static: chunk-9w54w8k8.js and chunk-vd2fm24t.js).
+    #[test]
+    fn json_lines_escape_what_the_comparators_writer_escapes() {
+        // Both ends of each escaped range.
+        let escaped = "\u{7F}\u{85}\u{9F}\u{AD}\u{600}\u{605}\u{61C}\u{6DD}\u{70F}\u{890}\u{891}\
+                       \u{8E2}\u{180E}\u{200B}\u{200F}\u{2028}\u{2029}\u{202A}\u{202E}\u{2060}\
+                       \u{2064}\u{2066}\u{206F}\u{FEFF}\u{FFF9}\u{FFFB}\u{110BD}\u{110CD}\u{13430}\
+                       \u{1343F}\u{1BCA0}\u{1BCA3}\u{1D173}\u{1D17A}\u{E0001}\u{E0020}\u{E007F}";
+        for c in escaped.chars() {
+            let units: String = c
+                .encode_utf16(&mut [0; 2])
+                .iter()
+                .map(|unit| format!("\\u{unit:04x}"))
+                .collect();
+            let line = json_line(&string(&c.to_string()));
+            assert_eq!(line, format!("\"{units}\"\n"), "U+{:04X}", u32::from(c));
+        }
+        assert_eq!(
+            json_line(&string("\u{2029}\u{E0001}\u{1D173}")),
+            "\"\\u2029\\udb40\\udc01\\ud834\\udd73\"\n"
+        );
+        // Their neighbours stay as they are.
+        let raw = "~\u{A0}\u{AC}\u{AE}\u{5FF}\u{606}\u{61B}\u{61D}\u{6DC}\u{6DE}\u{70E}\u{710}\
+                   \u{88F}\u{892}\u{8E1}\u{8E3}\u{180D}\u{180F}\u{200A}\u{2010}\u{2027}\u{202F}\
+                   \u{205F}\u{2065}\u{2070}\u{FEFE}\u{FF00}\u{FFF8}\u{FFFC}\u{110BC}\u{110BE}\
+                   \u{110CC}\u{110CE}\u{1342F}\u{13440}\u{1BC9F}\u{1BCA4}\u{1D172}\u{1D17B}\
+                   \u{E0000}\u{E0002}\u{E001F}\u{E0080}\u{F0000} é✓\u{1F600}<>";
+        assert_eq!(json_line(&string(raw)), format!("\"{raw}\"\n"));
+        // JSON's own escapes, and JSON outside strings, are unchanged.
+        assert_eq!(
+            json_line(&string("\"\\\u{1}\t\u{B}")),
+            "\"\\\"\\\\\\u0001\\t\\u000b\"\n"
+        );
+        assert_eq!(
+            json_line(r#"{"a":[1,true,null]}"#),
+            "{\"a\":[1,true,null]}\n"
+        );
     }
 }

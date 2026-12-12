@@ -1,0 +1,107 @@
+{
+  "case": "mcp-http-sse-response-and-list-changed-print",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "5c27eb2f-17cc-45da-8677-a2001f58c750",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "as in mcp-http-client-lifecycle-print: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key and the loopback mock, telemetry, nonessential traffic and the autoupdater off, NO_PROXY=127.0.0.1,localhost, both proxy variables at the refusing logger on 127.0.0.1:19160, NO_COLOR=1, the git egress guard and a BROWSER stub; a trusted workspace; stdin closed at once",
+    "the peer is tools/mcp-peer in HTTP mode, started by the driver before the comparator with --listen 127.0.0.1:0 plus the case's peerArgs. With --list-changed-at 1 and --tools-after-change echo,approve it sends notifications/tools/list_changed on every open GET stream of the session (or, for the legacy transport, on the SSE stream) when tools/call number 1 arrives, before answering it, and from then on lists echo and approve. --fault 1=slow:1000 answers that call 1000 ms after it arrives, so the comparator's reaction to the notification falls inside the call. --declare-list-changed makes initialize answer capabilities.tools.listChanged true; without it the value is false",
+    "the mock answers the first request with the tool_use turn of mcp-client-lifecycle-print (mcp__peer__echo, input {\"text\": \"hello 1\"}) and every later request with 'Mock reply.'; argv adds --allowedTools mcp__peer__echo"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"]
+  },
+  "argv": ["-p", "Use the peer.", "--mcp-config", "{root}\\mcp\\config.json", "--output-format", "stream-json", "--verbose", "--allowedTools", "mcp__peer__echo"],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "list_changed undeclared: tools.listChanged false, JSON answers",
+      "peerArgs": ["--list-changed-at", "1", "--tools-after-change", "echo,approve", "--fault", "1=slow:1000"],
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp" } } },
+      "expect": {
+        "peer": "the start-up of mcp-http-client-lifecycle-print (server/discover, initialize answering listChanged false, notifications/initialized, GET /mcp, tools/list id 1); then tools/call id 2, during which the GET stream carries one event 'message' with data {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}. No request follows the notification: the tools are not listed again. The call's answer arrives 1000 ms later",
+        "providerRequests": "two; the second request's roles are user, system, assistant, user (no added message)",
+        "mcpLog": "no line about the notification",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "list_changed declared: tools.listChanged true, JSON answers",
+      "peerArgs": ["--declare-list-changed", "--list-changed-at", "1", "--tools-after-change", "echo,approve", "--fault", "1=slow:1000"],
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp" } } },
+      "expect": {
+        "peer": [
+          "the same start-up, with initialize answering {\"tools\":{\"listChanged\":true}}",
+          "conn 2: POST /mcp tools/call id 2 (held 1000 ms by the fault)",
+          "GET stream (conn 1): event 'message', data {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}",
+          "conn 3, a new connection opened while conn 2 waits: POST /mcp {\"method\":\"tools/list\",\"jsonrpc\":\"2.0\",\"id\":3} with the same headers as the first tools/list (mcp-protocol-version: 2025-11-25, mcp-session-id: mcp-peer-session-1); answered at once with echo and approve",
+          "conn 2: the tools/call answer, 1000 ms after the call",
+          "at exit no DELETE; conn 2 and conn 3 are reset (os error 10054), conn 1 reaches end of stream"
+        ],
+        "mcpLog": "adds 'Received tools/list_changed notification, refreshing tools' between 'Calling MCP tool: echo' and 'Tool 'echo' completed successfully in 1s'",
+        "providerRequests": "two, with the same 14 tool definitions. The second request's roles are user, system, assistant, user, system: after the tool_result a system-role message is added, whose only text is 'The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\\nmcp__peer__approve'. It names only the tool that is new; the first request's deferred-tool list in the system-role message after the prompt ends with mcp__peer__echo",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "init": "tools ends with mcp__peer__echo (init is written before the change); no stream-json record reports the change",
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2, "permission_denials": [] },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "POST answered as text/event-stream, list_changed declared",
+      "peerArgs": ["--post-response", "sse", "--declare-list-changed", "--list-changed-at", "1", "--tools-after-change", "echo,approve", "--fault", "1=slow:1000"],
+      "config": { "mcpServers": { "peer": { "type": "http", "url": "http://127.0.0.1:{peerPort}/mcp" } } },
+      "peerAnswer": "every POST that carries a request is answered 200 with content-type: text/event-stream, cache-control: no-cache and chunked transfer encoding (the session's mcp-session-id header on initialize), one event 'message' whose data is the JSON-RPC answer, then the end of the chunked body; the connection stays open. Notifications still get 202",
+      "expect": {
+        "peer": "the same requests, connections and order as the declared JSON case, with every answer read from its event stream: server/discover (its -32601 event), initialize, notifications/initialized (202), GET /mcp, tools/list id 1 on conn 2, tools/call id 2 on conn 2, the list_changed event on the GET stream, tools/list id 3 on a new conn 3, the call's event 1000 ms after the call. No DELETE",
+        "providerRequests": "as in the declared JSON case, including the added system-role message naming mcp__peer__approve",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "legacy SSE transport (type sse), list_changed declared",
+      "peerArgs": ["--declare-list-changed", "--list-changed-at", "1", "--tools-after-change", "echo,approve", "--fault", "1=slow:1000"],
+      "config": { "mcpServers": { "peer": { "type": "sse", "url": "http://127.0.0.1:{peerPort}/sse" } } },
+      "expect": {
+        "peer": "the legacy exchange of mcp-sse-legacy-print. The POST of tools/call id 2 is accepted (202) at once; the notification is sent on the SSE stream at that moment, the comparator posts tools/list id 3 right after it (202, answered on the stream with echo and approve), and the call's answer follows on the stream 1000 ms after the call",
+        "mcpLog": "the SSE transport lines of mcp-sse-legacy-print, plus 'Received tools/list_changed notification, refreshing tools' between 'Calling MCP tool: echo' and 'Tool 'echo' completed successfully in 1s'",
+        "providerRequests": "as in the declared JSON case, including the added system-role message naming mcp__peer__approve",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "toolResult": [{ "type": "text", "text": "echo: hello 1" }],
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The client accepts a POST answer as application/json or as a text/event-stream carrying the JSON-RPC answer, with the same outcome. A notifications/tools/list_changed from the server is acted on only when the server's initialize declared tools.listChanged true: the client lists the tools again at once, without waiting for an open call, and the next provider request announces each new tool as a deferred tool in an added system-role message. A server that declared false gets no reaction.",
+    "credentialManager": "no target added or removed",
+    "network": "every socket of the comparator went to the peer or the mock on loopback; none to the proxy logger",
+    "entriesAfterExit": "as in mcp-http-client-lifecycle-print",
+    "staticReading": "both the session code (chunk-7efwbsvy.js) and the headless connection code (chunk-hq73apwf.js) register the tools/list_changed handler only when capabilities.tools.listChanged is true or one of two other conditions holds that these cases do not meet; the handler logs 'Received tools/list_changed notification, refreshing tools', clears the cached list and fetches it again, and keeps the previous tools if that fetch fails (not measured). The added message is the deferred-tool announcement used for tools that become available during a session"
+  },
+  "identity": {
+    "settled": "as in mcp-http-client-lifecycle-print (ADR 0037 and its owner edit)",
+    "undecided": {
+      "userAgent": "as in mcp-http-client-lifecycle-print",
+      "deferredToolMessage": "the announcement text is the comparator's own wording for its tool-search mechanism; whether Ryuzi announces tools added mid-session in this message shape is a product choice for the owner, not decided here"
+    }
+  },
+  "normalizations": [
+    "As in mcp-http-client-lifecycle-print: {root}, {peerPort}, {dummyKey}, {mockPort}; usage, cost, timing, uuid and session_id fields are not compared; the peer's connection set-up and teardown records are compared as an unordered set; client ports are not compared.",
+    "The 1000 ms between the call and its answer is the peer's fault, not a comparator timing; it is not compared.",
+    "MCP log lines are compared between the runs with digits normalized (a check run on the capture after export): equal in order in every case."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles and tool_results, every peer log record (times and client ports removed; connection set-up and teardown as a set) and every directory entry except the transient file-watch probe. Not covered: list_changed for prompts or resources, a notification sent while no call is open, a tool removed by the change, a progress or log notification inside a POST's event stream, and an event stream that ends without an answer."
+}

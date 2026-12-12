@@ -1,5 +1,5 @@
-//! The loopback recording stand-in for the Anthropic Messages API, `tools/mock-provider`, as the
-//! print fixtures were measured against it (seam S3).
+//! The loopback recording stand-in for the Anthropic Messages API and the OpenAI Chat Completions
+//! API, `tools/mock-provider`, as the print fixtures were measured against it (seam S3).
 
 use std::env;
 use std::fs;
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 
-use super::json::Json;
+use super::json::{quote, Json};
 
 /// A running mock that logs every request it receives.
 pub struct MockProvider {
@@ -22,11 +22,17 @@ impl MockProvider {
     /// Starts the mock on a free loopback port. It answers every Messages request with `reply`,
     /// streamed when the request asks for a stream, and logs to `mock.jsonl` in `dir`.
     pub fn start(dir: &Path, reply: &str) -> MockProvider {
+        MockProvider::start_with(dir, &["--reply", reply])
+    }
+
+    /// Starts the mock with `args`, its options other than `--log` (README), logging to
+    /// `mock.jsonl` in `dir`.
+    pub fn start_with(dir: &Path, args: &[&str]) -> MockProvider {
         let log = dir.join("mock.jsonl");
         let mut child = Command::new(binary())
             .arg("--log")
             .arg(&log)
-            .args(["--reply", reply])
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -53,20 +59,52 @@ impl MockProvider {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    /// Stops the mock and returns the requests it logged, in the order they arrived.
-    pub fn finish(mut self) -> Vec<Json> {
+    /// The base URL an OpenAI client points at the mock: OpenAI base URLs include `/v1`.
+    pub fn openai_base_url(&self) -> String {
+        format!("{}/v1", self.base_url())
+    }
+
+    /// Every record the mock has logged so far: requests, events, ticks and responses.
+    pub fn log(&self) -> Vec<Json> {
+        fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .map(Json::parse)
+            .collect()
+    }
+
+    /// Releases `n` held stream events (`--manual-ticks`).
+    pub fn tick(&self, n: usize) {
+        self.control(&format!("/__mock/tick?n={n}"));
+    }
+
+    fn control(&self, target: &str) {
         if let Ok(mut control) = TcpStream::connect(("127.0.0.1", self.port)) {
-            let _ = control.write_all(
-                b"POST /__mock/shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n",
+            let request = format!(
+                "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
             );
+            let _ = control.write_all(request.as_bytes());
             let _ = control.read_to_end(&mut Vec::new());
         }
+    }
+
+    /// Stops the mock and returns the requests it logged, in the order they arrived.
+    pub fn finish(self) -> Vec<Json> {
+        self.finish_log()
+            .into_iter()
+            .filter(|record| record["type"].str() == "request")
+            .collect()
+    }
+
+    /// Stops the mock and returns every record it logged, in order.
+    pub fn finish_log(mut self) -> Vec<Json> {
+        self.control("/__mock/shutdown");
         let _ = self.child.wait();
         fs::read_to_string(&self.log)
             .unwrap_or_default()
             .lines()
             .map(Json::parse)
-            .filter(|record| record["type"].str() == "request")
             .collect()
     }
 }
@@ -76,6 +114,36 @@ impl Drop for MockProvider {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// A queued mock script (`--queue-events`) of six events: one tool_use block of `name` with
+/// `input` (JSON text), then `tool_use` as the stop reason (the shape of
+/// fixtures/authorization/bash-default-deny-print.json).
+pub fn tool_use_script(message: &str, id: &str, name: &str, input: &str) -> String {
+    let events = [
+        format!(
+            r#"{{"type":"message_start","message":{{"id":"{message}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"content_block_start","index":0,"content_block":{{"type":"tool_use","id":"{id}","name":"{name}","input":{{}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"content_block_delta","index":0,"delta":{{"type":"input_json_delta","partial_json":{}}}}}"#,
+            quote(input)
+        ),
+        r#"{"type":"content_block_stop","index":0}"#.to_owned(),
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#.to_owned(),
+        r#"{"type":"message_stop"}"#.to_owned(),
+    ];
+    events
+        .iter()
+        .map(|data| {
+            let kind = Json::parse(&data.replace("{{model}}", "m"))["type"]
+                .str()
+                .to_owned();
+            format!("event: {kind}\ndata: {data}\n\n")
+        })
+        .collect()
 }
 
 /// Builds `tools/mock-provider` into its own target directory once per test run.

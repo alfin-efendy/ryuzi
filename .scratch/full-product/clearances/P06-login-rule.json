@@ -1,0 +1,46 @@
+{
+  "ticket": "P06",
+  "entry": "ADR 0036's login rule. After /login, a launch-configured Model without access stays if the newly active Provider serves it. Otherwise Ryuzi switches to that Provider's Default Model, with one notice naming both IDs. Update a_configured_model_without_access_is_selected_and_sends_nothing_until_a_login. Check at S3, on the Ratatui backend and in the pseudo-console terminal_model lane.",
+  "seam": "S3 (domain Session and the Chat with two recording Providers), S2 cells on a Ratatui test backend at 120x40, and the pseudo console (terminal_model lane) for the case the live binary's single Provider reaches",
+  "conditions": "The Session's launch-configured Model without access is the launch's configured selection that P06-single-resolver.json keeps when only Providers without access list it (Session::configure): its ID and those Providers. It is shown on header row 2 and refused at dispatch until a login. Rule (ADR 0036; plans/001-product-design.md routing table, the row 'Login while a launch-configured Model has no access, empty Conversation History'), applied by Session::login when a login to Provider P gives access while the Session holds such a Model and no history: when P's catalog, just read, serves its ID (lists it, or lists no IDs, as the Anthropic adapter), the Model stays, unless the configured ID was qualified with another Provider ('p::id' is pinned to p) and becomes P's Active Model (Login::Kept, result row 'Logged in to <Name>', the header unchanged, and its origin notice kept since the ID is the same); otherwise, when P's catalog names a Default Model, that Model becomes the Active Model (Login::Replaced) and the /login result row is the one notice naming both IDs unchanged: 'Logged in to <Name> · Using <default> in place of <configured>' (Ryuzi's own wording; the comparator has one Provider, ADR 0036), the header shows the Default Model and the origin notice goes with the configured Model; otherwise the selection does not change and /model is offered: 'Logged in to <Name> · Run /model to choose a model' (Login::AccessOnly, ADR 0001), P no longer counts among the Providers that list the Model, and a prompt is still refused, in the measured words once one Provider is left. A qualified configured ID is pinned to its Provider, so a login to another Provider never keeps it. A usable Active Model is still kept at login and a login with history still adds access only (ADR 0001; unchanged from P06-selection-states.json). This replaces wave 7's Login::Kept for a login to a Provider that does not serve the configured Model (wave 7 report finding 11, D33). The live binary has one Provider, Anthropic, whose catalog lists no IDs: the case it reaches is the stay branch, checked on the pseudo console: 'ryuzi --model claude-haiku-4-5' with no key opens with 'claude-haiku-4-5 · API Usage Billing' on row 2; '/login anthropic' asks for a key (P07), the pasted key is saved and gives 'Logged in to Anthropic' and 'Your Anthropic key is saved for this Windows account'; row 2 is unchanged; the next prompt goes to the loopback mock with model claude-haiku-4-5. The same run through the release build is evidence e7879162-819e-4801-ace6-489df85bf935, ryuzi-x-login-keeps-configured (Ryuzi only). The switch and access-only branches need a second Provider and are checked at S3 and on the Ratatui backend only. The comparator has no Provider to log in to besides its own, and its /login flows are other entries' (P07, P12), so there is no comparator differential for the switch; the stay branch's screens before the login are those P06-single-resolver.json compares.",
+  "evidence": {
+    "F04": [
+      "docs/adr/0036-one-model-resolver-for-print-and-interactive-modes.md",
+      "docs/adr/0001-parity-contract.md",
+      "plans/001-product-design.md",
+      ".scratch/multi-provider-chat/spec.md",
+      "evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa",
+      "evidence b3e62910-7893-4e11-94e4-2ef709f620f0",
+      "evidence e7879162-819e-4801-ace6-489df85bf935"
+    ]
+  },
+  "gates": [
+    "D0",
+    "M1"
+  ],
+  "predecessors": [],
+  "builtOn": "p08/w9-p08-merge-main-and-verify at e92eb24 (integration pending with the owner), carrying main at c6633a9",
+  "testName": [
+    "a_login_keeps_a_configured_model_it_serves_and_otherwise_takes_its_default",
+    "a_configured_model_without_access_is_selected_and_sends_nothing_until_a_login",
+    "a_login_keeps_a_configured_model_its_provider_serves_and_otherwise_switches_with_a_notice",
+    "a_login_keeps_a_configured_model_the_provider_serves"
+  ],
+  "read": [
+    "docs/adr/0036-one-model-resolver-for-print-and-interactive-modes.md",
+    "plans/001-product-design.md"
+  ],
+  "tests": [
+    "src/domain/session/tests.rs",
+    "src/application/chat/tests.rs",
+    "src/adapters/input/tui/tests.rs",
+    "tests/terminal_model.rs"
+  ],
+  "source": [
+    "src/domain/session.rs",
+    "src/application/chat.rs",
+    "src/adapters/input/tui/conversation.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

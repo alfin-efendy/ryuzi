@@ -1,0 +1,243 @@
+//! Sending one request of a Turn with ADR 0009's retries (ADR 0040): the request is sent again,
+//! to the same destination, while the retry rules allow, each wait announced first and cut short
+//! by an interrupt.
+
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Instant;
+
+pub use crate::domain::retry::Retrying;
+use crate::domain::retry::{self, Decision, Retries, MAX_RETRIES};
+use crate::domain::turn::TurnError;
+
+/// Whether a request is streamed, as every attempt is until the last resort without streaming.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Streaming {
+    On,
+    Off,
+}
+
+/// Sends a request with `exchange` and, while it fails before any response content and the retry
+/// rules allow, sends it again after the rules' wait. Each wait is announced to `retrying` first,
+/// a wait over a minute again every 30 s with the time left. An interrupt during a wait ends it,
+/// and the Turn, before any further request.
+pub fn send<T>(
+    interrupt: &Interrupt,
+    exchange: &mut dyn FnMut(Streaming) -> Result<T, TurnError>,
+    retrying: &mut dyn FnMut(&Retrying),
+) -> Result<T, TurnError> {
+    let mut retries = Retries::default();
+    let mut random = random;
+    loop {
+        let error = match exchange(Streaming::On) {
+            Ok(reply) => return Ok(reply),
+            Err(_) if interrupt.is_set() => return Err(TurnError::Interrupted),
+            Err(error) => error,
+        };
+        match retries.after(error.clone(), &mut random) {
+            Decision::Stop(error) => return Err(error),
+            Decision::Unstreamed => {
+                return exchange(Streaming::Off).map_err(|error| match interrupt.is_set() {
+                    true => TurnError::Interrupted,
+                    false => error,
+                })
+            }
+            Decision::Retry { attempt, delay } => {
+                let due = Instant::now() + delay;
+                let announced = retry::announcements(delay);
+                for (at, left) in announced.iter().enumerate() {
+                    retrying(&Retrying {
+                        attempt,
+                        max_retries: MAX_RETRIES,
+                        delay: *left,
+                        error: error.clone(),
+                    });
+                    // Until the next announcement's time left, or the end of the wait.
+                    let next = announced.get(at + 1).copied().unwrap_or_default();
+                    if interrupt.sleep_until(due - next) {
+                        return Err(TurnError::Interrupted);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A number in [0, 1), from the standard library's randomly keyed hasher.
+fn random() -> f64 {
+    let bits = RandomState::new().hash_one(Instant::now());
+    (bits >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// The user's interrupt of a running Turn, shared by whoever waits or reads for it: once set, it
+/// stays set, wakes every wait and closes the connection being read.
+#[derive(Clone, Default)]
+pub struct Interrupt(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    woken: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    set: bool,
+    /// Closes the connection of the request in flight, if one is registered.
+    close: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl Interrupt {
+    /// Interrupts the Turn: wakes its wait and closes its connection.
+    pub fn set(&self) {
+        let close = {
+            let mut state = self.state();
+            state.set = true;
+            state.close.take()
+        };
+        if let Some(close) = close {
+            close();
+        }
+        self.0.woken.notify_all();
+    }
+
+    pub fn is_set(&self) -> bool {
+        self.state().set
+    }
+
+    /// Registers `close` to close the connection of the request in flight, in place of any
+    /// earlier one; when the Turn is already interrupted it runs at once.
+    pub fn on_set(&self, close: Box<dyn FnOnce() + Send>) {
+        let mut state = self.state();
+        if state.set {
+            drop(state);
+            close();
+        } else {
+            state.close = Some(close);
+        }
+    }
+
+    /// Forgets the registered connection, which has ended.
+    pub fn clear_close(&self) {
+        self.state().close = None;
+    }
+
+    /// Waits until `until`, or until the Turn is interrupted; true if it was.
+    fn sleep_until(&self, until: Instant) -> bool {
+        let mut state = self.state();
+        loop {
+            if state.set {
+                return true;
+            }
+            let now = Instant::now();
+            if now >= until {
+                return false;
+            }
+            state = self
+                .0
+                .woken
+                .wait_timeout(state, until - now)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::turn::Connection;
+    use std::thread;
+    use std::time::Duration;
+
+    /// A request answered with failures before content, then with a reply: each failure is
+    /// followed by an announced wait and the request again, and the reply ends the loop.
+    #[test]
+    fn a_request_is_sent_again_after_each_announced_wait_until_it_succeeds() {
+        let interrupt = Interrupt::default();
+        let mut answers = vec![
+            Err(TurnError::Unreachable(Connection::Dropped)),
+            Err(TurnError::Cut),
+            Ok("reply"),
+        ]
+        .into_iter();
+        let mut sent = Vec::new();
+        let mut announced = Vec::new();
+        let started = Instant::now();
+        let result = send(
+            &interrupt,
+            &mut |streaming| {
+                sent.push(streaming);
+                answers.next().unwrap()
+            },
+            &mut |retrying| announced.push((retrying.attempt, retrying.delay)),
+        );
+        assert_eq!(result, Ok("reply"));
+        assert_eq!(sent, [Streaming::On; 3]);
+        assert_eq!(
+            announced
+                .iter()
+                .map(|(attempt, _)| *attempt)
+                .collect::<Vec<_>>(),
+            [1, 2]
+        );
+        let (first, second) = (announced[0].1.as_millis(), announced[1].1.as_millis());
+        assert!((500..=625).contains(&first), "{first}");
+        assert!((1000..=1250).contains(&second), "{second}");
+        assert!(started.elapsed().as_millis() >= first + second);
+    }
+
+    /// A failure that is not retried ends the loop at once with that failure.
+    #[test]
+    fn a_failure_that_is_not_retried_ends_the_request() {
+        let interrupt = Interrupt::default();
+        let result: Result<(), _> = send(
+            &interrupt,
+            &mut |_| Err(TurnError::Failed("x".into())),
+            &mut |_| panic!("announced a retry"),
+        );
+        assert_eq!(result, Err(TurnError::Failed("x".into())));
+    }
+
+    /// An interrupt during a wait ends it at once, and no further request is sent; one set before
+    /// a connection is registered closes it as soon as it is.
+    #[test]
+    fn an_interrupt_ends_a_wait_and_sends_nothing_more() {
+        let interrupt = Interrupt::default();
+        let waiting = interrupt.clone();
+        let mut sent = 0;
+        let started = Instant::now();
+        let result: Result<(), _> = send(
+            &interrupt,
+            &mut |_| {
+                sent += 1;
+                Err(TurnError::Unreachable(Connection::Refused))
+            },
+            &mut |_| {
+                let waiting = waiting.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(100));
+                    waiting.set();
+                });
+            },
+        );
+        assert_eq!(result, Err(TurnError::Interrupted));
+        assert_eq!(sent, 1);
+        assert!(started.elapsed() < Duration::from_millis(450));
+        let (closed, closing) = std::sync::mpsc::channel();
+        interrupt.on_set(Box::new(move || closed.send(()).unwrap()));
+        assert!(closing.try_recv().is_ok());
+    }
+
+    #[test]
+    fn random_numbers_lie_in_the_unit_interval() {
+        for _ in 0..100 {
+            let number = random();
+            assert!((0.0..1.0).contains(&number), "{number}");
+        }
+    }
+}

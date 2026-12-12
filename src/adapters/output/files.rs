@@ -11,6 +11,9 @@ use std::fs;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
 use std::process::{Command, Stdio};
 
+use super::instructions::normalize;
+use crate::application::tools::numbered;
+use crate::domain::context::{self, Attachment};
 use crate::domain::mention;
 
 /// The most entries the bare @ reads, and the most files a walk collects.
@@ -215,13 +218,66 @@ fn walk(workspace: &Path) -> Vec<String> {
     files
 }
 
-fn find_on_path(program: &str) -> Option<PathBuf> {
+/// The file `program` in the first PATH folder that holds it.
+pub fn find_on_path(program: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH")?;
     env::split_paths(&path)
         .map(|folder| folder.join(program))
         .find(|candidate| candidate.is_file())
 }
 
+/// The most bytes a mentioned file may have to be attached: what the Read tool reads at once
+/// (fixtures/context/file-mentions-print.json, the oversized case; the limit by static reading).
+const ATTACH_MOST: u64 = 262_144;
+/// Extensions of files that are not text, which a mention does not attach (the comparator's list
+/// holds .bin, by static reading; the others are Ryuzi's, not measured).
+const BINARY: [&str; 40] = [
+    "bin", "exe", "dll", "so", "dylib", "o", "a", "lib", "obj", "class", "jar", "wasm", "pyc",
+    "zip", "gz", "tgz", "tar", "7z", "rar", "bz2", "xz", "zst", "iso", "dmg", "png", "jpg", "jpeg",
+    "gif", "bmp", "ico", "webp", "tiff", "mp3", "mp4", "wav", "mov", "ttf", "woff", "woff2",
+    "sqlite",
+];
+
+/// The files the mentions of `prompt` attach, each once, resolved against `working`, as the Read
+/// tool returns them; and the notices for files too large to attach. A missing path, a folder and
+/// a file that is not text are left out without notice; a file outside `working` is attached like
+/// any other (ADR 0026).
+pub fn attachments(prompt: &str, working: &Path) -> (Vec<Attachment>, Vec<String>) {
+    let mut attached: Vec<Attachment> = Vec::new();
+    let mut notices = Vec::new();
+    for mention in context::mentions(prompt) {
+        let path = normalize(&working.join(&mention));
+        if attached.iter().any(|file| file.path == path) || !path.is_file() {
+            continue;
+        }
+        let binary = path
+            .extension()
+            .and_then(OsStr::to_str)
+            .is_some_and(|extension| BINARY.contains(&extension.to_lowercase().as_str()));
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
+        if binary {
+            continue;
+        }
+        if metadata.len() > ATTACH_MOST {
+            notices.push(context::oversized_notice(&path, metadata.len()));
+            continue;
+        }
+        let Ok(bytes) = fs::read(&path) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        attached.push(Attachment {
+            numbered: numbered(&text),
+            path,
+        });
+    }
+    (attached, notices)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,238 @@
+{
+  "case": "attach-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "84768e7b-f228-4a37-bd27-e5a576bb8a64",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "the conditions of bg-launch-piped.json; `--bg \"Say hello.\"` ran piped first, and its claude-opus-5-5 stream was held",
+    "every `attach` runs in conpty-capture at 120x40 with the same environment; the scenario posts the mock's tick endpoint to release exactly one reply's events (9, then 10)",
+    "launch 1: attach while the first Turn is held, 1.7 s after the session's start. The driver's steps (attach_launch1 in driver/fix2.py of 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe, a832baa7-58f6-49e6-ac42-1e5b36a50241 and 657dd638-933b-4bf3-a5bd-774435c328e5; the original runs had the same steps with the default settle): wait for 'Say hello.'; sleep 1.5 s; snapshot; release the Turn (9 events); wait for 'Hello from the mock.'; sleep 1.5 s (0.5 s with short settles); snapshot; type 'Second prompt.' (one write); snapshot; Enter; sleep 2.5 s; snapshot; release the Turn (10 events); wait for 'Second reply from the mock.'; sleep 1.5 s (0.5 s with short settles); snapshot; Ctrl+Z; wait for the exit. Settle: after every step except the sleeps, the harness waits until the output has been quiet for 400 ms, at most 4000 ms (its default settle), or quiet for 150 ms, at most 400 ms (short settles); each key is followed by 60 ms of reading before that settle. conpty-capture never settles after a sleep, in either variant (tools/conpty-capture/src/main.rs: its sleepMs branch sets settle = false; the sleep steps' records in steps.jsonl have no settledBy)",
+    "with these steps the Ctrl+Z came 14.57 to 15.67 s after the client's first frame with the default settle, because how long each default settle lasts varies between runs (eight runs: 15.63 and 14.74 s in 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe, 14.72 and 14.74 s in a832baa7-58f6-49e6-ac42-1e5b36a50241, 15.52 and 15.67 s in 657dd638-933b-4bf3-a5bd-774435c328e5, and 14.57 and 14.75 s in the verifier's f4ab25b1-e998-49fb-b4b8-8a8d563fbc16 attachL-r1 and attachL-r2), and 8.01 to 8.38 s after it with short settles (eight runs in the same captures); the client exited within exitAfterKeyMs of the key. Other steps take other times: the verifier's run of the steps without the pauses and snapshots, default settle, ended 10.7 s after the first frame (e711ea12-2be2-45f5-a239-4a7aacb1567d attachL), and its run with a settle added after every sleep ended 17.05 s after it (f4ab25b1-e998-49fb-b4b8-8a8d563fbc16 attachX-r1). Row 39 and the 72-byte block depend on these times, so they are given by the footer and modeResend rules, and each timed row names the times at which the measured runs took its snapshot",
+    "launch 2: attach again; type 'Third prompt.' and Enter; 3 s later close the pseudo console while that Turn is held. The driver then releases the Turn",
+    "launch 3: after `stop {short}`, attach again; Ctrl+Z. Then `stop` again and run `claude --resume` (no argument) in the workspace; Esc"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["attach", "{short}"],
+  "stdinUtf8": null,
+  "summary": "`attach` shows the background session's own interactive screen in the alternate buffer, resized to the client's terminal, and passes keys through: a prompt typed after attaching runs as a Turn of the same session. Ctrl+Z detaches with exit 0 and leaves the session running; closing the client's console does the same and the Turn completes unattended. A stopped session is woken by attach with 'Waking session {short}…' and its conversation, and `--resume` lists it as a bg session.",
+  "footer": {
+    "row": 39,
+    "evidenceId": "1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe",
+    "rule": "row 39 is '  ⏵⏵ auto mode on (shift+tab to cycle)', followed by ' · ← for agents' while the composer is empty and the hint window is open, then by ' · esc to interrupt' while a Turn runs. This is the auto-mode row of this fixture's sessions: idle with an empty composer after the window it ends at the mode label, while a session in manual mode shows '  ⏸ manual mode on · ? for shortcuts' there (bg-worktree-permission.json)",
+    "hintWindow": "the session opens the window when it starts (logs-piped.json expected.startWindow), when a client attaches and when a client leaves, and closes it about 10 s later. Measured, relative to the client's first frame of the session (its switch to the alternate buffer): attached to an idle session 13 s after its start, when a logs replay showed no hint, the hint was shown up to 9.84 and 9.94 s and gone from 10.36 and 10.47 s; with a Turn running, shown up to 9.85 and 9.82 s and gone from 10.37 and 10.33 s; neither came back while attached (to 14.6 and 16.7 s). After a Ctrl+Z detach, logs replays showed it from 0.99 and 1.01 s to 9.51-9.71 and 9.74-9.94 s after the client's exit, and not from 9.97-10.17 and 10.21-10.40 s, up to 13.5 s. The verifier's footer-1 (f6bbb23c-857d-49fc-9be4-2b04aa63921f) saw it gone 10.29 s (idle) and 10.17 s (busy) after its capture started",
+    "composer": "while the composer holds text the hint is not shown, also inside the window (measured 2.39 to 7.43 s after the attach, six snapshots); once the text is submitted it is shown again if the window is still open",
+    "notCompared": "row 39 of a snapshot taken 9.3 to 10.9 s after the attach (or after the client left, for a logs replay) is not compared",
+    "static": "the footer renders the hint only while the composer is empty, left-arrow detach is available and the app state's agentsHintExpired is not true; a hook sets agentsHintExpired from a 10000 ms timer (S0n=1e4) keyed on whether a client is attached (attachedClientCapabilities() != null); chunk-7efwbsvy.js"
+  },
+  "modeResend": {
+    "evidenceId": "1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe",
+    "rule": "before handling any input that comes more than 5000 ms after the client's previous input, or for its first input more than 5000 ms after it set up, the client writes the session's terminal modes again: ESC[<u ESC[>5u ESC[>4;2m ESC[?1004h ESC[?2004h ESC[?2031h ESC[?1000h ESC[?1002h ESC[?1003h ESC[?1006h (72 bytes), within 1 ms of the input. This applies to every input, the detach keys included",
+    "measured": "sent with first inputs 6.54, 6.56, 14.50 and 14.60 s after the client's first frame and with inputs 7.30, 8.21, 17.48 and 17.56 s after the previous one; not sent with first inputs 2.07, 2.07, 3.28 and 3.56 s after the first frame, nor with inputs 0.36, 0.36, 0.87, 0.87, 3.03, 3.04, 4.37 and 4.47 s after the previous one (1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe). Sent with first inputs 6.55 and 6.58 s and with inputs 7.29 and 7.29 s after the previous one; not sent with first inputs 3.27 and 3.56 s, nor with inputs 0.36, 0.36, 0.87, 0.88, 4.38 and 4.44 s after the previous one (a832baa7-58f6-49e6-ac42-1e5b36a50241). Sent with first inputs 6.43 and 6.58 s and with inputs 8.22 and 8.21 s after the previous one; not sent with first inputs 3.27 and 3.30 s, nor with inputs 0.36, 0.36, 0.87, 0.87, 4.40 and 4.38 s after the previous one (657dd638-933b-4bf3-a5bd-774435c328e5). The verifiers saw it at gaps of 5.2, 9.6 and 14.4 s and not at gaps up to 3.2 s (f6bbb23c-857d-49fc-9be4-2b04aa63921f), before inputs 5.79, 6.09, 14.25 (a first input) and 16.87 s after the previous one, not after 2.05 (a first input), 3.02, 3.18 and 4.62 s (e711ea12-2be2-45f5-a239-4a7aacb1567d), and with first inputs 6.39, 6.58 and 8.51 s and gaps of 7.30 to 7.67 s, not with first inputs 3.32 and 3.40 s nor gaps of 0.36 to 0.87 and 4.39 to 4.42 s (f4ab25b1-e998-49fb-b4b8-8a8d563fbc16). Gaps between 4.62 and 5.2 s were not measured",
+    "launch1": "with launch 1's steps (conditions) and the default settle, the text 'Second prompt.' (6.39 to 6.58 s after the first frame) and the Ctrl+Z (7.29 to 8.22 s after the Enter) are each preceded by the block; with short settles the text (3.27 to 3.56 s) and the Ctrl+Z (4.37 to 4.47 s after the Enter) are not (1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe, a832baa7-58f6-49e6-ac42-1e5b36a50241, 657dd638-933b-4bf3-a5bd-774435c328e5 and the verifier's f4ab25b1-e998-49fb-b4b8-8a8d563fbc16). Other timings follow the rule: in the verifier's run without the pauses and snapshots the text came 4.25 s after the first frame without the block, and the Ctrl+Z 5.79 s after the Enter with it (e711ea12-2be2-45f5-a239-4a7aacb1567d attachL); with a settle added after every sleep the text came 8.51 s after the first frame and the Ctrl+Z 7.67 s after the Enter, both with it (f4ab25b1-e998-49fb-b4b8-8a8d563fbc16 attachX-r1)",
+    "static": "the attach client's stdin handler in chunk-yw9syv6a.js runs `if(A-nr>JOr)or();nr=A`, where nr starts at the client's setup and JOr=5000 (chunk-h49vmghb.js); or() writes the mode snapshot when it includes focus reporting (1004)"
+  },
+  "launches": [
+    {
+      "n": 1,
+      "label": "attach-during-turn",
+      "steps": [
+        {
+          "input": { "waitFor": "Say hello." },
+          "buffer": "alternate",
+          "modes": "bracketed paste, focus reporting, mouse 1000/1002/1003/1006, mode 2031, win32-input mode, kitty keyboard flags 5 and modifyOtherKeys 4;2; cursor hidden",
+          "title": "{spinnerGlyph} Claude Code",
+          "rows": {
+            "1": " ▐▛███▛█   Claude Code v2.1.337",
+            "2": "▝▜██████▀  Opus 5.5 · API Usage Billing",
+            "3": " ▝▝   ▝▝   ~\\ws",
+            "6": "❯ Say hello.",
+            "34": "{spinnerGlyph} {spinnerVerb}…",
+            "36": "{rule120}",
+            "37": "❯ ",
+            "38": "{rule120}"
+          },
+          "timedRows": {
+            "35": "'{pad100}◐ medium · /effort' within the session's start window (logs-piped.json expected.startWindow: about 10 s from the session's start, not from the attach); blank after it",
+            "39": "footer rule (footer): a Turn runs and the composer is empty, so '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents · esc to interrupt' within the hint window, '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt' after it. Measured within the window in every run (2.04 to 3.71 s after the attach in 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe, a832baa7-58f6-49e6-ac42-1e5b36a50241 and 657dd638-933b-4bf3-a5bd-774435c328e5)"
+          }
+        },
+        {
+          "input": { "release": 9, "waitFor": "Hello from the mock." },
+          "title": "✳ c12 probe greeting",
+          "rows": {
+            "8": "● Hello from the mock.",
+            "10": "✻ {verb} for {n}s · done {clock}",
+            "36": "{rule99} c12 probe greeting ─",
+            "37": "❯ "
+          },
+          "timedRows": {
+            "39": "footer rule: idle with an empty composer, so '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' within the hint window, '  ⏵⏵ auto mode on (shift+tab to cycle)' after it. Measured within the window in every run (3.26 to 6.58 s after the attach)"
+          }
+        },
+        {
+          "input": { "text": "Second prompt." },
+          "rows": { "37": "❯ Second prompt.", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+          "note": "row 39 has no hint while the composer holds text, also within the hint window (measured 3.63 to 7.45 s after the attach)"
+        },
+        {
+          "input": { "keys": ["Enter"], "then": "2.5 s" },
+          "rows": {
+            "12": "❯ Second prompt.",
+            "33": "{spinnerGlyph} {spinnerVerb}…",
+            "34": "  ⎿ \u00a0Tip: {tip}",
+            "37": "❯ "
+          },
+          "timedRows": {
+            "39": "footer rule: a Turn runs and the composer is empty, so '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents · esc to interrupt' within the hint window, '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt' after it. With short settles this snapshot was taken 6.79 to 7.15 s after the attach (within the window, as in the verifier's attach-1); with the harness's default settle 11.68 to 12.83 s after it (after the window, as in the original runs)"
+          },
+          "requests": "one claude-opus-5-5 request with X-Claude-Code-Session-Id {S}, x-app 'cli-bg' and last user text 'Second prompt.': the typed prompt is a Turn of the background session. After its reply come the two state-classification requests; no new label request"
+        },
+        {
+          "input": { "release": 10, "waitFor": "Second reply from the mock." },
+          "rows": { "14": "● Second reply from the mock.", "16": "✻ {verb} for {n}s · done {clock}" },
+          "timedRows": {
+            "39": "footer rule: idle with an empty composer, so '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' within the hint window, '  ⏵⏵ auto mode on (shift+tab to cycle)' after it. Short settles: 8.01 to 8.38 s after the attach (within); default settle: 14.52 to 15.66 s (after)"
+          }
+        },
+        {
+          "input": { "keys": ["Ctrl+Z"], "waitExit": true },
+          "exitCode": 0,
+          "exitAfterKeyMs": "116 to 134, observed, not compared",
+          "output": [
+            "only if the Ctrl+Z comes more than 5000 ms after the client's previous input (modeResend): first, within 1 ms of the key and before anything is turned off, the session's modes are requested again: ESC[<u ESC[>5u ESC[>4;2m ESC[?1004h ESC[?2004h ESC[?2031h ESC[?1000h ESC[?1002h ESC[?1003h ESC[?1006h (72 bytes). With the default settle the Ctrl+Z came 7.29 to 8.22 s after the Enter and the block was sent; with short settles 4.37 to 4.47 s after it, and it was not (nor in the verifier's attach-1, 2.97 s)",
+            "then, within 1 ms of the key: ESC[?2026l ESC[?1006l ESC[?1003l ESC[?1002l ESC[?1000l ESC[?2031l ESC[?2004l ESC[<u ESC[38;3H ESC[?25h ESC[?1049l ESC[>4m (86 bytes): synchronized output, mouse, mode 2031 and bracketed paste off, the kitty keyboard flags popped, the cursor moved to the composer (row 38, column 3, 1-based) and shown, the alternate buffer left and modifyOtherKeys reset. A redraw of the session's screen that begins just before the key can be repainted inside these bytes, between ESC[<u and ESC[38;3H, before the alternate buffer is left: in 657dd638-933b-4bf3-a5bd-774435c328e5 attachS run-2 a redraw began 2 ms before the key (its ESC[?2026h ESC[?2026l chunk; with short settles the screen was being redrawn 121 to 183 ms apart at that point), and 1226 bytes came there in the same 1312-byte chunk: ESC[H, then the session's screen row by row, each row ending ESC[K CR LF. Such a repaint is not compared. The eleven other launch 1 runs of 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe, a832baa7-58f6-49e6-ac42-1e5b36a50241 and 657dd638-933b-4bf3-a5bd-774435c328e5 had none; the default-settle runs had no output in the 400 ms before the key",
+            "then ESC[?25l ESC[H, 39 times ESC[K CR LF, then ESC[K ESC[H ESC[?25h (216 bytes; 0 to 23 ms after the key, observed): the 40 rows of the main screen cleared and the cursor shown at the home position",
+            "no text is printed on the main screen; apart from such a repaint of the alternate screen, these are all the bytes before the client exits"
+          ],
+          "afterClientExit": "ESC[?9001l ESC[?1004l (16 bytes) arrives only when the harness closes the pseudo console after the client has exited (1696 and 1697 ms after the exit, 1816 and 1831 ms after the key, in bea29665-78fd-4a57-b699-55dc46a91286): the pseudo console writes it on closing, not the client, and it is not part of the detach",
+          "remeasuredIn": ["bea29665-78fd-4a57-b699-55dc46a91286", "1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe", "a832baa7-58f6-49e6-ac42-1e5b36a50241", "657dd638-933b-4bf3-a5bd-774435c328e5"],
+          "buffer": "main",
+          "rows": {},
+          "after": "the session process, pty host and headless conhost keep running; agents --json shows status 'idle', state 'working' and the same pid"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "close-while-turn-runs",
+      "steps": [
+        {
+          "input": { "waitFor": "Second reply from the mock." },
+          "rows": "the whole conversation: '❯ Say hello.' (6), '● Hello from the mock.' (8), the done row (10), '❯ Second prompt.' (12), '● Second reply from the mock.' (14), the done row (16), the named rule (36), '❯ ' (37)",
+          "timedRows": { "39": "footer rule: idle, so '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' within the hint window opened by this attach (snapshot 2.39 s after it in bea29665-78fd-4a57-b699-55dc46a91286)" }
+        },
+        {
+          "input": { "text": "Third prompt.", "keys": ["Enter"], "then": "3 s" },
+          "rows": { "18": "❯ Third prompt.", "33": "{spinnerGlyph} {spinnerVerb}…", "34": "  ⎿ \u00a0Tip: {tip}" },
+          "timedRows": { "39": "footer rule: a Turn runs, so '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents · esc to interrupt' within the hint window (snapshot 7.26 and 8.24 s after the attach in bea29665-78fd-4a57-b699-55dc46a91286), '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt' after it" },
+          "requests": "the third claude-opus-5-5 request has arrived and is held"
+        },
+        {
+          "input": { "closeConsole": true },
+          "exitCode": "0xC000013A (3221225786, STATUS_CONTROL_C_EXIT)",
+          "after": [
+            "the session process, pty host and headless conhost keep running; agents --json shows status 'busy' and state 'working'",
+            "after the driver releases the held Turn the session reports idle, with no client attached",
+            "`logs {short}` then replays the screen at 120x40 (the worker's pseudo terminal keeps the attached size): '❯ Third prompt.' (18), '● Third reply from the mock.' (20), '✻ {verb} for {n}s · done {clock}' (22), the named rule (36), '❯' (37), and footer row 39 '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' within the hint window that the client's leaving opened (the replay ran 5.59 s after the console closed in both runs of bea29665-78fd-4a57-b699-55dc46a91286), '  ⏵⏵ auto mode on (shift+tab to cycle)' after it"
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "attach-after-stop",
+      "precondition": "`stop {short}` printed 'stopped {short}'; the session process tree had ended",
+      "steps": [
+        {
+          "input": { "waitFor": "Third reply from the mock." },
+          "mainScreenFirst": "'Waking session {short}…' on row 0 of the main screen, before the alternate buffer",
+          "rows": "the whole conversation of the three Turns, the named rule (36), '❯ ' (37)",
+          "timedRows": { "39": "footer rule: idle, so '  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents' within the hint window (snapshot 3.85 and 3.97 s after the attach in bea29665-78fd-4a57-b699-55dc46a91286; the woken session has also just started)" },
+          "processes": "a new pty host and `conhost.exe --headless --width 120 --height 40`, and the session process `claude.exe --resume {profile}\\projects\\{projectKey}\\{S}.jsonl`; the job's state is 'running' and agents --json shows the new pid, status 'idle', state 'working'",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Ctrl+Z"], "waitExit": true },
+          "exitCode": 0,
+          "buffer": "main",
+          "rows": { "0": "Waking session {short}…" }
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "label": "resume-picker",
+      "argv": ["--resume"],
+      "precondition": "`stop {short}` again",
+      "steps": [
+        {
+          "input": { "waitFor": "Resume" },
+          "title": "claude · resume",
+          "rows": {
+            "1": "{rule120}",
+            "2": "  Resume session",
+            "4": "  ⌕ type to search",
+            "5": "    ws",
+            "7": "  ❯ c12 probe greeting",
+            "8": "    {ago} · bg · HEAD · {size}",
+            "10": "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to",
+            "11": "  rename · Esc to close"
+          }
+        },
+        { "input": { "keys": ["Escape"] }, "exitCode": 1, "buffer": "main", "rows": {} }
+      ]
+    }
+  ],
+  "negativePaths": [
+    { "argv": ["attach", "abc12345"], "host": "piped", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "No session matching 'abc12345'. Run 'claude agents' to list running sessions.\n" },
+    { "argv": ["attach"], "host": "piped", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "Usage: claude attach <id|name>\n" },
+    { "argv": ["attach", "abc12345"], "host": "piped", "environment": "CLAUDE_CODE_DISABLE_AGENT_VIEW=1", "exitCode": 1, "stdoutUtf8": "", "stderrUtf8": "'attach' is disabled by CLAUDE_CODE_DISABLE_AGENT_VIEW.\n" }
+  ],
+  "static": "The attach client, its detach keys (Ctrl+Z, Ctrl+C, the CSI 27;5;122~ and 27;5;99~ forms and the Ctrl+B d prefix while waiting) and its help text are in chunk-yw9syv6a.js; 'Waking session' and the attach dispatch in chunk-06334fgv.js; the pipe names in chunk-he6aan4z.js.",
+  "normalizations": [
+    "Rows are 0-based. The composer prompt is ❯ followed by a no-break space (U+00A0); transcript rows use an ordinary space after ❯, ● and ✻. The tip row under the spinner is '  ⎿ ' followed by a no-break space and 'Tip: {tip}' (written as the JSON escape \\u00a0 in this file).",
+    "{rule120} is 120 '─', {rule99} 99 '─', {pad100} 100 spaces. {spinnerGlyph}, {spinnerVerb}, {verb}, {n}, {clock}, {tip}, {ago} and {size} vary; the '◐ medium · /effort' hint at row 35 is timed and may be absent. Row 39 is given by the footer rule wherever a step lists it under timedRows.",
+    "{short}, {S}, {profile}, {projectKey}, {mockPort} and the dummy key are substituted. The window title before the first frame of launch 2 is the executable path and is not compared."
+  ],
+  "remeasure": [
+    {
+      "evidenceId": "bea29665-78fd-4a57-b699-55dc46a91286",
+      "cases": ["the attach scenario, launches 1 to 4, unchanged"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots, two runs, after an independent verification of commit 3dc956215c45cf94858f0e96236f39533e089f8c found the launch 1 Ctrl+Z output incomplete and the 9001/1004 resets misattributed"],
+      "observed": "both runs agree on every screen row, buffer and exit status of the four launches (53 steps, 0 differences after the normalizations) and with the original run-1 on every command's exit status, stdout and stderr; the raw bytes after the launch 1 Ctrl+Z are the same in both runs and in the original run-1 (72, 86 and 216 bytes, then 16 bytes at the console's close). After the launch 3 Ctrl+Z no 72-byte block comes first (86 or 89 bytes, then the main screen with 'Waking session {short}…'); launch 3's output bytes are not part of this fixture",
+      "correction": "the earlier version left out the 72-byte block that comes first and counted ESC[?9001l ESC[?1004l, which the pseudo console writes when it closes, as part of the client's detach"
+    },
+    {
+      "evidenceId": "1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe",
+      "cases": ["launch 1 with short settles and with the default settle, two runs each", "the footer and mode-block timeline: attach to an idle session for 14.5 s and Ctrl+Z; logs replays for 13 s after the detach; attach again with text at 2 s, Enter at 5 s and the Turn held, Ctrl+Z after a 6 s pause; two runs"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, after an independent verification of commit e19cb716e47d04de8da2821c14fc2f6b0d8c8b7d (f6bbb23c-857d-49fc-9be4-2b04aa63921f) found row 39 of launch 1 and the 72-byte block of its Ctrl+Z stated as fixed"],
+      "observed": "with short settles both runs give the verifier's rows (row 39 with the hint at 'Enter, then 2.5 s' and after the second reply) and no 72-byte block before the Ctrl+Z; with the default settle both runs give the original rows and the block; every other listed row, the buffers, titles, exit status and requests agree in all four runs. The timeline runs give the footer and modeResend measurements",
+      "correction": "the earlier version gave row 39 of launch 1 as fixed text taken at whatever time the default settle produced, and the 72-byte block as part of every Ctrl+Z; row 39 is now a timed row in every launch (footer), and the block is conditional (modeResend)"
+    },
+    {
+      "evidenceId": "a832baa7-58f6-49e6-ac42-1e5b36a50241",
+      "cases": ["launch 1 with the steps of round 2's attach_launch1, unchanged, with short settles and with the default settle, two runs each"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, after an independent verification of commit 08d8e3720f0ebf734c0ad40ef1a79268c0bbac30 (e711ea12-2be2-45f5-a239-4a7aacb1567d) found row 34 written with two ASCII spaces where the comparator writes '  ⎿ ' and U+00A0, and launch 1's conditions without the pauses after each reply that its runs had"],
+      "observed": "row 34 of the tip is '  ⎿ ', U+00A0, 'Tip: …' in all four runs, as the verifier saw and as the original captures (84768e7b-f228-4a37-bd27-e5a576bb8a64) already showed. With the stated steps the Ctrl+Z came 14.72 to 14.74 s (default settle) and 8.01 to 8.36 s (short settles) after the first frame; the text and the Ctrl+Z had the 72-byte block with the default settle and not with short settles; within each variant the runs differ only in rows 35 and 39 where a window ended between their snapshots, and every other listed row, buffer, title, exit status and request agrees with this fixture",
+      "correction": "the earlier version wrote row 34 with two ASCII spaces, and its launch 1 conditions left out the 1.5 s (0.5 s) pauses after each reply and the snapshot steps, so following them gave other times than the 'about 15 s' and 'about 8.5 s' it named; row 34 now has the no-break space, the conditions list the driver's steps and give the measured times as observations, and modeResend.launch1 gives the measured gaps and points to the rule for any other timing"
+    },
+    {
+      "evidenceId": "657dd638-933b-4bf3-a5bd-774435c328e5",
+      "cases": ["launch 1 with the steps of round 2's attach_launch1, unchanged, with short settles and with the default settle, two runs each"],
+      "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, after an independent verification of commit 48c6f6d48642047ded9c580513e3fc4199f0548b (f4ab25b1-e998-49fb-b4b8-8a8d563fbc16) found launch 1's condition 'Default settle: after every step, sleeps included' false: conpty-capture never settles after a sleep, and a settle after every sleep gave other times (attachX-r1)"],
+      "observed": "in all four runs the sleep steps have no settle (no settledBy) and every other step settled by quiet, as in a832baa7-58f6-49e6-ac42-1e5b36a50241 and the verifier's runs. The default-settle runs ended later than round 3's and the verifier's (Ctrl+Z 15.52 and 15.67 s after the first frame, against 14.57 to 14.75 s; round 2's run-1 had 15.63 s) with the same row 39 forms and the block before the text and the Ctrl+Z; the short-settle runs ended at 8.04 s in both, with the hint forms and no block. Within each variant the runs have 0 row differences after the normalizations; row 34's tip and row 37's composer have U+00A0; the requests are as listed. In attachS run-2 a redraw of the session's screen that began 2 ms before the Ctrl+Z was repainted between ESC[<u and ESC[38;3H of the 86-byte detach sequence",
+      "correction": "the earlier version said the default settle follows every step, sleeps included, and gave one capture's Ctrl+Z times (14.72 to 14.74 s) as the times of the default-settle steps; the conditions now say that the sleeps are never settled, in either variant, and give the range of all eight default-settle runs (14.57 to 15.67 s) and of the eight short-settle runs (8.01 to 8.38 s). The Ctrl+Z output no longer says the listed bytes are all there is: a repaint of the alternate screen inside the 86-byte sequence is allowed and not compared, and the 216-byte clear came 0 to 23 ms after the key"
+    }
+  ],
+  "coverage": "Two runs agreed on every screen row, buffer, exit status and agents listing after the normalizations; the timed rows and the mode block were measured in 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe, a832baa7-58f6-49e6-ac42-1e5b36a50241 and 657dd638-933b-4bf3-a5bd-774435c328e5. Not covered: inputs 4.62 to 5.2 s after the previous one, and the window after a detach measured in the attached screen rather than in logs. Attach while the session waits on a permission prompt is in bg-worktree-permission.json. Not covered: detaching with ←, Ctrl+C or Ctrl+B d, attach by name, two clients attached at once, a resize while attached, and resuming from the picker with Enter."
+}
