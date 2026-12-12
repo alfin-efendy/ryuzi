@@ -336,12 +336,15 @@ impl Running {
                     return;
                 }
             }
-            // An input check's error is not shown; a change that no longer applies shows its
-            // error (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-write).
+            // An input check's error is not shown, but for an Edit of a file that does not exist
+            // (static reading of the comparator's bundle: chunk-2b7sfn90.js for Edit,
+            // chunk-bf09em2v.js for Write); a change that no longer applies shows its error
+            // (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-write).
             (Report::Refused, Some(header)) => {
                 let row = format!("● {header}");
                 let failed = match call.tool.as_str() {
                     "Write" => "Couldn't write file",
+                    _ if content.contains(tools::MISSING_FILE) => "File not found",
                     _ => "Couldn't edit file",
                 };
                 transcript.push(match content.starts_with("<tool_use_error>") {
@@ -749,7 +752,7 @@ enum Event {
     Ask(ToolUse, Question, Sender<Answer>),
     /// The call is about to run.
     Running,
-    /// The call ran or was refused: how, and its result's text.
+    /// The call ran or was refused: how, and the text of a refusal's result (empty otherwise).
     Answered(Report, String),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(Vec<String>),
@@ -762,12 +765,14 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
                             file commands) for this session";
 
 /// The permission prompt: the call, what it is asked with, its file as the header names it, the
+/// line diff its preview draws, worked out once as it opens rather than at each frame, the
 /// focused choice, how many Downs past the last choice have not been undone by an Up yet, whether
 /// a frame has shown it, and where the answer goes.
 struct Prompt {
     call: ToolUse,
     question: Question,
     file: String,
+    hunks: Vec<Hunk>,
     focus: usize,
     past: usize,
     drawn: bool,
@@ -794,6 +799,11 @@ impl Prompt {
             // fixtures/authorization/edit-write-remaining-120x40.json, the outside Write.
             Offer::AcceptEditsIn(dir) => Some(format!(
                 "{ACCEPT_EDITS}; Yes, and always allow access to {} for this session",
+                dir.display()
+            )),
+            // fixtures/settings/add-dir-120x40-and-print.json, writeOutsideAddedDir.
+            Offer::SessionFolder(dir) => Some(format!(
+                "Yes, and always allow access to {} for this session",
                 dir.display()
             )),
             Offer::ReadFolder(dir) => Some(format!(
@@ -1422,10 +1432,12 @@ impl Conversation {
                         call.text("file_path").unwrap_or_default(),
                         self.places.as_ref(),
                     );
+                    let hunks = preview_hunks(&call, question.change.as_ref());
                     let prompt = Box::new(Prompt {
                         call,
                         question,
                         file,
+                        hunks,
                         focus: 0,
                         past: 0,
                         drawn: false,
@@ -1831,35 +1843,51 @@ fn from_root(path: &str, places: Option<&Places>) -> String {
     named.join(std::path::MAIN_SEPARATOR_STR)
 }
 
+/// The line diff the prompt of the Write or Edit `call` previews for its `change`: the file's text
+/// before against after, or none for a new file a Write makes, whose lines are drawn instead.
+fn preview_hunks(call: &ToolUse, change: Option<&Change>) -> Vec<Hunk> {
+    match (call.name.as_str(), change) {
+        ("Write", Some(Change { before: None, .. })) | (_, None) => Vec::new(),
+        (_, Some(change)) => {
+            let before = change.before.as_deref().unwrap_or_default();
+            patch::hunks(
+                &String::from_utf8_lossy(before),
+                &String::from_utf8_lossy(&change.after),
+            )
+        }
+    }
+}
+
 /// A file prompt's title, preview and question for the change `change` of the Write or Edit
-/// `call`, its file named `file` (fixtures/authorization/write-over-and-edit-failures-120x40.json,
+/// `call`, whose line diff is `hunks` ([`preview_hunks`])
+/// (fixtures/authorization/write-over-and-edit-failures-120x40.json,
 /// edit-write-remaining-120x40.json): ' Overwrite file' and the line diff against the file on disk
 /// for a Write over an existing file, ' Create file' and its numbered lines for a new one, each
 /// one cell in; ' Edit file' and the Edit's diff at the left edge.
-fn change_rows(call: &ToolUse, change: &Change, width: usize) -> (String, Vec<String>, String) {
+fn change_rows(
+    call: &ToolUse,
+    change: &Change,
+    hunks: &[Hunk],
+    width: usize,
+) -> (String, Vec<String>, String) {
     let name = std::path::Path::new(call.text("file_path").unwrap_or_default())
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let after = String::from_utf8_lossy(&change.after);
-    let diff = |before: &[u8], indent: usize, width: usize| {
-        let hunks = patch::hunks(&String::from_utf8_lossy(before), &after);
-        diff_rows(&hunks, indent, Some(width))
-    };
     match (call.name.as_str(), &change.before) {
-        ("Write", Some(before)) => (
+        ("Write", Some(_)) => (
             " Overwrite file".to_owned(),
-            diff(before, 1, width.saturating_sub(2)),
+            diff_rows(hunks, 1, Some(width.saturating_sub(2))),
             format!("Do you want to overwrite {name}?"),
         ),
         ("Write", None) => (
             " Create file".to_owned(),
-            content_rows(&after, 1),
+            content_rows(&String::from_utf8_lossy(&change.after), 1),
             format!("Do you want to create {name}?"),
         ),
         _ => (
             " Edit file".to_owned(),
-            diff(change.before.as_deref().unwrap_or_default(), 0, width),
+            diff_rows(hunks, 0, Some(width)),
             format!("Do you want to make this edit to {name}?"),
         ),
     }
@@ -1931,7 +1959,7 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
         }
         "Write" | "Edit" => match &prompt.question.change {
             Some(change) => {
-                let (title, preview, question) = change_rows(call, change, width);
+                let (title, preview, question) = change_rows(call, change, &prompt.hunks, width);
                 rows.extend([title, format!(" {}", prompt.file), String::new()]);
                 rows.push("╌".repeat(width));
                 rows.extend(preview);
@@ -2118,8 +2146,13 @@ fn start(
                     &mut |step| {
                         let _ = steps.send(match step {
                             Step::Running => Event::Running,
+                            // Only a refusal's rows use its result's text.
                             Step::Answered(_, result, report) => {
-                                Event::Answered(report.clone(), result.content.clone())
+                                let content = match report {
+                                    Report::Refused => result.content.clone(),
+                                    _ => String::new(),
+                                };
+                                Event::Answered(report.clone(), content)
                             }
                             Step::Loaded(files) => Event::Loaded(files.to_vec()),
                         });

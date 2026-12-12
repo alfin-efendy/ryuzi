@@ -4301,6 +4301,52 @@ fn a_write_outside_asks_to_create_it_with_a_grant_for_its_folder() {
     assert_eq!(record.file(path), None, "nothing is made");
 }
 
+/// fixtures/settings/add-dir-120x40-and-print.json, writeOutsideAddedDir: in acceptEdits, a Write
+/// outside the working directories asks with choice 2 the session grant for its folder alone,
+/// leaving out ' (shift+tab)' (P20: the key is not offered yet).
+#[test]
+fn a_write_outside_in_accept_edits_offers_its_folder_for_the_session() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\extraB\note.txt";
+    let turns = vec![vec![write_call("toolu_c09_000005", path, "c09 note\n")]];
+    let launch = permission::Launch {
+        mode: Some(permission::Mode::AcceptEdits),
+        ..permission::Launch::default()
+    };
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::new(&launch, &[], true),
+        None,
+        read_places(),
+        edit_files(),
+    );
+    shell.enter("Write note B.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let expected = file_prompt(
+        "Create file",
+        r"..\extraB\note.txt",
+        &["  1 c09 note"],
+        "Do you want to create note.txt?",
+        &[
+            "Yes",
+            r"Yes, and always allow access to D:\p\extraB for this session",
+            "No",
+        ],
+        0,
+    );
+    let screen = shell.screen();
+    assert_blinking(&screen[8], r"Write(~\extraB\note.txt)");
+    assert_eq!(screen[screen.len() - expected.len()..], expected);
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[9],
+        "  ⎿ \u{a0}Rejected write to ~\\extraB\\note.txt"
+    );
+    assert_eq!(record.file(path), None, "nothing is made");
+}
+
 /// fixtures/authorization/edit-write-remaining-120x40.json, steps 6 and 7: an Edit of a file the
 /// Session never read asks as any edit, with no read-first error: 'Edit file', the file, the line
 /// diff and the question. Esc leaves 'Rejected update to …' and the diff, the file unchanged.
@@ -4399,6 +4445,41 @@ fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
         ))])
     );
     assert_eq!(record.file(path).as_deref(), Some("same line\n"));
+}
+
+/// An Edit of a file that does not exist fails before any prompt and draws 'File not found'
+/// under its row (static reading of the comparator's bundle, chunk-2b7sfn90.js; no fixture
+/// measures the row).
+#[test]
+fn an_edit_of_a_missing_file_draws_file_not_found() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\missing.txt";
+    let turns = vec![
+        vec![edit_call("toolu_p22_000001", path, "x", "y", None)],
+        text("Edit failed."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.prompt("Edit a missing file.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=11],
+        [
+            "● Update(missing.txt)",
+            "  ⎿ \u{a0}File not found",
+            "",
+            "● Edit failed.",
+        ]
+    );
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages.last().unwrap().clone(),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+            "toolu_p22_000001",
+            "<tool_use_error>File does not exist. Note: your current working directory is \
+             D:\\p\\ws.</tool_use_error>",
+        ))])
+    );
+    assert_eq!(record.file(path), None);
 }
 
 /// The Edit prompt of the replace_all call of multi.txt: every replaced line in the preview, the

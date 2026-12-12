@@ -2795,6 +2795,100 @@ fn assert_p22_case(run: &ToolRun, expect: &Json, from: usize, requests: usize, n
     );
 }
 
+/// The queued calls of authorization/edit-write-remaining-print.json.
+const REMAINING_CALLS: [(&str, &str, &str); 5] = [
+    (
+        "toolu_c08_090301",
+        "Write",
+        r#"{"file_path": "{root}\\outside\\new.txt", "content": "outside note\n"}"#,
+    ),
+    (
+        "toolu_c08_090302",
+        "Edit",
+        r#"{"file_path": "{ws}\\existing.txt", "old_string": "old line", "new_string": "edited line"}"#,
+    ),
+    (
+        "toolu_c08_090303",
+        "Read",
+        r#"{"file_path": "{ws}\\same.txt"}"#,
+    ),
+    (
+        "toolu_c08_090304",
+        "Edit",
+        r#"{"file_path": "{ws}\\same.txt", "old_string": "same line", "new_string": "same line"}"#,
+    ),
+    (
+        "toolu_c08_090305",
+        "MultiEdit",
+        r#"{"file_path": "{ws}\\same.txt", "edits": [{"old_string": "same line", "new_string": "multi line"}]}"#,
+    ),
+];
+
+/// The setup of authorization/edit-write-remaining-print.json.
+fn remaining_setup() -> Setup {
+    Setup {
+        trusted: true,
+        files: vec![
+            ("ws/existing.txt", "old line\n"),
+            ("ws/same.txt", "same line\n"),
+        ],
+        folders: vec!["root/outside"],
+        ..Setup::default()
+    }
+}
+
+/// The queued calls of authorization/write-over-and-edit-failures-print.json.
+const FAILURE_CALLS: [(&str, &str, &str); 7] = [
+    (
+        "toolu_c08_080601",
+        "Write",
+        r#"{"file_path": "{ws}\\unread.txt", "content": "unread replaced\n"}"#,
+    ),
+    (
+        "toolu_c08_080602",
+        "Read",
+        r#"{"file_path": "{ws}\\existing.txt"}"#,
+    ),
+    (
+        "toolu_c08_080603",
+        "Write",
+        r#"{"file_path": "{ws}\\existing.txt", "content": "new line\n"}"#,
+    ),
+    (
+        "toolu_c08_080604",
+        "Read",
+        r#"{"file_path": "{ws}\\multi.txt"}"#,
+    ),
+    (
+        "toolu_c08_080605",
+        "Edit",
+        r#"{"file_path": "{ws}\\multi.txt", "old_string": "absent text", "new_string": "y = 2"}"#,
+    ),
+    (
+        "toolu_c08_080606",
+        "Edit",
+        r#"{"file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2"}"#,
+    ),
+    (
+        "toolu_c08_080607",
+        "Edit",
+        r#"{"file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2", "replace_all": true}"#,
+    ),
+];
+
+/// The setup of authorization/write-over-and-edit-failures-print.json.
+fn failures_setup() -> Setup {
+    Setup {
+        trusted: true,
+        files: vec![
+            ("ws/unread.txt", "unread original\n"),
+            ("ws/existing.txt", "old line\n"),
+            ("ws/multi.txt", "x = 1\nx = 1\n"),
+        ],
+        ..Setup::default()
+    }
+}
+
 /// authorization/edit-write-remaining-print.json: a Write of a new file outside the workspace is
 /// denied in both modes, acceptEdits accepting writes inside the workspace only, and makes
 /// nothing. An Edit of a file the Session never read is no read-first error: the default mode
@@ -2806,48 +2900,13 @@ fn assert_p22_case(run: &ToolRun, expect: &Json, from: usize, requests: usize, n
 #[test]
 fn print_edit_and_write_remaining_cases_decide_as_measured() {
     let fixture = common::fixture("authorization/edit-write-remaining-print.json");
-    let calls = [
-        (
-            "toolu_c08_090301",
-            "Write",
-            r#"{"file_path": "{root}\\outside\\new.txt", "content": "outside note\n"}"#,
-        ),
-        (
-            "toolu_c08_090302",
-            "Edit",
-            r#"{"file_path": "{ws}\\existing.txt", "old_string": "old line", "new_string": "edited line"}"#,
-        ),
-        (
-            "toolu_c08_090303",
-            "Read",
-            r#"{"file_path": "{ws}\\same.txt"}"#,
-        ),
-        (
-            "toolu_c08_090304",
-            "Edit",
-            r#"{"file_path": "{ws}\\same.txt", "old_string": "same line", "new_string": "same line"}"#,
-        ),
-        (
-            "toolu_c08_090305",
-            "MultiEdit",
-            r#"{"file_path": "{ws}\\same.txt", "edits": [{"old_string": "same line", "new_string": "multi line"}]}"#,
-        ),
-    ];
-    let setup = Setup {
-        trusted: true,
-        files: vec![
-            ("ws/existing.txt", "old line\n"),
-            ("ws/same.txt", "same line\n"),
-        ],
-        folders: vec!["root/outside"],
-        ..Setup::default()
-    };
+    let setup = remaining_setup();
     for case in fixture["cases"].array() {
         let name = case["name"].str();
         let expect = &case["expect"];
         let argv = case["argv"].strings();
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-        let run = ToolRun::new(&argv, &setup, |ws| queued(&calls, ws));
+        let run = ToolRun::new(&argv, &setup, |ws| queued(&REMAINING_CALLS, ws));
         assert_p22_case(&run, expect, 0, 6, name);
         let files = &expect["filesAfterExit"];
         for file in ["existing.txt", "same.txt"] {
@@ -2872,59 +2931,14 @@ fn print_edit_and_write_remaining_cases_decide_as_measured() {
 #[test]
 fn print_edit_input_checks_come_before_the_permission_check() {
     let fixture = common::fixture("authorization/write-over-and-edit-failures-print.json");
-    let calls = [
-        (
-            "toolu_c08_080601",
-            "Write",
-            r#"{"file_path": "{ws}\\unread.txt", "content": "unread replaced\n"}"#,
-        ),
-        (
-            "toolu_c08_080602",
-            "Read",
-            r#"{"file_path": "{ws}\\existing.txt"}"#,
-        ),
-        (
-            "toolu_c08_080603",
-            "Write",
-            r#"{"file_path": "{ws}\\existing.txt", "content": "new line\n"}"#,
-        ),
-        (
-            "toolu_c08_080604",
-            "Read",
-            r#"{"file_path": "{ws}\\multi.txt"}"#,
-        ),
-        (
-            "toolu_c08_080605",
-            "Edit",
-            r#"{"file_path": "{ws}\\multi.txt", "old_string": "absent text", "new_string": "y = 2"}"#,
-        ),
-        (
-            "toolu_c08_080606",
-            "Edit",
-            r#"{"file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2"}"#,
-        ),
-        (
-            "toolu_c08_080607",
-            "Edit",
-            r#"{"file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2", "replace_all": true}"#,
-        ),
-    ];
-    let setup = Setup {
-        trusted: true,
-        files: vec![
-            ("ws/unread.txt", "unread original\n"),
-            ("ws/existing.txt", "old line\n"),
-            ("ws/multi.txt", "x = 1\nx = 1\n"),
-        ],
-        ..Setup::default()
-    };
+    let setup = failures_setup();
     for case in fixture["cases"].array() {
         let name = case["name"].str();
         let expect = &case["expect"];
         let argv = case["argv"].strings();
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
         let from = usize::from(argv.contains(&"acceptEdits"));
-        let run = ToolRun::new(&argv, &setup, |ws| queued(&calls[from..], ws));
+        let run = ToolRun::new(&argv, &setup, |ws| queued(&FAILURE_CALLS[from..], ws));
         assert_p22_case(&run, expect, from, 8 - from, name);
         let files = &expect["filesAfterExit"];
         for file in ["existing.txt", "multi.txt"] {
@@ -2948,4 +2962,317 @@ fn print_edit_input_checks_come_before_the_permission_check() {
             assert_eq!(names(&edit["input"])[0], "replace_all", "{name}");
         }
     }
+}
+
+/// A P22 tool_result that failed, its members in the comparator's order.
+fn failed_result(id: &str, text: &str) -> Json {
+    Json::Object(vec![
+        ("type".into(), Json::String("tool_result".into())),
+        ("content".into(), Json::String(text.into())),
+        ("is_error".into(), Json::Bool(true)),
+        ("tool_use_id".into(), Json::String(id.into())),
+    ])
+}
+
+/// A P22 tool_result of a call that ran, its members in the comparator's order.
+fn ran_result(id: &str, text: &str) -> Json {
+    Json::Object(vec![
+        ("tool_use_id".into(), Json::String(id.into())),
+        ("type".into(), Json::String("tool_result".into())),
+        ("content".into(), Json::String(text.into())),
+    ])
+}
+
+/// Runs `calls` in print mode with `--permission-mode {mode}` when a mode is given, and checks
+/// the measured outcome: exit 0, no stderr, one request per call and one more, each call's
+/// tool_result (`results`, members in order, with the run's paths) and the denials of the
+/// calls named in `denied`, their inputs conformed.
+fn assert_p22_measured(
+    setup: &Setup,
+    mode: Option<&str>,
+    calls: &[(&str, &str, &str)],
+    results: &[Json],
+    denied: &[usize],
+) -> ToolRun {
+    let mut argv = vec!["-p", "Change the files."];
+    if let Some(mode) = mode {
+        argv.extend(["--permission-mode", mode]);
+    }
+    argv.extend(["--output-format", "json"]);
+    let name = mode.unwrap_or("default");
+    let run = ToolRun::new(&argv, setup, |ws| queued(calls, ws));
+    assert_eq!(run.stderr(), "", "{name}");
+    assert_eq!(run.code(), Some(0), "{name}");
+    assert_eq!(run.requests.len(), calls.len() + 1, "{name}");
+    for (index, expected) in results.iter().enumerate() {
+        assert_eq!(
+            run.tool_results(index + 1),
+            [rooted_result(expected, &run)],
+            "{name}: request {}",
+            index + 2
+        );
+    }
+    let result = run.result();
+    assert_success(&result, calls.len() as i64 + 1, name);
+    let ws = &run.dirs.workspace;
+    let denials: Vec<Json> = denied
+        .iter()
+        .map(|&index| {
+            let (id, tool, input) = calls[index];
+            let mut input = Json::parse(input);
+            if let Json::Object(members) = &mut input {
+                if tool == "Edit" {
+                    members.push(("replace_all".into(), Json::Bool(false)));
+                }
+            }
+            denial(tool, id, &input_text(&input, &[]), ws)
+        })
+        .collect();
+    assert_eq!(result["permission_denials"], Json::Array(denials), "{name}");
+    run
+}
+
+/// The two print fixtures' calls in bypassPermissions, which neither fixture has a case for
+/// (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases remaining-bypass and failures-bypass,
+/// and the parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55; queued in C08): as acceptEdits,
+/// but the Write outside the workspace creates its file, unlisted. Edit's input checks fail as in
+/// the other modes. The failures run leaves out the Write over an unread file, as acceptEdits'
+/// does (P20's).
+#[test]
+fn print_edit_and_write_cases_in_bypass_permissions() {
+    let mode = Some("bypassPermissions");
+    let no_change =
+        "<tool_use_error>No changes to make: old_string and new_string are exactly the \
+                     same.</tool_use_error>";
+    let results = [
+        ran_result(
+            "toolu_c08_090301",
+            "File created successfully at: {root}\\outside\\new.txt (file state is current in \
+             your context — no need to Read it back)",
+        ),
+        ran_result(
+            "toolu_c08_090302",
+            "The file {ws}\\existing.txt has been updated successfully.",
+        ),
+        ran_result("toolu_c08_090303", "1\tsame line\n2\t"),
+        failed_result("toolu_c08_090304", no_change),
+        failed_result(
+            "toolu_c08_090305",
+            "<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>",
+        ),
+    ];
+    let run = assert_p22_measured(&remaining_setup(), mode, &REMAINING_CALLS, &results, &[]);
+    let ws = &run.dirs.workspace;
+    assert_eq!(
+        fs::read_to_string(ws.join("existing.txt")).unwrap(),
+        "edited line\n"
+    );
+    assert_eq!(
+        fs::read_to_string(ws.join("same.txt")).unwrap(),
+        "same line\n"
+    );
+    assert_eq!(
+        fs::read_to_string(run.dirs.harness().join(r"outside\new.txt")).unwrap(),
+        "outside note\n"
+    );
+
+    let note = " (file state is current in your context — no need to Read it back)";
+    let results = [
+        ran_result("toolu_c08_080602", "1\told line\n2\t"),
+        ran_result(
+            "toolu_c08_080603",
+            &format!("The file {{ws}}\\existing.txt has been updated successfully.{note}"),
+        ),
+        ran_result("toolu_c08_080604", "1\tx = 1\n2\tx = 1\n3\t"),
+        failed_result(
+            "toolu_c08_080605",
+            "<tool_use_error>String to replace not found in file.\nString: absent \
+             text</tool_use_error>",
+        ),
+        failed_result(
+            "toolu_c08_080606",
+            "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. \
+             To replace all occurrences, set replace_all to true. To replace only one occurrence, \
+             please provide more context to uniquely identify the instance.\nString: x = \
+             1</tool_use_error>",
+        ),
+        ran_result(
+            "toolu_c08_080607",
+            &format!(
+                "The file {{ws}}\\multi.txt has been updated. All occurrences were successfully \
+                 replaced.{note}"
+            ),
+        ),
+    ];
+    let run = assert_p22_measured(&failures_setup(), mode, &FAILURE_CALLS[1..], &results, &[]);
+    let ws = &run.dirs.workspace;
+    assert_eq!(
+        fs::read_to_string(ws.join("existing.txt")).unwrap(),
+        "new line\n"
+    );
+    assert_eq!(
+        fs::read_to_string(ws.join("multi.txt")).unwrap(),
+        "x = 2\nx = 2\n"
+    );
+    assert_eq!(
+        fs::read_to_string(ws.join("unread.txt")).unwrap(),
+        "unread original\n"
+    );
+}
+
+/// Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4 (no fixture yet; queued in C08): a Write's or
+/// an Edit's deny rules come before its file is read, in the default mode and bypassPermissions
+/// alike. An Edit rule refuses an Edit whatever its old_string would find in the file, and a Read
+/// rule refuses an Edit or a Write of a file under it with its own text; each is listed among the
+/// denials, and no file changes.
+#[test]
+fn print_change_deny_rules_come_before_the_file_is_read() {
+    let calls = [
+        (
+            "toolu_p22_100001",
+            "Edit",
+            r#"{"file_path": "{ws}\\src\\a.txt", "old_string": "zeta", "new_string": "beta"}"#,
+        ),
+        (
+            "toolu_p22_100002",
+            "Edit",
+            r#"{"file_path": "{ws}\\src\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        ),
+        (
+            "toolu_p22_100003",
+            "Edit",
+            r#"{"file_path": "{ws}\\secret\\data.txt", "old_string": "secret line", "new_string": "x"}"#,
+        ),
+        (
+            "toolu_p22_100004",
+            "Write",
+            r#"{"file_path": "{ws}\\secret\\new.txt", "content": "x\n"}"#,
+        ),
+    ];
+    let setup = Setup {
+        settings: vec![(
+            "user",
+            "{\"permissions\": {\"deny\": [\"Edit(src/a.txt)\", \"Read(secret/**)\"]}}\n".into(),
+        )],
+        trusted: true,
+        files: vec![
+            ("ws/src/a.txt", "alpha\nalpha\n"),
+            ("ws/secret/data.txt", "secret line\n"),
+        ],
+        ..Setup::default()
+    };
+    let path_denied =
+        "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>";
+    let read_denied = |verb: &str| {
+        format!(
+            "<tool_use_error>File is covered by a Read deny rule in your permission settings and \
+             cannot be {verb}.</tool_use_error>"
+        )
+    };
+    let results = [
+        failed_result("toolu_p22_100001", path_denied),
+        failed_result("toolu_p22_100002", path_denied),
+        failed_result("toolu_p22_100003", &read_denied("edited")),
+        failed_result("toolu_p22_100004", &read_denied("written")),
+    ];
+    for mode in [None, Some("bypassPermissions")] {
+        let run = assert_p22_measured(&setup, mode, &calls, &results, &[0, 1, 2, 3]);
+        let ws = &run.dirs.workspace;
+        assert_eq!(
+            fs::read_to_string(ws.join(r"src\a.txt")).unwrap(),
+            "alpha\nalpha\n"
+        );
+        assert_eq!(
+            fs::read_to_string(ws.join(r"secret\data.txt")).unwrap(),
+            "secret line\n"
+        );
+        assert!(!ws.join(r"secret\new.txt").exists());
+    }
+}
+
+/// Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4 (no fixture yet; queued in C08): an Edit of a
+/// missing file fails its input check with the Read tool's text, and an empty old_string over a
+/// file that holds more than whitespace is refused; neither is a denial. An empty old_string
+/// makes a missing file or fills a blank one as any write: denied in the default mode, run in
+/// acceptEdits, the new file's result carrying the 'file state is current' note and the blank
+/// file's, which was never read, none.
+#[test]
+fn print_edit_of_a_missing_file_fails_unless_old_string_is_empty() {
+    let calls = [
+        (
+            "toolu_p22_100005",
+            "Edit",
+            r#"{"file_path": "{ws}\\zz-missing.txt", "old_string": "x", "new_string": "y"}"#,
+        ),
+        (
+            "toolu_p22_100006",
+            "Edit",
+            r#"{"file_path": "{ws}\\b.txt", "old_string": "", "new_string": "z"}"#,
+        ),
+        (
+            "toolu_p22_100007",
+            "Edit",
+            r#"{"file_path": "{ws}\\made.txt", "old_string": "", "new_string": "made\n"}"#,
+        ),
+        (
+            "toolu_p22_100008",
+            "Edit",
+            r#"{"file_path": "{ws}\\blank.txt", "old_string": "", "new_string": "filled\n"}"#,
+        ),
+    ];
+    let setup = Setup {
+        trusted: true,
+        files: vec![("ws/b.txt", "beta line\n"), ("ws/blank.txt", "  \n")],
+        ..Setup::default()
+    };
+    let missing = failed_result(
+        "toolu_p22_100005",
+        "<tool_use_error>File does not exist. Note: your current working directory is \
+         {ws}.</tool_use_error>",
+    );
+    let exists = failed_result(
+        "toolu_p22_100006",
+        "<tool_use_error>Cannot create new file - file already exists.</tool_use_error>",
+    );
+    let not_granted = |id: &str, file: &str| {
+        failed_result(
+            id,
+            &format!(
+                "Claude requested permissions to write to {{ws}}\\{file}, but you haven't \
+                 granted it yet."
+            ),
+        )
+    };
+    let results = [
+        missing.clone(),
+        exists.clone(),
+        not_granted("toolu_p22_100007", "made.txt"),
+        not_granted("toolu_p22_100008", "blank.txt"),
+    ];
+    let run = assert_p22_measured(&setup, None, &calls, &results, &[2, 3]);
+    let ws = &run.dirs.workspace;
+    assert!(!ws.join("made.txt").exists());
+    assert_eq!(fs::read_to_string(ws.join("blank.txt")).unwrap(), "  \n");
+
+    let results = [
+        missing,
+        exists,
+        ran_result(
+            "toolu_p22_100007",
+            "The file {ws}\\made.txt has been updated successfully. (file state is current in \
+             your context — no need to Read it back)",
+        ),
+        ran_result(
+            "toolu_p22_100008",
+            "The file {ws}\\blank.txt has been updated successfully.",
+        ),
+    ];
+    let run = assert_p22_measured(&setup, Some("acceptEdits"), &calls, &results, &[]);
+    let ws = &run.dirs.workspace;
+    assert_eq!(fs::read_to_string(ws.join("made.txt")).unwrap(), "made\n");
+    assert_eq!(
+        fs::read_to_string(ws.join("blank.txt")).unwrap(),
+        "filled\n"
+    );
+    assert_eq!(fs::read_to_string(ws.join("b.txt")).unwrap(), "beta line\n");
 }
