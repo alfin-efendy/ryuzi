@@ -22,7 +22,7 @@ fn fake(provider: &str, replies: Vec<Value>) -> (Client, thread::JoinHandle<Vec<
     let user_agent = if provider == "openai" {
         "codex_cli_rs/0.167.1"
     } else {
-        "claude-cli/2.1.337 (external, sdk-cli)"
+        "claude-cli/2.1.337 (external, cli)"
     };
     let server = thread::spawn(move || {
         let mut calls = Vec::new();

@@ -4,7 +4,24 @@ pub(super) mod responses;
 pub(super) const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
 /// The Codex client identity the backend requires on subscription requests.
 pub(super) const CODEX_VERSION: &str = "0.167.1";
-pub(super) const CODEX_USER_AGENT: &str = "codex_cli_rs/0.167.1";
+
+/// The User-Agent a Codex client sends: originator and version, then the
+/// host platform and architecture in parentheses, as the real client does.
+pub(super) fn codex_user_agent() -> String {
+    let os = match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        other => other,
+    };
+    format!("codex_cli_rs/{CODEX_VERSION} ({os}; {arch})")
+}
 
 use super::{anthropic::Anthropic, catalog, openai::OpenAi};
 use crate::application::{

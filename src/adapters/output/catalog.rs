@@ -589,6 +589,7 @@ struct Client<'a> {
     auth: String,
     plan: bool,
     account: Option<String>,
+    codex_user_agent: String,
 }
 
 impl<'a> Client<'a> {
@@ -612,6 +613,7 @@ impl<'a> Client<'a> {
             auth,
             plan: false,
             account: None,
+            codex_user_agent: super::opencode::codex_user_agent(),
         })
     }
 
@@ -654,7 +656,7 @@ impl<'a> Client<'a> {
         } else {
             headers.push(("Authorization", &self.auth));
             if self.plan && self.provider == Provider::OpenAi {
-                headers.push(("User-Agent", super::opencode::CODEX_USER_AGENT));
+                headers.push(("User-Agent", self.codex_user_agent.as_str()));
                 headers.push(("originator", "codex_cli_rs"));
                 headers.push(("version", super::opencode::CODEX_VERSION));
                 if let Some(account) = self.account.as_deref() {
@@ -1443,7 +1445,7 @@ pub(super) mod tests {
             assert!(req
                 .head
                 .contains("Authorization: Bearer synthetic-plan\r\n"));
-            assert!(req.head.contains("User-Agent: codex_cli_rs/0.167.1\r\n"));
+            assert!(req.head.contains("User-Agent: codex_cli_rs/0.167.1 ("));
             assert!(req.head.contains("originator: codex_cli_rs\r\n"));
         }
         assert_eq!(
@@ -1486,7 +1488,7 @@ pub(super) mod tests {
             assert!(!req.head.contains("x-api-key"));
             assert!(req
                 .head
-                .contains("User-Agent: claude-cli/2.1.337 (external, sdk-cli)\r\n"));
+                .contains("User-Agent: claude-cli/2.1.337 (external, cli)\r\n"));
         }
         assert_eq!(
             requests[1].body["messages"],

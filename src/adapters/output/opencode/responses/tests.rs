@@ -227,7 +227,7 @@ fn registered_codex_stream_uses_native_tools_and_codex_identity() {
     assert!(req
         .head
         .contains("Authorization: Bearer synthetic-plan\r\n"));
-    assert!(req.head.contains("User-Agent: codex_cli_rs/0.167.1\r\n"));
+    assert!(req.head.contains("User-Agent: codex_cli_rs/0.167.1 ("));
     assert!(req.head.contains("originator: codex_cli_rs\r\n"));
     assert!(req.head.contains("chatgpt-account-id: acct-9\r\n"));
     assert!(req.head.contains("session_id: "));
@@ -279,6 +279,16 @@ fn a_malformed_tool_call_prevents_publication_of_the_entire_batch() {
         matches!(stream.finish(&mut sinks), Err(TurnError::Failed(reason)) if reason.contains("JSON object"))
     );
     assert!(!deltas.iter().any(|d| matches!(d, Delta::ToolUse(_))));
+}
+
+#[test]
+fn codex_schema_patterns_the_backend_rejects_are_dropped() {
+    let mut schema = json!({"type":"object","properties":{
+        "name":{"type":"string","pattern":"^(?=a)\\p{L}+$"},
+        "plain":{"type":"string","pattern":"^[a-z]+$"}}});
+    super::input::strip_unsupported_patterns(&mut schema);
+    assert!(schema["properties"]["name"].get("pattern").is_none());
+    assert_eq!(schema["properties"]["plain"]["pattern"], "^[a-z]+$");
 }
 
 #[test]

@@ -25,6 +25,24 @@ use stream::Stream;
 
 const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 
+/// One session identity per account seed for the process: Codex reuses its
+/// conversation ID across requests (as the `session_id` header and
+/// `prompt_cache_key`) instead of minting one per request, and separate
+/// accounts must not share one.
+pub(super) fn session_id_for(seed: &str) -> String {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static SESSIONS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut guard) = sessions.lock() {
+        return guard
+            .entry(seed.to_owned())
+            .or_insert_with(super::super::history::new_session_id)
+            .clone();
+    }
+    super::super::history::new_session_id()
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::adapters::output) enum Access<'a> {
     Zen,
@@ -168,7 +186,12 @@ fn exchange(
     } else {
         "application/json"
     };
-    let session_id = super::super::history::new_session_id();
+    let session_id = match target.access {
+        Access::Codex(credential, _) => {
+            session_id_for(credential.account_id.as_deref().unwrap_or("default"))
+        }
+        Access::Zen => String::new(),
+    };
     let account_id = match target.access {
         Access::Codex(credential, _) => credential
             .authorization
@@ -177,13 +200,14 @@ fn exchange(
             .map(str::to_owned),
         _ => None,
     };
+    let user_agent = super::codex_user_agent();
     let mut headers = vec![
         ("Accept", accept),
         ("Content-Type", "application/json"),
         ("Authorization", authorization.as_str()),
     ];
     if matches!(target.access, Access::Codex(..)) {
-        headers.push(("User-Agent", super::CODEX_USER_AGENT));
+        headers.push(("User-Agent", user_agent.as_str()));
         headers.push(("originator", "codex_cli_rs"));
         headers.push(("version", super::CODEX_VERSION));
         headers.push(("session_id", session_id.as_str()));

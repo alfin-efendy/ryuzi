@@ -385,6 +385,7 @@ fn subscription_login_opens_first_party_oauth_and_respects_denial() {
         let fields: std::collections::HashMap<_, _> =
             form_urlencoded::parse(query.as_bytes()).collect();
         assert_eq!(fields["client_id"], client);
+        assert_eq!(fields["prompt"], "login");
         assert_eq!(fields["code_challenge_method"], "S256");
         assert!(!fields.contains_key("code_verifier"));
         if provider == "anthropic" {

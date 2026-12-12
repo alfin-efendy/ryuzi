@@ -6,7 +6,10 @@ use super::{
     loopback,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
-use ring::digest;
+use ring::{
+    digest,
+    rand::{SecureRandom, SystemRandom},
+};
 use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
@@ -32,7 +35,8 @@ struct Registration<'a> {
 // 2026-12-12). They are fixed in the build: no environment variable, nothing
 // in a Workspace, chooses a client, scope, or callback.
 const CLAUDE_CLIENT: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
-const CLAUDE_SCOPES: &str = "org:create_api_key user:profile user:inference";
+const CLAUDE_SCOPES: &str =
+    "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers";
 const CODEX_CLIENT: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const CODEX_SCOPES: &str = "openid profile email offline_access";
 
@@ -178,6 +182,19 @@ impl Registration<'_> {
                 grant["plan"] = json!(plan);
             }
         }
+        if self.provider == "anthropic" {
+            // The device identity the subscription client presents stays
+            // stable across refreshes, as the real client's does.
+            let device = match previous.and_then(|v| v["device_id"].as_str()) {
+                Some(device) => device.to_owned(),
+                None => {
+                    let mut bytes = [0u8; 32];
+                    SystemRandom::new().fill(&mut bytes).map_err(|_| INVALID)?;
+                    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+                }
+            };
+            grant["device_id"] = json!(device);
+        }
         self.check(&grant)?;
         Ok(grant)
     }
@@ -289,6 +306,9 @@ pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
     ];
+    // Force a fresh sign-in per flow: a carried browser session can otherwise
+    // rotate a sibling account's refresh family on the shared client.
+    authorize.push(("prompt", "login"));
     if provider == "anthropic" {
         // Asks Anthropic to show the code on its page, for manual entry.
         authorize.push(("code", "true"));
@@ -363,7 +383,7 @@ mod tests {
         assert_eq!(claude.client, CLAUDE_CLIENT);
         assert_eq!(
             claude.scopes,
-            "org:create_api_key user:profile user:inference"
+            "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers"
         );
         assert_eq!(claude.port, 0);
         assert_eq!(claude.callback, "callback");

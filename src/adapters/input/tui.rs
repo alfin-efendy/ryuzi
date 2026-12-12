@@ -922,10 +922,11 @@ impl Shell<'_> {
         };
     }
 
-    /// Takes the running Turn's events at `now`.
-    fn tick(&mut self, now: Instant) {
-        self.conversation.poll(now, &mut self.transcript);
+    /// Takes the running Turn's events at `now`, reporting whether any were taken.
+    fn tick(&mut self, now: Instant) -> bool {
+        let took = self.conversation.poll(now, &mut self.transcript);
         self.drain_queue(now);
+        took
     }
 
     /// Runs the composer until it exits.

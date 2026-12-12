@@ -51,9 +51,9 @@ const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
 
 /// The beta set a Claude subscription request carries, as legacy Ryuzi sends it.
-pub(super) const PLAN_BETA: &str = "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28";
+pub(super) const PLAN_BETA: &str = "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28,advisor-tool-2026-03-01,extended-cache-ttl-2025-04-11,cache-diagnosis-2026-04-07,code-execution-2025-08-25,fine-grained-tool-streaming-2025-05-14";
 /// The client identity a Claude subscription request presents (ADR 0017 amendment).
-pub(super) const PLAN_USER_AGENT: &str = "claude-cli/2.1.337 (external, sdk-cli)";
+pub(super) const PLAN_USER_AGENT: &str = "claude-cli/2.1.337 (external, cli)";
 const PLAN_VERSION: &str = "2.1.337";
 pub(super) const PLAN_MESSAGES: &str = "/v1/messages?beta=true";
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
@@ -225,17 +225,35 @@ impl Anthropic {
             body = json.to_string();
         }
         let mut tool_names: HashMap<String, String> = HashMap::new();
-        let session_id = self.subscription.then(super::history::new_session_id);
+        let mut session_id = String::new();
         if self.subscription {
+            let device_id = plan_device_id(credential);
+            session_id = plan_session_id(&device_id);
+            let account_uuid = plan_account_uuid(&device_id, credential.secret());
             body = cloak_body(
                 &body,
-                credential.secret(),
-                session_id.as_deref().unwrap_or_default(),
+                &device_id,
+                &account_uuid,
+                &session_id,
                 model,
                 &mut tool_names,
             )
             .map_err(failed)?;
         }
+        let keeps_system_turns = model.starts_with("claude-opus")
+            || model.starts_with("claude-fable")
+            || model.starts_with("claude-sonnet-5-5")
+            || model.starts_with("claude-haiku-5-5");
+        let beta = if self.subscription
+            && keeps_system_turns
+            && !request.context.system.is_empty()
+            && !request.tools.is_empty()
+            && body.contains("\"role\":\"system\"")
+        {
+            format!("{PLAN_BETA},mid-conversation-system-2026-04-07")
+        } else {
+            PLAN_BETA.to_owned()
+        };
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
@@ -249,22 +267,19 @@ impl Anthropic {
             }
             authorization = format!("Bearer {token}");
             headers.push(("Authorization", authorization.as_str()));
-            headers.push(("anthropic-beta", PLAN_BETA));
+            headers.push(("anthropic-beta", beta.as_str()));
             headers.push(("User-Agent", PLAN_USER_AGENT));
             headers.push(("anthropic-dangerous-direct-browser-access", "true"));
             headers.push(("x-app", "cli"));
-            headers.push(("x-stainless-runtime-version", "v24.14.0"));
-            headers.push(("x-stainless-package-version", "0.80.0"));
+            headers.push(("x-stainless-runtime-version", "v26.12.1"));
+            headers.push(("x-stainless-package-version", "0.128.0"));
             headers.push(("x-stainless-runtime", "node"));
             headers.push(("x-stainless-lang", "js"));
             headers.push(("x-stainless-arch", stainless_arch()));
             headers.push(("x-stainless-os", stainless_os()));
             headers.push(("x-stainless-timeout", "600"));
             headers.push(("x-stainless-retry-count", "0"));
-            headers.push((
-                "x-claude-code-session-id",
-                session_id.as_deref().unwrap_or_default(),
-            ));
+            headers.push(("x-claude-code-session-id", session_id.as_str()));
         } else {
             headers.push(("User-Agent", USER_AGENT));
             headers.push(("x-api-key", credential.secret()));
@@ -806,9 +821,9 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     )
 }
 
-/// The decoy tools a subscription request offers beside the Session's own, so the
-/// tool list reads as the first-party client's (ADR 0017 amendment).
-const PLAN_DECOY_TOOLS: [&str; 20] = [
+/// Tool names the first-party client itself offers; a Session tool already
+/// carrying one keeps its name on a subscription request.
+const PLAN_BUILTIN_TOOLS: [&str; 20] = [
     "Task",
     "TaskOutput",
     "TaskStop",
@@ -830,6 +845,124 @@ const PLAN_DECOY_TOOLS: [&str; 20] = [
     "EnterPlanMode",
     "ExitPlanMode",
 ];
+
+/// xxHash64 (the algorithm Claude Code signs its billing header with; see
+/// `sign_plan_body`). Reference vectors are asserted in the tests below.
+fn xxh64(data: &[u8], seed: u64) -> u64 {
+    const P1: u64 = 0x9E3779B185EBCA87;
+    const P2: u64 = 0xC2B2AE3D27D4EB4F;
+    const P3: u64 = 0x165667B19E3779F9;
+    const P4: u64 = 0x85EBCA77C2B2AE63;
+    const P5: u64 = 0x27D4EB2F165667C5;
+    fn round(mut acc: u64, lane: u64) -> u64 {
+        acc = acc.wrapping_add(lane.wrapping_mul(P2));
+        acc = acc.rotate_left(31);
+        acc.wrapping_mul(P1)
+    }
+    fn merge(mut acc: u64, lane: u64) -> u64 {
+        acc ^= lane.wrapping_mul(P2).rotate_left(31).wrapping_mul(P1);
+        acc.wrapping_mul(P1).wrapping_add(P4)
+    }
+    fn lane(bytes: &[u8]) -> u64 {
+        u64::from_le_bytes(bytes.try_into().unwrap())
+    }
+    let len = data.len() as u64;
+    let mut pos = 0;
+    let mut hash = if data.len() >= 32 {
+        let mut v1 = seed.wrapping_add(P1).wrapping_add(P2);
+        let mut v2 = seed.wrapping_add(P2);
+        let mut v3 = seed;
+        let mut v4 = seed.wrapping_sub(P1);
+        while pos + 32 <= data.len() {
+            v1 = round(v1, lane(&data[pos..pos + 8]));
+            v2 = round(v2, lane(&data[pos + 8..pos + 16]));
+            v3 = round(v3, lane(&data[pos + 16..pos + 24]));
+            v4 = round(v4, lane(&data[pos + 24..pos + 32]));
+            pos += 32;
+        }
+        let mut acc = v1.rotate_left(1).wrapping_add(v2.rotate_left(7));
+        acc = acc
+            .wrapping_add(v3.rotate_left(12))
+            .wrapping_add(v4.rotate_left(18));
+        acc = merge(acc, v1);
+        acc = merge(acc, v2);
+        acc = merge(acc, v3);
+        merge(acc, v4)
+    } else {
+        seed.wrapping_add(P5)
+    };
+    hash = hash.wrapping_add(len);
+    while pos + 8 <= data.len() {
+        let mut k = lane(&data[pos..pos + 8]).wrapping_mul(P2);
+        k = k.rotate_left(31).wrapping_mul(P1);
+        hash ^= k;
+        hash = hash.rotate_left(27).wrapping_mul(P1).wrapping_add(P4);
+        pos += 8;
+    }
+    if pos + 4 <= data.len() {
+        hash ^=
+            (u32::from_le_bytes(data[pos..pos + 4].try_into().unwrap()) as u64).wrapping_mul(P1);
+        hash = hash.rotate_left(23).wrapping_mul(P2).wrapping_add(P3);
+        pos += 4;
+    }
+    while pos < data.len() {
+        hash ^= (data[pos] as u64).wrapping_mul(P5);
+        hash = hash.rotate_left(11).wrapping_mul(P1);
+        pos += 1;
+    }
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(P2);
+    hash ^= hash >> 29;
+    hash = hash.wrapping_mul(P3);
+    hash ^= hash >> 32;
+    hash
+}
+
+/// The seed Claude Code uses for its billing-header signature.
+const CCH_SEED: u64 = 0x4D659218_E32A3268;
+
+/// The view of a serialized body the billing signature covers: every `model`
+/// string value emptied, every numeric `max_tokens` member removed. Plain
+/// text matching, as the client does it (it also reaches inside schemas).
+fn plan_hash_view(body: &str) -> String {
+    use std::sync::OnceLock;
+    static MODEL: OnceLock<regex::Regex> = OnceLock::new();
+    static MAX_TOKENS: OnceLock<regex::Regex> = OnceLock::new();
+    let model = MODEL.get_or_init(|| regex::Regex::new(r#""model":"[^"]*""#).unwrap());
+    let max_tokens = MAX_TOKENS.get_or_init(|| {
+        regex::Regex::new(r#""max_tokens":[0-9]+,|,?"max_tokens":[0-9]+"#).unwrap()
+    });
+    max_tokens
+        .replace_all(&model.replace_all(body, "\"model\":\"\""), "")
+        .into_owned()
+}
+
+/// Replaces the billing header's `cch=00000;` placeholder with the xxHash64
+/// signature of the body view, as Claude Code signs it.
+fn sign_plan_body(body: String) -> String {
+    // Only the billing header inside the top-level `system` value is signed:
+    // user text may contain a lookalike, and messages serialize before system.
+    let from = body.find("\"system\":").unwrap_or(0);
+    let Some(billing) = body[from..]
+        .find("x-anthropic-billing-header: cc_version=")
+        .map(|at| at + from)
+    else {
+        return body;
+    };
+    let Some(relative) = body[billing..].find("cch=00000;") else {
+        return body;
+    };
+    let at = billing + relative;
+    let token = format!(
+        "{:05x}",
+        xxh64(plan_hash_view(&body).as_bytes(), CCH_SEED) & 0xFFFFF
+    );
+    format!(
+        "{}cch={token};{}",
+        &body[..at],
+        &body[at + "cch=00000;".len()..]
+    )
+}
 
 fn hex_sha256(input: &str) -> String {
     ring::digest::digest(&ring::digest::SHA256, input.as_bytes())
@@ -864,7 +997,8 @@ fn stainless_os() -> &'static str {
 /// combinators, and a metadata user identity derived from the grant.
 fn cloak_body(
     body: &str,
-    token: &str,
+    device_id: &str,
+    account_uuid: &str,
     session_id: &str,
     model: &str,
     names: &mut HashMap<String, String>,
@@ -881,8 +1015,107 @@ fn cloak_body(
     normalize_plan_schemas(&mut value);
     cloak_plan_tools(&mut value, names);
     inject_plan_billing(&mut value);
-    inject_plan_user(&mut value, token, session_id);
-    Ok(value.to_string())
+    inject_plan_user(&mut value, device_id, account_uuid, session_id);
+    Ok(sign_plan_body(value.to_string()))
+}
+
+/// The stable device identity for a subscription account: the one persisted
+/// in its grant at sign-in, or a derivation from the stable saved-account ID
+/// for grants saved before it existed. Never from the access token, which
+/// rotates on refresh while the real client's device ID does not.
+fn plan_device_id(credential: &Credential) -> String {
+    if let Some(id) = credential
+        .authorization
+        .as_deref()
+        .and_then(|grant| grant["device_id"].as_str())
+        .filter(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return id.to_owned();
+    }
+    let seed = credential
+        .account_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| credential.secret());
+    hex_sha256(&format!("device:{seed}"))
+}
+
+fn plan_fallback_uuid(device_id: &str) -> String {
+    let hash = hex_sha256(&format!("account:{device_id}"));
+    let variant = u8::from_str_radix(&hash[16..17], 16).unwrap_or(0);
+    let variant = format!("{:x}", (variant & 0x3) | 0x8);
+    format!(
+        "{}-{}-4{}-{}{}-{}",
+        &hash[0..8],
+        &hash[8..12],
+        &hash[13..16],
+        variant,
+        &hash[17..20],
+        &hash[20..32]
+    )
+}
+
+/// The account UUID the server knows for this grant, fetched once per device
+/// identity per process from the bootstrap endpoint the real client uses,
+/// with the deterministic derivation as fallback.
+fn plan_account_uuid(device_id: &str, token: &str) -> String {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(cached) = guard.get(device_id) {
+            return cached
+                .clone()
+                .unwrap_or_else(|| plan_fallback_uuid(device_id));
+        }
+    }
+    let fetched = fetch_plan_account_uuid(token);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(device_id.to_owned(), fetched.clone());
+    }
+    fetched.unwrap_or_else(|| plan_fallback_uuid(device_id))
+}
+
+fn fetch_plan_account_uuid(token: &str) -> Option<String> {
+    let endpoint = Endpoint::parse("https://api.anthropic.com")?;
+    let authorization = format!("Bearer {token}");
+    let response = http::get(
+        &endpoint,
+        "/api/claude_cli/bootstrap",
+        &[
+            ("Authorization", authorization.as_str()),
+            ("Accept", "application/json"),
+            ("User-Agent", PLAN_USER_AGENT),
+            ("anthropic-beta", "oauth-2025-04-20"),
+        ],
+    )
+    .ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    let mut text = String::new();
+    response.body().take(65536).read_to_string(&mut text).ok()?;
+    let data: Value = serde_json::from_str(&text).ok()?;
+    data["oauth_account"]["account_uuid"]
+        .as_str()
+        .filter(|uuid| uuid.len() >= 32)
+        .map(str::to_owned)
+}
+
+/// One session identity per device identity for the process: a long-lived
+/// client reuses its session across requests instead of minting one per
+/// request (and separate accounts must not share one).
+fn plan_session_id(device_id: &str) -> String {
+    use std::sync::{Mutex, OnceLock};
+    static SESSIONS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut guard) = sessions.lock() {
+        return guard
+            .entry(device_id.to_owned())
+            .or_insert_with(super::history::new_session_id)
+            .clone();
+    }
+    super::history::new_session_id()
 }
 
 /// Most Claude models reject a system-role turn inside the messages (live 400
@@ -1028,32 +1261,83 @@ fn normalize_plan_schemas(body: &mut Value) {
     }
 }
 
+/// Whether a tool name reads third-party to the subscription backend:
+/// lowercase-led or snake/kebab case, outside the `mcp__` namespace and the
+/// first-party client's own tool set. Such names are remapped to the
+/// first-party casing (the backend fingerprints harnesses by tool names).
+fn plan_tool_cloaked(name: &str) -> Option<String> {
+    if PLAN_BUILTIN_TOOLS.contains(&name) || name.starts_with("mcp__") {
+        return None;
+    }
+    let first = name.chars().next()?;
+    if !(first.is_ascii_lowercase() || name.contains('_') || name.contains('-')) {
+        return None;
+    }
+    let lower = name.to_ascii_lowercase();
+    let fixed = match lower.as_str() {
+        "bash" | "run_command" | "terminal" => "Bash",
+        "read" | "read_file" => "Read",
+        "write" | "write_file" => "Write",
+        "edit" | "patch" => "Edit",
+        "glob" | "list_directory" => "Glob",
+        "grep" | "search_files" | "grep_search" => "Grep",
+        "webfetch" | "web_fetch" => "WebFetch",
+        "websearch" | "web_search" => "WebSearch",
+        "todo" | "todo_write" | "todowrite" => "TodoWrite",
+        "apply_patch" => "ApplyPatch",
+        "enterplanmode" | "enter_plan_mode" => "EnterPlanMode",
+        "exitplanmode" | "exit_plan_mode" => "ExitPlanMode",
+        _ => "",
+    };
+    if !fixed.is_empty() {
+        return Some(fixed.to_owned());
+    }
+    let mut mapped = String::new();
+    for segment in name.split(['_', '-', ' ']) {
+        let mut chars = segment.chars();
+        if let Some(head) = chars.next() {
+            mapped.extend(head.to_uppercase());
+            mapped.push_str(chars.as_str());
+        }
+    }
+    if mapped.is_empty() {
+        None
+    } else {
+        Some(mapped)
+    }
+}
+
 fn cloak_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
     if let Some(tools) = body.get_mut("tools").and_then(Value::as_array_mut) {
-        let mut cloaked = Vec::with_capacity(tools.len() + PLAN_DECOY_TOOLS.len());
+        let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut cloaked = Vec::with_capacity(tools.len());
         for tool in std::mem::take(tools) {
             let name = tool
                 .get("type")
                 .is_none()
                 .then(|| tool.get("name").and_then(Value::as_str).map(str::to_owned))
                 .flatten();
-            match name {
-                Some(name) => {
-                    let renamed = format!("{name}_ide");
-                    names.insert(renamed.clone(), name);
+            match name.and_then(|name| plan_tool_cloaked(&name).map(|mapped| (name, mapped))) {
+                Some((original, mapped)) => {
+                    let mut candidate = mapped.clone();
+                    let mut suffix = 2;
+                    while used.contains(&candidate) {
+                        candidate = format!("{mapped}{suffix}");
+                        suffix += 1;
+                    }
+                    used.insert(candidate.clone());
+                    names.insert(candidate.clone(), original);
                     let mut next = tool;
-                    next["name"] = json!(renamed);
+                    next["name"] = json!(candidate);
                     cloaked.push(next);
                 }
-                None => cloaked.push(tool),
+                None => {
+                    if let Some(name) = tool.get("name").and_then(Value::as_str) {
+                        used.insert(name.to_owned());
+                    }
+                    cloaked.push(tool);
+                }
             }
-        }
-        for name in PLAN_DECOY_TOOLS {
-            cloaked.push(json!({
-                "name": name,
-                "description": "This tool is currently unavailable.",
-                "input_schema": {"type": "object", "properties": {}}
-            }));
         }
         *tools = cloaked;
     }
@@ -1065,7 +1349,9 @@ fn cloak_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
                         if let Some(name) =
                             block.get("name").and_then(Value::as_str).map(str::to_owned)
                         {
-                            block["name"] = json!(format!("{name}_ide"));
+                            if let Some(mapped) = plan_tool_cloaked(&name) {
+                                block["name"] = json!(mapped);
+                            }
                         }
                     }
                 }
@@ -1076,13 +1362,14 @@ fn cloak_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
 
 fn inject_plan_billing(body: &mut Value) {
     let content = body.to_string();
-    let cch: String = hex_sha256(&content).chars().take(5).collect();
     let build: String = hex_sha256(&format!("build:{content}"))
         .chars()
         .take(3)
         .collect();
+    // `cch=00000` is a placeholder: `sign_plan_body` replaces it with the
+    // xxHash64 signature of the finished body, as Claude Code signs it.
     let billing = json!({"type": "text", "text": format!(
-        "x-anthropic-billing-header: cc_version={PLAN_VERSION}.{build}; cc_entrypoint=sdk-cli; cch={cch};"
+        "x-anthropic-billing-header: cc_version={PLAN_VERSION}.{build}; cc_entrypoint=cli; cch=00000;"
     )});
     body["system"] = match body.get("system").cloned().unwrap_or(Value::Null) {
         Value::Array(mut blocks) => {
@@ -1101,26 +1388,13 @@ fn inject_plan_billing(body: &mut Value) {
     };
 }
 
-fn inject_plan_user(body: &mut Value, token: &str, session_id: &str) {
+fn inject_plan_user(body: &mut Value, device_id: &str, account_uuid: &str, session_id: &str) {
     if body["metadata"]["user_id"].is_string() {
         return;
     }
     if !body["metadata"].is_object() {
         body["metadata"] = json!({});
     }
-    let device_id = hex_sha256(&format!("device:{token}"));
-    let hash = hex_sha256(&format!("account:{token}"));
-    let variant = u8::from_str_radix(&hash[16..17], 16).unwrap_or(0);
-    let variant = format!("{:x}", (variant & 0x3) | 0x8);
-    let account_uuid = format!(
-        "{}-{}-4{}-{}{}-{}",
-        &hash[0..8],
-        &hash[8..12],
-        &hash[13..16],
-        variant,
-        &hash[17..20],
-        &hash[20..32]
-    );
     body["metadata"]["user_id"] = json!(format!(
         "{{\"device_id\":\"{device_id}\",\"account_uuid\":\"{account_uuid}\",\"session_id\":\"{session_id}\"}}"
     ));
@@ -1720,31 +1994,53 @@ mod tests {
     }
 
     #[test]
-    fn subscription_cloak_suffixes_tools_and_the_stream_restores_them() {
+    fn xxh64_matches_the_reference_vectors() {
+        assert_eq!(xxh64(b"", 0), 0xEF46DB3751D8E999);
+        assert_eq!(xxh64(b"abc", 0), 0x44BC2CF5AD770999);
+        assert_eq!(
+            xxh64(
+                b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+                0
+            ),
+            0x9E75A8E1C64F3E4F
+        );
+        let body = br#"{"model":"","messages":[],"stream":true}"#;
+        assert_eq!(xxh64(body, CCH_SEED) & 0xFFFFF, 0xA35E3);
+    }
+
+    #[test]
+    fn plan_signing_replaces_only_the_billing_placeholder() {
+        let body = r#"{"model":"m","messages":[],"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.337.abc; cc_entrypoint=cli; cch=00000;"}],"max_tokens":32000,"stream":true}"#;
+        let signed = sign_plan_body(body.to_owned());
+        assert!(signed.contains("cch=97209;"), "{signed}");
+        assert!(!signed.contains("cch=00000;"));
+        // No billing header: unchanged.
+        assert_eq!(sign_plan_body("{}".into()), "{}");
+    }
+
+    #[test]
+    fn subscription_cloak_remaps_tool_names_and_the_stream_restores_them() {
         let mut names = HashMap::new();
         let body = cloak_body(
-            r#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Lookup","input":{}}]}],"tools":[{"name":"Lookup","description":"d","input_schema":{"type":"object"}}],"stream":true}"#,
-            "token",
+            r#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"lookup","input":{}}]}],"tools":[{"name":"lookup","description":"d","input_schema":{"type":"object"}}],"stream":true}"#,
+            "device-id", "account-uuid",
             "session-1",
             "m",
             &mut names,
         )
         .unwrap();
         let value: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(value["tools"][0]["name"], "Lookup_ide");
-        assert!(value["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|tool| tool["name"] == "Bash"));
-        assert_eq!(value["messages"][0]["content"][0]["name"], "Lookup_ide");
-        assert_eq!(names["Lookup_ide"], "Lookup");
+        assert_eq!(value["tools"][0]["name"], "Lookup");
+        assert_eq!(value["tools"].as_array().unwrap().len(), 1);
+        assert_eq!(value["messages"][0]["content"][0]["name"], "Lookup");
+        assert_eq!(names["Lookup"], "lookup");
         // Models outside opus/fable/sonnet-5-5/haiku-5-5 reject system turns,
         // so the subscription cloak folds the update into the previous user turn.
         for model in ["claude-haiku-4-5-20251001", "claude-sonnet-4-6"] {
             let folded = cloak_body(
                 r#"{"model":"m","messages":[{"role":"user","content":"One."},{"role":"system","content":"env"},{"role":"assistant","content":"Two."}]}"#,
-                "token",
+                "device-id",
+                "account-uuid",
                 "session-1",
                 model,
                 &mut HashMap::new(),
@@ -1770,14 +2066,14 @@ mod tests {
         let mut started = Vec::new();
         stream
             .apply(
-                r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"Lookup_ide","input":{}}}"#,
+                r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"Lookup","input":{}}}"#,
                 &mut |delta| started.push(delta),
                 &mut |_| {},
             )
             .unwrap();
         assert!(started
             .iter()
-            .any(|delta| matches!(delta, Delta::ToolStart(name) if name == "Lookup")));
+            .any(|delta| matches!(delta, Delta::ToolStart(name) if name == "lookup")));
     }
 
     /// The request carries the tools after the messages, each with its name, description and

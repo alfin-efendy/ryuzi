@@ -1851,40 +1851,51 @@ impl Conversation {
     /// visible output draws nothing while its follow-up runs (ADR 0039,
     /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
     /// panel opens once no panel is open.
-    pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) {
+    pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         self.poll_operation(transcript);
         let Some(running) = &mut self.running else {
-            return;
+            return false;
         };
         if self.panel.is_none() {
             self.panel = running.waiting.take().map(Panel::Permission);
         }
+        let mut took = false;
         let ended = loop {
-            match running.events.try_recv() {
-                Ok(Event::Delta(Delta::BlockStart { thinking: true })) => {
+            let event = match running.events.try_recv() {
+                Ok(event) => {
+                    took = true;
+                    event
+                }
+                Err(TryRecvError::Empty) => return took,
+                Err(TryRecvError::Disconnected) => {
+                    break Err(TurnError::Failed("the request ended unexpectedly".into()))
+                }
+            };
+            match event {
+                Event::Delta(Delta::BlockStart { thinking: true }) => {
                     running.thinking = Some(Thinking {
                         text: String::new(),
                         started: now,
                         stopped: None,
                     });
                 }
-                Ok(Event::Delta(Delta::BlockStart { thinking: false })) => {
+                Event::Delta(Delta::BlockStart { thinking: false }) => {
                     if let Some(thinking) = &running.thinking {
                         let took = now.saturating_duration_since(thinking.started);
                         running.thought.get_or_insert((now, took));
                     }
                 }
-                Ok(Event::Delta(Delta::Thinking(text))) => {
+                Event::Delta(Delta::Thinking(text)) => {
                     running.received += text.chars().count();
                     if let Some(thinking) = &mut running.thinking {
                         thinking.text.push_str(&text);
                     }
                 }
-                Ok(Event::Delta(Delta::Text(text))) => {
+                Event::Delta(Delta::Text(text)) => {
                     running.received += text.chars().count();
                     running.block.push_str(&text);
                 }
-                Ok(Event::Delta(Delta::BlockEnd)) => match &mut running.thinking {
+                Event::Delta(Delta::BlockEnd) => match &mut running.thinking {
                     Some(thinking) if thinking.stopped.is_none() => {
                         thinking.stopped = Some(now.saturating_duration_since(running.started));
                     }
@@ -1893,11 +1904,11 @@ impl Conversation {
                         running.end_block(transcript);
                     }
                 },
-                Ok(Event::Delta(Delta::Retry(retrying))) => {
+                Event::Delta(Delta::Retry(retrying)) => {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
-                Ok(Event::Delta(Delta::Resent)) => running.wait = None,
-                Ok(Event::Delta(Delta::ToolStart(tool))) => {
+                Event::Delta(Delta::Resent) => running.wait = None,
+                Event::Delta(Delta::ToolStart(tool)) => {
                     running.call = Some(Call {
                         tool,
                         command: None,
@@ -1908,13 +1919,13 @@ impl Conversation {
                         loaded: Vec::new(),
                     });
                 }
-                Ok(Event::Delta(Delta::ToolInput(text))) => {
+                Event::Delta(Delta::ToolInput(text)) => {
                     running.received += text.chars().count();
                 }
-                Ok(Event::Delta(Delta::ToolUse(call))) => {
+                Event::Delta(Delta::ToolUse(call)) => {
                     running.show(&call, Phase::Stopped, now, self.places.as_ref())
                 }
-                Ok(Event::Ask(call, question, reply)) => {
+                Event::Ask(call, question, reply) => {
                     running.show(&call, Phase::Asking, now, self.places.as_ref());
                     let prompt = Prompt {
                         call,
@@ -1931,22 +1942,18 @@ impl Conversation {
                         false => self.panel = Some(Panel::Permission(prompt)),
                     }
                 }
-                Ok(Event::Running) => {
+                Event::Running => {
                     if let Some(call) = &mut running.call {
                         call.phase = Phase::Running;
                     }
                 }
-                Ok(Event::Answered(report)) => running.answered(&report, transcript),
-                Ok(Event::Loaded(files)) => {
+                Event::Answered(report) => running.answered(&report, transcript),
+                Event::Loaded(files) => {
                     if let Some(call) = &mut running.call {
                         call.loaded.extend(files);
                     }
                 }
-                Ok(Event::End(result)) => break result,
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => {
-                    break Err(TurnError::Failed("the request ended unexpectedly".into()))
-                }
+                Event::End(result) => break result,
             }
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
@@ -2037,6 +2044,7 @@ impl Conversation {
                 transcript.push(Entry::Row(format!("  ⎿ \u{a0}{reason}")));
             }
         }
+        took
     }
 
     /// When the shell next looks for a running Turn's events.

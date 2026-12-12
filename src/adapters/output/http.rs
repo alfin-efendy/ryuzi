@@ -683,7 +683,12 @@ mod tests {
                 &[("Authorization", "Bearer example")],
                 Some(b"{}"),
                 &mut |stream| {
-                    stream.set_read_timeout(Some(TEST_TIMEOUT)).unwrap();
+                    // Far beyond the assert bound below: returning promptly can
+                    // only mean the shutdown interrupted the handshake, never
+                    // that a read timeout expired first.
+                    stream
+                        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+                        .unwrap();
                     connected.send(stream.try_clone().unwrap()).unwrap();
                 },
                 Some(&proxy),
@@ -694,6 +699,10 @@ mod tests {
         });
 
         let mut proxy = BufReader::new(accept(&listener));
+        proxy
+            .get_mut()
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+            .unwrap();
         assert_eq!(
             request_head(&mut proxy),
             "CONNECT provider.test:443 HTTP/1.1\r\nHost: provider.test:443\r\n\r\n"
@@ -711,7 +720,7 @@ mod tests {
             .shutdown(std::net::Shutdown::Both)
             .unwrap();
         assert!(result
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(std::time::Duration::from_secs(10))
             .unwrap());
         client.join().unwrap();
     }

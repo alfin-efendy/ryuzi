@@ -85,7 +85,13 @@ pub(super) fn body(
         body["instructions"] = json!("You are Ryuzi, a coding assistant.");
     }
     if let Access::Codex(_, Some(effort)) = access {
-        body["reasoning"] = json!({"effort":effort});
+        let effort = if effort == "ultra" { "max" } else { effort };
+        if effort == "none" {
+            body["reasoning"] = json!({"effort": effort});
+        } else {
+            body["reasoning"] = json!({"effort": effort, "summary": "auto"});
+            body["include"] = json!(["reasoning.encrypted_content"]);
+        }
     }
     if !context.system.is_empty() {
         body["instructions"] = json!(context
@@ -100,9 +106,12 @@ pub(super) fn body(
             .tools
             .iter()
             .map(|tool| {
-                let parameters: Value = serde_json::from_str(tool.schema).map_err(|_| {
+                let mut parameters: Value = serde_json::from_str(tool.schema).map_err(|_| {
                     TurnError::Invalid(format!("Invalid schema for tool {}.", tool.name))
                 })?;
+                if matches!(access, Access::Codex(..)) {
+                    strip_unsupported_patterns(&mut parameters);
+                }
                 Ok(json!({
                     "type": "function",
                     "name": tool.name,
@@ -115,7 +124,30 @@ pub(super) fn body(
         body["tools"] = json!(tools);
     }
     body["input"] = json!(input);
+    if let Access::Codex(credential, _) = access {
+        let seed = credential.account_id.as_deref().unwrap_or("default");
+        body["prompt_cache_key"] = json!(super::session_id_for(seed));
+    }
     Ok(body.to_string())
+}
+
+/// Drops `pattern` members whose regex the Codex backend rejects outright
+/// (lookaround and Unicode-property escapes). The schema stays usable; only
+/// the client-side pattern constraint goes.
+pub(super) fn strip_unsupported_patterns(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|key, pattern| {
+                !(key == "pattern"
+                    && pattern
+                        .as_str()
+                        .is_some_and(|regex| regex.contains("(?") || regex.contains("\\p")))
+            });
+            map.values_mut().for_each(strip_unsupported_patterns);
+        }
+        Value::Array(items) => items.iter_mut().for_each(strip_unsupported_patterns),
+        _ => {}
+    }
 }
 
 fn text_item(role: &str, text: &str) -> Value {

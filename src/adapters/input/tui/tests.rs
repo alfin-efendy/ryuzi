@@ -2304,11 +2304,20 @@ fn answered(status: u16, message: &str) -> TurnError {
     }))
 }
 
-/// Releases one scripted part and takes it.
+/// Releases one scripted part and takes it. Polls until the conversation has
+/// taken an event, so a slow machine cannot leave the part untaken behind a
+/// fixed sleep (the flake this replaces).
 fn deliver(shell: &mut Shell, release: &Sender<()>) {
     release.send(()).unwrap();
-    thread::sleep(Duration::from_millis(30));
-    shell.tick(Instant::now());
+    let until = Instant::now() + Duration::from_secs(10);
+    while !shell.tick(Instant::now()) {
+        assert!(
+            Instant::now() < until,
+            "released part was not taken: {:#?}",
+            shell.screen()
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
 }
 
 /// The composer's row: the one that starts with '❯' and a no-break space.

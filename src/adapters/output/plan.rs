@@ -100,8 +100,9 @@ impl Client {
             ("Authorization", self.bearer.as_str()),
             ("Accept", "application/json"),
         ];
+        let codex_user_agent = super::opencode::codex_user_agent();
         if self.codex {
-            headers.push(("User-Agent", super::opencode::CODEX_USER_AGENT));
+            headers.push(("User-Agent", codex_user_agent.as_str()));
             headers.extend([
                 ("originator", "codex_cli_rs"),
                 ("version", super::opencode::CODEX_VERSION),
