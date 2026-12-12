@@ -1,0 +1,39 @@
+{
+  "ticket": "P04",
+  "entry": "D37 (ADR 0038's owner edit) and C03's Args-from fixture: the '∷ Args from /<typed>: <args>' row under each refusal, for hidden commands and for secret-like and sensitive arguments.",
+  "seam": "S2, S4",
+  "conditions": "Fullscreen renderer, the environment of P04.json. fixtures/discovery/slash-args-row-120x40.json (evidence 21896b3a-2dcf-431a-bb65-71238cf83f11): each of the 27 names of the comparator's off-for-setup table but /logout, typed in full with an argument, is refused with two notices, the reason and then '∷ Args from /<name>: <args>'. The reason names the comparator's subscription, the CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC variable or ANTHROPIC_BASE_URL. A static reading of that table (chunk-4fq0bqww.js) shows that each name needs the vendor's subscription, its first-party API, nonessential traffic to it, or its feature flags, so each serves the vendor's hosted service: under ADR 0038 each is a hidden built-in that is never listed, and Ryuzi draws '∷ /<name> is not available in Ryuzi.' in place of the reason. Typed with arguments, the comparator's own arguments row follows (D37, parity): the one result row replaces only the row that names the hosted service. Typed without arguments, only the line. This extends ADR 0038's /upgrade to the other 26 names, which P04-hidden-and-hosted-commands.json had left unknown and unverified. /logout stays Ryuzi's own (ADR 0035). The arguments row shows the arguments with their ends trimmed and their inner spaces kept ('a  b'), wrapped as a notice is, and with secret-like text replaced: an Anthropic key, a GitHub token and an AWS key id by '<token>', a Bearer value by 'Bearer <token>', 'key=<key> rest' by 'key=<token> rest'; 'sk-short' stays as typed. The same masking applies to the comparator's '∷ Args from unknown skill: <args>' row for an unknown name ('/nosuch <key>'). '/Upgrade x' is unknown: the name is looked up in its own case, and a hidden name is never suggested. A hidden exact-name built-in typed with an argument ('/agents now') gets no arguments row: the comparator runs it, and Ryuzi keeps its behavior for a command it does not run yet (P04-hidden-and-hosted-commands.json; what each does on Enter is C03's wave 8 argument-rows fixture, a later part of this ticket). File effects (S4): history.jsonl keeps each submitted command line as typed, without its trailing spaces, and leaves out a line whose text after '/' holds secret-like text (fixtures/discovery/history-line-as-typed-120x40.json, staticReading: vln); Ryuzi leaves such a line out of its recall list (Up) as well, which no fixture measured. The masking families, from a static reading of the comparator's masking (afe and lst, chunk-sgwgm3b0.js), each with its lengths: Bearer and Basic values; 'sk-ant-' keys of 8 or more characters, 'sk-proj-', 'sk-svcacct-' and 'sk-admin-' keys of 20 or more, other 'sk-' keys of 20 or more after a word start; AWS key ids (AKIA, ASIA, ABIA, ACCA, A3T); GitHub tokens (gh[opusr]_ and github_pat_); GitLab tokens; JSON web tokens ('<jwt>'); Google API keys and OAuth secrets; Stripe-style live, test and prod keys. Detection for the history line uses the detection rules where they differ (Bearer and Basic need 16 characters and a digit or '=', an 'sk-' key a digit, a token that starts with 'eyJ'). Not implemented, and so unverified: Slack tokens and webhook URLs, Square and Facebook tokens. A command marked sensitive: the comparator would show '***' only in its non-interactive echo and leave the interactive arguments row out (static reading, chunk-7ret7g8y.js); no command of the pinned build, and none of Ryuzi's, is marked sensitive, so there is nothing to run (C03: blocked). Unverified: lines with pasted content and '!' lines (static reading only); Enter on '/heapdump now'; the six hidden commands' own results with arguments; a command marked sensitive.",
+  "evidence": {
+    "F03": [
+      "docs/adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md",
+      "docs/adr/0022-substitute-hosted-service-spans-in-hidden-option-messages.md",
+      "docs/adr/0035-log-out-of-the-active-provider-only.md",
+      "fixtures/discovery/slash-args-row-120x40.json",
+      "fixtures/discovery/history-line-as-typed-120x40.json",
+      "fixtures/discovery/unavailable-commands.json"
+    ]
+  },
+  "gates": [],
+  "predecessors": ["P03"],
+  "testName": "each_refusal_names_its_arguments_with_secrets_masked",
+  "read": [
+    "docs/adr/0038-keep-hidden-commands-hidden-and-report-hosted-ones-unavailable.md",
+    "fixtures/discovery/slash-args-row-120x40.json",
+    "fixtures/discovery/history-line-as-typed-120x40.json"
+  ],
+  "tests": [
+    "tests/terminal_discovery.rs",
+    "tests/common/shell.rs",
+    "src/adapters/input/tui/composer.rs",
+    "src/domain/command.rs",
+    "src/domain/secret.rs",
+    "tools/conpty-capture"
+  ],
+  "source": [
+    "src/domain/secret.rs",
+    "src/domain/command.rs",
+    "src/adapters/input/tui/composer.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

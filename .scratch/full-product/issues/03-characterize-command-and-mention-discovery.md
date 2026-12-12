@@ -53,6 +53,11 @@ Discover a command, an alias and a workspace mention; dismiss one and invoke ano
   - the scrolled transcript's top row at several offsets and sizes, for one-row notices and for entries of several rows;
   - a command description with wide or emoji text: P03's `wrap::words` now wraps by grapheme cells, while `menu.rs` cuts by characters;
   - the mention-keys fixtures' notes say a folder suggestion is inserted with no space after it, but their drawn cursor shows one space (column 11 for '@alpine\', column 8 for '@src\').
+- [ ] Queued by [P04](19-discover-and-dismiss-a-command-or-mention.md) in wave 9. P04's records list these as unverified or as static readings, and no fixture records them:
+  - the `Args from` row and the history line for the secret families of the comparator's masking that entry 49 did not measure: Slack tokens and webhook URLs, Square and Facebook tokens, JSON web tokens, GitLab tokens, Google API keys and OAuth secrets, and live, test and prod keys; and the detection lengths that decide the history line (a Bearer or Basic value under 16 characters, an `sk-` key without a digit);
+  - the menu's rows for a description with joined emoji sequences (ZWJ, flags, skin tones) on a host that draws them: the inbox conhost keeps only their first code point (entry 53);
+  - front matter beyond entry 51's cases: a key with no value and nothing nested (`description:`), duplicate top-level keys, comments, and a further-indented line without a key after a plain value, which YAML folds into the value;
+  - an agent's description with wide characters in the @ list, which Ryuzi cuts at 60 characters.
 
 ### Probe conditions
 

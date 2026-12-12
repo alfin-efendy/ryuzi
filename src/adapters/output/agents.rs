@@ -76,4 +76,48 @@ mod tests {
         assert_eq!(agent("---\ndescription: Nameless\n---\nHi.\n"), None);
         assert_eq!(agent("Just a body.\n"), None);
     }
+
+    #[test]
+    fn an_agent_needs_its_keys_at_the_top_level() {
+        // fixtures/discovery/front-matter-nesting-120x40.json, the agent files: rows for
+        // fma-allindented, fma-both and fma-top only.
+        let named = |text: &str| agent(text).map(|agent| (agent.name, agent.description));
+        let pair = |name: &str, description: &str| Some((name.into(), description.into()));
+        let prompt = "---\nYou are a probe agent.\n";
+        let file = |front: &str| format!("---\n{front}{prompt}");
+        assert_eq!(
+            named(&file(
+                "name: fma-nested\nmetadata:\n  description: Nested agent description\n"
+            )),
+            None
+        );
+        assert_eq!(
+            named(&file(
+                "name: fma-indented\n  description: Indented agent description\n"
+            )),
+            None
+        );
+        assert_eq!(
+            named(&file(
+                "  name: fma-allindented\n  description: All-indented agent description\n"
+            )),
+            pair("fma-allindented", "All-indented agent description")
+        );
+        assert_eq!(
+            named(&file("name: fma-both\ndescription: Top-level agent description\nmetadata:\n  description: Nested agent description too\n")),
+            pair("fma-both", "Top-level agent description")
+        );
+        assert_eq!(
+            named(&file(
+                "name: fma-tab\n\tdescription: Tab indented agent description\n"
+            )),
+            None
+        );
+        assert_eq!(
+            named(&file(
+                "name: fma-top\ndescription: Plain agent description\n"
+            )),
+            pair("fma-top", "Plain agent description")
+        );
+    }
 }

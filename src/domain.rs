@@ -16,6 +16,7 @@ pub mod model;
 pub mod permission;
 pub mod renderer;
 pub mod retry;
+pub mod secret;
 pub mod session;
 pub mod turn;
 pub mod workspace;

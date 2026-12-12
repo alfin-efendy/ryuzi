@@ -1,0 +1,42 @@
+{
+  "ticket": "P04",
+  "entry": "The M1 closer (wave 8 report, finding 3): regression parity of ADR 0032's default-renderer fixtures on main's code, which carries P03's grapheme-cell wrap::words, mentions.rs's wrap::cells and joined.rs's whole-row writes (c26e361, 774fc69): menu-keys and mention-keys at 120x40 and 80x24, contributed-commands at 120x40 and 80x24, menu-and-mention-list at 70x24, 60x20 and 40x20, mention-list-git-commits-80x24 and the run-directory forms A and B of agent-mentions-120x40 and agent-and-resource-mentions-120x40, with evidence 7529eb10-e9c5-4154-b006-5251d9e0d179's drivers.",
+  "seam": "S2, S4",
+  "conditions": "A differential check, not new behavior. The clearance of each fixture is P04-default-renderer-fixtures.json's, with its masks and narrowed classes; this entry repeats its comparison on main's code and on this branch's final code. Drivers: 7529eb10's scripts/driver/drive.py and lib.py, unchanged but for the label root, the node's assigned proxy port and the Ryuzi build they launch; comparisons: its driver/cmpw8.py (case scripts) and mine/allcmp.py with pcmp.py and effects.py (strict reports and file effects), each set beside 7529eb10's report of the same name with its vsb1.py and rowcmp.py. Cases: keys120 and keys80 (launch 2 the menu keys, launch 3 the @ list keys), contrib120, contrib80, narrow70x24, narrow60x20, narrow40x20, gitc80 (git on PATH behind the git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a stub under the probe root that logs and exits 255), agentsA (form A, run labels kq1 and kq2), agentsB (form B, run labels shared-agent-no-desc-1 and -2), agentres, and 7529eb10's cutspace60x20 and cutspace40x20. Every run: a fresh run directory under the probe root (profile, home, temp and workspace), a scrubbed environment, NO_COLOR=1, telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY, HTTP_PROXY and the comparator's base URL at the refusing logger on the node's assigned port (measured: 127.0.0.1:19290), seeded onboarding, the same argv, keys and size for both programs, and conpty-capture built in release from this tree. No case compares millisecond bounds, so no run took the serial lock. Evidence c139253b-5bda-4271-b16e-66131a43aaad, m1-main/: Ryuzi built in release from f95ba7c, whose code equals main's c6633a9 (git diff main HEAD -- src tests tools Cargo.toml Cargo.lock build.rs is empty). Result: all 31 case-script reports have exactly 7529eb10's differing steps and rows (vsb1: 31 same), all 31 strict reports have exactly its differing rows after its normalizations (rowcmp: same 31, changed 0), and file effects are equal in every pair but the recorded '/theme' history class of keys120 and keys80. The differing steps are 7529eb10's: keys launch 2 at t7-t9 and s3-s4 (Enter on /theme opens the comparator's picker; '/sim' completes its bundled /simplify), contrib and narrow at c9 or n9 (/probe-dup's skill description and the bundled-skill windows). The masks are P04-default-renderer-fixtures.json's: bundled-skill and built-in agent rows (M6), identity rewraps, the model label and the label rows at 40 columns. So P03's cell-counting changes left every compared row of ADR 0032's fixtures as it was at 7529eb10. The same cases ran again on this branch's final code (evidence c139253b, final/, recorded in ticket 19) against the comparator runs of m1-main/. Timing is observed, not compared (ADR 0015).",
+  "evidence": {
+    "F03": [
+      "docs/adr/0032-close-p04s-m1-scope-in-the-default-renderer.md",
+      ".scratch/full-product/clearances/P04-default-renderer-fixtures.json",
+      "fixtures/discovery/menu-keys-120x40.json",
+      "fixtures/discovery/menu-keys-80x24.json",
+      "fixtures/discovery/mention-keys-120x40.json",
+      "fixtures/discovery/mention-keys-80x24.json",
+      "fixtures/discovery/contributed-commands-120x40.json",
+      "fixtures/discovery/contributed-commands-80x24.json",
+      "fixtures/discovery/menu-and-mention-list-70x24.json",
+      "fixtures/discovery/menu-and-mention-list-60x20.json",
+      "fixtures/discovery/menu-and-mention-list-40x20.json",
+      "fixtures/discovery/mention-list-git-commits-80x24.json",
+      "fixtures/discovery/agent-mentions-120x40.json",
+      "fixtures/discovery/agent-and-resource-mentions-120x40.json"
+    ]
+  },
+  "gates": [],
+  "predecessors": ["P03"],
+  "testName": "the_menu_and_mention_keys_in_the_default_renderer",
+  "read": [".scratch/full-product/waves/w8.md", ".scratch/full-product/clearances/P04-default-renderer-fixtures.json"],
+  "tests": [
+    "tests/terminal_discovery.rs",
+    "tests/common/shell.rs",
+    "tools/conpty-capture"
+  ],
+  "source": [
+    "src/adapters/input/tui/wrap.rs",
+    "src/adapters/input/tui/mentions.rs",
+    "src/adapters/input/tui/joined.rs",
+    "src/adapters/input/tui/menu.rs",
+    "src/adapters/input/tui/composer.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}
