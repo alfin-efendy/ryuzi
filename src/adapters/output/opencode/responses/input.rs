@@ -49,16 +49,39 @@ pub(super) fn body(
                 input.push(text_item("user", &text));
             }
             Message::AssistantBlocks(blocks) => {
-                input.extend(blocks.iter().filter_map(|block| match block {
-                    Content::Text(text) => Some(text_item("assistant", text)),
-                    Content::ToolUse(call) => Some(json!({
-                        "type": "function_call",
-                        "call_id": call.id,
-                        "name": call.name,
-                        "arguments": json!(call.input).to_string(),
-                    })),
-                    _ => None,
-                }))
+                for block in blocks {
+                    match block {
+                        Content::Text(text) => input.push(text_item("assistant", text)),
+                        Content::Thinking {
+                            thinking,
+                            signature,
+                        } => {
+                            // Stateless continuation: replay the reasoning
+                            // item the backend issued, encrypted content and
+                            // all, ahead of the call it produced.
+                            if matches!(access, Access::Codex(..)) && !signature.is_empty() {
+                                let mut item = json!({
+                                    "type": "reasoning",
+                                    "encrypted_content": signature,
+                                });
+                                if !thinking.is_empty() {
+                                    item["summary"] =
+                                        json!([{"type": "summary_text", "text": thinking}]);
+                                }
+                                input.push(item);
+                            }
+                        }
+                        Content::ToolUse(call) => {
+                            input.push(json!({
+                                "type": "function_call",
+                                "call_id": call.id,
+                                "name": call.name,
+                                "arguments": json!(call.input).to_string(),
+                            }));
+                        }
+                        _ => {}
+                    }
+                }
             }
             Message::UserBlocks(blocks) => {
                 // Send the full batch of call outputs before any follow-up context.

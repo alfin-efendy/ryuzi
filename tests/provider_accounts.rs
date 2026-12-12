@@ -589,6 +589,7 @@ fn antigravity_setup_reuses_saved_accounts_and_combo_accepts_it() {
         let mut child = dirs
             .command(&["auth", "setup"])
             .env("RYUZI_CONFIG_DIR", profile)
+            .env("RYUZI_NO_BROWSER", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

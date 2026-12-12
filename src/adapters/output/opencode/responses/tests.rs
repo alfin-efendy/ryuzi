@@ -292,6 +292,95 @@ fn codex_schema_patterns_the_backend_rejects_are_dropped() {
 }
 
 #[test]
+fn codex_stream_keeps_encrypted_reasoning_for_replay() {
+    let request = request();
+    let credential = Credential::api_key(TOKEN);
+    let mut stream = Stream::new(
+        Instant::now(),
+        &request,
+        None,
+        Access::Codex(&credential, None),
+    );
+    let mut sinks = Sinks {
+        delta: &mut |_| {},
+        event: &mut |_| {},
+    };
+    let reasoning = json!({"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"plan"}],"encrypted_content":"enc-999"});
+    for event in [
+        json!({"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"delta":"plan"}),
+        json!({"type":"response.output_item.done","output_index":0,"item":reasoning}),
+        json!({"type":"response.completed","response":{"output":[reasoning,{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}}),
+    ] {
+        stream.apply(&event.to_string(), &mut sinks).unwrap();
+    }
+    let reply = stream.finish(&mut sinks).unwrap();
+    assert!(
+        reply.content.iter().any(|block| matches!(
+            block,
+            Content::Thinking { thinking, signature } if thinking == "plan" && signature == "enc-999"
+        )),
+        "{:?}",
+        reply.content
+    );
+}
+
+#[test]
+fn codex_replays_encrypted_reasoning_before_the_call_it_produced() {
+    let credential = Credential::api_key("synthetic-plan");
+    let access = Access::Codex(&credential, None);
+    let (endpoint, worker) = mock(vec![sse(&[final_text("OK")])]);
+    let mut request = request();
+    request.messages = vec![
+        Message::User("hi".into()),
+        Message::AssistantBlocks(vec![
+            Content::Thinking {
+                thinking: "plan".into(),
+                signature: "enc-123".into(),
+            },
+            Content::ToolUse(crate::domain::action::ToolUse {
+                id: "call_a".into(),
+                name: "Read".into(),
+                input: json!({"file_path": "a"}).as_object().unwrap().clone(),
+            }),
+        ]),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult {
+            tool_use_id: "call_a".into(),
+            content: "done".into(),
+            image: None,
+            outcome: crate::domain::action::Outcome::Ran(Some(true)),
+        })]),
+    ];
+    send_to(
+        Target {
+            endpoint: &endpoint,
+            access,
+        },
+        &request,
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default(),
+    )
+    .unwrap();
+    let record = &worker.join().unwrap()[0];
+    let input = record.json["input"].as_array().unwrap();
+    let reasoning = input
+        .iter()
+        .find(|item| item["type"] == "reasoning")
+        .expect("a replayed reasoning item");
+    assert_eq!(reasoning["encrypted_content"], "enc-123");
+    assert_eq!(reasoning["summary"][0]["text"], "plan");
+    let reasoning_at = input
+        .iter()
+        .position(|item| item["type"] == "reasoning")
+        .unwrap();
+    let call_at = input
+        .iter()
+        .position(|item| item["type"] == "function_call")
+        .unwrap();
+    assert!(reasoning_at < call_at);
+}
+
+#[test]
 fn explicit_service_refusals_and_codex_authentication_failures_stop() {
     let (endpoint, worker) = mock(vec![
         (

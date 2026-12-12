@@ -167,6 +167,13 @@ impl Credential {
     pub fn secret(&self) -> &str {
         &self.secret
     }
+
+    /// This credential carrying its current access token as its secret, with
+    /// the grant it came from still attached.
+    pub fn with_access_token(mut self, token: String) -> Self {
+        self.secret = token;
+        self
+    }
 }
 
 impl fmt::Debug for Credential {
@@ -911,6 +918,29 @@ impl Chat {
     /// How requests to the Session's Model are billed: as its credential is, or by API usage while
     /// it has none, as the comparator labels its model without a key (evidence
     /// 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key).
+    /// Every distinct billing kind the Session's Model can dispatch to: one
+    /// for a single Provider, the constituents for a Combo (so subscription
+    /// warnings survive aggregation into `Mixed`).
+    pub fn billing_kinds(&self) -> Vec<Billing> {
+        if self.session.model_id().is_none() {
+            return Vec::new();
+        }
+        if let Some(combo) = &self.combo {
+            return combo.billing_kinds();
+        }
+        if self.active().is_some_and(|m| m.provider == "opencode-free") {
+            return vec![Billing::Public];
+        }
+        if let Some((_, billing)) = self
+            .subscriptions
+            .iter()
+            .find(|(id, _)| self.active().is_some_and(|m| m.provider == *id))
+        {
+            return vec![*billing];
+        }
+        vec![Billing::ApiUsage]
+    }
+
     pub fn billing(&self) -> Option<Billing> {
         self.session.model_id()?;
         if let Some(combo) = &self.combo {

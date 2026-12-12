@@ -388,7 +388,7 @@ pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<
     }
     let mut grant = cfg.exchange(&params, None)?;
     if provider == "antigravity" {
-        super::antigravity::bootstrap(&mut grant);
+        super::antigravity::bootstrap(&mut grant, cancel)?;
     }
     Ok(grant)
 }

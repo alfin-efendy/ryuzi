@@ -235,9 +235,8 @@ fn main() -> ExitCode {
                             .active()
                             .map(|model| model.provider.clone())
                             .unwrap_or_default();
-                        if let Some(warning) = chat
-                            .billing()
-                            .and_then(adapters::input::accounts::billing_warning)
+                        for warning in
+                            adapters::input::accounts::billing_warnings(&chat.billing_kinds())
                         {
                             cli::report(warning);
                         }
@@ -487,9 +486,6 @@ fn headless_chat(
         providers.push(Arc::new(OpenCode));
         if requested == Some(OpenCode::ID) {
             store = store.with(OpenCode::ID, Credential::api_key("public"));
-            cli::report(
-                "OpenCode Free uses public access. The service may refuse requests from Ryuzi.",
-            );
         }
     }
     let mut chat = Chat::new(providers, Box::new(store));

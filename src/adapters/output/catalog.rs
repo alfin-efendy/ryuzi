@@ -99,10 +99,10 @@ impl Levels {
     }
 
     fn resolve(&self, requested: &str) -> Option<String> {
-        let requested = if requested == "med" {
-            "medium"
-        } else {
-            requested
+        let requested = match requested {
+            "med" => "medium",
+            "ultra" => "max",
+            other => other,
         };
         self.choices
             .iter()
@@ -452,14 +452,37 @@ fn antigravity_catalog(
         return Err("Cancelled.".into());
     }
     let token = key.secret();
-    let project = credential
+    let saved_project = credential
         .authorization
         .as_deref()
         .and_then(|grant| grant["project_id"].as_str())
         .unwrap_or("")
         .to_owned();
+    let seed = format!(
+        "project:{}",
+        credential.account_id.as_deref().unwrap_or("default")
+    );
+    // Every operation resolves the project the same way inference does, so
+    // they cannot disagree about whether this account can generate.
+    let resolve = |credential: &Credential| {
+        super::antigravity::resolve_project(token, &saved_project, &seed, None).map(|project| {
+            if project != saved_project {
+                let _ = Protected::open().update_authorization(
+                    Provider::Antigravity.id(),
+                    credential,
+                    |object| {
+                        object.insert("project_id".into(), json!(project.clone()));
+                    },
+                );
+            }
+            project
+        })
+    };
     match operation {
         Operation::List | Operation::Refresh => {
+            // A refresh also performs the recovery the inference error
+            // suggests: discover the project and persist it into the grant.
+            let _ = resolve(credential);
             let ids = super::antigravity::models(token)?;
             Ok(ids
                 .iter()
@@ -467,15 +490,17 @@ fn antigravity_catalog(
                 .collect())
         }
         Operation::Connection => {
-            super::antigravity::load_project(token)?;
+            resolve(credential)?;
             Ok("Antigravity: connection OK.\n".into())
         }
         Operation::Test(id) => {
             let id = model_id(Provider::Antigravity, id)?;
+            let project = resolve(credential)?;
             super::antigravity::probe(token, &project, id)
                 .map(|_| format!("antigravity::{id}: OK.\n"))
         }
         Operation::TestAll => {
+            let project = resolve(credential)?;
             let ids = super::antigravity::models(token)?;
             report(ids.iter().map(|id| {
                 let result = if cancel() {

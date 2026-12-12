@@ -37,6 +37,7 @@ const DEFAULT_THINKING_SIGNATURE: &str = "EuwGCukGAXLI2nxwZIq54WWSoL/YN0P3TsDZ7z
 /// The Antigravity Provider (subscription OAuth only; no API-key access).
 pub struct Antigravity {
     endpoint: Endpoint,
+    pub effort: super::catalog::Effort,
 }
 
 impl Default for Antigravity {
@@ -51,6 +52,7 @@ impl Antigravity {
     pub fn new() -> Antigravity {
         Antigravity {
             endpoint: Endpoint::parse(BASE_URL).expect("fixed Antigravity endpoint"),
+            effort: super::catalog::Effort::default(),
         }
     }
 }
@@ -65,7 +67,12 @@ impl Provider for Antigravity {
     }
 
     fn connect(&self, _credential: &Credential) -> Result<Catalog, String> {
-        Ok(Catalog::default())
+        // The catalog is read from the provider (fetchAvailableModels), so
+        // until a listing is read this provider claims no bare model ID.
+        Ok(Catalog {
+            models: Some(Vec::new()),
+            default: None,
+        })
     }
 
     fn unread(&self) -> Option<&[String]> {
@@ -95,7 +102,16 @@ impl Provider for Antigravity {
         if interrupt.is_set() {
             return Err(TurnError::Interrupted);
         }
-        let project = project_for(&key)?;
+        if let Some(effort) = self
+            .effort
+            .level(Self::ID, &request.model)
+            .map_err(TurnError::Invalid)?
+        {
+            return Err(TurnError::Invalid(format!(
+                "Antigravity does not support effort selection ({effort} rejected)."
+            )));
+        }
+        let project = project_for(&key, interrupt)?;
         let seed = key.account_id.clone().unwrap_or_default();
         send(
             &Call {
@@ -308,15 +324,11 @@ fn answered(response: http::Response, request_id: Option<String>, token: &str) -
         message: message.replace(token, "[redacted]"),
         ..Answer::default()
     };
-    if answer.should_retry.is_none() {
-        answer.should_retry = Some(
-            match status {
-                401 | 403 => "false",
-                429 | 500 | 502 | 503 | 504 => "true",
-                _ => "false",
-            }
-            .into(),
-        );
+    // Leave unhinted statuses unset for the shared retry policy (notably
+    // 529 overloads, whose threshold drives fallback); only a refused
+    // credential is classified terminal here.
+    if matches!(status, 401 | 403) {
+        answer.should_retry = Some("false".into());
     }
     // A bare RESOURCE_EXHAUSTED carries no details: the request itself was
     // refused, so retrying it unchanged cannot succeed.
@@ -340,6 +352,45 @@ fn failed(message: impl Into<String>) -> TurnError {
 /// competing-agent identity lines are dropped or neutralized before the
 /// system instruction is sent. Applied only to system parts, never to user
 /// turns.
+/// Removes billing-header lines only, preserving everything else verbatim
+/// (used for the environment message, whose workspace paths must stay true).
+fn strip_billing_lines(text: &str) -> String {
+    use std::sync::OnceLock;
+    static BILLING: OnceLock<regex::Regex> = OnceLock::new();
+    let billing = BILLING.get_or_init(|| {
+        regex::Regex::new(r"(?im)^x-anthropic-billing-header:[^\n]*(?:\r?\n)*").unwrap()
+    });
+    billing.replace_all(text, "").into_owned()
+}
+
+/// Replaces standalone `opencode` mentions (any case) with the matching-case
+/// `antigravity`, leaving path segments such as `opencode-plugin` untouched.
+fn replace_opencode_word(text: &str) -> String {
+    use std::sync::OnceLock;
+    static OPENCODE: OnceLock<regex::Regex> = OnceLock::new();
+    let opencode = OPENCODE.get_or_init(|| regex::Regex::new(r"(?i)opencode").unwrap());
+    let is_path_char =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '\\' | '-');
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for found in opencode.find_iter(text) {
+        let before = text[..found.start()].chars().next_back();
+        let after = text[found.end()..].chars().next();
+        if before.is_some_and(is_path_char) || after.is_some_and(is_path_char) {
+            continue;
+        }
+        out.push_str(&text[last..found.start()]);
+        out.push_str(match found.as_str() {
+            "OpenCode" => "Antigravity",
+            "OPENCODE" => "ANTIGRAVITY",
+            _ => "antigravity",
+        });
+        last = found.end();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
 pub(super) fn rewrite_system_text(text: &str) -> String {
     use std::sync::OnceLock;
     static RULES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
@@ -452,17 +503,7 @@ pub(super) fn rewrite_system_text(text: &str) -> String {
     for (pattern, replacement) in rules {
         out = pattern.replace_all(&out, *replacement).into_owned();
     }
-    static OPENCODE: OnceLock<regex::Regex> = OnceLock::new();
-    let opencode = OPENCODE.get_or_init(|| regex::Regex::new(r"(?i)opencode").unwrap());
-    opencode
-        .replace_all(&out, |caps: &regex::Captures<'_>| {
-            match caps.get(0).map(|found| found.as_str()) {
-                Some("OpenCode") => "Antigravity",
-                Some("OPENCODE") => "ANTIGRAVITY",
-                _ => "antigravity",
-            }
-        })
-        .into_owned()
+    replace_opencode_word(&out)
 }
 
 fn sanitize_function_name(name: &str) -> String {
@@ -604,17 +645,22 @@ fn text_part(text: &str) -> Value {
 fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &str) -> String {
     let context = &request.context;
     let mut system_parts: Vec<Value> = vec![text_part(DEFAULT_SYSTEM)];
-    let mut push_system = |text: &str| {
+    fn push_system(system_parts: &mut Vec<Value>, text: &str) {
         let rewritten = rewrite_system_text(text);
         if !rewritten.trim().is_empty() {
             system_parts.push(text_part(&rewritten));
         }
-    };
+    }
     for block in &context.system {
-        push_system(&block.text);
+        push_system(&mut system_parts, &block.text);
     }
     if let Some(environment) = &context.environment {
-        push_system(environment);
+        // The environment message names real workspace paths: keep it
+        // verbatim apart from any billing-header line it may carry.
+        let kept = strip_billing_lines(environment);
+        if !kept.trim().is_empty() {
+            system_parts.push(text_part(&kept));
+        }
     }
     let mut contents: Vec<Value> = Vec::new();
     let mut tool_names: HashMap<String, String> = HashMap::new();
@@ -638,7 +684,7 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
             Message::Assistant(text) => {
                 push_turn(&mut contents, "model", vec![text_part(text)]);
             }
-            Message::System(update) => push_system(update),
+            Message::System(update) => push_system(&mut system_parts, update),
             Message::Attached(files) => {
                 let mut parts: Vec<Value> =
                     files.iter().map(|file| text_part(&file.call())).collect();
@@ -841,7 +887,9 @@ struct Stream {
     content: Vec<Content>,
     usage: Usage,
     stop_reason: Option<String>,
+    completed: bool,
     calls: BTreeMap<usize, CallBuf>,
+    next_call: usize,
     pending_signature: Option<String>,
     used_ids: HashSet<String>,
 }
@@ -862,7 +910,9 @@ impl Stream {
             content: Vec::new(),
             usage: Usage::unreported(),
             stop_reason: None,
+            completed: false,
             calls: BTreeMap::new(),
+            next_call: 0,
             pending_signature: None,
             used_ids: HashSet::new(),
         }
@@ -948,39 +998,62 @@ impl Stream {
                 .to_owned();
             return Err(failed(message));
         }
-        if let Some(model) = response["modelVersion"].as_str() {
-            self.model = model.to_owned();
+        if let Some(blocked) = response["promptFeedback"]["blockReason"].as_str() {
+            return Err(failed(format!(
+                "Antigravity blocked the request ({blocked})."
+            )));
         }
+        // Keep the requested model ID: pricing and reporting key on it, and
+        // the served `modelVersion` may name a different identifier.
         if let Some(usage) = response["usageMetadata"].as_object() {
+            // Google counts are inclusive: promptTokenCount includes cached
+            // tokens, candidatesTokenCount excludes thoughts. Normalize to
+            // the application's convention (uncached input, output including
+            // thinking) before pricing sees them.
+            let cached = usage
+                .get("cachedContentTokenCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             if let Some(input) = usage.get("promptTokenCount").and_then(Value::as_u64) {
-                self.usage.input_tokens = input;
+                self.usage.input_tokens = input.saturating_sub(cached);
                 self.usage.missing_input = false;
             }
+            self.usage.cache_read_input_tokens = cached;
+            let thoughts = usage
+                .get("thoughtsTokenCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             if let Some(output) = usage.get("candidatesTokenCount").and_then(Value::as_u64) {
-                self.usage.output_tokens = output;
+                self.usage.output_tokens = output.saturating_add(thoughts);
                 self.usage.missing_output = false;
             }
-            if let Some(thinking) = usage.get("thoughtsTokenCount").and_then(Value::as_u64) {
-                self.usage.thinking_tokens = thinking;
-            }
-            if let Some(cached) = usage.get("cachedContentTokenCount").and_then(Value::as_u64) {
-                self.usage.cache_read_input_tokens = cached;
-            }
+            self.usage.thinking_tokens = thoughts;
         }
         let Some(candidates) = response["candidates"].as_array() else {
             return Ok(false);
         };
         for candidate in candidates {
             if let Some(reason) = candidate["finishReason"].as_str() {
-                self.stop_reason = Some(match reason {
-                    "MAX_TOKENS" => "max_tokens".into(),
-                    _ => "end_turn".into(),
-                });
+                match reason {
+                    "SAFETY" | "RECITATION" | "BLOCKLIST" | "PROHIBITED_CONTENT" | "SPII"
+                    | "OTHER" => {
+                        return Err(failed(format!(
+                            "Antigravity refused the request ({reason})."
+                        )));
+                    }
+                    "MAX_TOKENS" => {
+                        self.completed = true;
+                        self.stop_reason = Some("max_tokens".into());
+                    }
+                    _ => {
+                        self.completed = true;
+                        self.stop_reason = Some("end_turn".into());
+                    }
+                }
             }
             let Some(parts) = candidate["content"]["parts"].as_array() else {
                 continue;
             };
-            let index = candidate["index"].as_u64().unwrap_or(0) as usize;
             for part in parts {
                 if let Some(signature) = part["thoughtSignature"].as_str() {
                     if part.get("functionCall").is_none() && part.get("text").is_none() {
@@ -1014,7 +1087,14 @@ impl Stream {
                         .as_str()
                         .filter(|id| !id.is_empty())
                         .map(str::to_owned)
-                        .unwrap_or_else(|| format!("call_{name}"));
+                        .unwrap_or_else(|| {
+                            use std::sync::atomic::{AtomicU64, Ordering};
+                            static CALL_SEQ: AtomicU64 = AtomicU64::new(0);
+                            format!(
+                                "call_{name}_{}",
+                                CALL_SEQ.fetch_add(1, Ordering::Relaxed) + 1
+                            )
+                        });
                     if !self.used_ids.insert(id.clone()) {
                         let mut suffix = 2;
                         while self.used_ids.contains(&format!("{id}_{suffix}")) {
@@ -1028,8 +1108,10 @@ impl Stream {
                         .as_str()
                         .map(str::to_owned)
                         .or_else(|| self.pending_signature.take());
+                    let key = self.next_call;
+                    self.next_call += 1;
                     self.calls.insert(
-                        index,
+                        key,
                         CallBuf {
                             id,
                             name,
@@ -1063,6 +1145,21 @@ impl Stream {
     ) -> Result<Reply, TurnError> {
         self.close_text(delta, event);
         self.close_thought(delta, event);
+        if !self.completed {
+            // The connection ended before any terminal finish reason: a
+            // partial reply is a cut or dropped stream, never a success,
+            // and buffered tool calls must not be released.
+            return Err(
+                if self.content.is_empty() && self.calls.is_empty() && self.text.is_empty() {
+                    TurnError::Cut
+                } else {
+                    TurnError::Dropped {
+                        usage: Box::new(self.usage.clone()),
+                        gateway: "antigravity",
+                    }
+                },
+            );
+        }
         let has_calls = !self.calls.is_empty();
         for (_, call) in std::mem::take(&mut self.calls) {
             if let Some(signature) = &call.signature {
@@ -1107,6 +1204,34 @@ impl Stream {
     }
 }
 
+/// A bounded discovery POST: the socket gets a read timeout, and when an
+/// interrupt is supplied, closing it interrupts the wait as it does for a
+/// running Turn's request.
+fn discovery_post(
+    endpoint: &Endpoint,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    interrupt: Option<&Interrupt>,
+) -> Result<http::Response, http::Failure> {
+    let mut connected = |stream: &std::net::TcpStream| {
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
+        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(30)));
+        if let Some(interrupt) = interrupt {
+            if let Ok(stream) = stream.try_clone() {
+                interrupt.on_set(Box::new(move || {
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                }));
+            }
+        }
+    };
+    let result = http::post(endpoint, path, headers, body, &mut connected);
+    if let Some(interrupt) = interrupt {
+        interrupt.clear_close();
+    }
+    result
+}
+
 fn client_metadata() -> Value {
     json!({
         "ideType": 9,
@@ -1148,11 +1273,14 @@ fn default_tier(data: &Value) -> String {
 
 /// `loadCodeAssist`: the project and default tier for this token. An empty
 /// project in an `Ok` is the server's answer, not a transport failure.
-pub(super) fn load_project(token: &str) -> Result<(String, String), String> {
+pub(super) fn load_project(
+    token: &str,
+    interrupt: Option<&Interrupt>,
+) -> Result<(String, String), String> {
     let endpoint = Endpoint::parse(LOAD_BASE_URL).ok_or("Invalid loadCodeAssist endpoint.")?;
     let authorization = format!("Bearer {token}");
     let body = json!({"metadata": client_metadata()}).to_string();
-    let response = http::post(
+    let response = discovery_post(
         &endpoint,
         "/v1internal:loadCodeAssist",
         &[
@@ -1162,7 +1290,7 @@ pub(super) fn load_project(token: &str) -> Result<(String, String), String> {
             ("x-request-source", "local"),
         ],
         body.as_bytes(),
-        &mut |_| {},
+        interrupt,
     )
     .map_err(|error| format!("{error:?}"))?;
     if response.status != 200 {
@@ -1178,11 +1306,11 @@ pub(super) fn load_project(token: &str) -> Result<(String, String), String> {
     Ok((project_from(&data), default_tier(&data)))
 }
 
-fn onboard_project(token: &str, tier: &str) -> Option<String> {
+fn onboard_project(token: &str, tier: &str, interrupt: Option<&Interrupt>) -> Option<String> {
     let endpoint = Endpoint::parse(LOAD_BASE_URL)?;
     let authorization = format!("Bearer {token}");
     let body = json!({"tierId": tier, "metadata": client_metadata()}).to_string();
-    let response = http::post(
+    let response = discovery_post(
         &endpoint,
         "/v1internal:onboardUser",
         &[
@@ -1192,7 +1320,7 @@ fn onboard_project(token: &str, tier: &str) -> Option<String> {
             ("x-request-source", "local"),
         ],
         body.as_bytes(),
-        &mut |_| {},
+        interrupt,
     )
     .ok()?;
     if response.status != 200 {
@@ -1213,10 +1341,13 @@ fn onboard_project(token: &str, tier: &str) -> Option<String> {
 /// project (onboarding once when loadCodeAssist has none yet), nothing else
 /// persisted. Best-effort: a failed bootstrap leaves the grant usable, and
 /// the first request retries discovery.
-pub(super) fn bootstrap(grant: &mut Value) {
+pub(super) fn bootstrap(grant: &mut Value, cancel: &dyn Fn() -> bool) -> Result<(), String> {
     let Some(token) = grant["access_token"].as_str().map(str::to_owned) else {
-        return;
+        return Ok(());
     };
+    if cancel() {
+        return Err("Sign-in cancelled.".into());
+    }
     if let Some(endpoint) = Endpoint::parse("https://www.googleapis.com") {
         let authorization = format!("Bearer {token}");
         if let Ok(response) = http::get(
@@ -1244,55 +1375,92 @@ pub(super) fn bootstrap(grant: &mut Value) {
             }
         }
     }
-    let (mut project, tier) = load_project(&token).unwrap_or_default();
+    if cancel() {
+        return Err("Sign-in cancelled.".into());
+    }
+    // A transport failure is not an empty project: only a successful answer
+    // with no project yet justifies onboarding.
+    let (mut project, tier) = match load_project(&token, None) {
+        Ok(found) => found,
+        Err(_) => return Ok(()),
+    };
     if project.is_empty() {
-        if let Some(onboarded) = onboard_project(&token, &tier) {
+        if cancel() {
+            return Err("Sign-in cancelled.".into());
+        }
+        if let Some(onboarded) = onboard_project(&token, &tier, None) {
             project = onboarded;
         }
     }
     if project.is_empty() {
-        if let Ok((again, _)) = load_project(&token) {
+        if cancel() {
+            return Err("Sign-in cancelled.".into());
+        }
+        if let Ok((again, _)) = load_project(&token, None) {
             project = again;
         }
     }
     if !project.is_empty() {
         grant["project_id"] = json!(project);
     }
+    Ok(())
 }
 
-fn project_for(credential: &Credential) -> Result<String, TurnError> {
-    if let Some(project) = credential
-        .authorization
-        .as_deref()
-        .and_then(|grant| grant["project_id"].as_str())
-        .filter(|project| !project.trim().is_empty())
-    {
-        return Ok(project.to_owned());
-    }
-    let seed = format!(
+fn project_seed(credential: &Credential) -> String {
+    format!(
         "project:{}",
         credential.account_id.as_deref().unwrap_or("default")
-    );
+    )
+}
+
+/// The one project resolution every Antigravity path shares: the saved
+/// grant's project, else this process's discovered cache, else a fresh
+/// loadCodeAssist. Inference, catalog checks and refresh all agree.
+pub(super) fn resolve_project(
+    token: &str,
+    saved: &str,
+    seed: &str,
+    interrupt: Option<&Interrupt>,
+) -> Result<String, String> {
+    if !saved.trim().is_empty() {
+        return Ok(saved.to_owned());
+    }
     use std::sync::{Mutex, OnceLock};
     static PROJECTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
     let projects = PROJECTS.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = projects.lock() {
-        if let Some(project) = guard.get(&seed).cloned() {
+        if let Some(project) = guard.get(seed).cloned() {
             return Ok(project);
         }
     }
-    match load_project(credential.secret()) {
+    match load_project(token, interrupt) {
         Ok((project, _)) if !project.is_empty() => {
             if let Ok(mut guard) = projects.lock() {
-                guard.insert(seed, project.clone());
+                guard.insert(seed.to_owned(), project.clone());
             }
             Ok(project)
         }
-        _ => Err(TurnError::Invalid(
+        Ok(_) => Err(
             "Antigravity account has no project yet. Sign in again or run ryuzi auth models antigravity --refresh."
                 .into(),
-        )),
+        ),
+        Err(error) => Err(error),
     }
+}
+
+fn project_for(credential: &Credential, interrupt: &Interrupt) -> Result<String, TurnError> {
+    let saved = credential
+        .authorization
+        .as_deref()
+        .and_then(|grant| grant["project_id"].as_str())
+        .unwrap_or("");
+    resolve_project(
+        credential.secret(),
+        saved,
+        &project_seed(credential),
+        Some(interrupt),
+    )
+    .map_err(TurnError::Invalid)
 }
 
 fn is_nonchat_model(id: &str) -> bool {
@@ -1327,14 +1495,18 @@ fn parse_models(data: &Value) -> Vec<String> {
         .collect()
 }
 
-fn models_request(token: &str, project: Option<&str>) -> Result<http::Response, String> {
+fn models_request(
+    token: &str,
+    project: Option<&str>,
+    interrupt: Option<&Interrupt>,
+) -> Result<http::Response, String> {
     let endpoint = Endpoint::parse(BASE_URL).ok_or("Invalid Antigravity endpoint.")?;
     let authorization = format!("Bearer {token}");
     let body = match project.filter(|p| !p.is_empty()) {
         Some(project) => json!({"project": project}).to_string(),
         None => "{}".into(),
     };
-    http::post(
+    discovery_post(
         &endpoint,
         "/v1internal:fetchAvailableModels",
         &[
@@ -1345,7 +1517,7 @@ fn models_request(token: &str, project: Option<&str>) -> Result<http::Response, 
             ("X-Client-Version", CLIENT_VERSION),
         ],
         body.as_bytes(),
-        &mut |_| {},
+        interrupt,
     )
     .map_err(|error| format!("{error:?}"))
 }
@@ -1363,7 +1535,7 @@ fn read_json(response: http::Response) -> Result<(u16, Value), String> {
 }
 
 pub(super) fn models(token: &str) -> Result<Vec<String>, String> {
-    let (status, data) = read_json(models_request(token, None)?)?;
+    let (status, data) = read_json(models_request(token, None, None)?)?;
     if status != 200 {
         return Err(format!("Model listing failed (HTTP {status})."));
     }
@@ -1389,7 +1561,7 @@ pub(super) fn probe(token: &str, project: &str, model: &str) -> Result<(), Strin
         },
     })
     .to_string();
-    let response = http::post(
+    let response = discovery_post(
         &endpoint,
         "/v1internal:generateContent",
         &[
@@ -1398,7 +1570,7 @@ pub(super) fn probe(token: &str, project: &str, model: &str) -> Result<(), Strin
             ("User-Agent", USER_AGENT),
         ],
         body.as_bytes(),
-        &mut |_| {},
+        None,
     )
     .map_err(|error| format!("{error:?}"))?;
     let (status, data) = read_json(response)?;
@@ -1428,9 +1600,21 @@ pub(super) fn probe(token: &str, project: &str, model: &str) -> Result<(), Strin
     }
 }
 
-pub(crate) fn quota_report(token: &str, project: &str) -> Result<String, String> {
+/// The quota windows a report observed, for Combo snapshots: each is the
+/// most-constrained (fraction remaining, reset time) of its kind.
+pub(crate) struct AntigravityWindows {
+    pub session: Option<(f64, Option<String>)>,
+    pub weekly: Option<(f64, Option<String>)>,
+}
+
+pub(crate) fn quota_report(
+    token: &str,
+    project: &str,
+) -> Result<(String, AntigravityWindows), String> {
     let mut out = String::new();
-    let (status, data) = read_json(models_request(token, Some(project))?)?;
+    let mut session: Option<(f64, Option<String>)> = None;
+    let mut weekly: Option<(f64, Option<String>)> = None;
+    let (status, data) = read_json(models_request(token, Some(project), None)?)?;
     if status == 200 {
         if let Some(models) = data["models"].as_object() {
             for (id, info) in models {
@@ -1459,7 +1643,7 @@ pub(crate) fn quota_report(token: &str, project: &str) -> Result<String, String>
     } else {
         json!({"project": project}).to_string()
     };
-    if let Ok(response) = http::post(
+    if let Ok(response) = discovery_post(
         &endpoint,
         "/v1internal:retrieveUserQuotaSummary",
         &[
@@ -1470,7 +1654,7 @@ pub(crate) fn quota_report(token: &str, project: &str) -> Result<String, String>
             ("X-Client-Version", CLIENT_VERSION),
         ],
         body.as_bytes(),
-        &mut |_| {},
+        None,
     ) {
         if let Ok((200, summary)) = read_json(response) {
             let groups = summary["groups"]
@@ -1499,11 +1683,31 @@ pub(crate) fn quota_report(token: &str, project: &str) -> Result<String, String>
                             continue;
                         };
                         let percent = (fraction * 100.0).round() as i64;
-                        let reset = bucket["resetTime"]
+                        let reset_raw = bucket["resetTime"]
                             .as_str()
                             .or_else(|| bucket["remaining"]["resetTime"].as_str())
+                            .map(str::to_owned);
+                        let reset = reset_raw
+                            .as_deref()
                             .map(|reset| format!(" · reset {reset}"))
                             .unwrap_or_default();
+                        let lowered = window.to_ascii_lowercase();
+                        let candidate = (fraction, reset_raw);
+                        let target = if lowered.contains("weekly") {
+                            &mut weekly
+                        } else if lowered.contains("5h") || lowered.contains("session") {
+                            &mut session
+                        } else {
+                            &mut None::<(f64, Option<String>)>
+                        };
+                        match target {
+                            Some(slot) => {
+                                if candidate.0 < slot.0 {
+                                    *slot = candidate;
+                                }
+                            }
+                            None => *target = Some(candidate),
+                        }
                         out.push_str(&format!("{name} {window} · {percent}% remaining{reset}\n"));
                     }
                 }
@@ -1513,7 +1717,7 @@ pub(crate) fn quota_report(token: &str, project: &str) -> Result<String, String>
     if out.is_empty() {
         out.push_str("Usage unknown.\n");
     }
-    Ok(out)
+    Ok((out, AntigravityWindows { session, weekly }))
 }
 
 #[cfg(test)]
@@ -1618,7 +1822,7 @@ mod tests {
         .unwrap();
         assert_eq!(reply.text, "Hel");
         assert_eq!(reply.usage.input_tokens, 11);
-        assert_eq!(reply.usage.output_tokens, 7);
+        assert_eq!(reply.usage.output_tokens, 10);
         assert_eq!(reply.usage.thinking_tokens, 3);
         let Content::ToolUse(call) = &reply.content[1] else {
             panic!("expected a tool use, got {:?}", reply.content);

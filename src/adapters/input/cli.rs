@@ -457,8 +457,9 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     "--effort" if limits.effort.is_none() => {
                         match value.trim().to_ascii_lowercase().as_str() {
                             "med" => limits.effort = Some("medium".into()),
+                            "ultra" => limits.effort = Some("max".into()),
                             level @ ("low" | "medium" | "high" | "xhigh" | "max") => limits.effort = Some(level.into()),
-                            _ => report(format!("Warning: Unknown --effort value '{value}' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max.")),
+                            _ => report(format!("Warning: Unknown --effort value '{value}' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max, ultra.")),
                         }
                     }
                     "--betas"

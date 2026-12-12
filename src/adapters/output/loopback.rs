@@ -117,8 +117,23 @@ pub(super) fn listen(
     Err("Browser sign-in timed out.".into())
 }
 
+/// Whether the environment asks for the sign-in URL to be printed instead of
+/// opening a browser (used by tests, which must never launch one).
+fn print_instead_of_browser(url: &str) -> bool {
+    if std::env::var_os("RYUZI_NO_BROWSER").is_none() {
+        return false;
+    }
+    println!("{url}");
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    true
+}
+
 #[cfg(windows)]
 pub(crate) fn browser(url: &str) -> Result<()> {
+    if print_instead_of_browser(url) {
+        return Ok(());
+    }
     #[link(name = "shell32")]
     extern "system" {
         fn ShellExecuteW(
@@ -140,7 +155,10 @@ pub(crate) fn browser(url: &str) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn browser(_: &str) -> Result<()> {
+pub(crate) fn browser(url: &str) -> Result<()> {
+    if print_instead_of_browser(url) {
+        return Ok(());
+    }
     Err("Browser sign-in requires the Windows credential store.".into())
 }
 

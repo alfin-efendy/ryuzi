@@ -1142,6 +1142,25 @@ impl Conversation {
                     (Key::Enter, Some(s))
                         if crate::adapters::output::credentials::label_ok(s).is_ok() =>
                     {
+                        if saved.contains(s) {
+                            // Reuse the saved account for this Session, as
+                            // the CLI wizard's selection does, instead of
+                            // starting a duplicate sign-in.
+                            let provider = provider.to_owned();
+                            let label = s.clone();
+                            self.panel = None;
+                            let result = match Protected::open().named(&provider, &label) {
+                                Ok(key) => self.activate_account(&provider, &label, key),
+                                Err(e) => login_failed(
+                                    crate::application::chat::LoginError::NoCredential(e.0),
+                                ),
+                            };
+                            transcript.push(Entry::Submitted {
+                                line: "/setup".into(),
+                                result: vec![result],
+                            });
+                            return true;
+                        }
                         let auth = match *focus {
                             3 | 5 => " oauth",
                             4 => " codex",
@@ -1531,6 +1550,21 @@ impl Conversation {
             });
             return;
         }
+        if provider == "antigravity" {
+            // No API-key form exists: bare /login opens the setup panel on
+            // the Antigravity row, where saved accounts and labels are shown.
+            self.panel = Some(Panel::Setup {
+                focus: 5,
+                label: None,
+                saved: Protected::open()
+                    .accounts("antigravity")
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|row| row.label)
+                    .collect(),
+            });
+            return;
+        }
         if let Some((id, label)) = provider.split_once(' ') {
             if let Some(name) = self.chat.name(id) {
                 self.panel = Some(Panel::Key {
@@ -1741,15 +1775,25 @@ impl Conversation {
     /// or refused: with no Model after a launch whose configured Model named none, in that
     /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
-        if let Some(billing) = self
-            .chat
-            .billing()
-            .filter(|b| !self.warned_billing.contains(b))
-        {
-            if let Some(text) = accounts::billing_warning(billing) {
-                self.warned_billing.push(billing);
-                transcript.push(Entry::Notice(text.into()));
+        use crate::application::chat::Billing;
+        let kinds = self.chat.billing_kinds();
+        let mut notices: Vec<(Billing, &'static str)> = Vec::new();
+        if kinds.len() > 1 && !self.warned_billing.contains(&Billing::Mixed) {
+            notices.push((
+                Billing::Mixed,
+                accounts::billing_warning(Billing::Mixed).unwrap(),
+            ));
+        }
+        for kind in &kinds {
+            if !self.warned_billing.contains(kind) {
+                if let Some(text) = accounts::billing_warning(*kind) {
+                    notices.push((*kind, text));
+                }
             }
+        }
+        for (kind, text) in notices {
+            self.warned_billing.push(kind);
+            transcript.push(Entry::Notice(text.into()));
         }
         self.placeholder = None;
         let result = match (self.chat.submit(&prompt), &self.launch_error) {

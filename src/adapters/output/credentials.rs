@@ -109,9 +109,8 @@ impl Protected<Dpapi> {
         let mut key = self.oauth_key_with(provider, credential, |data| {
             super::enrollment::refresh(provider, data)
         })?;
-        // Keep the grant the token came from: subscription adapters read the
-        // ChatGPT account it names from here. The secret stays the fresh token.
-        key.authorization = credential.authorization.clone();
+        // The returned credential already carries the current grant (saved
+        // or just refreshed) with the fresh token as its secret.
         key.account_id.clone_from(&credential.account_id);
         key.revision.clone_from(&credential.revision);
         Ok(key)
@@ -155,7 +154,6 @@ pub enum Change<'a> {
     Add(&'a str, &'a Credential, bool),
     Use(&'a str),
     Delete(&'a str),
-    DeleteMatching(&'a str, &'a Credential),
     Rename(&'a str, &'a str),
     Move(&'a str, bool),
     Save(&'a Credential),
@@ -462,10 +460,12 @@ impl<P: Protect> Protected<P> {
             .map_err(|error| error.to_string())?
             .as_secs();
         if auth["expires_at"].as_u64().unwrap_or(0) > now + 60 {
-            return auth["access_token"]
+            let token = auth["access_token"]
                 .as_str()
-                .map(Credential::api_key)
-                .ok_or_else(|| "Missing OAuth authorization.".into());
+                .ok_or("Missing OAuth authorization.")?;
+            return Credential::oauth(auth.clone(), None)
+                .map(|credential| credential.with_access_token(token.to_owned()))
+                .map_err(|error| error.0);
         }
 
         let updated = refresh(auth)?;
@@ -498,12 +498,85 @@ impl<P: Protect> Protected<P> {
             return Err("The saved subscription account changed or was removed during refresh. Select the account again.".into());
         }
 
-        renewed
+        let token = renewed
             .authorization
             .as_deref()
             .and_then(|auth| auth["access_token"].as_str())
-            .map(Credential::api_key)
-            .ok_or_else(|| "Missing OAuth authorization.".into())
+            .ok_or("Missing OAuth authorization.")?
+            .to_owned();
+        Ok(renewed.with_access_token(token))
+    }
+
+    /// Updates fields of a saved grant in place (for example a discovered
+    /// project ID), under the same lock and compare-and-swap as a refresh:
+    /// if the saved grant changed since the caller read it, nothing is
+    /// written. The account's revision is preserved.
+    pub fn update_authorization(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        mutate: impl FnOnce(&mut Map<String, Value>),
+    ) -> Result<(), StoreError> {
+        let id = credential
+            .account_id
+            .as_deref()
+            .ok_or_else(|| StoreError("No saved OAuth account.".into()))?;
+        label_ok(id)?;
+        let path = self
+            .file
+            .as_deref()
+            .ok_or_else(|| StoreError("No profile folder.".into()))?;
+        let expected = credential
+            .authorization
+            .clone()
+            .ok_or_else(|| StoreError("Expected an OAuth sign-in.".into()))?;
+        let guard = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.with_file_name(format!("refresh-{id}.lock")))
+            .map_err(|error| StoreError(error.to_string()))?;
+        guard
+            .lock()
+            .map_err(|error| StoreError(error.to_string()))?;
+        let saved = self
+            .current(provider, credential)?
+            .ok_or_else(|| StoreError("No saved OAuth account.".into()))?;
+        if saved.authorization.as_deref() != Some(expected.as_ref()) {
+            return Err(StoreError(
+                "The saved subscription account changed or was removed. Select the account again."
+                    .into(),
+            ));
+        }
+        let mut grant = (*expected).clone();
+        let Some(object) = grant.as_object_mut() else {
+            return Err(invalid());
+        };
+        mutate(object);
+        let updated = Credential::oauth(grant, None)?;
+        let protected = self.protect_account(provider, id, &updated)?;
+        let mut stored = false;
+        profile::update_object(path, |data| {
+            let row = data
+                .get_mut(provider)
+                .and_then(|provider| provider.get_mut("accounts"))
+                .and_then(Value::as_array_mut)
+                .and_then(|rows| rows.iter_mut().find(|row| row["id"] == id));
+            if let Some(row) = row {
+                if self.decode(provider, row).as_ref() == Ok(&saved) {
+                    row["dpapi"] = json!(protected);
+                    stored = true;
+                }
+            }
+        })
+        .map_err(|error| StoreError(error.to_string()))?;
+        if !stored {
+            return Err(StoreError(
+                "The saved subscription account changed or was removed. Select the account again."
+                    .into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn change(&mut self, provider: &str, change: Change<'_>) -> Result<bool, StoreError> {
@@ -630,18 +703,9 @@ impl<P: Protect> Protected<P> {
                 };
                 rows.swap(i, j);
             }
-            Change::Delete(_) | Change::DeleteMatching(..) | Change::Remove => {
+            Change::Delete(_) | Change::Remove => {
                 let i = match change {
                     Change::Delete(label) => find(label)?,
-                    Change::DeleteMatching(label, expected) => {
-                        let index = find(label)?;
-                        if self.decode(provider, &rows[index])?.ne(expected) {
-                            return Err(StoreError(
-                                "Account changed during sign-out. Select it again.".into(),
-                            ));
-                        }
-                        index
-                    }
                     _ => match active {
                         Some(i) => i,
                         None if rows.is_empty() => return Ok(false),

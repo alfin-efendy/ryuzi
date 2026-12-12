@@ -135,22 +135,36 @@ impl ComboRun {
             .iter()
             .any(|t| t.provider == provider && t.account.as_deref() == Some(id))
     }
+    fn destination_billing(d: &Destination) -> Billing {
+        if d.provider.id() == "opencode-free" {
+            Billing::Public
+        } else if d.key.authorization.is_some() {
+            d.key.plan_billing(d.provider.id())
+        } else {
+            Billing::ApiUsage
+        }
+    }
     pub(super) fn billing(&self) -> Billing {
-        let billing = |d: &Destination| {
-            if d.provider.id() == "opencode-free" {
-                Billing::Public
-            } else if d.key.authorization.is_some() {
-                d.key.plan_billing(d.provider.id())
-            } else {
-                Billing::ApiUsage
-            }
-        };
-        let first = billing(&self.destinations[0]);
-        if self.destinations.iter().all(|d| billing(d) == first) {
+        let first = Self::destination_billing(&self.destinations[0]);
+        if self
+            .destinations
+            .iter()
+            .all(|d| Self::destination_billing(d) == first)
+        {
             first
         } else {
             Billing::Mixed
         }
+    }
+    pub(super) fn billing_kinds(&self) -> Vec<Billing> {
+        let mut kinds: Vec<Billing> = Vec::new();
+        for destination in &self.destinations {
+            let billing = Self::destination_billing(destination);
+            if !kinds.contains(&billing) {
+                kinds.push(billing);
+            }
+        }
+        kinds
     }
 
     pub(super) fn attempts(

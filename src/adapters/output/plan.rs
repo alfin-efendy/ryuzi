@@ -60,6 +60,35 @@ pub fn quota(provider: &str, key: &Credential) -> Result<String, String> {
     Client::new(provider, key, profile::data_dir().ok_or(CACHE_ERROR)?)?.quota()
 }
 
+/// Persists an Antigravity quota report's most-constrained session and
+/// weekly windows as this account revision's snapshot, so the quota-aware
+/// Combo strategies can rank it like the other subscriptions.
+pub(crate) fn record_antigravity(
+    key: &Credential,
+    windows: &super::antigravity::AntigravityWindows,
+) -> Result<(), String> {
+    let client = Client::new("antigravity", key, profile::data_dir().ok_or(CACHE_ERROR)?)?;
+    let window = |found: &Option<(f64, Option<String>)>| match found {
+        Some((fraction, reset)) => json!({
+            "used": (1.0 - fraction) * 100.0,
+            "reset": reset.as_deref().and_then(|r| timestamp(&json!(r))),
+        }),
+        None => json!({"used": null, "reset": null}),
+    };
+    let session = window(&windows.session);
+    let weekly = window(&windows.weekly);
+    let exhausted = [&session, &weekly]
+        .iter()
+        .any(|w| w["used"].as_f64().is_some_and(|used| used >= 100.0));
+    client.save(&json!({
+        "at": now(),
+        "codex": false,
+        "session": session,
+        "weekly": weekly,
+        "exhausted": exhausted,
+    }))
+}
+
 pub fn redeem(key: &Credential, confirmation: &str) -> Result<String, String> {
     Client::new("openai", key, profile::data_dir().ok_or(CACHE_ERROR)?)?.redeem(confirmation)
 }
@@ -77,6 +106,7 @@ impl Client {
         let origin = match provider {
             "openai" => "https://chatgpt.com",
             "anthropic" => "https://api.anthropic.com",
+            "antigravity" => "https://daily-cloudcode-pa.googleapis.com",
             _ => return Err("Subscription quota unsupported.".into()),
         };
         if key.secret().is_empty() || !key.secret().bytes().all(|b| b.is_ascii_graphic()) {

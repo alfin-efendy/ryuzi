@@ -280,6 +280,17 @@ pub fn get(endpoint: &Endpoint, path: &str, headers: &[(&str, &str)]) -> Result<
     request(endpoint, &endpoint.target(path), headers, None, &mut |_| {})
 }
 
+/// Sends a GET with `connected` given the connection once it is made, so a
+/// caller can bound or interrupt the wait.
+pub fn get_connected(
+    endpoint: &Endpoint,
+    path: &str,
+    headers: &[(&str, &str)],
+    connected: &mut dyn FnMut(&TcpStream),
+) -> Result<Response, Failure> {
+    request(endpoint, &endpoint.target(path), headers, None, connected)
+}
+
 fn request(
     endpoint: &Endpoint,
     target: &str,

@@ -72,6 +72,8 @@ pub struct Anthropic {
     gateway: Option<String>,
     api_key: Option<String>,
     custom_headers: Result<Vec<(String, String)>, String>,
+    /// A preset account UUID for tests, skipping the bootstrap fetch.
+    bootstrap_account_uuid: Option<String>,
 }
 
 impl Anthropic {
@@ -94,6 +96,7 @@ impl Anthropic {
             endpoint,
             api_key: var("ANTHROPIC_API_KEY"),
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
+            bootstrap_account_uuid: None,
         }
     }
 
@@ -226,30 +229,36 @@ impl Anthropic {
         }
         let mut tool_names: HashMap<String, String> = HashMap::new();
         let mut session_id = String::new();
+        // One decision, shared by the body cloak and the beta header: a
+        // system turn is kept only on a model that accepts mid-conversation
+        // system messages, with tools offered and a top-level system prompt.
+        let keeps_system_turns = (model.starts_with("claude-opus")
+            || model.starts_with("claude-fable")
+            || model.starts_with("claude-sonnet-5-5")
+            || model.starts_with("claude-haiku-5-5"))
+            && !request.context.system.is_empty()
+            && !request.tools.is_empty()
+            && body.contains("\"role\":\"system\"");
         if self.subscription {
             let device_id = plan_device_id(credential);
             session_id = plan_session_id(&device_id);
-            let account_uuid = plan_account_uuid(&device_id, credential.secret());
+            let account_uuid = plan_account_uuid(
+                &device_id,
+                credential.secret(),
+                Some(interrupt),
+                self.bootstrap_account_uuid.as_deref(),
+            );
             body = cloak_body(
                 &body,
                 &device_id,
                 &account_uuid,
                 &session_id,
-                model,
+                keeps_system_turns,
                 &mut tool_names,
             )
             .map_err(failed)?;
         }
-        let keeps_system_turns = model.starts_with("claude-opus")
-            || model.starts_with("claude-fable")
-            || model.starts_with("claude-sonnet-5-5")
-            || model.starts_with("claude-haiku-5-5");
-        let beta = if self.subscription
-            && keeps_system_turns
-            && !request.context.system.is_empty()
-            && !request.tools.is_empty()
-            && body.contains("\"role\":\"system\"")
-        {
+        let beta = if self.subscription && keeps_system_turns {
             format!("{PLAN_BETA},mid-conversation-system-2026-04-07")
         } else {
             PLAN_BETA.to_owned()
@@ -937,31 +946,28 @@ fn plan_hash_view(body: &str) -> String {
         .into_owned()
 }
 
-/// Replaces the billing header's `cch=00000;` placeholder with the xxHash64
-/// signature of the body view, as Claude Code signs it.
-fn sign_plan_body(body: String) -> String {
-    // Only the billing header inside the top-level `system` value is signed:
-    // user text may contain a lookalike, and messages serialize before system.
-    let from = body.find("\"system\":").unwrap_or(0);
-    let Some(billing) = body[from..]
-        .find("x-anthropic-billing-header: cc_version=")
-        .map(|at| at + from)
-    else {
-        return body;
-    };
-    let Some(relative) = body[billing..].find("cch=00000;") else {
-        return body;
-    };
-    let at = billing + relative;
+/// Signs the billing header in the structured body: the xxHash64 signature
+/// of the serialized view replaces the `cch=00000;` placeholder inside the
+/// actual top-level system billing block, so lookalikes in historical tool
+/// inputs or user text are never rewritten.
+fn sign_plan_body(value: &mut Value) -> String {
+    let serialized = value.to_string();
     let token = format!(
         "{:05x}",
-        xxh64(plan_hash_view(&body).as_bytes(), CCH_SEED) & 0xFFFFF
+        xxh64(plan_hash_view(&serialized).as_bytes(), CCH_SEED) & 0xFFFFF
     );
-    format!(
-        "{}cch={token};{}",
-        &body[..at],
-        &body[at + "cch=00000;".len()..]
-    )
+    if let Some(blocks) = value.get_mut("system").and_then(Value::as_array_mut) {
+        for block in blocks {
+            let Some(text) = block["text"].as_str().map(str::to_owned) else {
+                continue;
+            };
+            if text.starts_with("x-anthropic-billing-header:") {
+                block["text"] = json!(text.replace("cch=00000;", &format!("cch={token};")));
+                break;
+            }
+        }
+    }
+    value.to_string()
 }
 
 fn hex_sha256(input: &str) -> String {
@@ -1000,14 +1006,10 @@ fn cloak_body(
     device_id: &str,
     account_uuid: &str,
     session_id: &str,
-    model: &str,
+    keeps_system_turns: bool,
     names: &mut HashMap<String, String>,
 ) -> Result<String, String> {
     let mut value: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
-    let keeps_system_turns = model.starts_with("claude-opus")
-        || model.starts_with("claude-fable")
-        || model.starts_with("claude-sonnet-5-5")
-        || model.starts_with("claude-haiku-5-5");
     if !keeps_system_turns {
         fold_plan_system_messages(&mut value);
     }
@@ -1016,7 +1018,7 @@ fn cloak_body(
     cloak_plan_tools(&mut value, names);
     inject_plan_billing(&mut value);
     inject_plan_user(&mut value, device_id, account_uuid, session_id);
-    Ok(sign_plan_body(value.to_string()))
+    Ok(sign_plan_body(&mut value))
 }
 
 /// The stable device identity for a subscription account: the one persisted
@@ -1058,7 +1060,15 @@ fn plan_fallback_uuid(device_id: &str) -> String {
 /// The account UUID the server knows for this grant, fetched once per device
 /// identity per process from the bootstrap endpoint the real client uses,
 /// with the deterministic derivation as fallback.
-fn plan_account_uuid(device_id: &str, token: &str) -> String {
+fn plan_account_uuid(
+    device_id: &str,
+    token: &str,
+    interrupt: Option<&Interrupt>,
+    forced: Option<&str>,
+) -> String {
+    if let Some(uuid) = forced {
+        return uuid.to_owned();
+    }
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -1069,17 +1079,27 @@ fn plan_account_uuid(device_id: &str, token: &str) -> String {
                 .unwrap_or_else(|| plan_fallback_uuid(device_id));
         }
     }
-    let fetched = fetch_plan_account_uuid(token);
+    let fetched = fetch_plan_account_uuid(token, interrupt);
     if let Ok(mut guard) = cache.lock() {
         guard.insert(device_id.to_owned(), fetched.clone());
     }
     fetched.unwrap_or_else(|| plan_fallback_uuid(device_id))
 }
 
-fn fetch_plan_account_uuid(token: &str) -> Option<String> {
+fn fetch_plan_account_uuid(token: &str, interrupt: Option<&Interrupt>) -> Option<String> {
     let endpoint = Endpoint::parse("https://api.anthropic.com")?;
     let authorization = format!("Bearer {token}");
-    let response = http::get(
+    let mut connected = |stream: &std::net::TcpStream| {
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
+        if let Some(interrupt) = interrupt {
+            if let Ok(stream) = stream.try_clone() {
+                interrupt.on_set(Box::new(move || {
+                    let _ = stream.shutdown(Shutdown::Both);
+                }));
+            }
+        }
+    };
+    let response = http::get_connected(
         &endpoint,
         "/api/claude_cli/bootstrap",
         &[
@@ -1088,8 +1108,12 @@ fn fetch_plan_account_uuid(token: &str) -> Option<String> {
             ("User-Agent", PLAN_USER_AGENT),
             ("anthropic-beta", "oauth-2025-04-20"),
         ],
+        &mut connected,
     )
     .ok()?;
+    if let Some(interrupt) = interrupt {
+        interrupt.clear_close();
+    }
     if response.status != 200 {
         return None;
     }
@@ -1920,6 +1944,7 @@ mod tests {
             _ => Some("unused-key".into()),
         })
         .subscription();
+        client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
         assert_eq!(
             client.endpoint.as_ref().unwrap().host_header(),
             "api.anthropic.com"
@@ -1975,6 +2000,7 @@ mod tests {
             json!({"error":{"type":"denied", "message":"refused synthetic-plan"}}).to_string(),
         )]);
         let mut client = Anthropic::new(|_| None).subscription();
+        client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
         client.endpoint = Ok(endpoint);
         let error = client
             .send(
@@ -2010,12 +2036,25 @@ mod tests {
 
     #[test]
     fn plan_signing_replaces_only_the_billing_placeholder() {
-        let body = r#"{"model":"m","messages":[],"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.337.abc; cc_entrypoint=cli; cch=00000;"}],"max_tokens":32000,"stream":true}"#;
-        let signed = sign_plan_body(body.to_owned());
-        assert!(signed.contains("cch=97209;"), "{signed}");
-        assert!(!signed.contains("cch=00000;"));
+        // A nested `system` property inside historical tool input carries a
+        // lookalike billing header: signing must leave it byte-identical and
+        // sign only the top-level system block.
+        let mut value = json!({
+            "model": "m",
+            "messages": [{"role": "assistant", "content": [{"type": "tool_use", "name": "t", "input": {"system": "x-anthropic-billing-header: cc_version=9; cch=00000;"}}]}],
+            "system": [{"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.337.abc; cc_entrypoint=cli; cch=00000;"}],
+            "max_tokens": 32000,
+            "stream": true,
+        });
+        let signed = sign_plan_body(&mut value);
+        assert!(signed.contains("cch=fb0a7;"), "{signed}");
+        assert!(
+            signed.contains(r#""system":"x-anthropic-billing-header: cc_version=9; cch=00000;""#),
+            "{signed}"
+        );
         // No billing header: unchanged.
-        assert_eq!(sign_plan_body("{}".into()), "{}");
+        let mut empty = json!({});
+        assert_eq!(sign_plan_body(&mut empty), "{}");
     }
 
     #[test]
@@ -2025,7 +2064,7 @@ mod tests {
             r#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"lookup","input":{}}]}],"tools":[{"name":"lookup","description":"d","input_schema":{"type":"object"}}],"stream":true}"#,
             "device-id", "account-uuid",
             "session-1",
-            "m",
+            false,
             &mut names,
         )
         .unwrap();
@@ -2042,7 +2081,7 @@ mod tests {
                 "device-id",
                 "account-uuid",
                 "session-1",
-                model,
+                false,
                 &mut HashMap::new(),
             )
             .unwrap();
@@ -3045,6 +3084,7 @@ mod tests {
             gateway: None,
             api_key: Some("k".to_owned()),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
+            bootstrap_account_uuid: None,
         };
         let request = Request {
             model: "m".into(),

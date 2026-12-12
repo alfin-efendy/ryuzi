@@ -56,6 +56,24 @@ fn prompt(label: &str, secret: bool) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
+/// The warnings for a set of billing kinds: the mixed-billing charge notice
+/// when several kinds can dispatch, plus each kind's own warning.
+pub fn billing_warnings(kinds: &[crate::application::chat::Billing]) -> Vec<&'static str> {
+    use crate::application::chat::Billing;
+    let mut warnings = Vec::new();
+    if kinds.len() > 1 {
+        if let Some(mixed) = billing_warning(Billing::Mixed) {
+            warnings.push(mixed);
+        }
+    }
+    for kind in kinds {
+        if let Some(warning) = billing_warning(*kind) {
+            warnings.push(warning);
+        }
+    }
+    warnings
+}
+
 pub fn billing_warning(billing: crate::application::chat::Billing) -> Option<&'static str> {
     use crate::adapters::output::enrollment;
     use crate::application::chat::Billing;
@@ -195,10 +213,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
             let _authorization = credential.authorization.as_deref().ok_or(
                 "Remote revocation requires a subscription sign-in. No account was changed.",
             )?;
-            store
-                .change(p, Change::DeleteMatching(label, &credential))
-                .map_err(|e| e.0)?;
-            return Err(format!("Disconnected {label} locally. Remote revocation was not confirmed. Disconnect Ryuzi in ChatGPT settings."));
+            return Err(format!(
+                "Remote revocation is not available for this sign-in. No account was changed. Disconnect locally with: ryuzi auth logout {p} --account {label}"
+            ));
         }
         ("login", opts) => {
             let mut label = None;
@@ -308,8 +325,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
                         .and_then(|grant| grant["project_id"].as_str())
                         .unwrap_or("")
                         .to_owned();
-                    let report =
+                    let (report, windows) =
                         crate::adapters::output::antigravity::quota_report(key.secret(), &project)?;
+                    let _ = crate::adapters::output::plan::record_antigravity(&key, &windows);
                     return Ok(format!("antigravity subscription · {label}\n{report}"));
                 }
                 let report = crate::adapters::output::plan::quota(p, &key)?;

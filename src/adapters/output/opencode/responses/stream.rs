@@ -62,6 +62,7 @@ pub(super) struct Stream<'a> {
     active: Option<Active>,
     parts: BTreeMap<TextKey, Text>,
     calls: BTreeMap<u64, Call>,
+    reasoning_encrypted: BTreeMap<u64, String>,
 }
 
 impl<'a> Stream<'a> {
@@ -87,6 +88,7 @@ impl<'a> Stream<'a> {
             active: None,
             parts: BTreeMap::new(),
             calls: BTreeMap::new(),
+            reasoning_encrypted: BTreeMap::new(),
         }
     }
 
@@ -240,6 +242,11 @@ impl<'a> Stream<'a> {
         match item["type"].as_str() {
             Some("function_call") if complete => self.call_item(index, item, true, sinks)?,
             Some("message" | "reasoning") => {
+                if item["type"] == "reasoning" {
+                    if let Some(encrypted) = item["encrypted_content"].as_str() {
+                        self.reasoning_encrypted.insert(index, encrypted.to_owned());
+                    }
+                }
                 let field = if item["type"] == "reasoning" {
                     "summary"
                 } else {
@@ -449,7 +456,11 @@ impl<'a> Stream<'a> {
             let block = if kind == Kind::Thinking {
                 Block::Thinking {
                     thinking: part.value,
-                    signature: String::new(),
+                    signature: self
+                        .reasoning_encrypted
+                        .get(&index)
+                        .cloned()
+                        .unwrap_or_default(),
                     duration: part
                         .ended
                         .unwrap_or(now)

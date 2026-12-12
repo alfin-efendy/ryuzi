@@ -21,7 +21,7 @@ ryuzi combo list
 ryuzi -p "Hello" --model combo::daily
 ```
 
-For manual browser launch append `--no-browser` to OAuth login. Open the displayed URL on the same machine within five minutes. Keep callback URLs and login material private. Credentials are stored using Windows DPAPI. Removing an account disconnects it locally. For ChatGPT, `ryuzi auth logout openai --account personal --revoke` also requests remote revocation. If the remote operation fails, the local disconnect still stands. Manage app permissions, usage limits and credit access in [ChatGPT settings](https://chatgpt.com/settings/usage).
+For manual browser launch append `--no-browser` to OAuth login. Open the displayed URL on the same machine within five minutes. Keep callback URLs and login material private. Credentials are stored using Windows DPAPI. Removing an account disconnects it locally. Remote revocation is not offered for any saved sign-in: `auth logout --account NAME --revoke` rejects before changing anything rather than deleting locally under a revocation claim. Manage app permissions, usage limits and credit access in [ChatGPT settings](https://chatgpt.com/settings/usage).
 
 In print mode an explicit `--account` selects that saved account. Otherwise a process API key precedes a saved default. A Combo uses only its explicit targets. Mixing a plan account and API key can change billing. A deleted target must be edited even if its old label is reused.
 
