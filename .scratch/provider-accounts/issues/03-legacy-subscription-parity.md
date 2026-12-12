@@ -19,8 +19,8 @@ Legacy checkout `reference/ryuzi` at `aa26beb`, relative to `crates/core/src` un
 
 | Capability | Legacy implementation | Current gap |
 | --- | --- | --- |
-| Claude OAuth | `api/connections_api.rs:768`, `llm_router/registry.rs:483`, `llm_router/client.rs:1578`, `llm_router/quota.rs:626` | API keys only. Legacy requests identify as Claude Code. ADR 0017 requires Ryuzi's identity. |
-| Codex quota | `llm_router/registry.rs:522`, `llm_router/quota.rs:581` | The direct ChatGPT grant has proven inference access only. |
-| Codex redemption | `api/connections_api.rs:753`, `llm_router/quota.rs:675`, repo-root `apps/cockpit/src/hooks/useConnectionQuota.ts:87` | Web handoff only. No in-app result or balance refresh. |
+| Claude OAuth | `api/connections_api.rs:768`, `llm_router/registry.rs:483`, `llm_router/client.rs:1578`, `llm_router/quota.rs:626` | Registered-client flow and native Messages tested in parts locally. No enrolled live account. |
+| Codex quota | `llm_router/registry.rs:522`, `llm_router/quota.rs:581` | Native quota windows and Combo snapshots tested on loopback. The direct ChatGPT grant remains separate. |
+| Codex redemption | `api/connections_api.rs:753`, `llm_router/quota.rs:675`, repo-root `apps/cockpit/src/hooks/useConnectionQuota.ts:87` | Confirmed redemption and balance refresh tested on loopback. Direct ChatGPT still opens settings only. |
 
 The source confirms implementation. Present-day provider acceptance still needs independent verification. Test all redemption outcomes on loopback. Live login consent does not authorize credit consumption. See [verification](../verification.md) and [native authorization](02-native-authorization.md).

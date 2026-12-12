@@ -118,7 +118,7 @@ enum AccountResult {
         options: Vec<String>,
         effort: std::collections::BTreeMap<String, Levels>,
     },
-    Login(String, Credential),
+    Login(String, String, Credential),
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -711,12 +711,13 @@ impl Prompt {
 }
 
 /// What stands in the composer's place.
-const SETUP_METHODS: [(&str, &str); 6] = [
+const SETUP_METHODS: [(&str, &str); 7] = [
     ("openai", "ChatGPT plan · browser sign-in"),
     ("openai", "OpenAI · API key"),
     ("anthropic", "Anthropic · API key"),
     ("opencode-free", "OpenCode Free · public models"),
-    ("claude", "Claude subscription · unavailable"),
+    ("anthropic", "Claude subscription · browser sign-in"),
+    ("openai", "Codex subscription · OAuth"),
     ("antigravity", "Antigravity · unavailable"),
 ];
 enum Panel {
@@ -817,10 +818,10 @@ impl Conversation {
                     return;
                 }
             }
-            Ok(Ok(AccountResult::Login(label, key))) => {
-                match Protected::open().change("openai", Change::Add(&label, &key, false)) {
+            Ok(Ok(AccountResult::Login(provider, label, key))) => {
+                match Protected::open().change(&provider, Change::Add(&label, &key, false)) {
                     Ok(_) => format!(
-                        "Saved ChatGPT account {label}. Use /account openai {label} to select it."
+                        "Saved {provider} account {label}. Use /account {provider} {label} to select it."
                     ),
                     Err(e) => e.0,
                 }
@@ -882,12 +883,30 @@ impl Conversation {
                 label.to_string(),
                 "--open".into(),
             ]),
-            ["/reset-credit", p, label] => accounts::run(&[
-                "reset-credit".into(),
-                p.to_string(),
-                "--account".into(),
-                label.to_string(),
-            ]),
+            [op @ ("/quota" | "/reset-credit"), p, label]
+            | [op @ "/reset-credit", p, label, "--confirm", _] => {
+                let mut command = vec![
+                    op[1..].into(),
+                    p.to_string(),
+                    "--account".into(),
+                    label.to_string(),
+                ];
+                if args.len() == 5 {
+                    command.extend(["--confirm".into(), args[4].to_string()]);
+                }
+                let status = if args.len() == 5 {
+                    "Redeeming one confirmed reset. Closing this view cannot cancel a sent request."
+                } else {
+                    "Reading account usage…"
+                };
+                self.start_operation(line, status.into(), move |stop| {
+                    if stop.is_set() {
+                        return Err("Cancelled.".into());
+                    }
+                    accounts::run(&command).map(AccountResult::Report)
+                });
+                return;
+            }
             [cmd @ ("/models" | "/test"), p, rest @ ..] => {
                 let provider = p.to_string();
                 let mut args: Vec<_> = rest.iter().map(|s| s.to_string()).collect();
@@ -931,12 +950,7 @@ impl Conversation {
                 });
                 return;
             }
-            ["/quota", provider, label] => accounts::run(&[
-                "quota".into(),
-                provider.to_string(),
-                "--account".into(),
-                label.to_string(),
-            ]),
+
             ["/account", provider, label] => match Protected::open().named(provider, label) {
                 Ok(key) if !self.chat.history().is_empty() => {
                     self.panel = Some(Panel::Account {
@@ -1086,10 +1100,16 @@ impl Conversation {
                         *focus = (*focus + SETUP_METHODS.len() - 1) % SETUP_METHODS.len()
                     }
                     (Key::Down, None) => *focus = (*focus + 1) % SETUP_METHODS.len(),
-                    (Key::Enter, None) if matches!(provider, "claude" | "antigravity") => {
+                    (Key::Enter, None)
+                        if provider == "antigravity"
+                            || (matches!(*focus, 4 | 5)
+                                && !crate::adapters::output::enrollment::available(provider)) =>
+                    {
                         self.panel = None;
-                        let message = if provider == "claude" {
+                        let message = if provider == "anthropic" {
                             accounts::CLAUDE_ACCESS
+                        } else if provider == "openai" {
+                            "Codex OAuth is unavailable. This build needs a Ryuzi registration."
                         } else {
                             accounts::ANTIGRAVITY_ACCESS
                         };
@@ -1124,7 +1144,11 @@ impl Conversation {
                     (Key::Enter, Some(s))
                         if crate::adapters::output::credentials::label_ok(s).is_ok() =>
                     {
-                        let auth = if *focus == 0 { " oauth" } else { "" };
+                        let auth = match *focus {
+                            0 | 4 => " oauth",
+                            5 => " codex",
+                            _ => "",
+                        };
                         let route = format!("{provider} {s}{auth}");
                         self.panel = None;
                         self.login(&route, "/setup".into(), transcript);
@@ -1440,33 +1464,56 @@ impl Conversation {
     /// `/login <provider>`, typed as `line`: logs in with the Provider's credential, or asks for
     /// a key when it has none. Bare `/login` lists the Providers.
     pub fn login(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
-        if let ["anthropic", _, "oauth"] =
+        if let [p @ ("anthropic" | "openai"), label, method @ ("oauth" | "codex")] =
             provider.split_whitespace().collect::<Vec<_>>().as_slice()
         {
-            transcript.push(Entry::Submitted {
-                line,
-                result: vec![accounts::CLAUDE_ACCESS.into()],
-            });
-            return;
-        }
-        if let ["openai", label, "oauth"] =
-            provider.split_whitespace().collect::<Vec<_>>().as_slice()
-        {
+            let p = p.to_string();
             let label = label.to_string();
-            let status = "Continue with ChatGPT in your browser · Esc cancels";
+            let direct = p == "openai" && *method == "oauth";
+            if !direct
+                && (!crate::adapters::output::enrollment::available(&p)
+                    || (p == "anthropic" && *method != "oauth"))
+            {
+                let message = if p == "anthropic" {
+                    accounts::CLAUDE_ACCESS
+                } else {
+                    "Codex OAuth is unavailable. This build needs a Ryuzi registration."
+                };
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: vec![message.into()],
+                });
+                return;
+            }
+            if p == "anthropic" {
+                transcript.push(Entry::Notice(
+                    crate::adapters::output::enrollment::WARNING.into(),
+                ));
+            }
+            let status = "Continue in your browser · Esc cancels";
             self.start_operation(line, status.into(), move |stop| {
                 crate::adapters::output::credentials::label_ok(&label).map_err(|e| e.0)?;
-                let rows = Protected::open().accounts("openai").map_err(|e| e.0)?;
-                if rows.iter().any(|a| a.label == label) {
+                if Protected::open()
+                    .accounts(&p)
+                    .map_err(|e| e.0)?
+                    .iter()
+                    .any(|a| a.label == label)
+                {
                     return Err(
                         "Account already exists. Choose another label or use auth login --replace."
                             .into(),
                     );
                 }
-                let data =
-                    crate::adapters::output::chatgpt::login_until(None, false, &|| stop.is_set())?;
-                let key = Credential::chatgpt(data, None).map_err(|e| e.0)?;
-                Ok(AccountResult::Login(label, key))
+                let data = if direct {
+                    crate::adapters::output::chatgpt::login_until(None, false, &|| stop.is_set())?
+                } else {
+                    crate::adapters::output::enrollment::login(&p, false, &|| stop.is_set())?
+                };
+                Ok(AccountResult::Login(
+                    p,
+                    label,
+                    Credential::oauth(data, None).map_err(|e| e.0)?,
+                ))
             });
             return;
         }
@@ -1702,6 +1749,7 @@ impl Conversation {
             .filter(|b| !self.warned_billing.contains(b))
         {
             let warning = match billing {
+                Billing::Claude => Some(crate::adapters::output::enrollment::WARNING),
                 Billing::Mixed => {
                     Some("This Combo can switch billing methods. API requests may incur charges.")
                 }

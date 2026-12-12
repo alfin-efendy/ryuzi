@@ -18,7 +18,11 @@ pub(super) fn body(
 ) -> Result<String, TurnError> {
     let context = &request.context;
     let chatgpt = matches!(access, Access::ChatGpt(..));
-    let instruction_role = if chatgpt { "developer" } else { "system" };
+    let instruction_role = if matches!(access, Access::Zen) {
+        "system"
+    } else {
+        "developer"
+    };
     let mut input = Vec::new();
     let mut first_prompt = true;
     for message in &request.messages {
@@ -78,7 +82,10 @@ pub(super) fn body(
         "stream": streaming,
         "store": false,
     });
-    if let Access::ChatGpt(_, Some(effort)) = access {
+    if matches!(access, Access::Codex(..)) {
+        body["instructions"] = json!("You are Ryuzi, a coding assistant.");
+    }
+    if let Access::ChatGpt(_, Some(effort)) | Access::Codex(_, Some(effort)) = access {
         body["reasoning"] = json!({"effort":effort});
     }
     if !context.system.is_empty() {

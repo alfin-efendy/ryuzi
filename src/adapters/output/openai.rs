@@ -295,6 +295,21 @@ impl Provider for OpenAi {
             .level(Self::PROVIDER, &request.model)
             .map_err(TurnError::Invalid)?;
         let store = super::credentials::Protected::open();
+        if credential.is_plan() {
+            if interrupt.is_set() {
+                return Err(TurnError::Interrupted);
+            }
+            let key = store
+                .plan_key(Self::PROVIDER, credential)
+                .map_err(TurnError::Invalid)?;
+            return super::opencode::responses::send(
+                super::opencode::responses::Access::Codex(&key, effort.as_deref()),
+                request,
+                delta,
+                event,
+                interrupt,
+            );
+        }
         if credential.authorization.is_some() {
             let key = store.chatgpt_key(credential).map_err(TurnError::Invalid)?;
             return super::opencode::responses(

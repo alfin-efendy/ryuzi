@@ -391,3 +391,65 @@ fn bare_logout_cannot_disconnect_an_unrelated_account_for_a_public_or_combo_mode
         assert!(String::from_utf8_lossy(&out.stdout).contains("keep"));
     }
 }
+
+#[test]
+fn unregistered_subscriptions_do_not_fall_back_to_keys_or_spend_reset_credits() {
+    let dirs = FreshDirs::new();
+    let profile = dirs.dir("config");
+    let mock = MockProvider::start(dirs.harness(), "unused");
+    for (provider, method, registered) in [
+        (
+            "anthropic",
+            "oauth",
+            option_env!("RYUZI_CLAUDE_CLIENT_ID").is_some(),
+        ),
+        (
+            "openai",
+            "codex",
+            option_env!("RYUZI_CODEX_CLIENT_ID").is_some(),
+        ),
+    ] {
+        if registered {
+            continue;
+        }
+        let out = dirs
+            .command(&[
+                "auth",
+                "login",
+                provider,
+                "--account",
+                "test",
+                "--method",
+                method,
+                "--no-browser",
+            ])
+            .env("RYUZI_CONFIG_DIR", profile)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env("OPENAI_BASE_URL", mock.openai_base_url())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("unavailable"),
+            "{out:?}"
+        );
+        assert!(!profile.join("credentials.json").exists());
+    }
+    let out = dirs
+        .command(&[
+            "auth",
+            "reset-credit",
+            "openai",
+            "--account",
+            "missing",
+            "--confirm",
+            "invalid",
+        ])
+        .env("RYUZI_CONFIG_DIR", profile)
+        .env("OPENAI_BASE_URL", mock.openai_base_url())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(mock.finish().is_empty());
+}

@@ -39,7 +39,11 @@ impl CredentialStore for Memory {
         key: &Credential,
         model: &str,
     ) -> Option<crate::application::combo::QuotaSnapshot> {
-        super::quota::snapshot(provider, key, model)
+        if key.is_plan() {
+            super::plan::snapshot(provider, key)
+        } else {
+            super::quota::snapshot(provider, key, model)
+        }
     }
     fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
         Ok(self
@@ -94,6 +98,22 @@ pub struct Protected<P: Protect = Dpapi> {
 }
 
 impl Protected<Dpapi> {
+    pub fn plan_key(&self, provider: &str, credential: &Credential) -> Result<Credential, String> {
+        super::enrollment::validate(
+            provider,
+            credential
+                .authorization
+                .as_deref()
+                .ok_or("Subscription sign-in required.")?,
+        )?;
+        let mut key = self.oauth_key_with(provider, credential, |data| {
+            super::enrollment::refresh(provider, data)
+        })?;
+        key.account_id.clone_from(&credential.account_id);
+        key.revision.clone_from(&credential.revision);
+        Ok(key)
+    }
+
     /// Use the current token for this saved revision, refreshing it under the account lock.
     pub fn chatgpt_key(&self, credential: &Credential) -> Result<Credential, String> {
         let mut key = self.chatgpt_key_with(credential, super::chatgpt::refresh)?;
@@ -230,6 +250,7 @@ impl<P: Protect> Protected<P> {
                 Ok(Account {
                     method: match a["method"].as_str() {
                         Some("oauth") if provider == "openai" => "oauth",
+                        Some("plan") if matches!(provider, "openai" | "anthropic") => "plan",
                         Some(API_KEY) => API_KEY,
                         _ => return Err(invalid()),
                     },
@@ -248,7 +269,8 @@ impl<P: Protect> Protected<P> {
                 format!("the {provider} key {why}"),
             )
         };
-        let oauth = provider == "openai" && entry["method"] == "oauth";
+        let plan = matches!(provider, "openai" | "anthropic") && entry["method"] == "plan";
+        let oauth = plan || (provider == "openai" && entry["method"] == "oauth");
         if !oauth && entry["method"] != API_KEY {
             return Err(fail("has an unknown method"));
         }
@@ -265,15 +287,20 @@ impl<P: Protect> Protected<P> {
             binding.push_str(&format!(":{id}"));
         }
         if oauth {
-            binding.push_str(":oauth");
+            binding.push_str(if plan { ":plan" } else { ":oauth" });
         }
         let secret = self
             .protector
             .unprotect(&blob, &binding)
             .map_err(|why| fail(&format!("cannot be unprotected: {why}")))?;
         let mut credential = if oauth {
-            let data = serde_json::from_slice(&secret).map_err(|_| invalid())?;
-            Credential::chatgpt(data, None)?
+            let data: Value = serde_json::from_slice(&secret).map_err(|_| invalid())?;
+            if data.get("plan_provider").is_some() != plan
+                || (plan && data["plan_provider"] != provider)
+            {
+                return Err(invalid());
+            }
+            Credential::oauth(data, None)?
         } else {
             Credential::api_key(String::from_utf8(secret).map_err(|_| fail("is not text"))?)
         };
@@ -291,10 +318,17 @@ impl<P: Protect> Protected<P> {
         let mut binding = scope(&format!("{provider}:{id}"));
         let data;
         let bytes = if let Some(auth) = &key.authorization {
-            if provider != "openai" {
+            if key.is_plan() {
+                if !matches!(provider, "anthropic" | "openai") || auth["plan_provider"] != provider
+                {
+                    return Err(invalid());
+                }
+                binding.push_str(":plan");
+            } else if provider == "openai" {
+                binding.push_str(":oauth");
+            } else {
                 return Err(invalid());
             }
-            binding.push_str(":oauth");
             data = serde_json::to_vec(auth.as_ref()).map_err(|_| invalid())?;
             data.as_slice()
         } else {
@@ -389,16 +423,28 @@ impl<P: Protect> Protected<P> {
         credential: &Credential,
         refresh: impl FnOnce(&Value) -> Result<Value, String>,
     ) -> Result<Credential, String> {
+        if credential.is_plan() {
+            return Err("This account is not a direct ChatGPT grant.".into());
+        }
+        self.oauth_key_with("openai", credential, refresh)
+    }
+
+    fn oauth_key_with(
+        &self,
+        provider: &str,
+        credential: &Credential,
+        refresh: impl FnOnce(&Value) -> Result<Value, String>,
+    ) -> Result<Credential, String> {
         let id = credential
             .account_id
             .as_deref()
-            .ok_or("No saved ChatGPT account.")?;
+            .ok_or("No saved OAuth account.")?;
         label_ok(id).map_err(|error| error.0)?;
         let path = self.file.as_deref().ok_or("No profile folder.")?;
         let expected = credential
             .authorization
             .as_deref()
-            .ok_or("Expected ChatGPT sign-in.")?;
+            .ok_or("Expected an OAuth sign-in.")?;
         let guard = fs::OpenOptions::new()
             .write(true)
             .create(true)
@@ -408,17 +454,18 @@ impl<P: Protect> Protected<P> {
         guard.lock().map_err(|error| error.to_string())?;
 
         let saved = self
-            .current("openai", credential)
+            .current(provider, credential)
             .map_err(|error| error.0)?
-            .ok_or("No saved ChatGPT account.")?;
+            .ok_or("No saved OAuth account.")?;
         let auth = saved
             .authorization
             .as_deref()
             .ok_or("The account changed. Sign in again.")?;
-        if expected["client_id"] != auth["client_id"]
+        if expected["plan_provider"] != auth["plan_provider"]
+            || expected["client_id"] != auth["client_id"]
             || auth["client_id"].as_str().is_none_or(str::is_empty)
         {
-            return Err("The ChatGPT account changed. Select it again.".into());
+            return Err("The subscription account changed. Select it again.".into());
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -428,24 +475,29 @@ impl<P: Protect> Protected<P> {
             return auth["access_token"]
                 .as_str()
                 .map(Credential::api_key)
-                .ok_or_else(|| "Missing ChatGPT authorization.".into());
+                .ok_or_else(|| "Missing OAuth authorization.".into());
         }
 
         let updated = refresh(auth)?;
-        let renewed = Credential::chatgpt(updated, None).map_err(|error| error.0)?;
+        if updated["plan_provider"] != auth["plan_provider"]
+            || updated["client_id"] != auth["client_id"]
+        {
+            return Err("Authorization changed during refresh.".into());
+        }
+        let renewed = Credential::oauth(updated, None).map_err(|error| error.0)?;
         let protected = self
-            .protect_account("openai", id, &renewed)
+            .protect_account(provider, id, &renewed)
             .map_err(|error| error.0)?;
         let mut stored = false;
         profile::update_object(path, |data| {
             let row = data
-                .get_mut("openai")
+                .get_mut(provider)
                 .and_then(|provider| provider.get_mut("accounts"))
                 .and_then(Value::as_array_mut)
                 .and_then(|rows| rows.iter_mut().find(|row| row["id"] == id));
             if let Some(row) = row {
                 // A rename can commit while the refresh runs. A changed credential cannot.
-                if self.decode("openai", row).as_ref() == Ok(&saved) {
+                if self.decode(provider, row).as_ref() == Ok(&saved) {
                     row["dpapi"] = json!(protected);
                     stored = true;
                 }
@@ -453,7 +505,7 @@ impl<P: Protect> Protected<P> {
         })
         .map_err(|error| error.to_string())?;
         if !stored {
-            return Err("The saved ChatGPT account changed or was removed during refresh. Select the account again.".into());
+            return Err("The saved subscription account changed or was removed during refresh. Select the account again.".into());
         }
 
         renewed
@@ -461,7 +513,7 @@ impl<P: Protect> Protected<P> {
             .as_deref()
             .and_then(|auth| auth["access_token"].as_str())
             .map(Credential::api_key)
-            .ok_or_else(|| "Missing ChatGPT authorization.".into())
+            .ok_or_else(|| "Missing OAuth authorization.".into())
     }
 
     pub fn change(&mut self, provider: &str, change: Change<'_>) -> Result<bool, StoreError> {
@@ -628,7 +680,11 @@ impl<P: Protect> CredentialStore for Protected<P> {
         key: &Credential,
         model: &str,
     ) -> Option<crate::application::combo::QuotaSnapshot> {
-        super::quota::snapshot(provider, key, model)
+        if key.is_plan() {
+            super::plan::snapshot(provider, key)
+        } else {
+            super::quota::snapshot(provider, key, model)
+        }
     }
     fn load(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
         let Some(data) = self.read(provider)? else {
@@ -1018,6 +1074,42 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn plan_accounts_keep_their_own_provider_and_cannot_be_used_as_direct_chatgpt() {
+        for (provider, other) in [("anthropic", "openai"), ("openai", "anthropic")] {
+            let scratch = Scratch::new("registered-plan");
+            let mut store = Protected::at(Some(scratch.0.join(FILE)), Scrambling);
+            let mut grant = authorization(KEY, OTHER, 0);
+            grant["plan_provider"] = json!(provider);
+            let key = Credential::oauth(grant, None).unwrap();
+            assert!(store
+                .change(other, Change::Add("wrong", &key, false))
+                .is_err());
+            store
+                .change(provider, Change::Add("one", &key, false))
+                .unwrap();
+            let saved = store.named(provider, "one").unwrap();
+            assert!(saved.is_plan());
+            assert_eq!(store.accounts(provider).unwrap()[0].method, "plan");
+            assert!(store
+                .chatgpt_key_with(&saved, |_| panic!("wrong refresh path"))
+                .is_err());
+            let renewed = store
+                .oauth_key_with(provider, &saved, |data| {
+                    let mut fresh = data.clone();
+                    fresh["access_token"] = json!(OTHER);
+                    fresh["expires_at"] = json!(u64::MAX);
+                    Ok(fresh)
+                })
+                .unwrap();
+            assert_eq!(renewed.secret(), OTHER);
+            assert_eq!(
+                store.named(provider, "one").unwrap().revision,
+                saved.revision
+            );
+        }
+    }
+
     fn authorization(access: &str, refresh: &str, expires_at: u64) -> Value {
         json!({
             "access_token": access,
@@ -1040,7 +1132,7 @@ pub(crate) mod tests {
                 "openai",
                 Change::Add(
                     "work",
-                    &Credential::chatgpt(initial.clone(), None).unwrap(),
+                    &Credential::oauth(initial.clone(), None).unwrap(),
                     false,
                 ),
             )
@@ -1082,7 +1174,7 @@ pub(crate) mod tests {
         let scratch = Scratch::new("credential-chatgpt-replaced");
         let file = scratch.0.join(FILE);
         let mut writer = Protected::at(Some(file.clone()), Scrambling);
-        let expired = Credential::chatgpt(authorization(KEY, OTHER, 0), None).unwrap();
+        let expired = Credential::oauth(authorization(KEY, OTHER, 0), None).unwrap();
         writer
             .change("openai", Change::Add("work", &expired, false))
             .unwrap();
@@ -1091,7 +1183,7 @@ pub(crate) mod tests {
 
         let saved = authorization(OTHER, KEY, u64::MAX);
         let result = reader.chatgpt_key_with(&pinned, |_| {
-            let replacement = Credential::chatgpt(saved.clone(), None).unwrap();
+            let replacement = Credential::oauth(saved.clone(), None).unwrap();
             writer
                 .change("openai", Change::Add("work", &replacement, true))
                 .unwrap();

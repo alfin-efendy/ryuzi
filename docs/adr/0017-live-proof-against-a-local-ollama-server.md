@@ -1,4 +1,15 @@
-# Prove the adapters live against a local Ollama server, and never imitate another client
+# Preserve subscription features with native provider protocols
+
+## Amendment of 2026-12-12
+
+The owner requires parity with legacy Ryuzi. This amendment supersedes the blanket exclusion of shared protocol fields and the restriction on when subscription checks may run. Keep Ollama for repeatable streaming tests.
+
+- Implement Claude subscription OAuth, Codex plan usage and confirmed reset redemption as separate native capabilities. Keep direct ChatGPT access alongside Codex. The [migration checks](../../.scratch/provider-accounts/issues/03-legacy-subscription-parity.md) apply even when a build lacks provider enrollment.
+- Match protocol fields, request formats, capability negotiation and error handling. Shared fields may describe the protocol. Use the client identity, scopes and audience granted to Ryuzi. Never import sessions or borrow another application's identity.
+- Preserve ADR 0014's nonblocking Claude warning. A missing grant must be visible and must never trigger a different billing method.
+- Allow owner-assisted live checks during development. Verify login, inference, quota and redemption separately. Login does not authorize spending a reset. A browser link or API request limit cannot satisfy a subscription operation.
+
+## Original decision before the amendment
 
 Accepted 2026-12-07 under owner delegation, as an owner ruling. Source: D15, relayed by the orchestrator on 2026-12-07. It amends the Providers and Live testing parts of [ADR 0014](0014-providers-and-subscription-login.md) and settles that ADR's open question about the OpenCode Free lane. Kind: a test-process decision for seam S6, plus a product rule that Ryuzi never imitates another client; neither is parity.
 

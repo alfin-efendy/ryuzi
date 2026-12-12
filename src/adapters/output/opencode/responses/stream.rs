@@ -77,7 +77,7 @@ impl<'a> Stream<'a> {
             first_text: None,
             requested_model: &request.model,
             gateway: access.gateway(),
-            require_completion: matches!(access, Access::ChatGpt(..)),
+            require_completion: !matches!(access, Access::Zen),
             tools: &request.tools,
             model: request.model.clone(),
             response_id: String::new(),

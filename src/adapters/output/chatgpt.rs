@@ -32,7 +32,7 @@ fn now() -> Result<u64> {
         .map_err(|_| INVALID)?
         .as_secs())
 }
-fn random() -> Result<String> {
+pub(super) fn random() -> Result<String> {
     let mut b = [0u8; 32];
     SystemRandom::new()
         .fill(&mut b)
@@ -44,7 +44,7 @@ fn field<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
         .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
         .ok_or_else(|| INVALID.into())
 }
-fn form(fields: &[(&str, &str)]) -> String {
+pub(super) fn form(fields: &[(&str, &str)]) -> String {
     form_urlencoded::Serializer::new(String::new())
         .extend_pairs(fields)
         .finish()
@@ -233,7 +233,7 @@ fn callback(target: &str, state: &str, registered: &str) -> Option<Result<(Strin
         return None;
     }
     if get("error").is_some() {
-        return Some(Err("ChatGPT authorization cancelled or refused.".into()));
+        return Some(Err("OAuth authorization cancelled or refused.".into()));
     }
     let client = get("client_id").unwrap_or(registered);
     if client.is_empty() || client == REGISTER || (registered != REGISTER && registered != client) {
@@ -247,7 +247,7 @@ fn callback(target: &str, state: &str, registered: &str) -> Option<Result<(Strin
     )
 }
 
-fn listen(
+pub(super) fn listen(
     listener: TcpListener,
     state: &str,
     registered: &str,
@@ -264,7 +264,7 @@ fn listen(
                 std::thread::sleep(Duration::from_millis(75));
                 continue;
             }
-            Err(_) => return Err("ChatGPT callback failed.".into()),
+            Err(_) => return Err("OAuth callback failed.".into()),
         };
         socket.set_nonblocking(false).map_err(|_| INVALID)?;
         socket
@@ -301,10 +301,10 @@ fn listen(
             return result;
         }
     }
-    Err("ChatGPT sign-in timed out.".into())
+    Err("Browser sign-in timed out.".into())
 }
 #[cfg(windows)]
-fn browser(url: &str) -> Result<()> {
+pub(super) fn browser(url: &str) -> Result<()> {
     #[link(name = "shell32")]
     extern "system" {
         fn ShellExecuteW(
@@ -325,7 +325,7 @@ fn browser(url: &str) -> Result<()> {
     Ok(())
 }
 #[cfg(not(windows))]
-fn browser(_: &str) -> Result<()> {
+pub(super) fn browser(_: &str) -> Result<()> {
     Err("Browser sign-in requires the Windows credential store.".into())
 }
 

@@ -790,7 +790,7 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
     let source = |access: &Access| match &access.source {
         Ok(Some(Source::Environment(variable))) => Some(variable.clone()),
         Ok(Some(Source::Saved)) => Some("/login managed key".to_owned()),
-        Ok(Some(Source::ChatGpt(_))) => Some("ChatGPT".into()),
+        Ok(Some(Source::OAuth(method, _))) => Some((*method).into()),
         _ => None,
     };
     let logged_in = access.iter().any(|access| source(access).is_some());
@@ -799,7 +799,10 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
         let mut lines = String::new();
         for access in access {
             match (&access.source, source(access)) {
-                (Ok(Some(Source::ChatGpt(_))), _) => {
+                (Ok(Some(Source::OAuth("plan", _))), _) => {
+                    lines.push_str(&format!("{}: subscription (OAuth)\n", access.name))
+                }
+                (Ok(Some(Source::OAuth(..))), _) => {
                     lines.push_str("OpenAI: ChatGPT plan (OAuth)\n")
                 }
                 (_, Some(source)) => {
@@ -842,8 +845,8 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
                     "source":"saved"
                 })).collect()));
             }
-            if let Ok(Some(Source::ChatGpt(expiry))) = &access.source {
-                entry.insert("authMethod".into(), json!("oauth"));
+            if let Ok(Some(Source::OAuth(method, expiry))) = &access.source {
+                entry.insert("authMethod".into(), json!(method));
                 entry.insert("loginExpiresAt".into(), json!(expiry));
             } else if let Some(source) = source {
                 entry.insert("apiKeySource".into(), json!(source));

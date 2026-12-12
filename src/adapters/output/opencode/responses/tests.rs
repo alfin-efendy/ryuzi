@@ -194,6 +194,47 @@ fn zen_streams_parallel_calls_and_sends_results_with_their_call_ids() {
 }
 
 #[test]
+fn registered_codex_stream_uses_native_tools_and_ryuzi_identity() {
+    let mut key = Credential::api_key("synthetic-plan");
+    key.account_id = Some("local-only".into());
+    let access = Access::Codex(&key, Some("medium"));
+    let (endpoint, worker) = mock(vec![sse(&[final_text("OK")])]);
+    let endpoint = Endpoint::parse(&format!(
+        "http://{}/backend-api/codex",
+        endpoint.host_header()
+    ))
+    .unwrap();
+    let reply = send_to(
+        Target {
+            endpoint: &endpoint,
+            access,
+        },
+        &request(),
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default(),
+    )
+    .unwrap();
+    assert_eq!(reply.text, "OK");
+    let req = worker.join().unwrap().pop().unwrap();
+    assert_eq!(access.base_url(), "https://chatgpt.com/backend-api/codex");
+    assert!(req
+        .head
+        .starts_with("POST /backend-api/codex/responses HTTP/1.1"));
+    assert!(req
+        .head
+        .contains("Authorization: Bearer synthetic-plan\r\n"));
+    assert!(req.head.contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+    assert!(!req.head.contains("local-only"));
+    assert_eq!(req.json["tools"][0]["name"], "Read");
+    assert_eq!(req.json["input"][0]["role"], "user");
+    assert_eq!(req.json["reasoning"]["effort"], "medium");
+    assert_eq!(req.json["instructions"], "Local instructions.");
+    assert_eq!(req.json["store"], false);
+    assert_eq!(req.json["stream"], true);
+}
+
+#[test]
 fn chatgpt_uses_preview_payload_and_its_own_bearer_token() {
     let credential = Credential::api_key(TOKEN);
     let access = Access::ChatGpt(&credential, Some("high"));

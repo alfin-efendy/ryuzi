@@ -98,6 +98,8 @@ pub enum Billing {
     /// By API usage, as an API key is.
     ApiUsage,
     ChatGpt,
+    Claude,
+    Codex,
     Public,
     Mixed,
 }
@@ -112,12 +114,12 @@ impl Credential {
         }
     }
 
-    pub fn chatgpt(data: serde_json::Value, id: Option<String>) -> Result<Self, StoreError> {
+    pub fn oauth(data: serde_json::Value, id: Option<String>) -> Result<Self, StoreError> {
         if !data["access_token"]
             .as_str()
             .is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic()))
         {
-            return Err(StoreError("Invalid ChatGPT authorization.".into()));
+            return Err(StoreError("Invalid OAuth authorization.".into()));
         }
         Ok(Self {
             secret: String::new(),
@@ -127,17 +129,35 @@ impl Credential {
         })
     }
 
+    pub fn is_plan(&self) -> bool {
+        self.authorization
+            .as_ref()
+            .is_some_and(|a| a.get("plan_provider").is_some())
+    }
+
     pub fn method(&self) -> &'static str {
-        if self.authorization.is_some() {
+        if self.is_plan() {
+            "plan"
+        } else if self.authorization.is_some() {
             "oauth"
         } else {
             "api_key"
         }
     }
 
+    fn plan_billing(&self, provider: &str) -> Billing {
+        if provider == "anthropic" {
+            Billing::Claude
+        } else if self.is_plan() {
+            Billing::Codex
+        } else {
+            Billing::ChatGpt
+        }
+    }
+
     fn saved_source(&self) -> Source {
         match &self.authorization {
-            Some(data) => Source::ChatGpt(data["expires_at"].as_u64()),
+            Some(data) => Source::OAuth(self.method(), data["expires_at"].as_u64()),
             None => Source::Saved,
         }
     }
@@ -191,7 +211,7 @@ pub enum Source {
     Environment(String),
     /// The credential store.
     Saved,
-    ChatGpt(Option<u64>),
+    OAuth(&'static str, Option<u64>),
 }
 
 /// A Provider's access as `auth status` reports it: its credential's source, if it has one, or
@@ -326,7 +346,7 @@ impl fmt::Debug for Outgoing {
 /// The chat's Providers, its credentials, the Providers the user has access to with their
 /// catalogs, and the Session.
 pub struct Chat {
-    subscription: bool,
+    subscriptions: Vec<(String, Billing)>,
     selected_accounts: Vec<(String, String, Credential)>,
     /// A change to the default in another terminal applies to a future Session.
     defaults: Vec<(String, Credential)>,
@@ -347,7 +367,7 @@ pub struct Chat {
 impl Chat {
     pub fn new(providers: Vec<Arc<dyn Provider>>, store: Box<dyn CredentialStore>) -> Chat {
         Chat {
-            subscription: false,
+            subscriptions: Vec::new(),
             selected_accounts: Vec::new(),
             defaults: Vec::new(),
             combo: None,
@@ -481,8 +501,10 @@ impl Chat {
             catalog.models.as_deref(),
             catalog.default.as_deref(),
         );
-        if provider == "openai" {
-            self.subscription = credential.authorization.is_some();
+        self.subscriptions.retain(|(id, _)| id != provider);
+        if credential.authorization.is_some() {
+            self.subscriptions
+                .push((provider.into(), credential.plan_billing(provider)));
         }
         if credential.account_id.is_some()
             && !self.selected_accounts.iter().any(|(p, _, _)| p == provider)
@@ -895,8 +917,12 @@ impl Chat {
         if self.active().is_some_and(|m| m.provider == "opencode-free") {
             return Some(Billing::Public);
         }
-        if self.subscription && self.active().is_some_and(|m| m.provider == "openai") {
-            return Some(Billing::ChatGpt);
+        if let Some((_, billing)) = self
+            .subscriptions
+            .iter()
+            .find(|(id, _)| self.active().is_some_and(|m| m.provider == *id))
+        {
+            return Some(*billing);
         }
         Some(Billing::ApiUsage)
     }

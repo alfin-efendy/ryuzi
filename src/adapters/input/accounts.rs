@@ -76,7 +76,7 @@ pub fn list(provider: &str) -> Result<String, String> {
         .collect())
 }
 
-pub const CLAUDE_ACCESS:&str = "Claude subscription OAuth is unavailable for Ryuzi. Anthropic API keys use separate API billing.";
+pub const CLAUDE_ACCESS:&str = "Claude subscription OAuth is unavailable without a Ryuzi registration. API keys use separate billing.";
 pub const ANTIGRAVITY_ACCESS: &str =
     "Antigravity OAuth is unavailable for Ryuzi. Google requires the official Antigravity runtime.";
 
@@ -106,9 +106,14 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 label => return run(&["use".into(), p, label.into()]),
             }
         }
-        let method = if p == "openai" {
+        let method = if p == "anthropic" && crate::adapters::output::enrollment::available(&p) {
             prompt(
-                "Sign-in method (oauth for ChatGPT, api_key for API billing)",
+                "Sign-in method (oauth for Claude, api_key for API billing)",
+                false,
+            )?
+        } else if p == "openai" {
+            prompt(
+                "Sign-in method (oauth for ChatGPT, codex for registered Codex, api_key for API billing)",
                 false,
             )?
         } else {
@@ -154,6 +159,11 @@ pub fn run(args: &[String]) -> Result<String, String> {
         ("logout", ["--account", label]) => Change::Delete(label),
         ("logout", ["--account", label, "--revoke"]) if *p == "openai" => {
             let credential = store.named(p, label).map_err(|e| e.0)?;
+            if credential.is_plan() {
+                return Err(
+                    "This grant only supports local logout. No account was changed.".into(),
+                );
+            }
             let authorization = credential
                 .authorization
                 .as_deref()
@@ -171,7 +181,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
             let mut method = None;
             let mut replace = false;
             let mut manual = false;
-            const USAGE:&str="Usage: ryuzi auth login PROVIDER [--account LABEL] [--method api_key|oauth] [--replace] [--no-browser]";
+            const USAGE:&str="Usage: ryuzi auth login PROVIDER [--account LABEL] [--method api_key|oauth|codex] [--replace] [--no-browser]";
             let mut it = opts.iter().copied();
             while let Some(flag) = it.next() {
                 match flag {
@@ -186,12 +196,15 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     _ => return Err(USAGE.into()),
                 }
             }
-            if *p == "anthropic" && method == Some("oauth") {
+            if *p == "anthropic"
+                && method == Some("oauth")
+                && !crate::adapters::output::enrollment::available(p)
+            {
                 return Err(CLAUDE_ACCESS.into());
             }
             let label = label.unwrap_or("default");
-            if manual && (*p != "openai" || method != Some("oauth")) {
-                return Err("--no-browser requires ChatGPT sign-in.".into());
+            if manual && !matches!(method, Some("oauth" | "codex")) {
+                return Err("--no-browser requires browser sign-in.".into());
             }
             crate::adapters::output::credentials::label_ok(label).map_err(|e| e.0)?;
             if !replace
@@ -205,6 +218,18 @@ pub fn run(args: &[String]) -> Result<String, String> {
             }
             key = match method.unwrap_or("api_key") {
                 "api_key" => Credential::api_key(prompt("API key (hidden)", true)?),
+                "oauth" | "codex"
+                    if matches!(
+                        (*p, method),
+                        ("anthropic", Some("oauth")) | ("openai", Some("codex"))
+                    ) =>
+                {
+                    if *p == "anthropic" {
+                        eprintln!("{}", crate::adapters::output::enrollment::WARNING);
+                    }
+                    let data = crate::adapters::output::enrollment::login(p, manual, &|| false)?;
+                    Credential::oauth(data, None).map_err(|e| e.0)?
+                }
                 "oauth" if *p == "openai" => {
                     let previous = if replace
                         && store
@@ -222,7 +247,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
                         previous.as_ref().and_then(|c| c.authorization.as_deref()),
                         manual,
                     )?;
-                    Credential::chatgpt(data, None).map_err(|e| e.0)?
+                    Credential::oauth(data, None).map_err(|e| e.0)?
                 }
                 _ => {
                     return Err(
@@ -244,6 +269,15 @@ pub fn run(args: &[String]) -> Result<String, String> {
             crate::adapters::output::chatgpt::open_usage()?;
             return Ok(format!("Opened ChatGPT usage settings. Check the browser account and workspace for {label}. Review and confirm any available reset there. Ryuzi did not spend a credit.\n"));
         }
+        ("reset-credit", ["--account", label, "--confirm", choice]) if *p == "openai" => {
+            let saved = store.named(p, label).map_err(|e| e.0)?;
+            if !saved.is_plan() {
+                return Err("A Codex subscription grant is required. No credit was spent.".into());
+            }
+            let key = store.plan_key(p, &saved)?;
+            return crate::adapters::output::plan::redeem(&key, choice)
+                .map(|report| format!("Codex account {label}\n{report}"));
+        }
         ("quota", ["--account", label]) | ("reset-credit", ["--account", label]) => {
             let row = store
                 .accounts(p)
@@ -251,6 +285,20 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 .into_iter()
                 .find(|a| a.label == *label)
                 .ok_or("Unknown account.")?;
+            if row.method == "plan" {
+                if *op == "reset-credit" && *p != "openai" {
+                    return Err("Reset credits require a Codex subscription.".into());
+                }
+                let saved = store.named(p, label).map_err(|e| e.0)?;
+                let key = store.plan_key(p, &saved)?;
+                let report = crate::adapters::output::plan::quota(p, &key)?;
+                let help = if *op == "reset-credit" {
+                    format!("\nNo credit was spent. To redeem one listed reset for {label}, append --confirm CHOICE to this command.\n")
+                } else {
+                    String::new()
+                };
+                return Ok(format!("{p} subscription · {label}\n{report}{help}"));
+            }
             if *op == "quota" {
                 let key = store.named(p, label).map_err(|e| e.0)?;
                 return Ok(crate::adapters::output::quota::report(p, label, &key));

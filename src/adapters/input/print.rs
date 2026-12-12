@@ -720,6 +720,7 @@ pub fn recipient(
     let key = chat.catalog_credential(provider).ok()??;
     let var = |name| var(name).filter(|value| !value.is_empty());
     let endpoint = match provider {
+        _ if key.is_plan() => "registered-subscription".into(),
         "anthropic" => {
             var("ANTHROPIC_BASE_URL").unwrap_or_else(|| "https://api.anthropic.com".into())
         }

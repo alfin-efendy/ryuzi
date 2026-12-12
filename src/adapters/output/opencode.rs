@@ -1,5 +1,7 @@
 //! A keyless Zen request always uses Ryuzi's own identity and the public free catalog.
-mod responses;
+pub(super) mod responses;
+
+pub(super) const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
 
 use super::{anthropic::Anthropic, catalog, openai::OpenAi};
 use crate::application::{

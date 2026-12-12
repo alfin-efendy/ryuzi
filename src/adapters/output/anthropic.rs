@@ -47,8 +47,10 @@ const OWN_HEADERS: [&str; 9] = [
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
 
+pub(super) const OAUTH_BETA: &str = "oauth-2025-04-20";
+pub(super) const PLAN_MESSAGES: &str = "/v1/messages?beta=true";
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
-const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
+pub(super) const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
 
 /// The Messages endpoint of one Anthropic-compatible server, or why this build cannot reach its
 /// base URL, with the environment's key, if any, and the user's custom headers, or the message
@@ -56,6 +58,7 @@ const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
 pub struct Anthropic {
     pub effort: super::catalog::Effort,
     pub betas: Option<String>,
+    subscription: bool,
     endpoint: Result<Endpoint, String>,
     /// The `host:port` of the base URL when it is not the Anthropic API's own, which the
     /// comparator names in its messages for server errors.
@@ -79,10 +82,19 @@ impl Anthropic {
         Anthropic {
             effort: Default::default(),
             betas: None,
+            subscription: false,
             gateway: endpoint.as_ref().ok().map(Endpoint::host_header),
             endpoint,
             api_key: var("ANTHROPIC_API_KEY"),
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
+        }
+    }
+
+    fn subscription(&self) -> Self {
+        Self {
+            subscription: true,
+            effort: self.effort.clone(),
+            ..Self::new(|_| None)
         }
     }
 
@@ -210,17 +222,32 @@ impl Anthropic {
             ("Content-Type", "application/json"),
             ("User-Agent", USER_AGENT),
             ("anthropic-version", API_VERSION),
-            ("x-api-key", credential.secret()),
         ];
-        if let Some(betas) = self.betas.as_deref().or(settings.betas.as_deref()) {
-            headers.push(("anthropic-beta", betas));
+        let authorization;
+        if self.subscription {
+            let token = credential.secret();
+            if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err(TurnError::Invalid("Invalid Claude access token.".into()));
+            }
+            authorization = format!("Bearer {token}");
+            headers.push(("Authorization", authorization.as_str()));
+            headers.push(("anthropic-beta", OAUTH_BETA));
+        } else {
+            headers.push(("x-api-key", credential.secret()));
+            if let Some(betas) = self.betas.as_deref().or(settings.betas.as_deref()) {
+                headers.push(("anthropic-beta", betas));
+            }
         }
         headers.extend(
             custom_headers
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.as_str())),
         );
-        let target = endpoint.target("/v1/messages");
+        let target = endpoint.target(if self.subscription {
+            PLAN_MESSAGES
+        } else {
+            "/v1/messages"
+        });
         let sent = Instant::now();
         let mut connected = |stream: &std::net::TcpStream| {
             if let Ok(stream) = stream.try_clone() {
@@ -232,8 +259,13 @@ impl Anthropic {
         let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
             .map_err(http::unreached)
             .and_then(|response| {
-                super::quota::observe(Self::PROVIDER, credential, model, &response);
-                let request_id = request_id(|name| response.header(name));
+                if !self.subscription {
+                    super::quota::observe(Self::PROVIDER, credential, model, &response);
+                }
+                let mut request_id = request_id(|name| response.header(name));
+                if self.subscription {
+                    request_id = request_id.map(|id| id.replace(credential.secret(), "[redacted]"));
+                }
                 if response.status != 200 {
                     return Err(self.answer(response, request_id));
                 }
@@ -264,6 +296,7 @@ impl Anthropic {
         interrupt.clear_close();
         outcome.map_err(|error| match interrupt.is_set() {
             true => TurnError::Interrupted,
+            false if self.subscription => redact_subscription(error, credential.secret()),
             false => error,
         })
     }
@@ -285,6 +318,34 @@ impl Anthropic {
         };
         answered(status, header, &text, request_id, self.gateway.clone())
     }
+}
+
+fn redact_subscription(mut error: TurnError, token: &str) -> TurnError {
+    let redact = |value: &mut String| *value = value.replace(token, "[redacted]");
+    match &mut error {
+        TurnError::Failed(message) => redact(message),
+        TurnError::Answered(answer) => {
+            redact(&mut answer.message);
+            for field in [
+                &mut answer.kind,
+                &mut answer.retry_after,
+                &mut answer.should_retry,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                redact(field);
+            }
+            if let Some(limit) = &mut answer.limit {
+                redact(&mut limit.claim);
+            }
+            if matches!(answer.status, 401 | 403) {
+                answer.should_retry = Some("false".into());
+            }
+        }
+        _ => {}
+    }
+    error
 }
 
 /// The headers of an error response that bear on a retry or on how the error is shown.
@@ -416,15 +477,27 @@ impl Provider for Anthropic {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        super::credentials::Protected::open()
-            .validate(Self::PROVIDER, credential)
-            .map_err(|error| TurnError::Invalid(error.0))?;
         let outbound = Outbound {
             model: &request.model,
             messages: &request.messages,
             tools: &request.tools,
             context: &request.context,
         };
+        let store = super::credentials::Protected::open();
+        if credential.is_plan() {
+            if interrupt.is_set() {
+                return Err(TurnError::Interrupted);
+            }
+            let key = store
+                .plan_key(Self::PROVIDER, credential)
+                .map_err(TurnError::Invalid)?;
+            return self
+                .subscription()
+                .send(&outbound, &key, delta, event, interrupt);
+        }
+        store
+            .validate(Self::PROVIDER, credential)
+            .map_err(|error| TurnError::Invalid(error.0))?;
         self.send(&outbound, credential, delta, event, interrupt)
     }
 }
@@ -1194,6 +1267,71 @@ mod tests {
             tools: &[],
             context: &NONE,
         }
+    }
+
+    #[test]
+    fn registered_claude_stream_ignores_gateway_headers_and_api_key() {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![("200 OK", "text/event-stream", concat!(
+            "data: {\"type\":\"message_start\",\"message\":{}}\n\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        ).into())]);
+        let mut client = Anthropic::new(|name| match name {
+            "ANTHROPIC_CUSTOM_HEADERS" => Some("X-Extra: forbidden".into()),
+            "ANTHROPIC_BASE_URL" => Some("http://127.0.0.1:1".into()),
+            _ => Some("unused-key".into()),
+        })
+        .subscription();
+        assert_eq!(
+            client.endpoint.as_ref().unwrap().host_header(),
+            "api.anthropic.com"
+        );
+        client.endpoint = Ok(endpoint);
+        let reply = client
+            .send(
+                &outbound("fixture", &[Message::User("hello".into())]),
+                &Credential::api_key("synthetic-plan"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap();
+        assert_eq!(reply.text, "OK");
+        let req = worker.join().unwrap().pop().unwrap();
+        assert_eq!(req.line, "POST /api/v1/messages?beta=true HTTP/1.1\r\n");
+        assert!(req
+            .head
+            .contains("Authorization: Bearer synthetic-plan\r\n"));
+        assert!(req.head.contains("anthropic-beta: oauth-2025-04-20\r\n"));
+        assert!(req.head.contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+        assert!(!req.head.contains("X-Extra") && !req.head.contains("x-api-key"));
+    }
+
+    #[test]
+    fn registered_claude_refusal_redacts_the_grant_and_stops() {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "403 Forbidden",
+            "application/json",
+            json!({"error":{"type":"denied", "message":"refused synthetic-plan"}}).to_string(),
+        )]);
+        let mut client = Anthropic::new(|_| None).subscription();
+        client.endpoint = Ok(endpoint);
+        let error = client
+            .send(
+                &outbound("fixture", &[Message::User("hello".into())]),
+                &Credential::api_key("synthetic-plan"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap_err();
+        let TurnError::Answered(answer) = error else {
+            panic!("expected a refusal")
+        };
+        assert_eq!(answer.message, "refused [redacted]");
+        assert_eq!(answer.should_retry.as_deref(), Some("false"));
+        assert_eq!(worker.join().unwrap().len(), 1);
     }
 
     /// The request carries the tools after the messages, each with its name, description and
@@ -2134,6 +2272,7 @@ mod tests {
         let refused = Anthropic {
             effort: Default::default(),
             betas: None,
+            subscription: false,
             endpoint: Ok(Endpoint::parse("http://127.0.0.1:9").unwrap()),
             gateway: None,
             api_key: Some("k".to_owned()),

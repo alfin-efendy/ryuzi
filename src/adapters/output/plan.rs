@@ -1,0 +1,322 @@
+//! Subscription usage. Only Protected::plan_key supplies the ephemeral access credential.
+//! No discovery, refresh or retry here, especially after a potentially successful POST.
+use super::{
+    history,
+    http::{self, Endpoint},
+    profile,
+};
+use crate::application::{
+    chat::Credential,
+    combo::{QuotaSnapshot, QuotaWindow},
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+mod usage;
+use usage::{date, read_snapshot, timestamp};
+#[cfg(test)]
+mod tests;
+
+const CREDITS: &str = "/backend-api/wham/rate-limit-reset-credits";
+const CONSUME: &str = "/backend-api/wham/rate-limit-reset-credits/consume";
+const CACHE_ERROR: &str = "Cannot save subscription usage.";
+const CHANGED: &str = "Missing or changed reset credit. Refresh usage and confirm again.";
+const UNAVAILABLE: &str = "Subscription usage unavailable.";
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn digest(fields: Value) -> String {
+    URL_SAFE_NO_PAD.encode(ring::digest::digest(
+        &ring::digest::SHA256,
+        fields.to_string().as_bytes(),
+    ))
+}
+
+fn scope(provider: &str, key: &Credential) -> Option<String> {
+    let account = key.account_id.as_deref().filter(|v| !v.is_empty())?;
+    let revision = key.revision.as_deref().filter(|v| !v.is_empty())?;
+    Some(format!(
+        "plan-{}.json",
+        digest(json!([provider, account, revision]))
+    ))
+}
+
+pub fn snapshot(provider: &str, key: &Credential) -> Option<QuotaSnapshot> {
+    read_snapshot(&profile::data_dir()?.join(scope(provider, key)?))
+}
+
+pub fn quota(provider: &str, key: &Credential) -> Result<String, String> {
+    Client::new(provider, key, profile::data_dir().ok_or(CACHE_ERROR)?)?.quota()
+}
+
+pub fn redeem(key: &Credential, confirmation: &str) -> Result<String, String> {
+    Client::new("openai", key, profile::data_dir().ok_or(CACHE_ERROR)?)?.redeem(confirmation)
+}
+
+struct Client {
+    endpoint: Endpoint,
+    path: PathBuf,
+    bearer: String,
+    codex: bool,
+}
+
+impl Client {
+    fn new(provider: &str, key: &Credential, root: PathBuf) -> Result<Self, String> {
+        let origin = match provider {
+            "openai" => "https://chatgpt.com",
+            "anthropic" => "https://api.anthropic.com",
+            _ => return Err("Subscription quota unsupported.".into()),
+        };
+        if key.secret().is_empty() || !key.secret().bytes().all(|b| b.is_ascii_graphic()) {
+            return Err("Missing subscription access.".into());
+        }
+        Ok(Self {
+            endpoint: Endpoint::parse(origin).unwrap(),
+            path: root.join(scope(provider, key).ok_or("Missing account revision.")?),
+            bearer: format!("Bearer {}", key.secret()),
+            codex: provider == "openai",
+        })
+    }
+
+    fn request(&self, path: &str, body: Option<Value>) -> Option<Value> {
+        let mut headers = vec![
+            ("Authorization", self.bearer.as_str()),
+            ("User-Agent", concat!("ryuzi/", env!("CARGO_PKG_VERSION"))),
+            ("Accept", "application/json"),
+        ];
+        if self.codex {
+            headers.extend([("originator", "ryuzi"), ("OpenAI-Beta", "codex-1")]);
+        } else {
+            headers.extend([
+                ("anthropic-beta", "oauth-2025-04-20"),
+                ("anthropic-version", "2023-06-01"),
+            ]);
+        }
+        let response = if let Some(body) = body {
+            headers.push(("Content-Type", "application/json"));
+            http::post(
+                &self.endpoint,
+                path,
+                &headers,
+                body.to_string().as_bytes(),
+                &mut |_| {},
+            )
+            .ok()?
+        } else {
+            http::get(&self.endpoint, path, &headers).ok()?
+        };
+        let status = response.status;
+        let mut bytes = Vec::new();
+        response
+            .body()
+            .take(1_048_577)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() > 1_048_576 {
+            return None;
+        }
+        let data: Value = serde_json::from_slice(&bytes).ok()?;
+        if !data.is_object() {
+            return None;
+        }
+        match status {
+            200..=299 => Some(data),
+            400 | 402 | 403 | 409 | 422
+                if path == CONSUME
+                    && matches!(
+                        data["code"].as_str(),
+                        Some("no_credit" | "already_redeemed" | "nothing_to_reset")
+                    ) =>
+            {
+                Some(data)
+            }
+            _ => None,
+        }
+    }
+
+    // A separate OS lock spans the network operation, including the follow-up read.
+    fn lock(&self) -> Result<fs::File, String> {
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.path.with_extension("pending"))
+            .map_err(|_| CACHE_ERROR)?;
+        lock.try_lock()
+            .map_err(|_| "Subscription operation already pending.")?;
+        Ok(lock)
+    }
+
+    fn save(&self, row: &Value) -> Result<(), String> {
+        profile::update_object(&self.path, |cache| {
+            cache.clone_from(row.as_object().unwrap())
+        })
+        .map_err(|_| CACHE_ERROR)?;
+        Ok(())
+    }
+
+    fn quota(&self) -> Result<String, String> {
+        let _guard = self.lock()?;
+        self.refresh(true)
+    }
+
+    fn refresh(&self, offer: bool) -> Result<String, String> {
+        let path = if self.codex {
+            "/backend-api/wham/usage"
+        } else {
+            "/api/oauth/usage"
+        };
+        let Some(data) = self
+            .request(path, None)
+            .filter(|v| v.get("error").is_none())
+        else {
+            let mut error = UNAVAILABLE.to_owned();
+            if let Some(mut previous) = usage::load(&self.path) {
+                previous["stale"] = json!(true);
+                previous["choices"] = Value::Null;
+                self.save(&previous)?;
+                error.push_str("\nLast usage (stale)\n");
+                error.push_str(&usage::windows(&previous));
+            }
+            return Err(error);
+        };
+        let (mut row, mut report) = usage::parse(&data, self.codex);
+        if self.codex {
+            let details = self.request(CREDITS, None).unwrap_or_default();
+            let summary = count(&data["rate_limit_reset_credits"]);
+            let available = count(&details);
+            let total = available
+                .or(summary)
+                .map_or_else(|| "unavailable".into(), |n| n.to_string());
+            report.push_str(&format!("Reset credits available: {total}\n"));
+            let nonce = history::new_session_id();
+            let mut choices = Vec::new();
+            if let Some(items) = details["credits"].as_array() {
+                for item in items {
+                    let kind = if item["reset_type"] == "codex_rate_limits" {
+                        "Codex rate limits (5 hour + weekly)"
+                    } else {
+                        "Unknown reset type"
+                    };
+                    let status = item["status"]
+                        .as_str()
+                        .filter(|s| {
+                            matches!(*s, "available" | "redeemed" | "redeeming" | "expired")
+                        })
+                        .unwrap_or("unknown");
+                    if offer && summary != Some(0) && eligible(&details, item) {
+                        let token = self.token(&nonce, item);
+                        report.push_str(&format!("choice {token} "));
+                        choices.push(token);
+                    }
+                    report.push_str(&format!(
+                        "{kind} · {status} · granted {} · expires {}\n",
+                        date(timestamp(&item["granted_at"])),
+                        date(timestamp(&item["expires_at"]))
+                    ));
+                }
+            } else {
+                report.push_str("Reset credit details unavailable.\n");
+            }
+            row["nonce"] = json!(nonce);
+            row["choices"] = json!(choices);
+        }
+        self.save(&row)?;
+        Ok(report)
+    }
+
+    fn token(&self, nonce: &str, item: &Value) -> String {
+        digest(json!([
+            self.path.file_name().and_then(|s| s.to_str()),
+            nonce,
+            item["id"],
+            item["reset_type"],
+            item["granted_at"],
+            item["expires_at"],
+            item["title"],
+            item["description"]
+        ]))
+    }
+
+    fn redeem(&self, choice: &str) -> Result<String, String> {
+        if !self.codex || choice.is_empty() {
+            return Err(CHANGED.into());
+        }
+        let _guard = self.lock()?;
+        let mut row = usage::load(&self.path).ok_or(CHANGED)?;
+        if !usage::fresh(&row)
+            || !row["choices"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|v| v == choice))
+        {
+            return Err(CHANGED.into());
+        }
+        // Burn this offer before any network I/O. A crash or ambiguous response cannot replay it.
+        row["choices"] = Value::Null;
+        self.save(&row)?;
+        let nonce = row["nonce"].as_str().ok_or(CHANGED)?;
+        let details = self
+            .request(CREDITS, None)
+            .ok_or("Cannot verify reset credit.")?;
+        let credit = details["credits"]
+            .as_array()
+            .ok_or(CHANGED)?
+            .iter()
+            .find(|item| self.token(nonce, item) == choice && eligible(&details, item))
+            .ok_or(CHANGED)?;
+        row["stale"] = json!(true);
+        self.save(&row)?;
+        let result = self.request(
+            CONSUME,
+            Some(json!({"credit_id":credit["id"],"redeem_request_id":history::new_session_id()})),
+        );
+        let refreshed = self.refresh(false).unwrap_or_else(|e| e);
+        let message = match result.as_ref().and_then(|v| v["code"].as_str()) {
+            Some("reset") => "Reset credit applied.",
+            Some("already_redeemed") => "Reset credit already redeemed.",
+            Some("no_credit") => "No reset credits available.",
+            Some("nothing_to_reset") => "Nothing to reset.",
+            _ => {
+                return Err(format!(
+                    "Redemption uncertain. Check usage before confirming again.\n{refreshed}"
+                ))
+            }
+        };
+        Ok(format!("{message}\n{refreshed}"))
+    }
+}
+
+fn count(data: &Value) -> Option<u64> {
+    data["available_count"]
+        .as_u64()
+        .or_else(|| data["availableCount"].as_u64())
+}
+
+fn eligible(data: &Value, item: &Value) -> bool {
+    count(data).is_some_and(|n| n > 0)
+        && item["status"] == "available"
+        && item["reset_type"] == "codex_rate_limits"
+        && item["id"]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty() && !id.chars().any(char::is_control))
+        && (item["expires_at"].is_null()
+            || timestamp(&item["expires_at"]).is_some_and(|t| t > now()))
+        && data["credits"].as_array().is_some_and(|items| {
+            items
+                .iter()
+                .filter(|other| other["id"] == item["id"])
+                .count()
+                == 1
+        })
+}

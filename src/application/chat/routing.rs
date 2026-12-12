@@ -140,7 +140,7 @@ impl ComboRun {
             if d.provider.id() == "opencode-free" {
                 Billing::Public
             } else if d.key.authorization.is_some() {
-                Billing::ChatGpt
+                d.key.plan_billing(d.provider.id())
             } else {
                 Billing::ApiUsage
             }

@@ -2647,6 +2647,9 @@ fn unavailable_subscription_login_never_opens_a_key_prompt() {
         talk(chat(&[anthropic().shared(), openai().shared()])).0,
     );
     for provider in ["anthropic", "antigravity"] {
+        if crate::adapters::output::enrollment::available(provider) {
+            continue;
+        }
         shell.enter(&format!("/login {provider} trial oauth"));
         assert!(!shell.conversation.modal());
         assert!(!shell.conversation.busy());

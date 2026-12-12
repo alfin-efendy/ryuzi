@@ -227,6 +227,9 @@ fn main() -> ExitCode {
                             .active()
                             .map(|model| model.provider.clone())
                             .unwrap_or_default();
+                        if chat.billing() == Some(crate::application::chat::Billing::Claude) {
+                            cli::report(adapters::output::enrollment::WARNING);
+                        }
                         if let Some(level) = &options.limits.effort {
                             if let Err(message) = effort.select(&provider, &id, level) {
                                 return cli::refuse(&message, 1);

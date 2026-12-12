@@ -29,6 +29,16 @@ On print resume, Ryuzi checks the recorded recipient against the Provider, endpo
 
 In the TUI use `/account openai`, `/account openai personal`, `/account openai move personal up`, `/account openai rename personal home`, `/account openai default home`, `/models openai`, `/test openai --account home` and `/quota openai home`. Select a Combo with `/model combo::daily`. Model tests use `/models PROVIDER --test MODEL` or `--test-all`. Esc discards late results. A provider may still charge for a request already sent.
 
+## Registered subscription accounts
+
+The [ADR 0017 amendment](../../docs/adr/0017-live-proof-against-a-local-ollama-server.md) preserves the legacy capabilities. Ryuzi requires its own provider enrollment for each native integration. The current build has no confirmed Claude or Codex registration. A paid subscription alone does not enroll the application.
+
+The terminal separates direct ChatGPT access from registered subscriptions. The setup wizard lists Claude and Codex independently. A missing registration returns an explanation before opening the browser or saving credentials. A direct ChatGPT account never acquires permission to redeem a Codex reset through this selection.
+
+For an enrolled account, quota refresh reads plan windows and stores a snapshot for the account revision. The reset action displays available credits and a one-time choice. Only an explicit confirmation can redeem that choice. The client rechecks the selected credit, prevents duplicate submission and requests the refreshed balance. An ambiguous result requires checking usage before another confirmation.
+
+Loopback tests cover inference and listing formats, usage, expired or changed offers, concurrent confirmation and redemption outcomes. Grant validation and credential rotation use synthetic inputs. No live Claude or Codex enrollment, inference, subscription read or credit redemption was performed. The [migration ticket](issues/03-legacy-subscription-parity.md) remains open.
+
 ## Rate limits and Codex resets
 
 `auth quota PROVIDER --account LABEL` and `/quota PROVIDER LABEL` show per-Model limits observed on native inference responses. The profile file `rate-limits.json` associates counters with the saved account ID and credential revision. The CLI reports observation age. Positive readings expire at their reported reset or after five minutes, whichever comes first. Confirmed exhaustion with a future reset blocks the target until that reset or a new positive reading for the same window. Without a reset time the five-minute expiry applies. [Anthropic](https://platform.claude.com/docs/en/api/rate-limits) reports absolute times and [OpenAI](https://developers.openai.com/api/docs/guides/rate-limits) reports durations. The three quota strategies use the most constrained fresh window. A missing observation cannot establish a subscription balance.
@@ -80,4 +90,4 @@ The D52 record edits clarify the origin notice, temporary root evidence, helper 
 
 [OpenAI registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) is the ChatGPT plan path, like OmniRoute's `src/lib/oauth/chatgptProtocol.ts` and `open-sse/executors/chatgpt.ts`. It is separate from OmniRoute's `src/lib/oauth/providers/codex.ts` and 9router's `src/lib/oauth/services/codex.js`. OpenAI directs users to [usage settings](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) for app limits. Ryuzi has no supported live quota or reset-credit operation on that grant.
 
-Claude uses API keys here. A Ryuzi subscription grant is unverified. See [Anthropic's third-party guidance](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account). [Google's Antigravity FAQ](https://antigravity.google/docs/faq/) excludes direct use of its OAuth credentials outside the official runtime. The requested native Antigravity integration remains unavailable.
+Claude API keys remain available independently of subscription enrollment. A Ryuzi subscription grant is unverified. See [Anthropic's third-party guidance](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account). [Google's Antigravity FAQ](https://antigravity.google/docs/faq/) excludes direct use of its OAuth credentials outside the official runtime. The requested native Antigravity integration remains unavailable.

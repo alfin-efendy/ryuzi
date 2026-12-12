@@ -1,4 +1,4 @@
-//! OpenCode Zen's public Responses endpoint and its event stream.
+//! Responses streaming for Zen, direct ChatGPT and registered Codex grants.
 
 mod input;
 mod stream;
@@ -26,14 +26,16 @@ use stream::Stream;
 const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone, Copy)]
-pub(super) enum Access<'a> {
+pub(in crate::adapters::output) enum Access<'a> {
     Zen,
+    Codex(&'a Credential, Option<&'a str>),
     ChatGpt(&'a Credential, Option<&'a str>),
 }
 
 impl Access<'_> {
     fn base_url(self) -> &'static str {
         match self {
+            Self::Codex(..) => super::CODEX_BASE,
             Self::Zen => "https://opencode.ai/zen/v1",
             Self::ChatGpt(..) => "https://api.openai.com/v1",
         }
@@ -41,6 +43,7 @@ impl Access<'_> {
 
     fn gateway(self) -> &'static str {
         match self {
+            Self::Codex(..) => "chatgpt.com",
             Self::Zen => "OpenCode Zen",
             Self::ChatGpt(..) => "api.openai.com",
         }
@@ -48,7 +51,9 @@ impl Access<'_> {
 
     fn redact(self, value: &str) -> String {
         match self {
-            Self::ChatGpt(credential, _) => value.replace(credential.secret(), "[redacted]"),
+            Self::ChatGpt(credential, _) | Self::Codex(credential, _) => {
+                value.replace(credential.secret(), "[redacted]")
+            }
             Self::Zen => value.to_owned(),
         }
     }
@@ -60,7 +65,7 @@ struct Target<'a> {
     access: Access<'a>,
 }
 
-pub(super) fn send(
+pub(in crate::adapters::output) fn send(
     access: Access<'_>,
     request: &Request,
     delta: &mut dyn FnMut(Delta),
@@ -87,7 +92,7 @@ fn send_to(
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
-    if let Access::ChatGpt(credential, _) = target.access {
+    if let Access::ChatGpt(credential, _) | Access::Codex(credential, _) = target.access {
         let token = credential.secret();
         if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(TurnError::Invalid("Invalid ChatGPT access token.".into()));
@@ -127,7 +132,7 @@ fn attempts(
     retry::send(
         interrupt,
         &mut |streaming| {
-            if streaming == Streaming::Off && matches!(target.access, Access::ChatGpt(..)) {
+            if streaming == Streaming::Off && !matches!(target.access, Access::Zen) {
                 return Err(TurnError::Cut);
             }
             let mut sinks = sinks.borrow_mut();
@@ -159,7 +164,9 @@ fn exchange(
     let body = input::body(request, follow_up, streaming, target.access)?;
     let authorization = match target.access {
         Access::Zen => "Bearer public".to_owned(),
-        Access::ChatGpt(credential, _) => format!("Bearer {}", credential.secret()),
+        Access::ChatGpt(credential, _) | Access::Codex(credential, _) => {
+            format!("Bearer {}", credential.secret())
+        }
     };
     let accept = if streaming {
         "text/event-stream"

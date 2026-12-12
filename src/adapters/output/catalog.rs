@@ -373,19 +373,59 @@ fn env_value(name: &str) -> Option<String> {
 pub fn run(provider: &str, args: &[&str]) -> Result<String, String> {
     let provider = Provider::parse(provider)?;
     let (operation, account) = options(args)?;
-    let endpoint = provider.endpoint(&env_value)?;
     let store = Protected::open();
     if matches!(operation, Operation::Refresh) && account.is_none() && provider != Provider::Zen {
-        return refresh_accounts(provider, &endpoint, &store, &env_value);
+        return refresh_accounts(provider, &store, &env_value);
     }
     let credential = provider.credential(&store, account, &env_value)?;
-    if credential.authorization.is_some() {
-        return chatgpt(&credential, operation, &|| false, &mut BTreeMap::new());
-    }
-    Client::new(provider, &endpoint, &credential)?.run(operation)
+    dispatch(
+        provider,
+        &credential,
+        operation,
+        &|| false,
+        &mut BTreeMap::new(),
+        &env_value,
+    )
 }
 
-/// Plan access is always sent to the public OpenAI origin. A configured
+fn dispatch(
+    provider: Provider,
+    credential: &Credential,
+    operation: Operation<'_>,
+    cancel: &dyn Fn() -> bool,
+    effort: &mut BTreeMap<String, Levels>,
+    var: &impl Fn(&str) -> Option<String>,
+) -> Result<String, String> {
+    let endpoint;
+    let client = if credential.is_plan() {
+        let base = match provider {
+            Provider::Anthropic => super::anthropic::DEFAULT_BASE_URL,
+            Provider::OpenAi => super::opencode::CODEX_BASE,
+            Provider::Zen => return Err("OpenCode Free uses public access.".into()),
+        };
+        endpoint = Endpoint::parse(base).expect("fixed subscription endpoint");
+        let key = Protected::open().plan_key(provider.id(), credential)?;
+        if cancel() {
+            return Err("Cancelled.".into());
+        }
+        let client = Client::plan(provider, &endpoint, &key)?;
+        if provider == Provider::OpenAi {
+            return responses_catalog(&client, operation, cancel, effort);
+        }
+        client
+    } else if credential.authorization.is_some() {
+        return chatgpt(credential, operation, cancel, effort);
+    } else {
+        endpoint = provider.endpoint(var)?;
+        Client::new(provider, &endpoint, credential)?
+    };
+    match operation {
+        Operation::List | Operation::Refresh => client.list_with_effort(effort),
+        _ => client.run_until(operation, cancel),
+    }
+}
+
+/// Direct ChatGPT access always uses the public OpenAI origin. A configured
 /// OpenAI-compatible gateway can never receive a ChatGPT authorization.
 fn chatgpt(
     credential: &Credential,
@@ -396,11 +436,22 @@ fn chatgpt(
     let endpoint = Endpoint::parse("https://api.openai.com/v1").unwrap();
     let token = Protected::open().chatgpt_key(credential)?;
     let client = Client::new(Provider::OpenAi, &endpoint, &token)?;
-    let catalog = read_json(response(http::get(
-        &endpoint,
-        "/models",
-        &client.headers(false),
-    ))?)?;
+    responses_catalog(&client, operation, cancel, effort)
+}
+
+fn responses_catalog(
+    client: &Client<'_>,
+    operation: Operation<'_>,
+    cancel: &dyn Fn() -> bool,
+    effort: &mut BTreeMap<String, Levels>,
+) -> Result<String, String> {
+    let endpoint = client.endpoint;
+    let path = if client.plan {
+        concat!("/models?client_version=", env!("CARGO_PKG_VERSION"))
+    } else {
+        "/models"
+    };
+    let catalog = read_json(response(http::get(endpoint, path, &client.headers(false)))?)?;
     let models = chatgpt_models(&catalog)?;
     let test = |id: &str| {
         if cancel() {
@@ -408,7 +459,7 @@ fn chatgpt(
         }
         let body = json!({"model":id,"input":[{"role":"user","content":PROMPT}],"instructions":"Answer briefly.","store":false,"stream":true});
         let reply = response(http::post(
-            &endpoint,
+            endpoint,
             &endpoint.target("/responses"),
             &client.headers(true),
             body.to_string().as_bytes(),
@@ -418,6 +469,7 @@ fn chatgpt(
         Ok(format!("openai::{id}: OK.\n"))
     };
     match operation {
+        Operation::Connection if client.plan => Ok("Codex: connection OK.\n".into()),
         Operation::Connection => Ok("ChatGPT: connection OK.\n".into()),
         Operation::List | Operation::Refresh => {
             for row in items(&catalog["models"]).filter(|row| row["visibility"] == "list") {
@@ -459,17 +511,19 @@ fn chatgpt_models(catalog: &Value) -> Result<Vec<&str>, String> {
 
 fn refresh_accounts<P: Protect>(
     provider: Provider,
-    endpoint: &Endpoint,
     store: &Protected<P>,
     var: &impl Fn(&str) -> Option<String>,
 ) -> Result<String, String> {
     let mut results = Vec::new();
     let list = |credential: &Credential| {
-        if credential.authorization.is_some() {
-            chatgpt(credential, Operation::List, &|| false, &mut BTreeMap::new())
-        } else {
-            Client::new(provider, endpoint, credential)?.list()
-        }
+        dispatch(
+            provider,
+            credential,
+            Operation::List,
+            &|| false,
+            &mut BTreeMap::new(),
+            var,
+        )
     };
     if let Some(key) = provider.environment_key(var) {
         results.push(("environment".into(), list(&key)));
@@ -544,6 +598,7 @@ struct Client<'a> {
     provider: Provider,
     endpoint: &'a Endpoint,
     auth: String,
+    plan: bool,
 }
 
 impl<'a> Client<'a> {
@@ -565,7 +620,20 @@ impl<'a> Client<'a> {
             provider,
             endpoint,
             auth,
+            plan: false,
         })
+    }
+
+    fn plan(provider: Provider, endpoint: &'a Endpoint, key: &Credential) -> Result<Self, String> {
+        if !key.secret().bytes().all(|b| b.is_ascii_graphic()) {
+            return Err("Invalid subscription access token.".into());
+        }
+        let mut client = Self::new(provider, endpoint, key)?;
+        if provider == Provider::Anthropic {
+            client.auth.insert_str(0, "Bearer ");
+        }
+        client.plan = true;
+        Ok(client)
     }
 
     fn headers(&self, stream: bool) -> Vec<(&str, &str)> {
@@ -580,7 +648,12 @@ impl<'a> Client<'a> {
             ("User-Agent", USER_AGENT),
         ];
         if self.provider == Provider::Anthropic {
-            headers.push(("x-api-key", &self.auth));
+            if self.plan {
+                headers.push(("Authorization", &self.auth));
+                headers.push(("anthropic-beta", super::anthropic::OAUTH_BETA));
+            } else {
+                headers.push(("x-api-key", &self.auth));
+            }
             headers.push(("anthropic-version", "2023-06-01"));
         } else {
             headers.push(("Authorization", &self.auth));
@@ -588,6 +661,7 @@ impl<'a> Client<'a> {
         headers
     }
 
+    #[cfg(test)]
     fn run(&self, operation: Operation<'_>) -> Result<String, String> {
         self.run_until(operation, &|| false)
     }
@@ -736,7 +810,13 @@ impl<'a> Client<'a> {
         if self.provider == Provider::Zen && format == Format::Messages {
             headers.push(("anthropic-version", "2023-06-01"));
         }
-        let path = self.endpoint.target(format.path(self.provider));
+        let path = self
+            .endpoint
+            .target(if self.plan && self.provider == Provider::Anthropic {
+                super::anthropic::PLAN_MESSAGES
+            } else {
+                format.path(self.provider)
+            });
         let reply = response(http::post(
             self.endpoint,
             &path,
@@ -783,15 +863,7 @@ pub fn interactive(
             .map_err(|e| e.0)?
             .ok_or("Select a connected account first.")?
     };
-    if credential.authorization.is_some() {
-        return chatgpt(&credential, operation, cancel, effort);
-    }
-    let endpoint = provider.endpoint(&env_value)?;
-    let client = Client::new(provider, &endpoint, &credential)?;
-    match operation {
-        Operation::List | Operation::Refresh => client.list_with_effort(effort),
-        _ => client.run_until(operation, cancel),
-    }
+    dispatch(provider, &credential, operation, cancel, effort, &env_value)
 }
 
 fn encode_query(value: &str) -> String {
@@ -1133,7 +1205,7 @@ fn check_stream(reply: Response, format: Format) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write as _};
     use std::net::TcpListener;
@@ -1285,13 +1357,13 @@ mod tests {
         }
     }
 
-    struct WireRequest {
-        line: String,
-        head: String,
-        body: Value,
+    pub(in crate::adapters::output) struct WireRequest {
+        pub(in crate::adapters::output) line: String,
+        pub(in crate::adapters::output) head: String,
+        pub(in crate::adapters::output) body: Value,
     }
 
-    fn serve(
+    pub(in crate::adapters::output) fn serve(
         replies: Vec<(&'static str, &'static str, String)>,
     ) -> (Endpoint, thread::JoinHandle<Vec<WireRequest>>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -1333,6 +1405,86 @@ mod tests {
 
     fn json_reply(value: Value) -> (&'static str, &'static str, String) {
         ("200 OK", "application/json", value.to_string())
+    }
+
+    #[test]
+    fn registered_codex_lists_visible_models_and_probes_only_the_selected_one() {
+        let catalog = json!({"models":[{"slug":"visible","visibility":"list","supported_reasoning_levels":[{"effort":"high"}]},{"slug":"hidden","visibility":"hide"}]});
+        let (endpoint, worker) = serve(vec![
+            json_reply(catalog.clone()),
+            json_reply(catalog),
+            (
+                "200 OK",
+                "text/event-stream",
+                concat!(
+                    "data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n",
+                    "data: {\"type\":\"response.completed\"}\n\n"
+                )
+                .into(),
+            ),
+        ]);
+        let key = Credential::api_key("synthetic-plan");
+        let client = Client::plan(Provider::OpenAi, &endpoint, &key).unwrap();
+        let mut effort = BTreeMap::new();
+        assert_eq!(
+            responses_catalog(&client, Operation::List, &|| false, &mut effort).unwrap(),
+            "openai::visible\n"
+        );
+        assert_eq!(effort["visible"].choices, ["high"]);
+        responses_catalog(&client, Operation::Test("visible"), &|| false, &mut effort).unwrap();
+        let requests = worker.join().unwrap();
+        for req in &requests {
+            assert!(req
+                .head
+                .contains("Authorization: Bearer synthetic-plan\r\n"));
+            assert!(req.head.contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+        }
+        assert_eq!(
+            requests[0].line,
+            format!(
+                "GET /api/models?client_version={} HTTP/1.1\r\n",
+                env!("CARGO_PKG_VERSION")
+            )
+        );
+        assert_eq!(requests[2].line, "POST /api/responses HTTP/1.1\r\n");
+        assert_eq!(
+            requests[2].body["input"],
+            json!([{"role":"user","content":PROMPT}])
+        );
+        assert!(requests[2].body.get("tools").is_none());
+        assert_eq!(requests[2].body["store"], false);
+        assert_eq!(requests[2].body["stream"], true);
+    }
+
+    #[test]
+    fn registered_claude_lists_and_probes_with_bearer_only() {
+        let (endpoint, worker) = serve(vec![
+            json_reply(json!({"data":[{"id":"fixture"}]})),
+            json_reply(json!({"content":[{"type":"text","text":"OK"}]})),
+        ]);
+        let key = Credential::api_key("synthetic-plan");
+        let client = Client::plan(Provider::Anthropic, &endpoint, &key).unwrap();
+        assert_eq!(client.run(Operation::List).unwrap(), "anthropic::fixture\n");
+        client.run(Operation::Test("fixture")).unwrap();
+        let requests = worker.join().unwrap();
+        assert_eq!(requests[0].line, "GET /api/v1/models HTTP/1.1\r\n");
+        assert_eq!(
+            requests[1].line,
+            "POST /api/v1/messages?beta=true HTTP/1.1\r\n"
+        );
+        for req in &requests {
+            assert!(req
+                .head
+                .contains("Authorization: Bearer synthetic-plan\r\n"));
+            assert!(req.head.contains("anthropic-beta: oauth-2025-04-20\r\n"));
+            assert!(!req.head.contains("x-api-key"));
+            assert!(req.head.contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+        }
+        assert_eq!(
+            requests[1].body["messages"],
+            json!([{"role":"user","content":PROMPT}])
+        );
+        assert!(requests[1].body.get("tools").is_none());
     }
 
     #[test]
