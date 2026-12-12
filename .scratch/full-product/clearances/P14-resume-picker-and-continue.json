@@ -2,7 +2,7 @@
   "ticket": "P14",
   "entry": "The interactive resume picker and --continue (resume-picker-and-continue-120x40): list the Sessions and resume the selected one after a restart, with opening, listing and resuming behind the Session storage port in src/application/ (P13's Standards layering finding). Partial: the port and --continue; the picker is not built.",
   "seam": "S4 (Session operations through the store port) with S2 for the picker",
-  "conditions": "The application's Store port (create, holds, find, list newest first with each Session's title, last prompt, modification time and size, open for writing, read) and its open use case decide which Session a launch opens and each refusal; the journal adapter implements it and the input adapter only words the refusals. The shell's --continue takes the project's newest shell Session or is refused with 'No conversation found to continue'; print -c takes the newest of either kind; --resume <id> finds a Session in any project.",
+  "conditions": "The application's Store port (create, holds, find, list newest first with each Session's title, last prompt, modification time and size, open for writing, read) and its open use case decide which Session a launch opens and each refusal; the journal adapter implements it and the input adapter only words the refusals. The shell's --continue takes the project's newest shell Session or is refused with 'No conversation found to continue' before the shell opens (launch 8 and printSessionsOnly): the line on row 0, the cursor shown at row 1 column 0, exit 1, no request, the print Sessions unchanged, and the console named 'ryuzi', launch 8's title '{command}'. Print -c takes the newest of either kind; --resume <id> finds a Session in any project.",
   "evidence": {
     "F06": [
       "fixtures/sessions/resume-picker-and-continue-120x40.json",
@@ -15,7 +15,7 @@
   "predecessors": [
     "P13"
   ],
-  "testName": "a_launch_opens_the_session_its_options_name; continue_without_an_interactive_session_refuses; the_newest_journal_of_a_project_and_a_journal_by_id_are_found; print_continues_the_working_directorys_newest_session; print_resumes_a_session_by_id_from_any_workspace_and_refuses_unknown_values",
+  "testName": "a_launch_opens_the_session_its_options_name; continue_without_an_interactive_session_refuses; the_newest_journal_of_a_project_and_a_journal_by_id_are_found; print_continues_the_working_directorys_newest_session; print_resumes_a_session_by_id_from_any_workspace_and_refuses_unknown_values; continue_without_a_shell_session_is_refused_with_the_console_named (pseudo-console lane)",
   "read": [
     "fixtures/sessions/resume-picker-and-continue-120x40.json"
   ],
@@ -23,20 +23,23 @@
     "src/application/session.rs",
     "src/adapters/input/session.rs",
     "src/adapters/output/journal.rs",
-    "tests/sessions.rs"
+    "tests/sessions.rs",
+    "tests/terminal_sessions.rs"
   ],
   "source": [
     "src/application/session.rs",
     "src/adapters/input/session.rs",
+    "src/adapters/input/tui/terminal.rs",
     "src/adapters/output/journal.rs",
     "src/main.rs"
   ],
-  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e on p14/w10-p14-named-sessions-resume-picker.",
+  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e, and the fix of the parity check of 6814fd7 at f6941b8 (the console title after a refusal before the shell opens) on p14/w10-p14-named-sessions-resume-picker.",
   "unverified": {
     "picker": "the picker itself is not built in this wave: interactive --resume without a value stays unsupported, and /resume is not run. Its rows (title row, search field, the entries with age, branch and size, the wrap of Down and Up, the search focus, Esc's exit 1, Space's preview, Enter's resume in place, /resume's overlay and 'Resume cancelled', the empty list and the terminal title 'ryuzi · resume') wait for it; the store's list already gives what each row needs.",
-    "gitBranchAndKeys": "the picker in a git workspace (a branch instead of HEAD), typed search, ctrl+a, ctrl+b and ctrl+r were not measured."
+    "gitBranchAndKeys": "the picker in a git workspace (a branch instead of HEAD), typed search, ctrl+a, ctrl+b and ctrl+r were not measured.",
+    "otherShellRefusals": "the shell's other Session refusals before it opens (an unknown --resume ID, a Session another Ryuzi process writes) take the same path and leave the console named too, but no fixture records their screen or title (C06's open item on an unknown interactive --resume ID)."
   },
-  "differential": "The print paths through the port were compared in the sessionid, nopersist and title batches of evidence 417c1930-2616-4887-a64c-a3b776dcc523 (all matched); the shell's --continue keeps P13's behavior (P13-reopen-paths.json).",
+  "differential": "The print paths through the port were compared in the sessionid, nopersist and title batches of evidence 417c1930-2616-4887-a64c-a3b776dcc523 (all matched); the shell's --continue keeps P13's behavior (P13-reopen-paths.json). The parity check, evidence 75eec986-e814-44ae-be36-861681b7f132, checked 6814fd7: the print paths matched again; the shell's --continue opened the newest shell Session (rows 6 and 8, {clock} aside) and sent the same history; --continue in an empty project and in one with only a print Session was refused on both sides with row 0, the cursor at row 1 column 0, exit 1 and no request. The console title after that refusal did not match ('claude' against none, older than P14: P13's check compared rows and cursor only); commit f6941b8 names the console before it. The comparator also writes a modifyOtherKeys reset there (state [4] against Ryuzi's untouched state), an equivalent end state that is not counted.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-12)"
 }

@@ -34,11 +34,13 @@
   ],
   "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e on p14/w10-p14-named-sessions-resume-picker.",
   "narrowed": {
-    "shellRoute": "the shell does not act on a reopened route: its launch keeps its own selection, and asking for consent or reselecting the recorded Model at launch would change Model resolution, the owner's (ADR 0036)."
+    "shellRoute": "the shell does not act on a reopened route: its launch keeps its own selection, and asking for consent or reselecting the recorded Model at launch would change Model resolution under ADR 0036. No open decision covers it; it is raised for Decide in the ticket's wave 10 comment."
   },
   "unverified": {
-    "comparator": "no fixture records a route across Providers; the comparator has one Provider. Checked by tests only."
+    "comparator": "no fixture records a route across Providers; the comparator has one Provider. Checked by tests only.",
+    "modelChangeContext": "outside this entry: when a reopened Session's Model changes within one Provider, the comparator re-sends its attribution reminder naming the new Model and appends the system message 'You are powered by the model named ...' (evidence 75eec986-e814-44ae-be36-861681b7f132, print/route steps 2 and 3); Ryuzi sends neither. No fixture characterizes it; queued in C07."
   },
+  "differential": "The parity check, evidence 75eec986-e814-44ae-be36-861681b7f132, checked 6814fd7 (print/route): -p, then -c with --model claude-haiku-5-5, then -c back on the default Model; both sides sent the full history to the requested Model in the same Session, exited 0 and appended to the same journal. Its Ryuzi-only route-ryuzi batch confirmed the recorded 'model':'openai::mock-model', the consent refusals (JSON and text output, --resume with another Provider's Model, --no-session-persistence -c; exit 1, no request, no journal change) and -c with another OpenAI Model sending the history.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-12)"
 }

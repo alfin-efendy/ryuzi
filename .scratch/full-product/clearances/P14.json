@@ -1,16 +1,18 @@
 {
   "ticket": "P14",
-  "entry": "--session-id and --no-session-persistence in print mode (print-session-id, print-no-persistence) and the parts of interactive-forks-and-ids-120x40 that cover them (launch 5, a --session-id the project holds; launch 6, --no-session-persistence outside print mode).",
+  "entry": "--session-id and --no-session-persistence in print mode (print-session-id, print-no-persistence) and the parts of interactive-forks-and-ids-120x40 that cover them (launch 4, a new shell Session named by --session-id; launch 5, a --session-id the project holds; launch 6, --no-session-persistence outside print mode).",
   "seam": "S1 (argv, piped streams, exit status) with S3 (the mock's recorded requests) and S4 (the journal files a fresh profile keeps)",
-  "conditions": "--session-id <uuid> names the new Session: the JSON result's session_id, every record's sessionId and the journal's name, kept in the case given. It is refused with 'Error: Session ID {id} is already in use.' when the working directory's project holds that journal (another project may hold the same ID), with 'Error: Invalid session ID. Must be a valid UUID.' for any other value, and with 'Error: --session-id with --continue or --resume also needs --fork-session.' beside -c or --resume; each refusal is one stderr line, exit 1, empty stdout and no request. --no-session-persistence reports a fresh Session ID and keeps no journal, so a later -c starts a new Session silently; with -c it reads the saved Session without its lock and writes nothing, so the next -c does not see that Turn. Outside print mode --no-session-persistence is refused with 'Error: --no-session-persistence only works with --print.' (exit 1); an interactive --session-id the project holds is refused before the console opens with the print wording. Opening, listing and resuming go through the application's Session store port (src/application/session.rs), which the journal adapter implements.",
+  "conditions": "--session-id <uuid> names the new Session: the JSON result's session_id, every record's sessionId and the journal's name, kept in the case given. It is refused with 'Error: Session ID {id} is already in use.' when the working directory's project holds that journal (another project may hold the same ID), with 'Error: Invalid session ID. Must be a valid UUID.' for any other value, and with 'Error: --session-id with --continue or --resume also needs --fork-session.' beside -c or --resume; each refusal is one stderr line, exit 1, empty stdout and no request. --no-session-persistence reports a fresh Session ID and keeps no journal, so a later -c starts a new Session silently; with -c it reads the saved Session without its lock and writes nothing, so the next -c does not see that Turn. Without -p, with stdin and stdout on a terminal: --no-session-persistence alone is refused with 'Error: --no-session-persistence only works with --print.' (launch 6), a --session-id the project holds with the print wording (launch 5), and a --session-id that is not a UUID with 'Error: Invalid session ID. Must be a valid UUID.' (static reading: chunk-8wnzpmd9.js checks the value in every mode). Each is refused before the shell opens: the line on row 0 of the main screen, the cursor shown at row 1 column 0, no shell mode set, exit 1, no request and no file changed, and the console named 'ryuzi', as the comparator leaves its own named 'claude' (evidence 75eec986-e814-44ae-be36-861681b7f132, tty runs 2 and 3; the fixture records no title for these launches). With stdout piped and no -p the comparator runs the launch as print mode (fixtures/cli/hidden-options.json `nonInteractive`; evidence 75eec986, print/nopersistpiped and print/nopersiststdin), which a launch without -p does not do yet: Ryuzi answers 'ryuzi: unsupported invocation' with exit 1 there, as for any piped launch without -p, and claims no refusal. A new shell Session named by --session-id {U} (launch 4) takes the ID for its journal and its exit hint and sends the main Model's request. Opening, listing and resuming go through the application's Session store port (src/application/session.rs), which the journal adapter implements.",
   "evidence": {
     "F06": [
       "fixtures/sessions/print-session-id.json",
       "evidence 00c1ea93-a042-464f-b578-b974a646f9dc",
       "fixtures/sessions/print-no-persistence.json",
       "evidence 17d7389f-f5f6-4faf-9ca5-6fd4cbc507d7",
-      "fixtures/sessions/interactive-forks-and-ids-120x40.json (launches 5 and 6)",
+      "fixtures/sessions/interactive-forks-and-ids-120x40.json (launches 4, 5 and 6)",
       "evidence 7a8d622b-5585-4483-a448-9020dca67a6b",
+      "fixtures/cli/hidden-options.json (nonInteractive)",
+      "evidence 75eec986-e814-44ae-be36-861681b7f132 (the console title after launches 5 and 6, tty runs 2 and 3; print/nopersistpiped and print/nopersiststdin), outside any fixture: queued in C06",
       "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md (part 4)"
     ]
   },
@@ -20,14 +22,16 @@
   "predecessors": [
     "P13"
   ],
-  "testName": "print_session_id_names_the_new_session_and_is_refused_when_taken_or_invalid; print_without_persistence_reports_an_id_and_keeps_nothing; no_persistence_outside_print_mode_is_refused; a_launch_opens_the_session_its_options_name; without_persistence_a_session_is_only_read; print_session_options_parse_in_the_print_lists",
+  "testName": "print_session_id_names_the_new_session_and_is_refused_when_taken_or_invalid; print_without_persistence_reports_an_id_and_keeps_nothing; shell_session_options_with_piped_streams_stay_unsupported; session_id_names_a_new_shell_session_and_its_refusals_leave_the_console_named (pseudo-console lane); a_launch_opens_the_session_its_options_name; without_persistence_a_session_is_only_read; print_session_options_parse_in_the_print_lists",
   "read": [
     "fixtures/sessions/print-session-id.json",
     "fixtures/sessions/print-no-persistence.json",
-    "fixtures/sessions/interactive-forks-and-ids-120x40.json"
+    "fixtures/sessions/interactive-forks-and-ids-120x40.json",
+    "fixtures/cli/hidden-options.json"
   ],
   "tests": [
     "tests/sessions.rs",
+    "tests/terminal_sessions.rs",
     "src/application/session.rs",
     "src/adapters/input/cli.rs",
     "src/adapters/input/session.rs"
@@ -39,19 +43,23 @@
     "src/adapters/input/cli.rs",
     "src/adapters/input/session.rs",
     "src/adapters/input/print.rs",
+    "src/adapters/input/tui/terminal.rs",
     "src/adapters/output/journal.rs"
   ],
-  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e on p14/w10-p14-named-sessions-resume-picker.",
+  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e, and the fix of the parity check and Spec review of 6814fd7 at f6941b8 (the console title before the shell opens, the shell's refusals on a terminal only) on p14/w10-p14-named-sessions-resume-picker.",
   "narrowed": {
     "forkSession": "print-session-id step 5 (--session-id with --resume and --fork-session) needs --fork-session, P15's; --fork-session stays unsupported.",
-    "interactiveSessionIdCreate": "interactive-forks-and-ids launch 4 (a new shell Session named by --session-id, its title request and 30 records): the shell opens the named Session through the same store; its screen rows and requests were not compared.",
-    "interactiveInUse": "launch 5 is checked through the store's unit test and the print differential; the shell refuses only with stdin and stdout on a terminal, so no piped test reaches it, and no ConPTY run compared it.",
+    "interactiveSessionIdCreate": "launch 4's claude-haiku-5-5 title request is the helper request ADR 0007 rules out, and its 30 records are the comparator's own layout (Ryuzi's journal is ADR 0010's); the ID, the journal's name, the exit hint and the main request are compared.",
     "profileEntries": "the comparator's other profile entries (.claude.json, backups/, plugins/, memory/, sessions/) are its own layout (as P13.json)."
   },
   "unverified": {
-    "damagedTailReport": "ADR 0010's report of a damaged tail (deferred from P13-torn-record.json): neither a fixture nor the ADR states the report's form, and print mode is silent about a torn tail as the comparator is (print-torn-record.json, evidence 04628e72-ed01-46a5-9d56-8f71badef87d). Not built."
+    "damagedTailReport": "ADR 0010's report of a damaged tail (deferred from P13-torn-record.json): neither a fixture nor the ADR states the report's form, and print mode is silent about a torn tail as the comparator is (print-torn-record.json, evidence 04628e72-ed01-46a5-9d56-8f71badef87d). Not built.",
+    "pipedLaunchWithoutPrint": "not delivered: with stdout piped and no -p the comparator runs print mode (empty stdin: 'Error: Input must be provided either through stdin or as a prompt argument when using --print'; a prompt on stdin is answered), which Ryuzi does not do for any launch without -p yet. By static reading the comparator also refuses a --session-id that is not a UUID there before it reads stdin; Ryuzi answers 'ryuzi: unsupported invocation' for both.",
+    "stdinPipedOnATerminal": "with stdin piped and stdout on a terminal the comparator's launch is interactive (its rule reads stdout only, fixtures/cli/hidden-options.json) and refuses these options; Ryuzi's shell needs both streams on a terminal, so these launches stay unsupported. Not measured.",
+    "invalidSessionIdInteractive": "the shell's refusal of a --session-id that is not a UUID rests on static reading of chunk-8wnzpmd9.js; no fixture measures it (queued in C06).",
+    "consoleTitle": "the console title after launches 5 and 6 rests on evidence 75eec986-e814-44ae-be36-861681b7f132, outside any fixture (queued in C06)."
   },
-  "differential": "evidence 417c1930-2616-4887-a64c-a3b776dcc523 checked 112f27e (release build): one fresh profile per side, the comparator's pin checked before and after, refusing proxy 127.0.0.1:19230 with nothing listening, the git egress stub logged nothing, 41 Credential Manager targets unchanged, no redaction needed. Batches sessionid (print-session-id steps 1-4, 6, 7) and nopersist (print-no-persistence steps 1-4): every step matched (exit code, stderr, JSON result text, session ID relation, request count, the last request's messages), and the journals each side kept had the same names per project.",
+  "differential": "evidence 417c1930-2616-4887-a64c-a3b776dcc523 checked 112f27e (release build): one fresh profile per side, the comparator's pin checked before and after, refusing proxy 127.0.0.1:19230 with nothing listening, the git egress stub logged nothing, 41 Credential Manager targets unchanged, no redaction needed. Batches sessionid (print-session-id steps 1-4, 6, 7) and nopersist (print-no-persistence steps 1-4): every step matched (exit code, stderr, JSON result text, session ID relation, request count, the last request's messages), and the journals each side kept had the same names per project. The parity check, evidence 75eec986-e814-44ae-be36-861681b7f132, checked 6814fd7: the same print steps and the fresh-profile negatives matched again, with request messages, value types and journals per step; on the pseudo console launches 4, 5 and 6 matched on rows, cursor, exit, requests and files, and the console title after launches 5 and 6 did not ('claude' against none); the piped --no-session-persistence test asserted a refusal the comparator does not give. Commit f6941b8 names the console before these refusals, keeps the piped launches unsupported and replaces that test; its checks are in the ticket's wave 10 fix comment.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-12)"
 }
