@@ -500,7 +500,7 @@ impl Call {
             .as_ref()
             .filter(|_| self.phase != Phase::Declined)
         {
-            rows.push(format!("  ⎿  {}", not_run_count(*count)));
+            rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
         }
         if self.phase != Phase::Streaming {
             rows.extend(self.target().map(|target| format!("  ⎿  {target}")));

@@ -2806,7 +2806,9 @@ fn no_with_words_refuses_the_call_and_the_turn_goes_on() {
     });
     let screen = shell.screen();
     assert_blinking(&screen[8], "Creating the second marker directory");
-    assert_eq!(screen[9], "  ⎿  1 action not run · rejected");
+    // The comparator draws a no-break space before the count, here as after the Turn
+    // (differential of wave 10; the fixture writes it as a space).
+    assert_eq!(screen[9], "  ⎿ \u{a0}1 action not run · rejected");
     assert_eq!(screen[10], "  ⎿  $ mkdir marker2");
     assert_eq!(screen[35], " ❯ 1. Yes");
     assert_eq!(screen[39], " Esc to cancel · Tab to amend");
