@@ -24,6 +24,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P03: Edit a draft and 
 
 - [x] Filter and invoke a supported alias/argument; dismissal restores the draft and focus. An unavailable command cannot be invoked through a stale selection.
 - [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] Open (raised by [P22](36-preview-and-apply-a-file-change.md) in wave 10, 2026-12-13; entry 6's scrolled transcript top row): row 0 when the transcript has scrolled so that the last row of a one-row entry is the top row and its blank row is above the screen. Above a permission prompt, the comparator leaves row 0 blank where Ryuzi draws '  Read 1 file' (write-over-and-edit-failures-120x40's replace_all Edit prompt: P22's parity check `d9f504d6-edd5-4b44-b7e2-e21ae4159e55` at `602ca8a`, run-1 and run-2 at snap-ask-2, and P22's differential `ff0687ae-07e4-4d0a-95fc-ca48abef8fc2`, failures-*/run-2 at prompt-2-settled). The contract is [scrolled-transcript-top-row-120x40.json](../../../fixtures/discovery/scrolled-transcript-top-row-120x40.json)'s `observed.rowZero`, the same class as ov120's narrowed row 0. P22 narrows it ([P22-edit-failures.json](../clearances/P22-edit-failures.json) `narrowed.rowZero`).
 
 Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C03](03-characterize-command-and-mention-discovery.md). A track being open or partially measured is not clearance for this slice.
 

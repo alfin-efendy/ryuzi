@@ -10,6 +10,8 @@
       "fixtures/authorization/write-over-and-edit-failures-120x40.json",
       "evidence e51a419e-51ba-492a-a088-847a16c20416",
       "fixtures/settings/add-dir-120x40-and-print.json ('Wrote 1 line to …')",
+      "fixtures/discovery/scrolled-transcript-top-row-120x40.json (observed.rowZero, narrowed)",
+      "evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55 (parity check at 602ca8a)",
       "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
       "docs/adr/0003-substitute-identity-in-root-help.md"
     ]
@@ -40,12 +42,14 @@
   "narrowed": {
     "unreadWrite": "the fixtures' Write over unread.txt (toolu_c08_080601): Write's read-first guard is P20's node this wave and is not changed here. The acceptEdits print run leaves the call out, so it has 7 requests and num_turns 7 where the fixture has 8; the default-mode run keeps it (denied either way).",
     "nudge": "as P22.json: no keep-the-user-updated system message after five silent calls.",
-    "fileHistory": "the interactive backups under file-history/ belong to P26."
+    "fileHistory": "the interactive backups under file-history/ belong to P26.",
+    "rowZero": "row 0 of the replace_all Edit's prompt (step 2): the scroll leaves the last row of the one-row '  Read 1 file' entry at row 0, its blank row above the screen. The comparator leaves row 0 blank there and Ryuzi draws '  Read 1 file' (parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55, runs run-1 and run-2 at snap-ask-2; evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, failures-*/run-2 at prompt-2-settled). This is the scrolled transcript's top-row rule (fixtures/discovery/scrolled-transcript-top-row-120x40.json, observed.rowZero), which P04's pending entry 6 owns and which predates this branch (the narrowed ov120 class of ticket 19). Every other row of that step matched. Not claimed here; queued as a Delivery item in ticket 19."
   },
   "unverified": {
     "interactiveAcceptEdits": "the Edit failures in acceptEdits interactively, and Esc or No on the replace_all prompt (not covered by the fixture).",
-    "createRows": "'Wrote {n} line(s) to {file}' and the content rows after a new file is written interactively: the summary row is add-dir-120x40-and-print's; Ryuzi draws every line of the file, and how the comparator shortens a long file is unmeasured."
+    "createRows": "'Wrote {n} line(s) to {file}' and the content rows after a new file is written interactively: the summary row is add-dir-120x40-and-print's; Ryuzi draws every line of the file, and how the comparator shortens a long file is unmeasured.",
+    "rowZero": "row 0 of step 2 (narrowed.rowZero)."
   },
-  "differential": "evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2: print runs failures-default, failures-acceptedits and failures-bypass (the fixture's calls without the unread Write) at e76d852 matched as P22.json's; terminal case failures (ConPTY 120x40, run-2 of each binary, Ryuzi at e76d852 plus fca5329's change) matched every tool_result, the files and the screens but for the narrowed hints and footer, the blinking dot and the turn summary's verb and duration.",
+  "differential": "evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2: print runs failures-default, failures-acceptedits and failures-bypass (the fixture's calls without the unread Write) at e76d852 matched as P22.json's; terminal case failures (ConPTY 120x40, run-2 of each binary, Ryuzi at e76d852 plus fca5329's change) matched every tool_result and the files. Its screens were compared from the prompt's first row down only: there they matched but for the narrowed hints and footer, the blinking dot and the turn summary's verb and duration. The parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55 at 602ca8a compared whole screens, two runs, and found row 0 of step 2 different (narrowed.rowZero), every other row as above, and the print runs equal.",
   "bootstrap": false
 }
