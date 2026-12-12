@@ -241,15 +241,18 @@ fn print_input_and_value_errors_as_measured() {
 /// ADR 0036 and P06-print-submit.json: a configured Model that names no Model is reported with
 /// the resolver's reason on stderr, exit 1, before any request and before print mode's set-up,
 /// as ADR 0020's line is. Without a key in JSON or stream-json output, which the fixture did not
-/// measure, the dispatch check's refusal goes to stderr after the set-up, with no record. The
-/// unknown Provider is one this build does not have (it has Anthropic and OpenAI).
+/// measure, the dispatch check's refusal goes to stderr after the set-up, with no record. A
+/// Provider print mode does not have is either one this build lacks or the OpenAI Provider without
+/// OPENAI_API_KEY (P09-openai-adapter.json: print mode has it only with a key).
 #[test]
 fn print_reports_a_selection_that_names_no_model_before_any_request() {
     let line = "Reply with one line.\n";
-    let no_provider = "Error: Not logged in to provider: nowhere\n";
+    let openai = "Error: Not logged in to provider: openai\n";
+    let nowhere = "Error: Not logged in to provider: nowhere\n";
     let empty = "Error: A model is named as <provider>::<model> or <model>\n";
-    let cases: [(&[&str], &str); 3] = [
-        (&["-p", "--model", "nowhere::gpt-5"], no_provider),
+    let cases: [(&[&str], &str); 4] = [
+        (&["-p", "--model", "openai::gpt-5"], openai),
+        (&["-p", "--model", "nowhere::gpt-5"], nowhere),
         (&["-p", "--model", "::claude-sonnet-4-6"], empty),
         (&["-p", "--model", "anthropic::"], empty),
     ];
@@ -262,25 +265,27 @@ fn print_reports_a_selection_that_names_no_model_before_any_request() {
         run.assert_no_request();
         run.dirs.assert_untouched();
     }
-    let settings = [(
-        "project".to_owned(),
-        "{\"model\": \"nowhere::gpt-5\"}\n".to_owned(),
-    )];
-    for trusted in [true, false] {
-        let run = Run::launch(
-            &strings(&["-p"]),
-            line,
-            None,
-            &[],
-            StderrReader::Piped,
-            &settings,
-            trusted,
-        );
-        assert_eq!(run.stderr(), no_provider, "{trusted}");
-        assert_eq!(run.output.status.code(), Some(1), "{trusted}");
-        assert_eq!(run.stdout(), "", "{trusted}");
-        run.assert_no_request();
-        run.assert_settings_untouched(&settings, trusted, &[], &[]);
+    for (provider, stderr) in [("openai", openai), ("nowhere", nowhere)] {
+        let settings = [(
+            "project".to_owned(),
+            format!("{{\"model\": \"{provider}::gpt-5\"}}\n"),
+        )];
+        for trusted in [true, false] {
+            let run = Run::launch(
+                &strings(&["-p"]),
+                line,
+                None,
+                &[],
+                StderrReader::Piped,
+                &settings,
+                trusted,
+            );
+            assert_eq!(run.stderr(), stderr, "{provider} {trusted}");
+            assert_eq!(run.output.status.code(), Some(1), "{provider} {trusted}");
+            assert_eq!(run.stdout(), "", "{provider} {trusted}");
+            run.assert_no_request();
+            run.assert_settings_untouched(&settings, trusted, &[], &[]);
+        }
     }
     let formats: [&[&str]; 2] = [
         &["-p", "--output-format", "json"],

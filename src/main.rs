@@ -335,17 +335,20 @@ fn configured_model() -> Option<String> {
 
 /// Print mode's chat with the Anthropic adapter (ADR 0008) and the OpenAI adapter as the
 /// environment configures them, each with the environment's key, if any, kept in memory only
-/// (ADR 0010) and access added without a request (ADR 0021) when there is a key. A saved key is
-/// not read in print mode yet.
+/// (ADR 0010) and access added without a request (ADR 0021) when there is a key. The OpenAI
+/// Provider is there only with OPENAI_API_KEY (P09-openai-adapter.json), so without it a Model
+/// named openai::<id> is a Provider print mode does not have (P06-single-resolver.json). A saved
+/// key is not read in print mode yet.
 fn headless_chat(anthropic: Arc<Anthropic>, openai: Arc<OpenAi>) -> Chat {
     let mut store = Memory::default();
     if let Some(credential) = anthropic.credential() {
         store = store.with(Anthropic::PROVIDER, credential);
     }
+    let mut providers: Vec<Arc<dyn Provider>> = vec![anthropic];
     if let Some(credential) = openai.credential() {
         store = store.with(OpenAi::PROVIDER, credential);
+        providers.push(openai);
     }
-    let providers: Vec<Arc<dyn Provider>> = vec![anthropic, openai];
     let mut chat = Chat::new(providers, Box::new(store));
     let _ = chat.login_all();
     chat
