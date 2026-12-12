@@ -24,6 +24,7 @@
   "unverified": {
     "otherKeys": "keys of the comparator's settings schema other than the measured env, permissions, model and theme (and the permission keys Ryuzi reads) are treated as unknown and kept after them in the file's order; the comparator orders its known keys by its schema."
   },
+  "differential": "evidence 2536c73b-9e09-4414-b880-6b397057026d checked 74a0bd1 and 42233ba against the comparator (hash checked before and after; conpty-capture at 120x40, mock provider on loopback, proxy 127.0.0.1:19270, git egress guard with no stub line, 41 Credential Manager targets unchanged). A project settings file seeded {zeta, permissions {deny}, env, model} and given an ask rule by the panel comes out env, permissions {deny, ask}, model, zeta on both sides (cmp-flows-1, rz-flows-1; the deny array differs only because the comparator's marker was on its narrowed PowerShell row when Yes deleted it), and one seeded {permissions {allow, ask}, zeta, env} that loses an ask rule comes out env, permissions {allow, ask}, zeta, byte-equal (cmp-delete-1, rz-delete-1). Ctrl+C in the detailed view leaves it and keeps the draft on both sides; the detailed footer differs as narrowed.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-12)"
 }
