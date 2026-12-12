@@ -102,15 +102,15 @@
       "layout": "three",
       "keys": ["Enter"],
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "hasClaudeMdExternalIncludesApproved": false, "hasClaudeMdExternalIncludesWarningShown": true },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md"]
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md"]
     },
     {
       "name": "three imports, Down, Enter (Yes)",
       "layout": "three",
       "keys": ["Down", "Enter"],
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "hasClaudeMdExternalIncludesApproved": true, "hasClaudeMdExternalIncludesWarningShown": true },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md", "{home}\\proj\\outside-rel.md", "{home}\\proj\\outside-abs.md", "{home}\\tilde.md"],
-      "request2.instructionsReminder": "<system-reminder>\nCodebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.\n\nContents of {ws}\\CLAUDE.md (project instructions, checked into the codebase):\n\n{marker(ws-CLAUDE.md) and its three import lines, unchanged}\n\nContents of {home}\\proj\\outside-rel.md (project instructions, checked into the codebase):\n\nmarker(outside-rel.md) without its final LF\n\nContents of {home}\\proj\\outside-abs.md (project instructions, checked into the codebase):\n\n…\n\nContents of {home}\\tilde.md (project instructions, checked into the codebase):\n\n…\n</system-reminder>",
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md", "{home}\\proj\\outside-rel.md", "{home}\\proj\\outside-abs.md", "{home}\\tilde.md"],
+      "mainRequest.instructionsReminder": "{instructionsReminder} with four sources in this order, each as 'Contents of {path} ({sourceLabel}):' with the label of kind project, a blank line and the file's text: {ws}\\CLAUDE.md with marker(ws-CLAUDE.md) and its three import lines unchanged, then {home}\\proj\\outside-rel.md, {home}\\proj\\outside-abs.md and {home}\\tilde.md, each with its own marker line",
       "note": "the imported files follow the importing file in import order, each labelled as a project file, as in import-paths-and-cycles-print.json's approved case"
     },
     {
@@ -118,21 +118,21 @@
       "layout": "three",
       "keys": ["Esc"],
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "hasClaudeMdExternalIncludesApproved": false, "hasClaudeMdExternalIncludesWarningShown": true },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md"]
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md"]
     },
     {
       "name": "three imports, Down, Up, Enter",
       "layout": "three",
       "keys": ["Down", "Up", "Enter"],
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "hasClaudeMdExternalIncludesApproved": false, "hasClaudeMdExternalIncludesWarningShown": true },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md"]
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md"]
     },
     {
       "name": "nine imports, Down, Enter",
       "layout": "nine",
       "keys": ["Down", "Enter"],
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "hasClaudeMdExternalIncludesApproved": true, "hasClaudeMdExternalIncludesWarningShown": true },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md", "{home}\\proj\\ext1.md", "… ext2.md to ext8.md in order …", "{home}\\proj\\ext9.md"],
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md", "{home}\\proj\\ext1.md", "… ext2.md to ext8.md in order …", "{home}\\proj\\ext9.md"],
       "note": "all nine files are sent, the three that the dialog did not list included"
     },
     {
@@ -140,7 +140,7 @@
       "layout": "rule",
       "keys": ["Down", "Enter"],
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "hasClaudeMdExternalIncludesApproved": true, "hasClaudeMdExternalIncludesWarningShown": true },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md", "{ws}\\.claude\\rules\\style.md", "{home}\\proj\\rule-outside.md"],
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md", "{ws}\\.claude\\rules\\style.md", "{home}\\proj\\rule-outside.md"],
       "note": "a path in a rules file is resolved from the rules file's folder"
     },
     {
@@ -150,7 +150,7 @@
       "keys": ["Down", "Enter", "Enter"],
       "trustDialog": "as in settings/hooks-and-mcp-before-trust-120x40-and-print.json ('❯ No, exit' first, 'Yes, I trust this folder' second)",
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "hasClaudeMdExternalIncludesApproved": false, "hasClaudeMdExternalIncludesWarningShown": true, "note": "after the members a new project entry starts with (allowedTools, mcpContextUris, mcpServers, enabledMcpjsonServers, disabledMcpjsonServers)" },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md"],
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md"],
       "note": "the imports dialog's rows are the same as screen.three"
     },
     {
@@ -160,7 +160,7 @@
       "keys": [],
       "dialogShown": false,
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "hasClaudeMdExternalIncludesWarningShown": true, "note": "no hasClaudeMdExternalIncludesApproved member is added" },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md"],
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md"],
       "note": "the dialog is not shown again and the imports stay dropped"
     },
     {
@@ -169,10 +169,10 @@
       "keys": [],
       "dialogShown": false,
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "note": "no ExternalIncludes member" },
-      "request2.instructionSources": [
-        { "path": "{profile}\\CLAUDE.md", "label": "user's private global instructions for all projects" },
-        { "path": "{home}\\tilde-user.md", "label": "user's private global instructions for all projects" },
-        { "path": "{ws}\\CLAUDE.md", "label": "project instructions, checked into the codebase" }
+      "mainRequest.instructionSources": [
+        { "path": "{profile}\\CLAUDE.md", "labelKind": "user" },
+        { "path": "{home}\\tilde-user.md", "labelKind": "user" },
+        { "path": "{ws}\\CLAUDE.md", "labelKind": "project" }
       ]
     },
     {
@@ -181,7 +181,7 @@
       "keys": [],
       "dialogShown": false,
       "projectEntryAfter": { "hasTrustDialogAccepted": true, "note": "no ExternalIncludes member" },
-      "request2.instructionSources": ["{ws}\\CLAUDE.md", "{ws}\\docs\\inside.md"]
+      "mainRequest.instructionSources": ["{ws}\\CLAUDE.md", "{ws}\\docs\\inside.md"]
     }
   ],
   "steps": [
@@ -193,8 +193,10 @@
   ],
   "requests": {
     "count": 2,
-    "request1": "the session-naming request to claude-haiku-5-5, as in interactive-instruction-layouts-120x40.json",
-    "request2": "the claude-opus-5-5 request, 15 tools, roles user and system; messages[0] is {instructionsReminder} with the case's sources, {attributionReminder} and 'Reply with one line.'"
+    "order": "the prompt sends both requests together; they are concurrent, arrive in no fixed order and are named by model, not by position",
+    "sessionNaming": "the session-naming request to claude-haiku-5-5, as in interactive-instruction-layouts-120x40.json; it carries no instruction text",
+    "main": "the claude-opus-5-5 request, 15 tools, roles user and system; messages[0] is {instructionsReminder} with the case's sources (mainRequest.instructionSources), {attributionReminder} and 'Reply with one line.'",
+    "observedOrder": "by the mock's sequence numbers the main request arrived first in 2 of the 21 runs of 5aa7fd02-34a6-476a-92d1-d81800d27dc4 (8 and 1 ms ahead), in 1 of the 11 runs of the independent check 0580f676-8466-4489-8817-a414ecb1a8aa (21 ms ahead) and in none of the 20 runs of 6cba633c-25d0-4098-b620-23becd1306b2, where the two were logged 0 to 89 ms apart and in 2 runs the main request was logged first, 0 and 1 ms before the session-naming request; not compared"
   },
   "expected": {
     "everyCase": {
@@ -224,7 +226,16 @@
     ]
   },
   "normalizations": [
-    "{home}, {ws} and {profile} as in instruction-files-print.json; the screen is compared row by row after trailing blanks are cut; the hidden cursor's position, the spinner's verb and duration row, the session statistics in the project entry and the after-reply row hints that time out ('◐ medium · /effort', '· ← for agents') are not compared; in the request bodies the probe home also appears in POSIX form (/d/...) inside safeguards.classifier_context and is normalized the same way."
+    "{home}, {ws} and {profile} as in instruction-files-print.json; the screen is compared row by row after trailing blanks are cut; the hidden cursor's position, the spinner's verb and duration row, the session statistics in the project entry and the after-reply row hints that time out ('◐ medium · /effort', '· ← for agents') are not compared; the two requests are matched by model, and their arrival order is not compared; in the request bodies the probe home also appears in POSIX form (/d/...) inside safeguards.classifier_context and is normalized the same way."
   ],
-  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on every dialog, after-key and composer snapshot row, the project entry's trust and ExternalIncludes members, the exit status, the request count and models, and both request bodies after the normalizations. One exception: the inside-import case's run-1 missed the second Ctrl+C ('Press Ctrl-C again to exit' stayed on row 40) and was ended by the harness after 30 s; a run-3 of that case under the same conditions exited 0, and runs 1, 2 and 3 agreed on every snapshot and both request bodies. No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before and after each batch. Not measured: the 250 ms input guard, a path long enough to be cut, exactly 7 or 8 imports, an import through a link, a local file (CLAUDE.local.md) importing outside, the dialog after a project MCP server dialog, approval true seeded without the warning flag, and a second start after a choice."
+  "coverage": "Two runs per case (run-1 and run-2), each in a fresh home under its own probe directory, agreed on every dialog, after-key and composer snapshot row, the project entry's trust and ExternalIncludes members, the exit status, the request count and models, and both request bodies after the normalizations. One exception: the inside-import case's run-1 missed the second Ctrl+C ('Press Ctrl-C again to exit' stayed on row 40) and was ended by the harness after 30 s; a run-3 of that case under the same conditions exited 0, and runs 1, 2 and 3 agreed on every snapshot and both request bodies. No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before and after each batch. Not measured: the 250 ms input guard, a path long enough to be cut, exactly 7 or 8 imports, an import through a link, a local file (CLAUDE.local.md) importing outside, the dialog after a project MCP server dialog, approval true seeded without the warning flag, and a second start after a choice.",
+  "remeasure": {
+    "evidenceId": "6cba633c-25d0-4098-b620-23becd1306b2",
+    "cases": "all ten cases",
+    "conditions": [
+      "the conditions, seeds, layouts and steps of this fixture, two runs per case (run-1 and run-2), each in a fresh home under its own probe directory; HTTPS_PROXY and HTTP_PROXY named the fix round's assigned loopback port (19131), where nothing listened before or during any run"
+    ],
+    "observed": "all 20 runs exited 0 by themselves after the second Ctrl+C. Each agreed with this fixture on all 40 rows of the dialog snapshot (blank rows included) for the three, nine and rule layouts, the hidden cursor and the main buffer, the pointer rows after Down and after Up, the absence of the dialog in the three negative cases, the project entry's trust and ExternalIncludes members (and, in the untrusted case, the new entry's leading members), and the two requests' models. In the main request they agreed on the 15 tools, the roles, the three blocks of messages[0], each instruction source's path, label kind and text, and the order of the sources; the session-naming request carried no instruction text. The arrival order is in requests.observedOrder. The Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run",
+    "correction": "the earlier version named the two requests request1 (session naming) and request2 (main), which fixed an order the runs do not keep, and quoted the bundled instructions preamble and source labels, which this fixture does not record (ADR 0025); the requests are now named by model, the sources are mainRequest.instructionSources with label kinds, and the instructions reminder is the {instructionsReminder} placeholder of instruction-files-print.json. An independent verifier's runs (0580f676-8466-4489-8817-a414ecb1a8aa, which checked commit 65d3e9a) found the order"
+  }
 }
