@@ -155,6 +155,8 @@ fn entrypoint(journal: &Path) -> Option<Entrypoint> {
 
 /// The writer of one Session's journal.
 pub struct Writer {
+    /// Common recipient of every valid record. A mixed or unbound history has none.
+    pub recipient: Option<String>,
     journal: PathBuf,
     lock: PathBuf,
     session: String,
@@ -174,6 +176,7 @@ impl Writer {
     /// written, and no lock taken, until its first record.
     pub fn create(journal: PathBuf, cwd: &Path, entrypoint: Entrypoint) -> Writer {
         Writer {
+            recipient: None,
             lock: journal.with_extension("lock"),
             session: session_of(&journal),
             journal,
@@ -199,7 +202,12 @@ impl Writer {
         let bytes = fs::read(&writer.journal).map_err(OpenError::Io)?;
         let mut records = Vec::new();
         for line in bytes.split(|byte| *byte == b'\n') {
-            if let Some((record, uuid)) = decode(line) {
+            if let Some((record, uuid, recipient)) = decode(line) {
+                if records.is_empty() {
+                    writer.recipient = recipient;
+                } else if writer.recipient != recipient {
+                    writer.recipient = None;
+                }
                 records.push(record);
                 writer.leaf = Some(uuid);
             }
@@ -276,6 +284,9 @@ impl Writer {
         );
         object.insert("cwd".into(), json!(self.cwd));
         object.insert("entrypoint".into(), json!(self.entrypoint.name()));
+        if let Some(recipient) = &self.recipient {
+            object.insert("recipient".into(), json!(recipient));
+        }
         object.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
         for (name, value) in members {
             object.insert(name.into(), value);
@@ -429,7 +440,7 @@ fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
 
 /// The record a line holds, with its uuid: `None` for a line that fails its checksum, does not
 /// parse or holds no record this journal knows.
-fn decode(line: &[u8]) -> Option<(Record, String)> {
+fn decode(line: &[u8]) -> Option<(Record, String, Option<String>)> {
     let body = checked(std::str::from_utf8(line).ok()?)?;
     let Value::Object(record) = serde_json::from_str(&body).ok()? else {
         return None;
@@ -474,7 +485,11 @@ fn decode(line: &[u8]) -> Option<(Record, String)> {
         )),
         _ => return None,
     };
-    Some((decoded, uuid))
+    let recipient = record
+        .get("recipient")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Some((decoded, uuid, recipient))
 }
 
 /// The record of a line whose last member is the checksum of the record without it,

@@ -250,6 +250,7 @@ fn main() -> ExitCode {
                                     process::interrupt_on_console_events(console);
                                 };
                                 Ok(print::Configured {
+                                    recipient: print::recipient(&chat, &provider, key_source, var),
                                     key_source,
                                     max_turns: options.limits.max_turns.filter(|&n| n > 0),
                                     fallback: match print::fallback(
@@ -291,6 +292,11 @@ fn main() -> ExitCode {
                 None => {
                     chat.login_all();
                     if let Some(selected) = configured_model() {
+                        if selected.starts_with("combo::")
+                            || selected.starts_with("opencode-free::")
+                        {
+                            return cli::refuse("No single saved account is active. Specify a provider and account to log out.",1);
+                        }
                         let _ = chat.choose_headless(&selected);
                     }
                     chat.logout_active()

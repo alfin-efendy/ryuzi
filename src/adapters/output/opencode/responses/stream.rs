@@ -82,7 +82,7 @@ impl<'a> Stream<'a> {
             model: request.model.clone(),
             response_id: String::new(),
             request_id,
-            usage: Usage::default(),
+            usage: Usage::unreported(),
             stop: None,
             active: None,
             parts: BTreeMap::new(),
@@ -189,7 +189,12 @@ impl<'a> Stream<'a> {
             self.usage.service_tier = Some(tier.to_owned());
         }
         let usage = &response["usage"];
-        let total_input = usage["input_tokens"].as_u64().unwrap_or(
+        // Earlier snapshots can contain provisional counts. Only the last one is billable.
+        let input = usage["input_tokens"].as_u64();
+        let output = usage["output_tokens"].as_u64();
+        self.usage.missing_input = input.is_none();
+        self.usage.missing_output = output.is_none();
+        let total_input = input.unwrap_or(
             self.usage
                 .input_tokens
                 .saturating_add(self.usage.cache_read_input_tokens),
@@ -198,7 +203,7 @@ impl<'a> Stream<'a> {
             self.usage.cache_read_input_tokens = cached;
         }
         self.usage.input_tokens = total_input.saturating_sub(self.usage.cache_read_input_tokens);
-        if let Some(output) = usage["output_tokens"].as_u64() {
+        if let Some(output) = output {
             self.usage.output_tokens = output;
         }
         if let Some(thinking) = usage["output_tokens_details"]["reasoning_tokens"].as_u64() {
@@ -564,5 +569,42 @@ fn incomplete_reason(response: &Value) -> &'static str {
         Some("max_output_tokens") => "max_tokens",
         Some("content_filter") => "refusal",
         _ => "incomplete",
+    }
+}
+
+#[test]
+fn responses_require_final_counts_even_after_an_in_progress_estimate() {
+    let request = Request {
+        model: "m".into(),
+        messages: Vec::new(),
+        tools: Vec::new(),
+        context: Default::default(),
+    };
+    let mut sinks = Sinks {
+        delta: &mut |_| {},
+        event: &mut |_| {},
+    };
+    for (usage, missing) in [
+        (serde_json::Value::Null, (true, true)),
+        (serde_json::json!({"input_tokens": 3}), (false, true)),
+        (
+            serde_json::json!({"input_tokens": 0, "output_tokens": 0}),
+            (false, false),
+        ),
+    ] {
+        let mut stream = Stream::new(Instant::now(), &request, None, Access::Zen);
+        stream
+            .apply(
+                r#"{"type":"response.in_progress","response":{"usage":{"input_tokens":1,"output_tokens":1}}}"#,
+                &mut sinks,
+            )
+            .unwrap();
+        let done = serde_json::json!({"type":"response.completed","response":{"usage":usage}});
+        stream.apply(&done.to_string(), &mut sinks).unwrap();
+        let reply = stream.finish(&mut sinks).unwrap();
+        assert_eq!(
+            (reply.usage.missing_input, reply.usage.missing_output),
+            missing
+        );
     }
 }

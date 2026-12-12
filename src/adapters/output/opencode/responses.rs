@@ -4,13 +4,13 @@ mod input;
 mod stream;
 
 use std::cell::RefCell;
-use std::io::{self, Read};
+use std::io::Read;
 use std::net::{Shutdown, TcpStream};
 use std::time::Instant;
 
 use serde_json::Value;
 
-use super::super::http::{self, Endpoint, Failure, Response};
+use super::super::http::{self, Endpoint, Response};
 use super::super::sse::read_events;
 use crate::application::{
     chat::{Credential, Delta, Request},
@@ -18,7 +18,7 @@ use crate::application::{
 };
 use crate::domain::{
     action::Content,
-    turn::{Answer, Connection, Event, Reply, TurnError},
+    turn::{Answer, Event, Reply, TurnError},
 };
 
 use stream::Stream;
@@ -188,7 +188,7 @@ fn exchange(
         body.as_bytes(),
         &mut connected,
     )
-    .map_err(unreached)
+    .map_err(http::unreached)
     .and_then(|response| {
         if let Access::ChatGpt(key, _) = target.access {
             super::super::quota::observe("openai", key, &request.model, &response);
@@ -226,22 +226,6 @@ fn exchange(
         _ if interrupt.is_set() => Err(TurnError::Interrupted),
         Err(TurnError::Failed(reason)) => Err(failed(target.access.redact(&reason))),
         result => result,
-    }
-}
-
-fn unreached(failure: Failure) -> TurnError {
-    match failure {
-        Failure::Connect(error) if error.raw_os_error() == Some(10106) => {
-            failed("Cannot initialize Winsock. Check that SystemRoot is set.")
-        }
-        Failure::Connect(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
-            TurnError::Unreachable(Connection::Refused)
-        }
-        Failure::Connect(error) => TurnError::Unreachable(Connection::Other(error.to_string())),
-        Failure::Exchange(error) if error.kind() == io::ErrorKind::InvalidData => {
-            failed(format!("Cannot reach the Responses endpoint: {error}"))
-        }
-        Failure::Exchange(_) => TurnError::Unreachable(Connection::Dropped),
     }
 }
 

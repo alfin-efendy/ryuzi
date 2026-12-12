@@ -88,6 +88,7 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, S
 /// once, before the run's first request, and what interrupts the running Turn.
 pub struct Configured<P> {
     pub key_source: &'static str,
+    pub recipient: Option<String>,
     pub max_turns: Option<usize>,
     pub fallback: Option<String>,
     pub chat: Chat,
@@ -359,7 +360,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
     };
-    let mut session = match open(&options.reopen) {
+    let mut session = match open(&options.reopen, configured.as_ref().ok()) {
         Ok(session) => session,
         Err(refusal) => {
             temporary::create_directory();
@@ -666,7 +667,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
     };
-    let mut session = match open(&Reopen::New) {
+    let mut session = match open(&Reopen::New, configured.as_ref().ok()) {
         Ok(session) => session,
         Err(refusal) => {
             temporary::create_directory();
@@ -704,10 +705,46 @@ fn answer_records<P: FnOnce(), E: Effects>(
     ExitCode::SUCCESS
 }
 
+/// Bind the pinned print credential to the same endpoint settings used to build
+/// the adapter. A Combo's first target cannot vouch for its eventual responder.
+pub fn recipient(
+    chat: &Chat,
+    provider: &str,
+    source: &str,
+    var: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    use crate::adapters::output::credentials::fingerprint;
+    if source == "combo" {
+        return None;
+    }
+    let key = chat.catalog_credential(provider).ok()??;
+    let var = |name| var(name).filter(|value| !value.is_empty());
+    let endpoint = match provider {
+        "anthropic" => {
+            var("ANTHROPIC_BASE_URL").unwrap_or_else(|| "https://api.anthropic.com".into())
+        }
+        "openai" if key.authorization.is_some() => "chatgpt".into(),
+        "openai" => var("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com/v1".into()),
+        "opencode-free" => "zen".into(),
+        _ => return None,
+    };
+    let identity = match (&key.account_id, &key.revision) {
+        (Some(id), Some(revision)) => serde_json::json!(["saved", id, revision]),
+        (None, None) if provider == "opencode-free" => serde_json::json!("public"),
+        (None, None) => serde_json::json!(["environment", fingerprint(key.secret())?]),
+        _ => return None,
+    };
+    fingerprint(&serde_json::json!(["print-v1", provider, endpoint, identity]).to_string())
+}
+
 /// Opens the Session `reopen` names in the current directory, or the line that refuses it.
-fn open(reopen: &Reopen) -> Result<Opened, String> {
+fn open<P>(reopen: &Reopen, configured: Option<&Configured<P>>) -> Result<Opened, String> {
     let cwd = env::current_dir().unwrap_or_default();
-    session::open(reopen, Opener::Print, &cwd)
+    let opener = Opener::Print {
+        provider: configured.map_or("the selected provider", |run| &run.model.provider),
+        recipient: configured.and_then(|run| run.recipient.as_deref()),
+    };
+    session::open(reopen, opener, &cwd)
 }
 
 /// Records a submitted prompt before its request; a Session that cannot record it fails the run
@@ -1436,6 +1473,8 @@ mod tests {
             r#"{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}"#
         );
         let rich = Usage {
+            missing_input: false,
+            missing_output: false,
             input_tokens: 21,
             output_tokens: 9,
             cache_creation_input_tokens: 3,

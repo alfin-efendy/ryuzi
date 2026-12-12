@@ -97,12 +97,26 @@ pub fn observe(provider: &str, key: &Credential, model: &str, response: &Respons
         return;
     }
     let _ = profile::update_object(&dir.join("rate-limits.json"), |cache| {
-        cache.retain(|_, v| fresh(v, at));
-        cache.insert(
-            format!("{scope}:{model}"),
-            json!({"at":at,"windows":windows}),
-        );
+        cache.retain(|_, row| {
+            fresh(row, at)
+                || row["windows"]
+                    .as_object()
+                    .is_some_and(|w| w.values().any(|v| blocked(v, at)))
+        });
+        let name = format!("{scope}:{model}");
+        if let Some(previous) = cache.get(&name).and_then(|row| row["windows"].as_object()) {
+            for (kind, reading) in previous {
+                if blocked(reading, at) && !windows.contains_key(kind) {
+                    windows.insert(kind.clone(), reading.clone());
+                }
+            }
+        }
+        cache.insert(name, json!({"at":at,"windows":windows}));
     });
+}
+
+fn blocked(window: &Value, at: u64) -> bool {
+    window["left"].as_u64() == Some(0) && window["reset"].as_u64().is_some_and(|t| t > at)
 }
 
 fn fresh(row: &Value, at: u64) -> bool {
@@ -140,7 +154,10 @@ fn read(provider: &str, key: &Credential, at: u64) -> Vec<Reading> {
         let Some(model) = name.strip_prefix(&prefix) else {
             continue;
         };
-        if !fresh(&row, at) || model.chars().any(char::is_control) || model.len() > 256 {
+        if row["at"].as_u64().is_none_or(|t| t > at)
+            || model.chars().any(char::is_control)
+            || model.len() > 256
+        {
             continue;
         }
         for kind in ["requests", "tokens", "input-tokens", "output-tokens"] {
@@ -150,7 +167,11 @@ fn read(provider: &str, key: &Credential, at: u64) -> Vec<Reading> {
                 continue;
             };
             let reset = window["reset"].as_u64();
-            if limit == 0 || left > limit || reset.is_some_and(|t| t <= at) {
+            if (!fresh(&row, at) && !blocked(window, at))
+                || limit == 0
+                || left > limit
+                || reset.is_some_and(|t| t <= at)
+            {
                 continue;
             }
             readings.push(Reading {

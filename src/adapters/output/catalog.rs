@@ -25,6 +25,8 @@ const MAX_LISTING_BYTES: u64 = 8 * 1024 * 1024;
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Levels {
     pub choices: Vec<String>,
+    pub max_output_tokens: Option<u64>,
+    pub betas: Option<String>,
     default: Option<String>,
     caps: BTreeMap<String, String>,
 }
@@ -71,7 +73,25 @@ impl Levels {
             .filter(|(key, _)| valid(key))
             .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
             .collect();
+        let max_output_tokens = first(&["maxOutputTokens", "max_output_tokens"])
+            .and_then(Value::as_u64)
+            .filter(|&v| v > 0);
+        let betas = row["betas"].as_array().and_then(|values| {
+            let items = values
+                .iter()
+                .map(|v| {
+                    v.as_str().filter(|s| {
+                        !s.is_empty()
+                            && s.bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                    })
+                })
+                .collect::<Option<Vec<_>>>()?;
+            (!items.is_empty()).then(|| items.join(","))
+        });
         Self {
+            max_output_tokens,
+            betas,
             choices,
             default,
             caps,
@@ -144,12 +164,16 @@ impl Effort {
     pub fn levels(&self, provider: &str, model: &str) -> Levels {
         let state = self.0.lock().unwrap();
         let key = format!("{provider}::{model}");
-        state
-            .listed
-            .get(&key)
-            .or_else(|| state.settings.get(&key))
-            .cloned()
-            .unwrap_or_default()
+        let mut settings = state.settings.get(&key).cloned().unwrap_or_default();
+        if let Some(listed) = state.listed.get(&key) {
+            if !listed.choices.is_empty() {
+                settings.choices.clone_from(&listed.choices);
+                settings.default.clone_from(&listed.default);
+                settings.caps.clone_from(&listed.caps);
+            }
+            settings.max_output_tokens = listed.max_output_tokens.or(settings.max_output_tokens);
+        }
+        settings
     }
 
     pub fn select(&self, provider: &str, model: &str, requested: &str) -> Result<String, String> {
@@ -399,7 +423,7 @@ fn chatgpt(
             for row in items(&catalog["models"]).filter(|row| row["visibility"] == "list") {
                 if let Some(id) = row["slug"].as_str().filter(|id| valid_id(id)) {
                     let levels = Levels::parse(row);
-                    if !levels.choices.is_empty() {
+                    if !levels.choices.is_empty() || levels.max_output_tokens.is_some() {
                         effort.insert(id.to_owned(), levels);
                     }
                 }
@@ -664,7 +688,7 @@ impl<'a> Client<'a> {
                 };
                 if self.provider != Provider::Zen {
                     let levels = Levels::parse(row);
-                    if !levels.choices.is_empty() {
+                    if !levels.choices.is_empty() || levels.max_output_tokens.is_some() {
                         effort.insert(id.to_owned(), levels);
                     }
                 }

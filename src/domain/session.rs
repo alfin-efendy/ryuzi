@@ -254,11 +254,16 @@ impl Session {
     /// Turn keeps its destination). Otherwise it waits for consent, which is asked only once no
     /// Turn is running.
     pub fn choose(&mut self, model: ModelRef) -> Choice {
+        self.choose_recipient(model, false)
+    }
+
+    /// Leaving a Combo can change accounts even when both Models have the same Provider.
+    pub fn choose_recipient(&mut self, model: ModelRef, leaving_combo: bool) -> Choice {
         let same_provider = self
             .active
             .as_ref()
             .is_some_and(|active| active.provider == model.provider);
-        if !self.has_content() || same_provider {
+        if !self.has_content() || (same_provider && !leaving_combo) {
             self.pending = None;
             self.configured = None;
             self.active = Some(model.clone());

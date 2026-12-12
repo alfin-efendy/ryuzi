@@ -8,7 +8,7 @@ mod common;
 
 use std::env;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
@@ -38,6 +38,7 @@ const TOOL_USE_ID: &str = "toolu_c06w8_000001";
 struct Profile {
     dirs: FreshDirs,
     ws_b: PathBuf,
+    endpoint: std::cell::OnceCell<String>,
 }
 
 /// A finished step: its output and the requests its mock received.
@@ -143,7 +144,11 @@ impl Profile {
         let dirs = FreshDirs::new();
         let ws_b = dirs.harness().join("ws-b");
         fs::create_dir(&ws_b).unwrap();
-        Profile { dirs, ws_b }
+        Profile {
+            dirs,
+            ws_b,
+            endpoint: Default::default(),
+        }
     }
 
     fn ws_a(&self) -> &Path {
@@ -177,9 +182,19 @@ impl Profile {
         command
     }
 
+    /// A reopened Session must reach the original endpoint, including its port.
+    fn mock(&self, args: &[&str]) -> MockProvider {
+        let address = self.endpoint.get().map_or("127.0.0.1:0", String::as_str);
+        let mock =
+            MockProvider::start_with(self.dirs.harness(), &[args, &["--addr", address]].concat());
+        self.endpoint
+            .get_or_init(|| format!("127.0.0.1:{}", mock.port()));
+        mock
+    }
+
     /// Runs `argv` in `cwd` against a mock started with `mock_args`, to its end.
     fn step(&self, cwd: &Path, argv: &[&str], mock_args: &[&str]) -> Step {
-        let mock = MockProvider::start_with(self.dirs.harness(), mock_args);
+        let mock = self.mock(mock_args);
         let mut child = self.command(cwd, argv, &mock).spawn().expect("launch");
         drop(child.stdin.take());
         let output = child.wait_with_output().expect("wait");
@@ -388,6 +403,124 @@ fn print_creates_one_session_named_by_its_id() {
     assert!(profile.dirs.entries("workspace").is_empty());
 }
 
+#[test]
+fn print_history_stays_with_the_saved_account_revision() {
+    let profile = Profile::new();
+    let mock = profile.mock(&["--reply", "Reply."]);
+    let run = |args: &[&str], input: &str| {
+        let mut child = profile
+            .command(profile.ws_a(), args, &mock)
+            .env_remove("ANTHROPIC_API_KEY")
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        Step {
+            output,
+            requests: vec![],
+        }
+    };
+    let work = "dummy-work-key";
+    let personal = "dummy-personal-key";
+    for (label, key) in [("work", work), ("personal", personal)] {
+        let step = run(&["auth", "login", "anthropic", "--account", label], key);
+        assert_eq!(step.code(), Some(0), "{}", step.stderr());
+    }
+    let first = run(&["-p", "Private.", "--output-format", "json"], "");
+    assert_eq!(first.code(), Some(0), "{}", first.stderr());
+    let id = first.result()["session_id"].str().to_owned();
+    let journal = profile.journal(profile.ws_a(), &id);
+    let refuse = |args: &[&str]| {
+        let before = journal_text(&journal);
+        assert!(!before.contains(work) && !before.contains(personal));
+        let step = run(args, "");
+        assert_eq!(step.code(), Some(1), "{}", step.stderr());
+        assert!(step.stdout().is_empty());
+        assert!(step.stderr().contains("anthropic"), "{}", step.stderr());
+        assert_eq!(journal_text(&journal), before);
+    };
+    refuse(&["--resume", &id, "--account", "personal", "-p", "Denied."]);
+    let before = journal_text(&journal);
+    let changed_endpoint = profile
+        .command(profile.ws_a(), &["--resume", &id, "-p", "Denied."], &mock)
+        .env_remove("ANTHROPIC_API_KEY")
+        .env("ANTHROPIC_BASE_URL", format!("{}/other", mock.base_url()))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(changed_endpoint.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&changed_endpoint.stderr).contains("requires confirmation"));
+    assert_eq!(journal_text(&journal), before);
+    assert!(run(&["auth", "use", "anthropic", "personal"], "")
+        .output
+        .status
+        .success());
+    refuse(&["-c", "-p", "Denied."]);
+    assert!(run(&["auth", "rename", "anthropic", "work", "office"], "")
+        .output
+        .status
+        .success());
+    let resume = ["-c", "--account", "office", "-p", "Allowed."];
+    let step = run(&resume, "");
+    assert_eq!(step.code(), Some(0), "{}", step.stderr());
+    assert!(run(
+        &[
+            "auth",
+            "login",
+            "anthropic",
+            "--account",
+            "office",
+            "--replace"
+        ],
+        work
+    )
+    .output
+    .status
+    .success());
+    refuse(&resume);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        messages(&requests[1]),
+        ["user: Private.", "assistant: Reply.", "user: Allowed."]
+    );
+}
+
+#[test]
+fn print_refuses_unbound_legacy_and_shell_history_before_dispatch() {
+    for entrypoint in ["sdk-cli", "cli"] {
+        let profile = Profile::new();
+        let id = profile.create();
+        let journal = profile.journal(profile.ws_a(), &id);
+        let mut unbound = String::new();
+        for line in journal_text(&journal).lines() {
+            let mut record: serde_json::Value = serde_json::from_str(line).unwrap();
+            let fields = record.as_object_mut().unwrap();
+            fields.remove("crc");
+            fields.remove("recipient");
+            record["entrypoint"] = entrypoint.into();
+            let body = record.to_string();
+            unbound.push_str(&format!(
+                "{},\"crc\":\"{:08x}\"}}\n",
+                &body[..body.len() - 1],
+                crc32(body.as_bytes())
+            ));
+        }
+        fs::write(&journal, &unbound).unwrap();
+        assert_eq!(records(&journal).len(), 2);
+        let step = profile.answer(profile.ws_a(), &["-c", "-p", "Denied."], "Unused.");
+        assert_eq!(step.code(), Some(1), "{}", step.stderr());
+        assert!(step.stderr().contains("confirmation"));
+        assert!(step.stdout().is_empty() && step.requests.is_empty());
+        assert_eq!(journal_text(&journal), unbound);
+    }
+}
+
 /// Settings that let the Bash call run in print mode without a prompt, as the fixture's
 /// profile did.
 fn allow_bash(profile: &Profile) {
@@ -412,10 +545,7 @@ fn kill_during_action(profile: &Profile) -> String {
         tool_use_script("msg_c06w8_000001", TOOL_USE_ID, "Bash", &input),
     )
     .unwrap();
-    let mock = MockProvider::start_with(
-        profile.dirs.harness(),
-        &["--queue-events", &script.to_string_lossy()],
-    );
+    let mock = profile.mock(&["--queue-events", &script.to_string_lossy()]);
     let argv = ["-p", "Count and wait.", "--output-format", "json"];
     let mut child = profile
         .command(profile.ws_a(), &argv, &mock)
@@ -560,7 +690,7 @@ fn print_reopens_a_killed_action_with_its_outcome_unknown_and_never_runs_it_agai
 fn print_takes_over_a_session_whose_writer_died() {
     let profile = Profile::new();
     let id = profile.create();
-    let mock = MockProvider::start_with(profile.dirs.harness(), &["--manual-ticks"]);
+    let mock = profile.mock(&["--manual-ticks"]);
     let argv = ["-c", "-p", "Held prompt.", "--output-format", "json"];
     let mut held = profile
         .command(profile.ws_a(), &argv, &mock)
@@ -730,7 +860,7 @@ fn print_refuses_a_second_writer_while_the_first_owns_the_session() {
             true => vec!["--resume", &id],
             false => vec!["-c"],
         };
-        let mock = MockProvider::start_with(profile.dirs.harness(), &["--manual-ticks"]);
+        let mock = profile.mock(&["--manual-ticks"]);
         let argv = [&open[..], &["-p", "Prompt A.", "--output-format", "json"]].concat();
         let mut first = profile
             .command(profile.ws_a(), &argv, &mock)

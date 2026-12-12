@@ -129,6 +129,12 @@ impl Chat {
 }
 
 impl ComboRun {
+    pub(super) fn includes(&self, provider: &str, id: &str) -> bool {
+        self.combo
+            .targets
+            .iter()
+            .any(|t| t.provider == provider && t.account.as_deref() == Some(id))
+    }
     pub(super) fn billing(&self) -> Billing {
         let billing = |d: &Destination| {
             if d.provider.id() == "opencode-free" {

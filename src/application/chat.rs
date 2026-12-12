@@ -582,8 +582,19 @@ impl Chat {
         let active = current.and_then(|key| key.account_id.as_deref()) == Some(id);
         self.defaults
             .retain(|(p, key)| p != provider || key.account_id.as_deref() != Some(id));
-        if active || self.combo.is_some() {
+        let participating = self
+            .combo
+            .as_ref()
+            .is_some_and(|run| run.includes(provider, id));
+        if participating {
             self.combo = None;
+            // A removed fallback invalidates the whole plan. Never send the next
+            // prompt using a default credential for the previous responder.
+            if let Some(model) = self.session.active().cloned() {
+                self.session.lose(&model.provider);
+            }
+        }
+        if active || participating {
             self.selected_accounts.retain(|(p, _, _)| p != provider);
             self.access.retain(|(p, _)| p != provider);
             self.session.lose(provider);
@@ -701,8 +712,11 @@ impl Chat {
     /// An explicit selection from the shell, which can ask for consent.
     pub fn choose(&mut self, selected: &str) -> Result<Choice, Unresolved> {
         let model = self.resolve(selected)?;
-        self.combo = None;
-        Ok(self.session.choose(model))
+        let choice = self.session.choose_recipient(model, self.combo.is_some());
+        if matches!(choice, Choice::Selected(_)) {
+            self.combo = None;
+        }
+        Ok(choice)
     }
 
     /// A selection that cannot ask for consent: the launch's configured Model, in the shell or in
@@ -737,7 +751,9 @@ impl Chat {
     }
 
     pub fn confirm(&mut self) -> Option<ModelRef> {
-        self.session.confirm()
+        let chosen = self.session.confirm()?;
+        self.combo = None;
+        Some(chosen)
     }
 
     pub fn cancel(&mut self) -> Option<ModelRef> {

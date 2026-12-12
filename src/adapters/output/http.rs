@@ -243,6 +243,24 @@ pub enum Failure {
     Exchange(io::Error),
 }
 
+/// Translate transport failures consistently before Provider-specific retry handling.
+pub fn unreached(failure: Failure) -> crate::domain::turn::TurnError {
+    use crate::domain::turn::{Connection, TurnError};
+    match failure {
+        Failure::Connect(error) if error.raw_os_error() == Some(10106) => TurnError::Failed(
+            format!("cannot initialize Winsock: {error}. Check that SystemRoot is set"),
+        ),
+        Failure::Connect(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            TurnError::Unreachable(Connection::Refused)
+        }
+        Failure::Connect(error) => TurnError::Unreachable(Connection::Other(error.to_string())),
+        Failure::Exchange(error) if error.kind() == io::ErrorKind::InvalidData => {
+            TurnError::Failed(format!("cannot reach the Provider: {error}"))
+        }
+        Failure::Exchange(_) => TurnError::Unreachable(Connection::Dropped),
+    }
+}
+
 /// Sends a POST request with `headers`, in order, then `Host` and `Content-Length`, and reads the
 /// response head. `connected` is given the connection once it is made, so that another thread can
 /// shut it down.

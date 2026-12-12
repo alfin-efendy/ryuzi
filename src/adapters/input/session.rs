@@ -23,9 +23,12 @@ pub struct Opened {
 /// Who opens the Session, which decides what `--continue` finds and what happens when it finds
 /// none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Opener {
+pub enum Opener<'a> {
     /// Print mode: `-c` takes the project's newest Session of either kind, or starts a new one.
-    Print,
+    Print {
+        provider: &'a str,
+        recipient: Option<&'a str>,
+    },
     /// The shell: `--continue` takes the project's newest shell Session, or is refused.
     Shell,
 }
@@ -42,9 +45,9 @@ fn open_in(
     opener: Opener,
     cwd: &Path,
 ) -> Result<Opened, String> {
-    let entrypoint = match opener {
-        Opener::Print => Entrypoint::Print,
-        Opener::Shell => Entrypoint::Shell,
+    let (entrypoint, recipient) = match opener {
+        Opener::Print { recipient, .. } => (Entrypoint::Print, recipient),
+        Opener::Shell => (Entrypoint::Shell, None),
     };
     let found = match reopen {
         Reopen::New => None,
@@ -67,11 +70,11 @@ fn open_in(
     let Some(found) = found else {
         let id = history::new_session_id();
         let journal: Box<dyn Journal> = match &data {
-            Some(data) => Box::new(Writer::create(
-                journal::path(data, cwd, &id),
-                cwd,
-                entrypoint,
-            )),
+            Some(data) => {
+                let mut writer = Writer::create(journal::path(data, cwd, &id), cwd, entrypoint);
+                writer.recipient = recipient.map(str::to_owned);
+                Box::new(writer)
+            }
             None => Box::new(Unsaved),
         };
         return Ok(Opened {
@@ -80,15 +83,33 @@ fn open_in(
             recorder: Recorder::new(journal),
         });
     };
-    reopen_journal(found, cwd, entrypoint)
+    reopen_journal(found, cwd, entrypoint, opener)
 }
 
 /// Opens the journal at `found` for writing and reads it back.
-fn reopen_journal(found: PathBuf, cwd: &Path, entrypoint: Entrypoint) -> Result<Opened, String> {
+fn reopen_journal(
+    found: PathBuf,
+    cwd: &Path,
+    entrypoint: Entrypoint,
+    opener: Opener,
+) -> Result<Opened, String> {
     let id = journal::session_of(&found);
     match Writer::open(found, cwd, entrypoint) {
-        Ok((writer, kept)) => {
+        Ok((mut writer, kept)) => {
             let reopened = records::reopen(kept);
+            let previous = writer.recipient.take();
+            if let Opener::Print {
+                provider,
+                recipient,
+            } = opener
+            {
+                if !reopened.history.is_empty()
+                    && (recipient.is_none() || previous.as_deref() != recipient)
+                {
+                    return Err(format!("Error: Sending this conversation to {provider} requires confirmation. Start a new Session. Nothing was sent."));
+                }
+                writer.recipient = recipient.map(str::to_owned);
+            }
             let recorder = Recorder::reopened(Box::new(writer), &reopened);
             Ok(Opened {
                 id,
@@ -147,6 +168,7 @@ mod tests {
         let print = "0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
         let mut writer =
             Writer::create(journal::path(&scratch.0, ws, print), ws, Entrypoint::Print);
+        writer.recipient = Some("test".into());
         writer
             .append(&Record::Message(Message::User("Alpha topic.".into())))
             .unwrap();
@@ -156,7 +178,11 @@ mod tests {
             refusal(&Reopen::Continue, Opener::Shell).as_deref(),
             Some("No conversation found to continue")
         );
-        let continued = open_in(data.clone(), &Reopen::Continue, Opener::Print, ws).unwrap();
+        let print_opener = Opener::Print {
+            provider: "anthropic",
+            recipient: Some("test"),
+        };
+        let continued = open_in(data.clone(), &Reopen::Continue, print_opener, ws).unwrap();
         assert_eq!(continued.id, print);
         assert_eq!(continued.reopened.repairs, [Record::NoResponse]);
         drop(continued);
@@ -166,13 +192,13 @@ mod tests {
             Some(format!("No conversation found with session ID: {unknown}"))
         );
         assert_eq!(
-            refusal(&Reopen::Resume("Alpha topic.".into()), Opener::Print),
+            refusal(&Reopen::Resume("Alpha topic.".into()), print_opener),
             Some(not_a_session("Alpha topic."))
         );
         let fresh = open_in(
             data.clone(),
             &Reopen::Continue,
-            Opener::Print,
+            print_opener,
             Path::new("D:/w/ws-b"),
         )
         .unwrap();

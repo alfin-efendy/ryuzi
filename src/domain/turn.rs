@@ -21,6 +21,9 @@ const OUTPUT_LIMIT: &str = "Output token limit hit. Resume directly — no apolo
 /// Token counts a Provider reports for one reply, and how it served the request where it says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
+    /// Missing counts stay distinct from explicit zeroes, including across requests.
+    pub missing_input: bool,
+    pub missing_output: bool,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_creation_input_tokens: u64,
@@ -46,6 +49,15 @@ pub struct Usage {
 }
 
 impl Usage {
+    /// A new request has no reported counts yet. The default is an empty sum.
+    pub fn unreported() -> Self {
+        Self {
+            missing_input: true,
+            missing_output: true,
+            ..Self::default()
+        }
+    }
+
     /// Counts one request's cache writes by duration as model usage counts them, from that
     /// request's own counts: the one-hour writes up to the cache-creation count, then the
     /// five-minute writes up to what is left of it.
@@ -66,6 +78,8 @@ impl Add for Usage {
 
     fn add(self, other: Usage) -> Usage {
         Usage {
+            missing_input: self.missing_input || other.missing_input,
+            missing_output: self.missing_output || other.missing_output,
             input_tokens: self.input_tokens + other.input_tokens,
             output_tokens: self.output_tokens + other.output_tokens,
             cache_creation_input_tokens: self.cache_creation_input_tokens
@@ -314,6 +328,8 @@ mod tests {
     #[test]
     fn usage_sums_its_counts_and_keeps_the_later_requests_service() {
         let first = Usage {
+            missing_input: true,
+            missing_output: false,
             input_tokens: 1,
             output_tokens: 2,
             cache_creation_input_tokens: 3,
@@ -330,6 +346,7 @@ mod tests {
             speed: Some("fast".into()),
         };
         let second = Usage {
+            missing_output: true,
             input_tokens: 10,
             web_search_requests: 1,
             cache_creation_5m_tokens: 1,
@@ -340,6 +357,8 @@ mod tests {
         assert_eq!(
             first + second,
             Usage {
+                missing_input: true,
+                missing_output: true,
                 input_tokens: 11,
                 output_tokens: 2,
                 cache_creation_input_tokens: 3,

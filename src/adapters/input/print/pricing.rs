@@ -129,6 +129,9 @@ impl Spending {
         if provider == "opencode-free" {
             return Some(Usd::default());
         }
+        if usage.missing_input || usage.missing_output {
+            return None;
+        }
         let row = &self.prices[format!("{provider}::{model}")];
         let charge = |key: &str, units: u64, places| {
             let rate = decimal(&row.get(key)?.as_number()?.to_string(), places)?;

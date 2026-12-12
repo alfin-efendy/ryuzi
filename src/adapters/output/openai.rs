@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
-use std::io::{self, Read};
+use std::io::Read;
 use std::net::{Shutdown, TcpStream};
 use std::time::Instant;
 
@@ -19,7 +19,7 @@ use crate::application::tools::{kept, ToolSpec};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::session::Message;
 use crate::domain::turn::{
-    reminder, Answer, Block, Connection, Event, Part, Reply, Timeline, TurnError, Usage,
+    reminder, Answer, Block, Event, Part, Reply, Timeline, TurnError, Usage,
 };
 
 /// Ryuzi's own User-Agent.
@@ -174,7 +174,7 @@ impl OpenAi {
             }
         };
         let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
-            .map_err(unreached)
+            .map_err(http::unreached)
             .and_then(|response| {
                 super::quota::observe(Self::PROVIDER, credential, &request.model, &response);
                 let request_id = ["x-request-id", "request-id"]
@@ -218,24 +218,6 @@ struct Exchange<'a> {
     request: &'a Request,
     credential: &'a Credential,
     follow_up: Option<&'static str>,
-}
-
-fn unreached(failure: http::Failure) -> TurnError {
-    match failure {
-        http::Failure::Connect(error) if error.raw_os_error() == Some(10106) => failed(format!(
-            "cannot initialize Winsock: {error}. Check that SystemRoot is set"
-        )),
-        http::Failure::Connect(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
-            TurnError::Unreachable(Connection::Refused)
-        }
-        http::Failure::Connect(error) => {
-            TurnError::Unreachable(Connection::Other(error.to_string()))
-        }
-        http::Failure::Exchange(error) if error.kind() == io::ErrorKind::InvalidData => {
-            failed(format!("cannot reach the Provider: {error}"))
-        }
-        http::Failure::Exchange(_) => TurnError::Unreachable(Connection::Dropped),
-    }
 }
 
 fn answered(
@@ -536,7 +518,7 @@ impl<'a> Stream<'a> {
             calls: BTreeMap::new(),
             tools,
             stop_reason: None,
-            usage: Usage::default(),
+            usage: Usage::unreported(),
             started: false,
             done: false,
         }
@@ -791,12 +773,15 @@ impl<'a> Stream<'a> {
         let old_prompt = reported
             .input_tokens
             .saturating_add(reported.cache_read_input_tokens);
-        let total_prompt = usage["prompt_tokens"].as_u64().unwrap_or(old_prompt);
+        let prompt = usage["prompt_tokens"].as_u64();
+        reported.missing_input &= prompt.is_none();
+        let total_prompt = prompt.unwrap_or(old_prompt);
         if let Some(cached) = usage["prompt_tokens_details"]["cached_tokens"].as_u64() {
             reported.cache_read_input_tokens = cached;
         }
         reported.input_tokens = total_prompt.saturating_sub(reported.cache_read_input_tokens);
         if let Some(output) = usage["completion_tokens"].as_u64() {
+            reported.missing_output = false;
             reported.output_tokens = output;
         }
         if let Some(thinking) = usage["completion_tokens_details"]["reasoning_tokens"].as_u64() {
@@ -998,7 +983,7 @@ mod tests {
         );
         for end in 1..=3 {
             let result = read(wire(&events[..end]), &mut |_| {});
-            assert_eq!(result.unwrap_err(), dropped(Usage::default()), "{end}");
+            assert_eq!(result.unwrap_err(), dropped(Usage::unreported()), "{end}");
         }
         let early_usage = [events[0].clone(), USAGE.to_owned()];
         let usage = read(wire(&early_usage), &mut |_| {}).unwrap_err();
@@ -1006,6 +991,8 @@ mod tests {
         for end in 4..=6 {
             let reply = read(wire(&events[..end]), &mut |_| {}).unwrap();
             assert_eq!(reply.text, "Hello world.", "{end}");
+            assert_eq!(reply.usage.missing_input, end == 4);
+            assert_eq!(reply.usage.missing_output, end == 4);
             assert_eq!(reply.stop_reason.as_deref(), Some("end_turn"), "{end}");
         }
     }

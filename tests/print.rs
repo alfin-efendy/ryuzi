@@ -335,6 +335,73 @@ fn print_budget_refuses_an_automatic_follow_up_without_a_usage_checkpoint() {
 }
 
 #[test]
+fn print_budget_stops_before_tool_results_when_anthropic_omits_final_usage() {
+    let dirs = FreshDirs::new();
+    std::fs::write(dirs.dir("config").join("settings.json"), PRICED).unwrap();
+    let path = dirs.harness().join("missing-final-usage.sse");
+    let script =
+        common::mock::tool_use_script("msg_1", "toolu_1", "Glob", r#"{"pattern":"*.txt"}"#)
+            .replace(r#","usage":{"output_tokens":5}"#, "");
+    std::fs::write(&path, script).unwrap();
+    let mock =
+        MockProvider::start_with(dirs.harness(), &["--queue-events", path.to_str().unwrap()]);
+    let output = dirs
+        .command(&["-p", "List files.", "--max-budget-usd", "0.1"])
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .output()
+        .unwrap();
+    assert_eq!(mock.finish().len(), 1);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Cannot enforce --max-budget-usd"));
+}
+
+#[test]
+fn print_budget_stops_queued_turns_when_openai_omits_usage() {
+    let dirs = FreshDirs::new();
+    std::fs::write(
+        dirs.dir("config").join("settings.json"),
+        r#"{"modelPricing":{"openai::m":{"inputUsdPerMillion":1,"outputUsdPerMillion":2}}}"#,
+    )
+    .unwrap();
+    let path = dirs.harness().join("no-usage.sse");
+    std::fs::write(
+        &path,
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+    )
+    .unwrap();
+    let mock =
+        MockProvider::start_with(dirs.harness(), &["--queue-events", path.to_str().unwrap()]);
+    let mut command = dirs.command(&[
+        "-p",
+        "--model",
+        "openai::m",
+        "--max-budget-usd",
+        "0.1",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("OPENAI_API_KEY", "mock-openai")
+        .env("OPENAI_BASE_URL", mock.openai_base_url());
+    let output = feed(
+        &mut command,
+        r#"{"type":"user","message":{"role":"user","content":"first"}}
+{"type":"user","message":{"role":"user","content":"second"}}
+"#,
+    );
+    assert_eq!(mock.finish().len(), 1, "{output:?}");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Cannot enforce --max-budget-usd"));
+}
+
+#[test]
 fn print_budget_uses_only_user_pricing_for_the_exact_openai_model() {
     for (pricing, budget) in [(false, true), (true, true), (true, false)] {
         let dirs = FreshDirs::new();
@@ -3123,4 +3190,25 @@ fn is_uuid_v4(id: &str) -> bool {
             .all(|byte| byte == b'-' || matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
         && groups[2].starts_with('4')
         && matches!(groups[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b')
+}
+
+#[test]
+fn fallback_uses_its_own_output_limit_effort_and_betas() {
+    let settings = r#"{"modelSettings":{"anthropic::backup":{"maxOutputTokens":8123,"effortLevels":["low"],"defaultEffort":"low","betas":["sample-2026-01-01"]}}}"#;
+    let run = scripted_with_settings(
+        &strings(&["-p", "Hello", "--fallback-model", "backup"]),
+        "",
+        &["status:529"; 3],
+        0,
+        Some(settings),
+    );
+    assert_eq!(run.requests.len(), 4);
+    let body = Json::parse(run.requests[3]["bodyUtf8"].str());
+    assert_eq!(body["max_tokens"].integer(), 8123);
+    assert_eq!(body["output_config"]["effort"].str(), "low");
+    assert!(run.requests[3]["headers"]
+        .array()
+        .iter()
+        .any(|h| h[0].str().eq_ignore_ascii_case("anthropic-beta")
+            && h[1].str() == "sample-2026-01-01"));
 }

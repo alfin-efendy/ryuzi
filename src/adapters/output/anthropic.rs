@@ -4,7 +4,7 @@
 //! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
 
 use std::cell::RefCell;
-use std::io::{self, BufRead, Read};
+use std::io::{BufRead, Read};
 use std::net::Shutdown;
 use std::time::Instant;
 
@@ -194,9 +194,15 @@ impl Anthropic {
             .as_ref()
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
         let mut body = request_body(request, follow_up, streaming);
-        if let Some(effort) = effort {
+        let settings = self.effort.levels(Self::PROVIDER, model);
+        if effort.is_some() || settings.max_output_tokens.is_some() {
             let mut json: Value = serde_json::from_str(&body).map_err(|e| failed(e.to_string()))?;
-            json["output_config"] = json!({"effort":effort});
+            if let Some(effort) = effort {
+                json["output_config"] = json!({"effort":effort});
+            }
+            if let Some(max) = settings.max_output_tokens {
+                json["max_tokens"] = json!(max);
+            }
             body = json.to_string();
         }
         let mut headers = vec![
@@ -206,7 +212,7 @@ impl Anthropic {
             ("anthropic-version", API_VERSION),
             ("x-api-key", credential.secret()),
         ];
-        if let Some(betas) = self.betas.as_deref() {
+        if let Some(betas) = self.betas.as_deref().or(settings.betas.as_deref()) {
             headers.push(("anthropic-beta", betas));
         }
         headers.extend(
@@ -224,7 +230,7 @@ impl Anthropic {
             }
         };
         let outcome = http::post(endpoint, &target, &headers, body.as_bytes(), &mut connected)
-            .map_err(unreached)
+            .map_err(http::unreached)
             .and_then(|response| {
                 super::quota::observe(Self::PROVIDER, credential, model, &response);
                 let request_id = request_id(|name| response.header(name));
@@ -334,26 +340,6 @@ struct Exchange<'a> {
     follow_up: Option<&'static str>,
     credential: &'a Credential,
     streaming: Streaming,
-}
-
-/// How a request that got no response head failed: a refused connection, or one closed or reset
-/// before the status line. A response that is not HTTP is not one the retry rules know.
-fn unreached(failure: http::Failure) -> TurnError {
-    match failure {
-        http::Failure::Connect(error) if error.raw_os_error() == Some(10106) => failed(format!(
-            "cannot initialize Winsock: {error}. Check that SystemRoot is set"
-        )),
-        http::Failure::Connect(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
-            TurnError::Unreachable(Connection::Refused)
-        }
-        http::Failure::Connect(error) => {
-            TurnError::Unreachable(Connection::Other(error.to_string()))
-        }
-        http::Failure::Exchange(error) if error.kind() == io::ErrorKind::InvalidData => {
-            failed(format!("cannot reach the Provider: {error}"))
-        }
-        http::Failure::Exchange(_) => TurnError::Unreachable(Connection::Dropped),
-    }
 }
 
 /// The reply of a request sent without streaming: one JSON message, whose text blocks are reported
@@ -891,7 +877,7 @@ impl Stream {
             in_block: false,
             stop_reason: None,
             stop_reason_last: false,
-            usage: Usage::default(),
+            usage: Usage::unreported(),
             complete: false,
         }
     }
@@ -927,6 +913,8 @@ impl Stream {
                     self.started_usage = Some(message["usage"].to_string());
                 }
                 self.count(&message["usage"]);
+                // message_start counts only the output generated so far.
+                self.usage.missing_output = true;
             }
             Some("content_block_start") => {
                 self.in_block = true;
@@ -1105,6 +1093,8 @@ impl Stream {
         let written = one_hour.unwrap_or(0) + five_minutes.unwrap_or(0);
         let tools = &usage["server_tool_use"];
         let reported = &mut self.usage;
+        reported.missing_input &= count(&usage["input_tokens"]).is_none();
+        reported.missing_output &= count(&usage["output_tokens"]).is_none();
         let updates = [
             (&mut reported.input_tokens, positive("input_tokens")),
             (
@@ -1514,6 +1504,7 @@ mod tests {
         // output count of 0 replaces it, and null keeps it.
         let start = r#"{"input_tokens":21,"cache_creation_input_tokens":3,"cache_read_input_tokens":4,"output_tokens":2}"#;
         let kept = Usage {
+            missing_output: true,
             input_tokens: 21,
             output_tokens: 2,
             cache_creation_input_tokens: 3,
@@ -1530,6 +1521,7 @@ mod tests {
         assert_eq!(
             usage(start, r#"{"output_tokens":0}"#),
             Usage {
+                missing_output: false,
                 output_tokens: 0,
                 ..kept.clone()
             }
@@ -1585,7 +1577,7 @@ mod tests {
                 web_search_requests: 1,
                 web_fetch_requests: 3,
                 speed: Some("standard".into()),
-                ..Usage::default()
+                ..Usage::unreported()
             }
         );
     }
@@ -1812,6 +1804,7 @@ mod tests {
         let usage = Usage {
             input_tokens: 12,
             output_tokens: 1,
+            missing_output: true,
             ..Usage::default()
         };
         assert_eq!(result.unwrap_err(), dropped(usage));
@@ -1824,7 +1817,10 @@ mod tests {
             stream.apply(event, &mut |_| {}, &mut |_| {})
         })
         .unwrap();
-        assert_eq!(stream.finish("m").unwrap_err(), dropped(Usage::default()));
+        assert_eq!(
+            stream.finish("m").unwrap_err(),
+            dropped(Usage::unreported())
+        );
         // A body that ends before message_start was cut before any response content.
         assert_eq!(events("").unwrap_err(), TurnError::Cut);
     }
@@ -1932,7 +1928,7 @@ mod tests {
         ] {
             assert_eq!(
                 read(Failing(Some(start), kind)),
-                Err(dropped(Usage::default())),
+                Err(dropped(Usage::unreported())),
                 "{kind:?}"
             );
         }

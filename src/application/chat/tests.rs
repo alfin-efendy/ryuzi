@@ -1216,3 +1216,38 @@ fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
         assert_eq!(first.keys(), ["a"]);
     }
 }
+
+#[test]
+fn a_cancelled_switch_or_unrelated_logout_keeps_the_combo_recipient() {
+    use crate::application::combo::parse_combos;
+    for cancel in [true, false] {
+        let mut f = fixture();
+        f.chat.login_all();
+        let settings = serde_json::json!({"combos":{"team":{"strategy":"priority","targets":[
+            {"provider":"openai","model":"org/model","account":"work"}
+        ]}}});
+        let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+        f.chat
+            .select_combo(combo, vec![Credential::api_key("work")])
+            .unwrap();
+        exchange(&mut f.chat, "first").unwrap();
+        if cancel {
+            assert!(matches!(
+                f.chat.choose("anthropic::org/model"),
+                Ok(Choice::Confirm(_))
+            ));
+            f.chat.cancel();
+        } else {
+            f.chat.account_removed("openai", "unrelated");
+        }
+        exchange(&mut f.chat, "second").unwrap();
+        assert_eq!(f.openai.keys(), ["work", "work"]);
+        assert!(matches!(
+            f.chat.choose("openai::openai-other"),
+            Ok(Choice::Confirm(_))
+        ));
+        f.chat.cancel();
+        exchange(&mut f.chat, "third").unwrap();
+        assert_eq!(f.openai.keys(), ["work", "work", "work"]);
+    }
+}

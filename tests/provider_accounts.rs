@@ -293,6 +293,14 @@ fn quota_is_scoped_to_saved_account_revision_and_model_and_drives_combo() {
         "",
     );
     let quota = ["auth", "quota", "openai", "--account", "first"];
+    // A positive observation ages out, but confirmed exhaustion lasts until reset.
+    let path = dirs.dir("config").join("rate-limits.json");
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for row in data.as_object_mut().unwrap().values_mut() {
+        row["at"] = serde_json::json!(row["at"].as_u64().unwrap() - 600);
+    }
+    std::fs::write(path, data.to_string()).unwrap();
     let status = run(&quota, "");
     assert!(
         status.contains("alpha") && status.contains("0/10 requests") && status.contains("reset"),
@@ -349,5 +357,37 @@ fn print_effort_normalizes_aliases_and_warns_before_using_the_model_default() {
         let body: serde_json::Value = serde_json::from_str(requests[0]["bodyUtf8"].str()).unwrap();
         assert_eq!(body["reasoning_effort"], expected);
         assert_eq!(std::fs::read_to_string(path).unwrap(), settings);
+    }
+}
+
+#[test]
+fn bare_logout_cannot_disconnect_an_unrelated_account_for_a_public_or_combo_model() {
+    for model in ["opencode-free::public", "combo::daily"] {
+        let dirs = FreshDirs::new();
+        let command = |args: &[&str]| {
+            let mut command = dirs.command(args);
+            command
+                .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+                .env("ANTHROPIC_MODEL", model);
+            command
+        };
+        let mut child = command(&["auth", "login", "openai", "--account", "keep"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"dummy-provider-key\n")
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+        assert!(!command(&["auth", "logout"])
+            .output()
+            .unwrap()
+            .status
+            .success());
+        let out = command(&["auth", "accounts", "openai"]).output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("keep"));
     }
 }
