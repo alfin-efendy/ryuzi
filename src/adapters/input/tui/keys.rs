@@ -22,6 +22,8 @@ pub enum Key {
     /// A newline: Ctrl+J, or Shift+Enter in the kitty encoding (CSI 13;2u).
     Newline,
     Tab,
+    /// Shift+Tab: CSI Z.
+    BackTab,
     Esc,
     CtrlC,
     CtrlD,
@@ -218,6 +220,7 @@ fn csi(text: &str) -> Parsed {
         // The kitty keyboard protocol's Shift+Enter.
         ('u', 13) if modifier == 2 => Some(Key::Newline),
         ('u', 13) => Some(Key::Enter),
+        ('Z', _) => Some(Key::BackTab),
         _ if !params.starts_with('<') => cursor_key(final_char, modifier),
         _ => None,
     };

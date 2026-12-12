@@ -27,7 +27,7 @@ use crate::application::tools::{
 use crate::domain::action::{Content, Outcome, ToolUse};
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
-use crate::domain::permission::{self, Places, Rule};
+use crate::domain::permission::{self, Mode, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
@@ -96,6 +96,9 @@ pub struct Conversation {
     /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
     /// the Session is not kept.
     journal: Option<SharedRecorder>,
+    /// The permission mode the footer shows and the next Turn's Actions run in; a running Turn
+    /// holds the Actions, so a change reaches them when the next Turn starts.
+    mode: Mode,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -824,6 +827,30 @@ impl Conversation {
             actions: None,
             places: None,
             journal: None,
+            mode: Mode::Default,
+        }
+    }
+
+    /// The permission mode the footer shows.
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Shift+Tab in the composer: the default mode, acceptEdits and plan mode in turn, with no
+    /// auto step and nothing drawn for it (fixtures/authorization/mode-cycle-no-auto-120x40.json,
+    /// ADR 0041's owner edit); dontAsk goes to the default mode and is not offered again
+    /// (fixtures/settings/permission-default-mode-and-bypass-120x40.json). Without a running
+    /// Turn the Actions change at once.
+    pub fn cycle_mode(&mut self) {
+        self.mode = match self.mode {
+            Mode::Default => Mode::AcceptEdits,
+            Mode::AcceptEdits => Mode::Plan,
+            Mode::Plan | Mode::DontAsk | Mode::BypassPermissions => Mode::Default,
+        };
+        if let Some((actions, _)) = self.actions.as_ref().filter(|_| self.running.is_none()) {
+            if let Ok(mut actions) = actions.try_lock() {
+                actions.set_mode(self.mode);
+            }
         }
     }
 
@@ -856,6 +883,7 @@ impl Conversation {
         if let Ok(shared) = actions.lock() {
             self.chat.offer(shared.offered());
             self.places = Some(shared.places().clone());
+            self.mode = shared.mode();
         }
         self.actions = Some((actions, save_rule));
         self
@@ -1064,6 +1092,10 @@ impl Conversation {
                 (&prompt.question.offer, &mut self.actions)
             {
                 save(rule);
+            }
+            // The switch the Turn's Actions make; the footer shows it at once.
+            if prompt.question.offer == Offer::AcceptEdits {
+                self.mode = Mode::AcceptEdits;
             }
         }
         if let Some(running) = self.running.as_mut() {
@@ -1296,6 +1328,13 @@ impl Conversation {
                 match recorded {
                     Ok(()) => {
                         let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+                        // A mode chosen while the last Turn ran reaches the Actions now.
+                        if let Some(actions) = &actions {
+                            actions
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .set_mode(self.mode);
+                        }
                         let journal = self.journal.clone();
                         self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
                         Vec::new()
