@@ -316,7 +316,7 @@ fn a_rule_added_in_the_panel_is_saved_where_chosen_and_applies_at_once() {
             "  Permission rules are a tool name, optionally followed by a specifier in parentheses.",
             "",
             "  Rule",
-            &format!("  > {input}").trim_end().to_owned(),
+            format!("  > {input}").trim_end(),
             "  e.g., WebFetch or Bash(ls *)",
             "",
             "  Enter to continue · Esc to cancel",

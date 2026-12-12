@@ -196,6 +196,21 @@ pub fn environment_text(environment: &Environment) -> String {
     text
 }
 
+/// The environment message's `text` with `dir` listed last among the additional working
+/// directories, as the comparator's first request lists a folder /add-dir added before it
+/// (evidence 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278). Text without the platform line is kept.
+pub fn with_directory(text: &str, dir: &Path) -> String {
+    let Some(at) = text.rfind(" - Platform: ") else {
+        return text.to_owned();
+    };
+    let (before, after) = text.split_at(at);
+    let heading = match before.contains(" - Additional working directories:\n") {
+        true => "",
+        false => " - Additional working directories:\n",
+    };
+    format!("{before}{heading}  - {}\n{after}", dir.display())
+}
+
 /// One block of the system field, and whether it carries an ephemeral cache breakpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemBlock {

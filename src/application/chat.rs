@@ -4,12 +4,13 @@
 //! store differ.
 
 use std::fmt;
+use std::path::Path;
 use std::sync::Arc;
 
 use super::retry::{Interrupt, Retrying};
-use super::tools::ToolSpec;
+use super::tools::{self, ToolSpec};
 use crate::domain::action::ToolUse;
-use crate::domain::context::Context;
+use crate::domain::context::{self, Context};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, Reply, TurnError};
@@ -317,6 +318,24 @@ impl Chat {
         self.context = Arc::new(context);
     }
 
+    /// `dir` became a working directory of the Session (/add-dir). Before the Session's first
+    /// request the environment message lists it; after one, that message stays as it was sent
+    /// and the next prompt's request carries the comparator's environment update after the
+    /// prompt, which the history keeps there (ADR 0048; evidence
+    /// 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278).
+    pub fn add_directory(&mut self, dir: &Path) {
+        if self.session.started() {
+            let update = tools::directories_added(&[dir.to_path_buf()]);
+            self.session.note(Message::System(update));
+            return;
+        }
+        let mut context = (*self.context).clone();
+        if let Some(environment) = &mut context.environment {
+            *environment = context::with_directory(environment, dir);
+        }
+        self.context = Arc::new(context);
+    }
+
     /// Uses `credential`, from the environment variable `variable`, for `provider` in this
     /// process: before a saved one, and never saved.
     pub fn use_environment(&mut self, provider: &str, variable: &str, credential: Credential) {
@@ -606,6 +625,7 @@ impl Chat {
         let mut messages = self.session.history().to_vec();
         let model = self.session.submit(prompt, &recipient)?;
         messages.push(Message::User(prompt.to_owned()));
+        messages.extend(self.session.carried().iter().cloned());
         Ok(Outgoing {
             provider,
             credential,

@@ -191,6 +191,18 @@ impl Places {
         new
     }
 
+    /// Removes `dir` from the working directories other than the project root; whether it was
+    /// one of them.
+    pub fn remove(&mut self, dir: &Path) -> bool {
+        let before = self.working.len();
+        let mut index = 0;
+        self.working.retain(|known| {
+            index += 1;
+            index == 1 || !same_path(known, dir)
+        });
+        self.working.len() != before
+    }
+
     /// The working directory that holds `path`, if one does.
     pub fn holding(&self, path: &Path) -> Option<&Path> {
         self.working
@@ -386,6 +398,36 @@ impl Policy {
     /// Adds an allow rule from `source`.
     pub fn allow(&mut self, rule: Rule, source: Source) {
         self.allow.push((rule, source));
+    }
+
+    /// The `kind` rules in effect, each with its source.
+    pub fn rules(&self, kind: Kind) -> &[(Rule, Source)] {
+        match kind {
+            Kind::Allow => &self.allow,
+            Kind::Ask => &self.ask,
+            Kind::Deny => &self.deny,
+        }
+    }
+
+    fn rules_mut(&mut self, kind: Kind) -> &mut Vec<(Rule, Source)> {
+        match kind {
+            Kind::Allow => &mut self.allow,
+            Kind::Ask => &mut self.ask,
+            Kind::Deny => &mut self.deny,
+        }
+    }
+
+    /// Adds a `kind` rule from `source`.
+    pub fn add(&mut self, kind: Kind, rule: Rule, source: Source) {
+        self.rules_mut(kind).push((rule, source));
+    }
+
+    /// Removes the `kind` rule `rule` that `source` gave; whether there was one.
+    pub fn remove(&mut self, kind: Kind, rule: &Rule, source: Source) -> bool {
+        let rules = self.rules_mut(kind);
+        let before = rules.len();
+        rules.retain(|(known, from)| !(known == rule && *from == source));
+        rules.len() != before
     }
 
     /// Whether a deny rule without content removes `tool` from the tools offered.

@@ -97,19 +97,112 @@ pub fn add_local_allow_rule(workspace: &Path, rule: &str) -> io::Result<()> {
     })
 }
 
-/// Adds `rule` to the `kind` rules of the settings file `file`.
-pub fn add_rule(_file: &Path, _kind: Kind, _rule: &Rule) -> io::Result<()> {
-    Ok(())
+/// The top-level keys whose place in a rewritten file the comparator decides, in its order: those
+/// fixtures/settings/settings-key-order-and-detailed-view-120x40.json measures. Its other known
+/// keys are not measured; they stay with the unknown ones, after these, in the file's order.
+const KEY_ORDER: [&str; 4] = ["env", "permissions", "model", "theme"];
+
+/// The keys of `permissions` that Ryuzi reads, in the comparator's order (allow before ask is
+/// measured, order-perm-add-mixed; the rest from its settings schema, static reading).
+const PERMISSION_ORDER: [&str; 6] = [
+    "allow",
+    "deny",
+    "ask",
+    "defaultMode",
+    "disableBypassPermissionsMode",
+    "additionalDirectories",
+];
+
+/// The keys of `object` in the comparator's order: those of `order` first, in that order, then
+/// the others in the object's.
+fn ordered(object: &mut Map<String, Value>, order: &[&str]) {
+    let mut entries: Vec<(String, Value)> = std::mem::take(object).into_iter().collect();
+    entries.sort_by_key(|(key, _)| {
+        order
+            .iter()
+            .position(|known| known == key)
+            .unwrap_or(order.len())
+    });
+    object.extend(entries);
 }
 
-/// Removes `rule` from the `kind` rules of the settings file `file`.
-pub fn delete_rule(_file: &Path, _kind: Kind, _rule: &Rule) -> io::Result<()> {
-    Ok(())
+/// Changes the list `list` of `permissions` in the settings file `file` with `edit`, which says
+/// whether it changed anything, as the comparator rewrites a file it saves a permission change
+/// in: the file's keys in its order, and a key the change adds last in its object (ADR 0005;
+/// fixtures/settings/settings-key-order-and-detailed-view-120x40.json, order-perm-add-mixed and
+/// order-perm-add-ask-only). An emptied list stays (permissions-panel-flows-120x40.json,
+/// delete-project-ask).
+fn change_permissions(
+    file: &Path,
+    list: &str,
+    edit: impl FnOnce(&mut Vec<Value>) -> bool,
+) -> io::Result<()> {
+    change(file, |settings| {
+        ordered(settings, &KEY_ORDER);
+        let permissions = settings
+            .entry("permissions")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(permissions) = permissions.as_object_mut() else {
+            return false;
+        };
+        ordered(permissions, &PERMISSION_ORDER);
+        let entries = permissions
+            .entry(list)
+            .or_insert_with(|| Value::Array(Vec::new()));
+        match entries.as_array_mut() {
+            Some(entries) => edit(entries),
+            None => false,
+        }
+    })
 }
 
-/// Adds `folder` to the additional directories of the settings file `file`.
-pub fn add_directory(_file: &Path, _folder: &Path) -> io::Result<()> {
-    Ok(())
+/// Adds `rule` to the `kind` rules of the settings file `file`, as the /permissions panel saves
+/// it. A rule already there is not added again.
+pub fn add_rule(file: &Path, kind: Kind, rule: &Rule) -> io::Result<()> {
+    let text = rule.text();
+    change_permissions(file, kind.name(), |rules| {
+        if rules.iter().any(|known| known.as_str() == Some(&text)) {
+            return false;
+        }
+        rules.push(text.into());
+        true
+    })
+}
+
+/// Removes every entry that is `rule` from the `kind` rules of the settings file `file`, as the
+/// /permissions panel deletes it.
+pub fn delete_rule(file: &Path, kind: Kind, rule: &Rule) -> io::Result<()> {
+    change_permissions(file, kind.name(), |rules| {
+        let before = rules.len();
+        rules.retain(|known| known.as_str().and_then(Rule::parse).as_ref() != Some(rule));
+        rules.len() != before
+    })
+}
+
+/// Adds `folder` to the additional directories of the settings file `file`, as /add-dir's second
+/// choice remembers it: the path as given, a Windows path with backslashes
+/// (fixtures/settings/add-dir-120x40-and-print.json, remember-accept-edits).
+pub fn add_directory(file: &Path, folder: &Path) -> io::Result<()> {
+    let folder = folder.to_string_lossy().into_owned();
+    change_permissions(file, "additionalDirectories", |folders| {
+        if folders.iter().any(|known| known.as_str() == Some(&folder)) {
+            return false;
+        }
+        folders.push(folder.into());
+        true
+    })
+}
+
+/// The settings file of `source` for `workspace`: the user file, or the project or local file
+/// (ADR 0004, ADR 0005). Other sources have none.
+pub fn source_file(workspace: &Path, source: Source) -> Option<PathBuf> {
+    let project = workspace.join(".ryuzi");
+    match source {
+        Source::User => user_settings_file(),
+        Source::Project => Some(project.join("settings.json")),
+        Source::Local => Some(project.join("settings.local.json")),
+        Source::CliArg | Source::Session => None,
+    }
 }
 
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there

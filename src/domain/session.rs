@@ -102,6 +102,9 @@ pub struct Session {
     awaiting_prompt: bool,
     /// Counts the changes to the Session content: a prompt submitted, and its Turn ending.
     revision: u64,
+    /// System messages that follow the next prompt, and those that followed the running Turn's.
+    notes: Vec<Message>,
+    carried: Vec<Message>,
 }
 
 impl Default for Session {
@@ -114,6 +117,8 @@ impl Default for Session {
             pending: None,
             awaiting_prompt: true,
             revision: 0,
+            notes: Vec::new(),
+            carried: Vec::new(),
         }
     }
 }
@@ -121,6 +126,21 @@ impl Default for Session {
 impl Session {
     pub fn history(&self) -> &[Message] {
         &self.history
+    }
+
+    /// Whether a prompt was sent: a Turn runs or has joined the history.
+    pub fn started(&self) -> bool {
+        self.running.is_some() || !self.history.is_empty()
+    }
+
+    /// Sends `message` after the next submitted prompt, and keeps it there in the history.
+    pub fn note(&mut self, message: Message) {
+        self.notes.push(message);
+    }
+
+    /// The messages that follow the running Turn's prompt.
+    pub fn carried(&self) -> &[Message] {
+        &self.carried
     }
 
     pub fn active(&self) -> Option<&ModelRef> {
@@ -296,6 +316,7 @@ impl Session {
         let active = self.route(recipient)?;
         self.awaiting_prompt = false;
         self.running = Some(prompt.to_owned());
+        self.carried = std::mem::take(&mut self.notes);
         self.revision += 1;
         Ok(active)
     }
@@ -342,6 +363,7 @@ impl Session {
     pub fn complete(&mut self, reply: &str) {
         if let Some(prompt) = self.running.take() {
             self.history.push(Message::User(prompt));
+            self.history.append(&mut self.carried);
             self.history.push(Message::Assistant(reply.to_owned()));
             self.revision += 1;
         }
@@ -352,6 +374,7 @@ impl Session {
     pub fn complete_with(&mut self, messages: Vec<Message>) {
         if let Some(prompt) = self.running.take() {
             self.history.push(Message::User(prompt));
+            self.history.append(&mut self.carried);
             self.history.extend(messages);
             self.revision += 1;
         }
@@ -361,6 +384,10 @@ impl Session {
     /// M3's).
     pub fn fail(&mut self) {
         if self.running.take().is_some() {
+            // Its notes go with the next prompt instead.
+            let mut notes = std::mem::take(&mut self.carried);
+            notes.append(&mut self.notes);
+            self.notes = notes;
             self.revision += 1;
         }
     }

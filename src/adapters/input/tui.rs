@@ -42,7 +42,7 @@ use crate::domain::agent;
 use crate::domain::command::Catalog;
 use crate::domain::context::SystemOptions;
 use crate::domain::mention;
-use crate::domain::permission::{self, Places, Policy, Rule};
+use crate::domain::permission::{self, Kind, Places, Policy, Rule, Source};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
@@ -274,6 +274,43 @@ fn rule_saver(workspace: &Path) -> SaveRule {
     })
 }
 
+/// The /permissions panel's settings files: the user file and `workspace`'s project and local
+/// files (ADR 0004, ADR 0005). A change to the local file lists it in the global git ignore file,
+/// as a prompt's lasting rule does.
+struct SettingsFiles(PathBuf);
+
+impl SettingsFiles {
+    fn file(&self, source: Source) -> Result<PathBuf, String> {
+        settings::source_file(&self.0, source)
+            .ok_or_else(|| format!("No settings file for {source:?}"))
+    }
+
+    fn saved(&self, source: Source, result: io::Result<()>) -> Result<(), String> {
+        result.map_err(|error| error.to_string())?;
+        if source == Source::Local {
+            let _ = git_ignore::ignore_local_settings();
+        }
+        Ok(())
+    }
+}
+
+impl permissions::Files for SettingsFiles {
+    fn add_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), String> {
+        let file = self.file(source)?;
+        self.saved(source, settings::add_rule(&file, kind, rule))
+    }
+
+    fn delete_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), String> {
+        let file = self.file(source)?;
+        self.saved(source, settings::delete_rule(&file, kind, rule))
+    }
+
+    fn remember_directory(&mut self, folder: &Path) -> Result<(), String> {
+        let file = self.file(Source::Local)?;
+        self.saved(Source::Local, settings::add_directory(&file, folder))
+    }
+}
+
 /// What the shell does once, when the first prompt is submitted.
 type Housekeeping = Box<dyn FnOnce()>;
 
@@ -400,7 +437,8 @@ fn session<P: Profile>(
     }
     let opened = launch.opened;
     let mut conversation = conversation(chat, launch.models, &workspace, save)
-        .with_actions(actions, rule_saver(&workspace));
+        .with_actions(actions, rule_saver(&workspace))
+        .with_files(Box::new(SettingsFiles(workspace.clone())));
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
     transcript.extend(
         failures
@@ -772,6 +810,7 @@ struct Shown {
     spinner: Option<String>,
     panel: Option<Vec<String>>,
     panel_cursor: Option<(usize, usize)>,
+    panel_inverse: Option<(usize, usize, usize)>,
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
@@ -813,9 +852,7 @@ impl Shell<'_> {
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Submit(prompt) => {
                     self.scroll = 0;
-                    if let Some(housekeeping) = self.housekeeping.take() {
-                        housekeeping();
-                    }
+                    self.housekeep();
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
                 Effect::Login { provider, line } => {
@@ -830,10 +867,28 @@ impl Shell<'_> {
                     self.conversation
                         .model(&selector, line, &mut self.transcript)
                 }
+                // The housekeeping runs at the first submitted line, a command's included
+                // (fixtures/settings/permissions-panel-flows-120x40.json, delete-project-ask).
+                Effect::Permissions { line } => {
+                    self.housekeep();
+                    self.conversation.permissions(line)
+                }
+                Effect::AddDirectory { path, line } => {
+                    self.housekeep();
+                    self.conversation
+                        .add_directory(&path, line, &mut self.transcript)
+                }
                 effect => effects.push(effect),
             }
         }
         effects
+    }
+
+    /// Runs the housekeeping of the first submitted line, once.
+    fn housekeep(&mut self) {
+        if let Some(housekeeping) = self.housekeeping.take() {
+            housekeeping();
+        }
     }
 
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
@@ -902,7 +957,9 @@ impl Shell<'_> {
                             | Effect::Submit(_)
                             | Effect::Login { .. }
                             | Effect::Logout { .. }
-                            | Effect::Model { .. } => {}
+                            | Effect::Model { .. }
+                            | Effect::Permissions { .. }
+                            | Effect::AddDirectory { .. } => {}
                         }
                     }
                 }
@@ -1023,6 +1080,7 @@ impl Shell<'_> {
             spinner: self.conversation.spinner(Instant::now()),
             panel: self.conversation.panel(width),
             panel_cursor: self.conversation.panel_cursor(width),
+            panel_inverse: self.conversation.panel_inverse(),
             detailed: self.conversation.detailed(),
             scroll: self.scroll,
             group: self.conversation.group(Instant::now(), width),
@@ -1041,6 +1099,7 @@ impl Shell<'_> {
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
             panel_cursor: shown.panel_cursor,
+            panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
             scroll: shown.scroll,
             group: shown.group.clone(),

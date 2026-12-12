@@ -113,6 +113,16 @@ impl<P: FnOnce()> Configured<P> {
 /// Sends one request of a Turn with the messages it carries, reporting the stream's events.
 type Send<'a> = dyn FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError> + 'a;
 
+const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.";
+
+/// Whether `prompt` is the /add-dir command, with or without a path.
+fn is_add_dir(prompt: &str) -> bool {
+    prompt
+        .trim()
+        .strip_prefix("/add-dir")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
 /// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
 /// chat's use cases with the `configured` Model and the Session's `context`, after writing
 /// `notices` to stderr, running the tool calls of its replies with `actions`. The files the
@@ -146,6 +156,12 @@ pub fn run<P: FnOnce(), E: Effects>(
     if options.output == OutputFormat::StreamJson && !options.verbose {
         temporary::create_directory();
         return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
+    }
+    // /add-dir is the shell's: print mode answers it on stdout and sends nothing
+    // (fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg).
+    if options.output == OutputFormat::Text && is_add_dir(&prompt) {
+        println!("{ADD_DIR_UNAVAILABLE}");
+        return ExitCode::SUCCESS;
     }
     let mut session = match open(&options.reopen) {
         Ok(session) => session,

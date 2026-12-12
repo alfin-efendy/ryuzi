@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::context::nested_reminder;
 use crate::domain::permission::{
-    self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
+    self, Ask, Call, Decision, Denial, Grant, Kind, Mode, Places, Policy, Rule, Source,
 };
 use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
@@ -349,12 +349,24 @@ fn lasting_rule(part: &str) -> Option<Rule> {
 /// The text of the system message that announces working directories added to the Session, as
 /// the comparator's next request carries it after the tool_result
 /// (fixtures/authorization/bash-repeat-approval-120x40.json, the path case).
-fn directories_added(dirs: &[PathBuf]) -> String {
+pub fn directories_added(dirs: &[PathBuf]) -> String {
     let mut text = "# Environment update\n - Additional working directories added:".to_owned();
     for dir in dirs {
         text.push_str(&format!("\n  - {}", dir.display()));
     }
     text
+}
+
+/// The folder a `/add-dir` path names, and what stops it being added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Folder {
+    Missing(PathBuf),
+    /// A file, not a folder.
+    File(PathBuf),
+    /// The project root.
+    Working(PathBuf),
+    /// A folder that can be added.
+    New(PathBuf),
 }
 
 /// The Actions of a Session: the policy and places calls are judged against, the effects they
@@ -472,6 +484,51 @@ impl<E: Effects> Actions<E> {
 
     pub fn set_mode(&mut self, mode: Mode) {
         self.policy.mode = mode;
+    }
+
+    /// The `kind` rules in effect, each with its source.
+    pub fn rules(&self, kind: Kind) -> &[(Rule, Source)] {
+        self.policy.rules(kind)
+    }
+
+    /// Applies a `kind` rule from `source` from now on.
+    pub fn add_rule(&mut self, kind: Kind, rule: Rule, source: Source) {
+        self.policy.add(kind, rule, source);
+    }
+
+    /// Stops applying the `kind` rule `rule` from `source`; whether it applied.
+    pub fn remove_rule(&mut self, kind: Kind, rule: &Rule, source: Source) -> bool {
+        self.policy.remove(kind, rule, source)
+    }
+
+    /// Adds `dir` to the working directories; whether it was new.
+    pub fn add_directory(&mut self, dir: PathBuf) -> bool {
+        self.places.add(dir)
+    }
+
+    /// Removes `dir` from the working directories besides the project root; whether it was one.
+    pub fn remove_directory(&mut self, dir: &Path) -> bool {
+        self.places.remove(dir)
+    }
+
+    /// What `/add-dir` makes of `entry`: the folder it names, from the project root, or `~` from
+    /// the home directory, and whether it can be added
+    /// (fixtures/settings/add-dir-120x40-and-print.json, errors).
+    pub fn folder(&self, entry: &str) -> Folder {
+        let path = self.places.directory(entry);
+        if self
+            .places
+            .root()
+            .is_some_and(|root| permission::same_path(root, &path))
+        {
+            Folder::Working(path)
+        } else if !self.effects.exists(&path) {
+            Folder::Missing(path)
+        } else if !self.effects.is_dir(&path) {
+            Folder::File(path)
+        } else {
+            Folder::New(path)
+        }
     }
 
     /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
