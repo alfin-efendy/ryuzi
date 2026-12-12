@@ -1450,6 +1450,70 @@ mod tests {
     }
 
     #[test]
+    fn a_hard_break_drops_the_spaces_before_it_and_a_paragraph_end_keeps_them() {
+        // The comparator at 120x40 and 80x24 (evidence 4b34a15c-e023-49d6-a847-70c41febc9f7,
+        // cases iw-sp2-m and iw-sp2-80-m): two or more spaces before the next line of the same
+        // paragraph are a hard break, drawn without them, while one space before it stays and
+        // wraps to a blank row after a full row.
+        for width in [120, 80] {
+            let w = width - 2;
+            let reply = Entry::Reply(format!(
+                "{}  \nafter two spaces at the width\n\n{}  \nafter two spaces one short\n\n\
+                 {} \nafter one space at the width\n\n{}    \ntail after four spaces",
+                "m".repeat(w),
+                "n".repeat(w - 1),
+                "o".repeat(w),
+                "p".repeat(w - 2),
+            ));
+            assert_eq!(
+                trimmed(&reply, width),
+                [
+                    format!("● {}", "m".repeat(w)),
+                    "  after two spaces at the width".to_owned(),
+                    String::new(),
+                    format!("  {}", "n".repeat(w - 1)),
+                    "  after two spaces one short".to_owned(),
+                    String::new(),
+                    format!("  {}", "o".repeat(w)),
+                    String::new(),
+                    "  after one space at the width".to_owned(),
+                    String::new(),
+                    format!("  {}", "p".repeat(w - 2)),
+                    "  tail after four spaces".to_owned(),
+                ],
+                "{width}"
+            );
+        }
+        // The same evidence at 120x40, case iw-sp3-m: spaces that end a paragraph's last line
+        // stay, and those past a full row take a blank row.
+        let w = 118;
+        let reply = Entry::Reply(format!(
+            "{}  \n\n{}   \n\n{}  \n\n{} \n\nend",
+            "m".repeat(w),
+            "n".repeat(w),
+            "o".repeat(w - 1),
+            "q".repeat(w - 1),
+        ));
+        assert_eq!(
+            trimmed(&reply, 120),
+            [
+                format!("● {}", "m".repeat(w)),
+                String::new(),
+                String::new(),
+                format!("  {}", "n".repeat(w)),
+                String::new(),
+                String::new(),
+                format!("  {}", "o".repeat(w - 1)),
+                String::new(),
+                String::new(),
+                format!("  {}", "q".repeat(w - 1)),
+                String::new(),
+                "  end".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
     fn a_dialog_path_breaks_by_cells() {
         // The comparator's trust dialog at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d,
         // case trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does

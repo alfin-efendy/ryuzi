@@ -140,19 +140,27 @@ fn list(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
 
 /// The rows of the paragraph that starts at `at`, each line on rows of its own, and the line
 /// after it. A line keeps the spaces it ends with: one that wraps after a full row takes a blank
-/// row (P03-wrap-cells.json, cases iw-sp-m and iw-sp-80-m). Other whitespace around it is dropped.
+/// row (P03-wrap-cells.json, cases iw-sp-m and iw-sp-80-m). Two or more spaces before the
+/// paragraph's next line are a hard break, drawn without them (evidence
+/// 4b34a15c-e023-49d6-a847-70c41febc9f7, cases iw-sp2-m and iw-sp2-80-m). Other whitespace around
+/// a line is dropped.
 fn paragraph(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
+    let continues = |next: usize| {
+        lines.get(next).is_some_and(|line| {
+            let starts_block = next > at
+                && (fence(line).is_some() || heading(line).is_some() || item(line).is_some());
+            !line.trim().is_empty() && !starts_block
+        })
+    };
     let mut rows = Vec::new();
     let mut next = at;
-    while let Some(line) = lines.get(next) {
-        let starts_block =
-            next > at && (fence(line).is_some() || heading(line).is_some() || item(line).is_some());
-        if line.trim().is_empty() || starts_block {
-            break;
-        }
-        let line = line
+    while continues(next) {
+        let mut line = lines[next]
             .trim_start()
             .trim_end_matches(|c: char| c != ' ' && c.is_whitespace());
+        if continues(next + 1) && line.ends_with("  ") {
+            line = line.trim_end_matches(' ');
+        }
         rows.extend(wrapped(&inline(line), width));
         next += 1;
     }
