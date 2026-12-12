@@ -156,7 +156,7 @@
         "36": "{boxRule}",
         "37": "❯\u00a0",
         "38": "{boxRule}",
-        "39": "  ⏸ manual mode on · ? for shortcuts"
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
       }
     },
     "declinedNoticeAtRoot48": {
@@ -474,7 +474,7 @@
   "normalizations": [
     "{home} is the probe root, {homePosix} the same path in the form /d/…/… that the Read prompt's session choice uses, {profile} the configuration directory, {mockPort} a free loopback port, {boxRule} a row of 120 '─', {dashedRule} a row of 120 '╌', {upperEighthBlockRule} a row of 120 '▔', {agentsSuffix} the timed footer suffix, {clock} a clock time, {dur} a duration, {spinner} {verb} the spinner glyph and verb and {blinkDot} the first cell of a pending tool line.",
     "Row and cursor numbers count from 0. Trailing ASCII spaces are dropped; U+00A0 is written \\u00a0. A hidden cursor's position is not compared, only that it is hidden, and a screen's cursor is then written \"hidden\".",
-    "Row 35's effort notice and the footer's ' · ← for agents' suffix are timed (entry 44) and not compared.",
+    "Row 35's effort notice and the footer's ' · ← for agents' suffix are timed and not compared (timedEffects). {agentsSuffix} is ' · ← for agents' or nothing; every footer with an empty draft given here is written with it.",
     "The session-title request and the turn's first request leave together, in either order: the turn's requests are compared in order and the request without tools apart from them."
   ],
   "rootLength": {
@@ -488,5 +488,19 @@
     "question": "the start-up question's folder row ({home}\\extraA) fits on one row at every length measured",
     "unmeasured": "lengths other than 48, 61 and 70"
   },
-  "coverage": "Fourteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the turn's requests in order and the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys and every entry added to the probe root. The snapshot taken 1.5 s after the start-up answer (dialogYes, dialogNo) is not compared: it can fall in the restart after No (one run of local-adddir-no showed only 'Starting without {home}\\extraA…') or in the banner's start-up animation (one run of user-adddir-no). Screens named sameAs agree with the cited case's after the same normalizations. The extra lengths (adddir-no-48, adddir-no-70) ran in a second invocation of the same batch. Not measured: Esc at the start-up question, a settings folder that does not exist, relative and ~ paths, a folder inside the workspace, other permission modes, an untrusted workspace interactively, and managed settings (blocked)."
+  "coverage": "Fourteen cases, two runs each in fresh profiles; the runs agreed on every snapshot's rows and inverse spans, a visible cursor's position, the exit status, the turn's requests in order and the request without tools apart from them, the settings files and their change sequence, the excludes file and the key its write followed, the projects entries, the profile's top-level keys and every entry added to the probe root. The snapshot taken 1.5 s after the start-up answer (dialogYes, dialogNo) is not compared: it can fall in the restart after No (one run of local-adddir-no showed only 'Starting without {home}\\extraA…') or in the banner's start-up animation (one run of user-adddir-no). Screens named sameAs agree with the cited case's after the same normalizations. The extra lengths (adddir-no-48, adddir-no-70) ran in a second invocation of the same batch. Not measured: Esc at the start-up question, a settings folder that does not exist, relative and ~ paths, a folder inside the workspace, other permission modes, an untrusted workspace interactively, and managed settings (blocked).",
+  "timedEffects": {
+    "evidenceId": "bebca090-7742-492b-abce-0f1a510ab1b9",
+    "conditions": [
+      "the main evidence's 28 runs, read again in the wave 10 fix round (no new run). conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'manual mode on' (a cursor-forward sequence counted as a space). With --add-dir that frame follows the start-up question's answer; after No it is the restarted process's first frame"
+    ],
+    "agentsSuffix": {
+      "row": 39,
+      "text": "' · ← for agents' after '  ⏸ manual mode on · ? for shortcuts'",
+      "rule": "C03's rule (fixtures/discovery/slash-menu-120x40.json, timedEffects.agentsSuffix): the footer ends with the suffix from its first frame while the draft is empty, not while the draft holds text, and not after it expires. Esc at the Read prompt ends the turn and leaves the draft empty, so declinedEsc shows the suffix when Esc comes before the expiry",
+      "observed": "over the 28 runs, every composer screen with an empty draft up to 9,937 ms after the first frame showed the suffix, and none from 10,092 ms on did; none of the 54 screens with text in the draft showed it. The composer snapshots came 3,328 to 7,818 ms after the first frame, all with the suffix. The esc snapshot came 9,226 to 14,308 ms after it and showed the suffix in the three runs where it came by 9,881 ms (user-adddir-no run-1, local-adddir-no run-2 and adddir-no-48 run-1); in adddir-no, the case declinedEsc describes, it came 11,214 and 12,323 ms after it, without"
+    },
+    "otherEvidence": "the independent verifier's run b7cf8b5b-62c8-4fb5-be26-00b75f05ea85 (e53, which checked 165bfc738dfebde1a23b8a386e6bd965d1dc502b), one run per case: every composer screen with an empty draft up to 9,954 ms after the first frame showed the suffix and none from 9,973 ms on did. Its esc snapshot came 7,193 to 8,248 ms after the first frame in the ten cases with --add-dir, all with the suffix (adddir-no's at 7,193 ms), and 10,979 to 12,236 ms after it in none, user, project and local, without",
+    "correction": "the earlier version gave declinedEsc row 39 as '  ⏸ manual mode on · ? for shortcuts', a fixed value, although the row is timed: the verifier's adddir-no read '  ⏸ manual mode on · ? for shortcuts · ← for agents' at that step, and three runs of the main evidence showed it at the same step of other cases"
+  }
 }
