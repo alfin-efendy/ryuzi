@@ -85,6 +85,13 @@ Entries 22 and later (wave 7) differ in these ways:
 - Requests were recorded with the shape of each credential header (scheme, length, form and which supplied dummy it equals), never the value. Credential Manager target names were compared before and after each launch (names only).
 - A pilot of entry 22 selected a login method by mistake and opened the system browser; see the wave 7 comment.
 
+Entries 30 and later (wave 10) differ in these ways:
+
+- The proxy address was `http://127.0.0.1:19170`, held by this task's own refusing guard for each batch. It logged no request line from a comparator process.
+- Each run set the git egress guard: `GIT_ALLOW_PROTOCOL=file`, `GIT_TERMINAL_PROMPT=0`, and `GIT_SSH_COMMAND` at a stub that logs its arguments and exits 255. git was not on `PATH`, and the stub logged nothing.
+- Interactive cases set `WT_SESSION`, `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`. The seeded `settings.json` was `{"theme": "auto"}`, with two-space indentation and CRLF. No-key cases left `ANTHROPIC_API_KEY` unset (one case set it to the empty string) and seeded an empty approved list.
+- Credential Manager target names were compared before and after each launch (names only). The comparator's TCP endpoints were sampled every 25 ms.
+
 ### Access
 
 1. **`auth status` without a credential.** [auth-status-no-key](../../../fixtures/access/auth-status-no-key.json), evidence `5768873e-dbbf-43a3-aaae-a30213185fe5`.
@@ -172,6 +179,29 @@ Measured in wave 7:
     - Observed: every status exits 0 with empty stderr. Every logout prints `Successfully logged out from your Anthropic account.` and exits 0. The helper never ran, and logout leaves the helper setting byte for byte. No Credential Manager target is added or removed, and nothing beyond loopback is contacted. No output contains any part of the token or a key. The process ran 0.23–0.32 s (not compared).
     - Negative path: no credential (entries 1 and 9).
     - Unmeasured: which key a request carries when both an environment key and a helper are set, and running the helper (static reading: through the shell, gated on trust).
+
+Measured in wave 10:
+
+30. **The no-key shell with a configured model.** [no-key-configured-model-launch-120x40](../../../fixtures/access/no-key-configured-model-launch-120x40.json), evidence `20775cdc-ea52-4f4a-80b3-9c683e7231b1`.
+    - Invocation: interactive launches with no credential, each watched for 6.5 s, then Ctrl+O twice and Ctrl+C twice. The cases are `--model claude-haiku-4-5` with `ANTHROPIC_API_KEY` unset, the same with the variable empty, and a project file `{"model": "claude-haiku-4-5"}` with the key unset.
+    - Control: `--model claude-haiku-4-5` with a dummy key and `ANTHROPIC_BASE_URL=https://127.0.0.1:9/`, where nothing listens.
+    - Observed: the shell opens normally. Row 2 reads `Haiku 4.5 · API Usage Billing`. Row 35 carries a right-aligned `Not logged in · run /login`, ending at cell 117, from the composer's first frame until exit. Nothing asks for a login.
+    - Observed: with the project file, row 5 shows `▎ Using Haiku 4.5 (from .claude\settings.json) · /model` alone, both in the composer and in the Ctrl+O view.
+    - Observed: the Ctrl+O view hides row 35 and the composer, and a second Ctrl+O brings them back.
+    - Observed: the first Ctrl+C shows `Press Ctrl-C again to exit`, and the second exits with status 0. The main screen is then blank, with the cursor at row 0, column 0. There is no resume hint, because the session gained no record.
+    - Observed: an empty key variable behaves as an unset one, step for step. No case makes a request, a proxy attempt, a connection beyond loopback, a settings write or a credential target.
+    - Negative path: the control. With a key, row 35 stays blank. The https base URL is not contacted before a prompt.
+    - This is the characterized record of the comparator runs that P06's clearances cite (x-model-no-key, x-model-https-url and x-origin-project-no-key in evidence `9ee8894d-0f40-4e93-ae0e-7eb65adb07fa` and `cf36ea9b-91af-4e49-8525-f345a1740034`). Their rows match.
+31. **A prompt refused for lack of a credential.** [no-key-prompt-refusal-120x40](../../../fixtures/access/no-key-prompt-refusal-120x40.json), evidence `20775cdc-ea52-4f4a-80b3-9c683e7231b1`.
+    - Invocation: with no credential, either `--model claude-haiku-4-5` or no model from any source. Then `Reply with one line.` and Enter; `x` and Backspace; `Second prompt.` and Enter; Ctrl+C twice.
+    - Observed: the prompt is echoed on row 6 (`❯ Reply with one line.`) and refused on row 7 with `  ⎿  Not logged in · Please run /login`, at once and with no spinner. The second prompt gets the same two rows on rows 9 and 10. No request leaves the process.
+    - Observed: the empty composer then shows the placeholder `Once fixed, resend your message` after `❯` and a no-break space, with the drawn cursor on its first letter. Typing replaces it and drops the footer's hints; erasing the draft restores both.
+    - Observed: row 35 reads `Not logged in · run /login` whenever no other notice holds it. With the default model, the start-up effort notice `◐ medium · /effort` holds row 35 for its 10 s, and the login notice follows. The default model's rows sit four rows lower, under the auto-mode notice.
+    - Observed: the session file records each prompt, the request built for it (route credential `none`) and a synthetic error reply (`apiError: "no_credential"`, `error: "authentication_failed"`). `history.jsonl` gains each prompt. The request blob recorded for the second prompt holds both prompts in one user message.
+    - Observed: Ctrl+C twice exits with status 0 and prints `Resume this session with:` and `claude --model claude-haiku-4-5 --resume <id>`, or `claude --resume <id>` without `--model`.
+    - Negative path: with an approved key the prompt is sent (entry 6). With a declined key the refusal adds a second row (entry 22).
+    - Static reading: the placeholder is the bundle's follow-up hint for setup errors. Transient errors get `Resend your message to try again`.
+    - This is the characterized record of P06's x-no-key-prompt (evidence `b3e62910-7893-4e11-94e4-2ef709f620f0` and `cf36ea9b-…`), whose rows 6 and 7 match.
 
 ### Selection
 
@@ -541,3 +571,8 @@ Proposed changes to the F04 section of `plans/compatibility-register.md`, for wh
   - These record the comparator's behavior; they are not a Ryuzi delivery. Round 1, `1e8cc4fe-26fb-4ff6-8504-f39e89990183` at `9851844`, rejected two fixtures, which `6338283a-826e-4835-a9d4-417030facf0b` and `1c1c624f-fd89-4f3d-94c4-1755158b961a` measured again (comment above). The final round, `verify-c04-r2` (`42a2c609-91e6-471d-9194-3016c82c456f`), checked `d13eef0`: it reproduced auth-token-and-key-helper and effort-levels-and-ultracode-120x40 with its own drivers, and every stated value matched in all its runs. No commit cited it before this one (wave 7 report, outcome table and finding 2).
   - Still open: the blocked Measurement item above (signed-in account states, until the orchestrator's end-of-parity pass), and the wave 7 items in the Unverified list.
 - 2026-12-12, wave 9 integration under owner delegation (`0337d40c77f0315127c6b93f08745a56d4a18186`): C04 had no wave 9 node, so no C04 entry is integrated. P06's C04 queue from wave 7, which the wave 7 integration did not carry over, is now the last unchecked Measurement item above ([wave 9 report](../waves/w9.md), finding 7). P06 and P07, which build on this ticket's fixtures, are integrated in the same merge ([multi-provider-chat ticket 01](../../multi-provider-chat/issues/01-offline-provider-routing.md), [ticket 21](21-save-reload-and-disconnect-one-provider.md)).
+- 2026-12-12, wave 10 characterization on `c04/w10-c04-p06-queue-no-account`, not integrated. It measures the comparator only, for the carried P06 queue above that needs no signed-in account:
+  - Batch 1 measured entries 30 and 31, with 2 new fixtures under `fixtures/access/`, evidence `20775cdc-ea52-4f4a-80b3-9c683e7231b1`.
+  - The comparator's hash matched the pin before the first probe, and `probe.py` checked it again before every case. No run sent a request to the mock or the guard, connected beyond loopback, added or removed a Credential Manager target, or made the git stub log a line.
+  - The evidence directory has a `README.md` and a `REDACTIONS.md`. The machine host name was replaced in the profile and session files. A scan for the account name, the home path and real-profile names, ignoring letter case, found none before or after the replacement. The scan list was kept outside the evidence and deleted after the scan.
+  - These record the comparator's behavior; they are not a Ryuzi delivery.
