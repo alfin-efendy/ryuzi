@@ -316,18 +316,21 @@ pub enum Denial {
 pub enum Ask {
     /// An ask rule matches.
     Rule,
-    /// A command that changes files: its name, the path it changes and the working directory
-    /// that holds it.
+    /// A command that changes files in the working directories: its name, the first path it
+    /// changes, as judged and as the approval shows it, and the Session's working directories.
     ShellPath {
         command: String,
         path: PathBuf,
-        working: PathBuf,
+        shown: String,
+        working: Vec<PathBuf>,
     },
     /// A command that changes files outside every working directory: its name, the first path
-    /// it changes there and the Session's working directories.
+    /// it changes there, as judged and as the approval shows it, and the Session's working
+    /// directories.
     ShellOutside {
         command: String,
         path: PathBuf,
+        shown: String,
         working: Vec<PathBuf>,
     },
     /// A command no rule allows, with the part that needs approval.
@@ -487,25 +490,31 @@ impl Policy {
             let Some((name, paths)) = file_command(part, places).filter(|_| !hidden) else {
                 return Decision::Ask(Ask::Command(part.clone()));
             };
-            let held: Option<Vec<&Path>> = paths.iter().map(|path| places.holding(path)).collect();
-            match held {
-                Some(_) if self.mode == Mode::AcceptEdits => {
+            let outside = paths
+                .iter()
+                .find(|(path, _)| places.holding(path).is_none());
+            match outside {
+                None if self.mode == Mode::AcceptEdits => {
                     grant.get_or_insert(Grant::Mode);
                 }
-                Some(held) => {
+                // Every working directory is listed (fixtures/settings/
+                // add-dir-120x40-and-print.json, print-default-mode).
+                None => {
+                    let (path, shown) = paths[0].clone();
                     return Decision::Ask(Ask::ShellPath {
                         command: name,
-                        path: paths[0].clone(),
-                        working: held[0].to_path_buf(),
-                    })
+                        path,
+                        shown,
+                        working: places.working.clone(),
+                    });
                 }
                 // The first path outside is named, whatever the mode (P20 probe evidence
                 // e55720c8-0424-42ce-83e0-e30a2cce3910, q06 and q16 to q20).
-                None => {
-                    let path = paths.iter().find(|path| places.holding(path).is_none());
+                Some((path, shown)) => {
                     return Decision::Ask(Ask::ShellOutside {
                         command: name,
-                        path: path.unwrap_or(&paths[0]).clone(),
+                        path: path.clone(),
+                        shown: shown.clone(),
                         working: places.working.clone(),
                     });
                 }
@@ -811,9 +820,11 @@ fn wildcard(pattern: &str, text: &str) -> bool {
     pattern[p..].iter().all(|c| *c == '*')
 }
 
-/// The name of a file command and the paths it names, resolved, when `part` is one and names at
-/// least one path.
-fn file_command(part: &str, places: &Places) -> Option<(String, Vec<PathBuf>)> {
+/// The name of a file command and the paths it names, when `part` is one and names at least one
+/// path: each as judged (see [`shell_path`]) and as an approval shows it, as written when it is
+/// absolute and otherwise resolved (P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910, q16;
+/// fixtures/settings/add-dir-120x40-and-print.json, print-default-mode).
+fn file_command(part: &str, places: &Places) -> Option<(String, Vec<(PathBuf, String)>)> {
     let words = shell_words(part);
     let (name, arguments) = words.split_first()?;
     if !FILE_COMMANDS.contains(&name.as_str()) {
@@ -827,12 +838,50 @@ fn file_command(part: &str, places: &Places) -> Option<(String, Vec<PathBuf>)> {
     {
         return None;
     }
-    let paths: Vec<PathBuf> = arguments
+    let paths: Vec<(PathBuf, String)> = arguments
         .iter()
         .filter(|argument| !argument.starts_with('-'))
-        .map(|argument| places.resolve(Path::new(argument)))
+        .map(|argument| {
+            let path = shell_path(argument, places);
+            let shown = match written_absolute(argument) {
+                true => argument.clone(),
+                false => path.display().to_string(),
+            };
+            (path, shown)
+        })
         .collect();
     (!paths.is_empty()).then(|| (name.clone(), paths))
+}
+
+/// The path a shell word names: Git Bash's drive form, `/d/…` or `/d`, names that drive's folder,
+/// as the comparator judges a file command's path (fixtures/settings/add-dir-120x40-and-print.json,
+/// print-accept-edits); any other word is resolved from the project root.
+fn shell_path(word: &str, places: &Places) -> PathBuf {
+    let bytes = word.as_bytes();
+    let drive = bytes.len() >= 2
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes.get(2).is_none_or(|c| *c == b'/');
+    match drive {
+        true => {
+            let letter = char::from(bytes[1]).to_ascii_uppercase();
+            let rest = word.get(3..).unwrap_or("").replace('/', "\\");
+            normalize(Path::new(&format!("{letter}:\\{rest}")))
+        }
+        false => places.resolve(Path::new(word)),
+    }
+}
+
+/// Whether Windows reads `word` as an absolute path: one that starts with a slash or a
+/// backslash, or a drive and one of them.
+fn written_absolute(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let separator = |c: Option<&u8>| matches!(c, Some(b'/' | b'\\'));
+    separator(bytes.first())
+        || (bytes.len() >= 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && separator(bytes.get(2)))
 }
 
 /// The words of a simple command, split at whitespace the shell reads as a separator, the quotes
@@ -1070,6 +1119,60 @@ mod tests {
         );
     }
 
+    /// A file command's Git Bash drive path, `/d/…`, names that drive's folder, and the approval
+    /// names a path as written when it is absolute and lists every working directory
+    /// (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits and
+    /// print-default-mode). A path that starts with a slash but names no drive stays on the
+    /// project root's drive, as Windows reads it.
+    #[test]
+    fn a_file_commands_git_bash_drive_path_names_the_drives_folder() {
+        let mut places = places();
+        places.add(PathBuf::from(r"D:\p\extraA"));
+        let working = vec![PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\extraA")];
+        let accept = policy(
+            Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        let open = Policy::default();
+        let mkdir = Call::Bash("mkdir /d/p/extraA/c09-sub");
+        assert_eq!(accept.decide(mkdir, &places), Decision::Allow(Grant::Mode));
+        assert_eq!(
+            open.decide(mkdir, &places),
+            Decision::Ask(Ask::ShellPath {
+                command: "mkdir".into(),
+                path: PathBuf::from(r"D:\p\extraA\c09-sub"),
+                shown: "/d/p/extraA/c09-sub".into(),
+                working: working.clone(),
+            })
+        );
+        let outside = |command: &str, path: &str, shown: &str| {
+            Decision::Ask(Ask::ShellOutside {
+                command: command.into(),
+                path: PathBuf::from(path),
+                shown: shown.into(),
+                working: working.clone(),
+            })
+        };
+        for (command, path, shown) in [
+            ("touch /E/q/r", r"E:\q\r", "/E/q/r"),
+            ("rmdir /d", r"D:\", "/d"),
+            ("rm /tmp/x", r"D:\tmp\x", "/tmp/x"),
+            ("rm D:/q/x", r"D:\q\x", "D:/q/x"),
+            ("rm ../q/x", r"D:\p\q\x", r"D:\p\q\x"),
+        ] {
+            let name = command.split(' ').next().unwrap();
+            assert_eq!(
+                accept.decide(Call::Bash(command), &places),
+                outside(name, path, shown),
+                "{command}"
+            );
+        }
+    }
+
     /// The Read prompt's session choice names the folder in POSIX form, and its rule allows a
     /// read of anything in that folder, as an outside read with the rule shows.
     #[test]
@@ -1163,7 +1266,8 @@ mod tests {
             Decision::Ask(Ask::ShellPath {
                 command: "mkdir".into(),
                 path: PathBuf::from(r"D:\p\ws\marker"),
-                working: PathBuf::from(r"D:\p\ws"),
+                shown: r"D:\p\ws\marker".into(),
+                working: vec![PathBuf::from(r"D:\p\ws")],
             })
         );
         let one = policy(
@@ -1532,13 +1636,15 @@ mod tests {
             Decision::Ask(Ask::ShellPath {
                 command: "mv".into(),
                 path: PathBuf::from(r"D:\p\ws\old.txt"),
-                working: PathBuf::from(r"D:\p\ws"),
+                shown: r"D:\p\ws\old.txt".into(),
+                working: vec![PathBuf::from(r"D:\p\ws")],
             })
         );
         let outside = |command: &str, path: &str| {
             Decision::Ask(Ask::ShellOutside {
                 command: command.into(),
                 path: PathBuf::from(path),
+                shown: path.into(),
                 working: vec![PathBuf::from(r"D:\p\ws")],
             })
         };

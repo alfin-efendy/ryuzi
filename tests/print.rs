@@ -526,6 +526,31 @@ fn print_refuses_the_add_dir_command() {
     }
 }
 
+/// The /add-dir refusal into a pipe whose reader is already closed ends as the root queries do
+/// there (fixtures/cli/version-reader-closed.json): exit status 0 and nothing on stderr.
+#[test]
+fn print_refuses_the_add_dir_command_into_a_closed_reader() {
+    for prompt in ["/add-dir extraA", "/add-dir"] {
+        let dirs = FreshDirs::new();
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = dirs
+            .command(&["-p".to_owned(), prompt.to_owned()])
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .stdin(Stdio::piped())
+            .stdout(writer)
+            .stderr(Stdio::piped())
+            .output()
+            .expect("launch the packaged binary");
+
+        assert_eq!(output.status.code(), Some(0), "{prompt}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{prompt}");
+    }
+}
+
 /// `-p` with stdin at EOF and no prompt argument: the input error, and no request, whether or not
 /// a model is configured.
 #[test]

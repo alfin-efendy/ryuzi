@@ -241,8 +241,9 @@ pub fn settings_dialog(
     rows
 }
 
-/// The Workspace as the composer header shows it: relative to the home directory when it lies
-/// inside it. The home directory itself is shown whole.
+/// The Workspace as the composer header shows it, or a settings file as the panel's warning names
+/// it: relative to the home directory when it lies inside it. The home directory itself is shown
+/// whole.
 pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
     match home.and_then(|home| workspace.strip_prefix(home).ok()) {
         Some(inside) if inside.as_os_str().is_empty() => workspace.display().to_string(),

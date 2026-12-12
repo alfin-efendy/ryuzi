@@ -269,7 +269,7 @@ fn requested_folders(
 fn rule_saver(workspace: &Path) -> SaveRule {
     let workspace = workspace.to_path_buf();
     Box::new(move |rule: &Rule| {
-        if settings::add_local_allow_rule(&workspace, &rule.text()).is_ok() {
+        if settings::add_local_allow_rule(&workspace, rule).is_ok() {
             let _ = git_ignore::ignore_local_settings();
         }
     })

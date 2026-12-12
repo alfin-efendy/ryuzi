@@ -149,6 +149,8 @@ pub const MISSING: &str = "[Tool result missing due to internal error]";
 pub const INTERRUPTED: &str = "[Request interrupted by user for tool use]";
 /// A Bash call that printed nothing.
 const NO_OUTPUT: &str = "(Bash completed with no output)";
+/// The refusal of a change to a file that was not read first.
+const UNREAD: &str = "File has not been read yet. Read it first before writing to it.";
 /// Ryuzi's own guidance after the dontAsk denial's first sentence (ADR 0025: prose sent to the
 /// Provider is Ryuzi's own, to the same contract).
 const DONT_ASK_GUIDANCE: &str = "You may try other tools that fit the task in an ordinary way, \
@@ -411,45 +413,43 @@ impl Judgement {
             .filter(|tool| tool.name != "Bash" || shell)
             .collect()
     }
+}
 
-    /// What `/add-dir` makes of `entry`: the folder it names, from the project root, or `~` from
-    /// the home directory, and whether it can be added, `exists` and `is_dir` telling what is on
-    /// disk (fixtures/settings/add-dir-120x40-and-print.json, errors; a folder already added, or
-    /// inside a working directory, by static reading of the comparator's bundle,
-    /// chunk-3q0hzbrw.js).
-    pub fn folder(
-        &self,
-        entry: &str,
-        exists: impl Fn(&Path) -> bool,
-        is_dir: impl Fn(&Path) -> bool,
-    ) -> Folder {
-        let path = self.places.directory(entry);
-        let root = |dir: &Path| self.places.root() == Some(dir);
-        if let Some(working) = self
-            .places
-            .working
-            .iter()
-            .find(|dir| permission::same_path(dir, &path))
-        {
-            return Folder::Working {
-                root: root(working),
-                path,
-            };
-        }
-        if !exists(&path) {
-            return Folder::Missing(path);
-        }
-        if !is_dir(&path) {
-            return Folder::File(path);
-        }
-        match self.places.holding(&path) {
-            Some(working) => Folder::Within {
-                root: root(working),
-                working: working.to_path_buf(),
-                path,
-            },
-            None => Folder::New(path),
-        }
+/// What `/add-dir` makes of `entry` in `places`: the folder it names, from the project root, or
+/// `~` from the home directory, and whether it can be added, `exists` and `is_dir` telling what is
+/// on disk (fixtures/settings/add-dir-120x40-and-print.json, errors; a folder already added, or
+/// inside a working directory, by static reading of the comparator's bundle, chunk-3q0hzbrw.js).
+pub fn folder(
+    places: &Places,
+    entry: &str,
+    exists: impl Fn(&Path) -> bool,
+    is_dir: impl Fn(&Path) -> bool,
+) -> Folder {
+    let path = places.directory(entry);
+    let root = |dir: &Path| places.root() == Some(dir);
+    if let Some(working) = places
+        .working
+        .iter()
+        .find(|dir| permission::same_path(dir, &path))
+    {
+        return Folder::Working {
+            root: root(working),
+            path,
+        };
+    }
+    if !exists(&path) {
+        return Folder::Missing(path);
+    }
+    if !is_dir(&path) {
+        return Folder::File(path);
+    }
+    match places.holding(&path) {
+        Some(working) => Folder::Within {
+            root: root(working),
+            working: working.to_path_buf(),
+            path,
+        },
+        None => Folder::New(path),
     }
 }
 
@@ -646,6 +646,20 @@ impl<E: Effects> Actions<E> {
             }
             _ => return invalid(),
         };
+        // A change to a file the Session has not read, where a Read of it would need approval,
+        // is refused as unread before the permission check; only a deny rule refuses first
+        // (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits-not-added; the
+        // order by static reading of the comparator's bundle, chunk-apeq4vjx.js).
+        if let ("Write" | "Edit", Some(path)) = (name, path.as_deref()) {
+            let unread = self.effects.exists(path)
+                && !self.effects.is_dir(path)
+                && !self.was_read(path)
+                && !matches!(self.read_decision(path), Decision::Allow(_));
+            if unread && decision != Decision::Deny(Denial::Path) {
+                let text = format!("<tool_use_error>{UNREAD}</tool_use_error>");
+                return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
+            }
+        }
         match decision {
             Decision::Allow(grant) => Check::Run(grant),
             Decision::Ask(ask) => Check::Ask(self.question(call, ask)),
@@ -704,9 +718,7 @@ impl<E: Effects> Actions<E> {
             ("Write", Some(path)) => {
                 let existed = self.effects.exists(&path);
                 if existed && !self.was_read(&path) {
-                    return failed(
-                        "File has not been read yet. Read it first before writing to it.".into(),
-                    );
+                    return failed(UNREAD.into());
                 }
                 let content = call.text("content").unwrap_or_default();
                 match self.effects.write(&path, content.as_bytes()) {
@@ -733,9 +745,7 @@ impl<E: Effects> Actions<E> {
             ("Grep", _) => self.run_grep(call, grant),
             ("Edit", Some(path)) => {
                 if !self.was_read(&path) {
-                    return failed(
-                        "File has not been read yet. Read it first before writing to it.".into(),
-                    );
+                    return failed(UNREAD.into());
                 }
                 let old = call.text("old_string").unwrap_or_default();
                 let new = call.text("new_string").unwrap_or_default();
@@ -1081,36 +1091,38 @@ fn denial_text(tool: &str, denial: &Denial) -> String {
 /// (fixtures/authorization/bash-default-deny-print.json, write-default-and-accept-edits-print.json
 /// and settings/permission-ask-rules-print.json).
 pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
+    // Each working directory quoted, comma-separated (P20 probe evidence
+    // e55720c8-0424-42ce-83e0-e30a2cce3910 with one; fixtures/settings/
+    // add-dir-120x40-and-print.json, print-default-mode, with two).
+    let listed = |working: &[PathBuf]| {
+        let working: Vec<String> = working
+            .iter()
+            .map(|dir| format!("'{}'", dir.display()))
+            .collect();
+        working.join(", ")
+    };
     match ask {
         Ask::ShellPath {
             command,
-            path,
+            shown,
             working,
+            ..
         } => format!(
-            "{command} in '{}' needs approval. The path is inside the working directories for \
-             this session ('{}'), and Ryuzi asks before a shell command creates, changes or \
+            "{command} in '{shown}' needs approval. The path is inside the working directories \
+             for this session ({}), and Ryuzi asks before a shell command creates, changes or \
              removes files there.",
-            path.display(),
-            working.display()
+            listed(working)
         ),
-        // P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910, with one working directory;
-        // several are quoted and comma-separated by a static reading of the comparator's bundle.
         Ask::ShellOutside {
             command,
-            path,
+            shown,
             working,
-        } => {
-            let working: Vec<String> = working
-                .iter()
-                .map(|dir| format!("'{}'", dir.display()))
-                .collect();
-            format!(
-                "{command} in '{}' needs approval. The path is outside the working directories \
-                 for this session ({}). Allowing runs the command as written.",
-                path.display(),
-                working.join(", ")
-            )
-        }
+            ..
+        } => format!(
+            "{command} in '{shown}' needs approval. The path is outside the working directories \
+             for this session ({}). Allowing runs the command as written.",
+            listed(working)
+        ),
         Ask::Edit(path) => format!(
             "Ryuzi requested permissions to write to {}, but you haven't granted it yet.",
             path.display()
@@ -1368,7 +1380,7 @@ pub fn run_turn<E: Effects>(
 mod tests {
     use super::*;
     use crate::domain::action::Outcome;
-    use crate::domain::permission::Launch;
+    use crate::domain::permission::{Launch, SourceSettings};
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
@@ -1633,9 +1645,24 @@ mod tests {
         let two = Ask::ShellOutside {
             command: "mkdir".into(),
             path: PathBuf::from(r"D:\q\made"),
+            shown: "/d/q/made".into(),
             working: vec![PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\ws\m")],
         };
-        assert!(unanswered_text("Bash", &two).contains(r"session ('D:\p\ws', 'D:\p\ws\m')."));
+        assert_eq!(
+            unanswered_text("Bash", &two),
+            r"mkdir in '/d/q/made' needs approval. The path is outside the working directories for this session ('D:\p\ws', 'D:\p\ws\m'). Allowing runs the command as written."
+        );
+        // fixtures/settings/add-dir-120x40-and-print.json, print-default-mode.
+        let inside = Ask::ShellPath {
+            command: "mkdir".into(),
+            path: PathBuf::from(r"D:\p\extraA\c09-sub"),
+            shown: "/d/p/extraA/c09-sub".into(),
+            working: vec![PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\extraA")],
+        };
+        assert_eq!(
+            unanswered_text("Bash", &inside),
+            r"mkdir in '/d/p/extraA/c09-sub' needs approval. The path is inside the working directories for this session ('D:\p\ws', 'D:\p\extraA'), and Ryuzi asks before a shell command creates, changes or removes files there."
+        );
     }
 
     /// An allowed call runs, a disabled tool is refused without a denial, and an interrupted call
@@ -1857,6 +1884,85 @@ mod tests {
         assert_eq!(memory.files[&file], b"beta\n");
     }
 
+    /// An Edit of a file the Session has not read, or a Write over one, where a Read of the file
+    /// would itself need approval, is refused as unread before the permission check and is not a
+    /// denial (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits-not-added). A
+    /// deny rule still refuses first, as the comparator checks it before the read; a new file, a
+    /// file a Read reaches and a file the Session read go on to the permission check.
+    #[test]
+    fn a_change_to_an_unread_file_a_read_cannot_reach_waits_for_a_read() {
+        let mut memory = Memory::default();
+        memory
+            .files
+            .insert(PathBuf::from(r"D:\p\extraA\a.txt"), "alpha\n".into());
+        memory
+            .files
+            .insert(PathBuf::from(r"D:\p\ws\b.txt"), "beta\n".into());
+        let launch = Launch {
+            mode: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let read_first = |id: &str| {
+            Check::Refuse(
+                ToolResult::not_run(
+                    id,
+                    "<tool_use_error>File has not been read yet. Read it first before writing \
+                     to it.</tool_use_error>",
+                ),
+                Report::Refused,
+            )
+        };
+        let edit = call(
+            "t1",
+            "Edit",
+            r#"{"file_path": "D:\\p\\extraA\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        );
+        assert_eq!(actions.check(&edit), read_first("t1"));
+        let write = call(
+            "t2",
+            "Write",
+            r#"{"file_path": "D:\\p\\extraA\\a.txt", "content": "x"}"#,
+        );
+        assert_eq!(actions.check(&write), read_first("t2"));
+        let new = call(
+            "t3",
+            "Write",
+            r#"{"file_path": "D:\\p\\extraA\\new.txt", "content": "x"}"#,
+        );
+        assert!(matches!(actions.check(&new), Check::Ask(_)));
+        let inside = call(
+            "t4",
+            "Edit",
+            r#"{"file_path": "D:\\p\\ws\\b.txt", "old_string": "beta", "new_string": "gamma"}"#,
+        );
+        assert_eq!(actions.check(&inside), Check::Run(Grant::Mode));
+        actions.read.push(PathBuf::from(r"D:\p\extraA\a.txt"));
+        assert!(matches!(actions.check(&edit), Check::Ask(_)));
+
+        let mut memory = Memory::default();
+        memory
+            .files
+            .insert(PathBuf::from(r"D:\p\extraA\a.txt"), "alpha\n".into());
+        let source = SourceSettings {
+            deny: vec![Rule::parse("Edit(//d/p/extraA/**)").unwrap()],
+            ..SourceSettings::default()
+        };
+        let policy = Policy::new(&launch, &[(Source::User, &source)], true);
+        let actions = Actions::new(policy, places(), &mut memory);
+        assert_eq!(
+            actions.check(&edit),
+            Check::Refuse(
+                ToolResult::not_run(
+                    "t1",
+                    "<tool_use_error>File is in a directory that is denied by your permission \
+                     settings.</tool_use_error>",
+                ),
+                Report::Denied,
+            )
+        );
+    }
+
     /// A Write of a new file says it created it; a Write over a file that was read says it updated
     /// it, as the comparator's does
     /// (fixtures/authorization/write-default-and-accept-edits-print.json;
@@ -2062,6 +2168,23 @@ mod tests {
         assert_eq!(
             actions.accept(&Offer::Directory(marker)),
             (Grant::Rule(Source::Session), None)
+        );
+
+        // A Git Bash path in an added folder is in a working directory too, so its choice 2
+        // offers the folder that holds it (P27 differential evidence
+        // 2adb76b0-bfb7-4a88-8dd0-b9692f18c668, ad-session-w).
+        let mut memory = Memory::default();
+        let mut places = places();
+        places.add(PathBuf::from(r"D:\p\extraA"));
+        memory.folders.push(PathBuf::from(r"D:\p\extraA"));
+        let actions = Actions::new(Policy::default(), places, &mut memory);
+        let mkdir = call("t2", "Bash", r#"{"command": "mkdir /d/p/extraA/c09-sub"}"#);
+        let Check::Ask(question) = actions.check(&mkdir) else {
+            panic!("mkdir needs approval")
+        };
+        assert_eq!(
+            question.offer,
+            Offer::Directory(PathBuf::from(r"D:\p\extraA"))
         );
     }
 

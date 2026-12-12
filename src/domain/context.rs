@@ -177,6 +177,16 @@ pub struct Environment {
     pub platform: String,
 }
 
+/// The environment message's line that heads the additional working directories.
+const ADDITIONAL_HEADING: &str = " - Additional working directories:";
+/// The start of the environment message's platform line, its last.
+const PLATFORM: &str = " - Platform: ";
+
+/// The environment message's line for the additional working directory `dir`.
+fn additional_line(dir: &Path) -> String {
+    format!("  - {}", dir.display())
+}
+
 /// The environment message's text: Ryuzi's heading and the lines the fixtures record, in the
 /// comparator's form, then the platform.
 pub fn environment_text(environment: &Environment) -> String {
@@ -187,42 +197,55 @@ pub fn environment_text(environment: &Environment) -> String {
         environment.repository
     );
     if !environment.additional.is_empty() {
-        text.push_str(" - Additional working directories:\n");
+        text.push_str(&format!("{ADDITIONAL_HEADING}\n"));
         for dir in &environment.additional {
-            text.push_str(&format!("  - {}\n", dir.display()));
+            text.push_str(&format!("{}\n", additional_line(dir)));
         }
     }
-    text.push_str(&format!(" - Platform: {}", environment.platform));
+    text.push_str(&format!("{PLATFORM}{}", environment.platform));
     text
 }
 
 /// The environment message's `text` with `dir` listed last among the additional working
 /// directories, as the comparator's first request lists a folder /add-dir added before it
-/// (evidence 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278). Text without the platform line is kept.
+/// (evidence 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278): what [`environment_text`] gives with `dir`
+/// added. Text without the platform line is kept.
 pub fn with_directory(text: &str, dir: &Path) -> String {
-    let Some(at) = text.rfind(" - Platform: ") else {
+    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    let Some(platform) = lines.iter().rposition(|line| line.starts_with(PLATFORM)) else {
         return text.to_owned();
     };
-    let (before, after) = text.split_at(at);
-    let heading = match before.contains(" - Additional working directories:\n") {
-        true => "",
-        false => " - Additional working directories:\n",
-    };
-    format!("{before}{heading}  - {}\n{after}", dir.display())
+    let mut added = vec![additional_line(dir)];
+    if !lines.iter().any(|line| line == ADDITIONAL_HEADING) {
+        added.insert(0, ADDITIONAL_HEADING.to_owned());
+    }
+    lines.splice(platform..platform, added);
+    lines.join("\n")
 }
 
 /// The environment message's `text` without `dir` among the additional working directories, and
 /// without their heading once none is left: a folder the Workspace tab removed before the
-/// Session's first request.
+/// Session's first request. Only the lines under the heading are looked at.
 pub fn without_directory(text: &str, dir: &Path) -> String {
-    let heading = " - Additional working directories:\n";
-    let text = text.replacen(&format!("  - {}\n", dir.display()), "", 1);
-    match text.find(heading) {
-        Some(at) if !text[at + heading.len()..].starts_with("  - ") => {
-            text.replacen(heading, "", 1)
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    let Some(heading) = lines.iter().position(|line| *line == ADDITIONAL_HEADING) else {
+        return text.to_owned();
+    };
+    let listed = lines[heading + 1..]
+        .iter()
+        .take_while(|line| line.starts_with("  - "))
+        .count();
+    let line = additional_line(dir);
+    if let Some(at) = lines[heading + 1..heading + 1 + listed]
+        .iter()
+        .position(|listed| *listed == line)
+    {
+        lines.remove(heading + 1 + at);
+        if listed == 1 {
+            lines.remove(heading);
         }
-        _ => text,
     }
+    lines.join("\n")
 }
 
 /// One block of the system field, and whether it carries an ephemeral cache breakpoint.
@@ -422,6 +445,32 @@ fn trim(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Listing a folder in the environment message's text gives what the message would be with
+    /// the folder among the additional working directories, and taking it out again gives the
+    /// text back, heading included; a folder named only in another line is left alone.
+    #[test]
+    fn a_listed_directory_edits_the_environment_text_as_rendering_it_would() {
+        let environment = |additional: &[&str]| Environment {
+            working: PathBuf::from(r"D:\p\ws"),
+            repository: false,
+            additional: additional.iter().map(PathBuf::from).collect(),
+            platform: "win32".into(),
+        };
+        let none = environment_text(&environment(&[]));
+        let one = environment_text(&environment(&[r"D:\p\a"]));
+        let two = environment_text(&environment(&[r"D:\p\a", r"D:\p\b"]));
+        assert_eq!(with_directory(&none, Path::new(r"D:\p\a")), one);
+        assert_eq!(with_directory(&one, Path::new(r"D:\p\b")), two);
+        assert_eq!(without_directory(&two, Path::new(r"D:\p\b")), one);
+        assert_eq!(without_directory(&one, Path::new(r"D:\p\a")), none);
+        assert_eq!(without_directory(&one, Path::new(r"D:\p\ws")), one);
+        assert_eq!(without_directory(&none, Path::new(r"D:\p\a")), none);
+        assert_eq!(
+            with_directory("no platform", Path::new(r"D:\p\a")),
+            "no platform"
+        );
+    }
 
     #[test]
     fn the_instructions_reminder_lists_each_source_trimmed_in_order() {

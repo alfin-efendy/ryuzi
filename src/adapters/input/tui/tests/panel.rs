@@ -17,6 +17,20 @@ fn overline() -> String {
     "▔".repeat(WIDTH)
 }
 
+/// Ends the test process unless what it returns is dropped within `limit`, so that a test whose
+/// regression would block on a lock forever, where no wait can time out, fails instead of hanging
+/// the run.
+fn watchdog(name: &'static str, limit: Duration) -> std::sync::mpsc::Sender<()> {
+    let (finished, watched) = std::sync::mpsc::channel::<()>();
+    thread::spawn(move || {
+        if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = watched.recv_timeout(limit) {
+            eprintln!("{name} still runs after {limit:?}: a lock is held across a wait");
+            std::process::abort();
+        }
+    });
+    finished
+}
+
 /// The changes the panel saved, each as '{change} {source} {kind} {rule}' or 'remember {folder}'.
 type FileLog = Arc<Mutex<Vec<String>>>;
 
@@ -106,10 +120,11 @@ fn panel_shell<'a>(
     files: Vec<(PathBuf, Vec<u8>)>,
     context: Option<Context>,
 ) -> (Shell<'a>, ToolRecord, FileLog) {
-    refusing_shell(boot, turns, rules, files, context, Vec::new())
+    refusing_shell(boot, turns, rules, files, context, Vec::new(), None)
 }
 
-/// [`panel_shell`], whose settings files of `refused` take no change.
+/// [`panel_shell`], whose settings files of `refused` take no change, with `home` as the home
+/// directory.
 fn refusing_shell<'a>(
     boot: &'a mut Boot,
     turns: Vec<Vec<Content>>,
@@ -117,6 +132,7 @@ fn refusing_shell<'a>(
     files: Vec<(PathBuf, Vec<u8>)>,
     context: Option<Context>,
     refused: Vec<Source>,
+    home: Option<PathBuf>,
 ) -> (Shell<'a>, ToolRecord, FileLog) {
     let sources: Vec<(Source, &SourceSettings)> = sources
         .iter()
@@ -125,7 +141,7 @@ fn refusing_shell<'a>(
     let policy = Policy::new(&launch, &sources, true);
     let places = Places {
         working: vec![PathBuf::from(r"D:\p\ws")],
-        home: None,
+        home,
     };
     let provider = anthropic().turns(turns).shared();
     let mut chat = chat(std::slice::from_ref(&provider));
@@ -513,9 +529,11 @@ fn the_rule_form_refuses_empty_rules_parentheses_lower_case_and_empty_prefixes()
 }
 
 /// A change the settings file does not take still applies to the Session, and the result rows
-/// warn that it was not saved (static reading of the comparator's bundle, chunk-jr8btpsj.js);
-/// /add-dir's remembered folder that the local file does not take is added for the Session, with
-/// the comparator's words for it (chunk-bj73c309.js).
+/// warn that it was not saved, naming the file under '~' (static reading of the comparator's
+/// bundle, chunk-jr8btpsj.js; its words measured in P27 differential evidence
+/// 2adb76b0-bfb7-4a88-8dd0-b9692f18c668, c-notsaved); /add-dir's remembered folder that the local
+/// file does not take is added for the Session, with the comparator's words for it
+/// (chunk-bj73c309.js).
 #[test]
 fn a_change_the_settings_file_refuses_still_applies_and_warns() {
     let mut boot = Boot::default();
@@ -524,8 +542,16 @@ fn a_change_the_settings_file_refuses_still_applies_and_warns() {
         text("Done."),
     ];
     let refused = vec![Source::Local];
-    let (mut shell, record, log) =
-        refusing_shell(&mut boot, turns, seeded(), extra_files(), None, refused);
+    let home = Some(PathBuf::from(r"D:\p"));
+    let (mut shell, record, log) = refusing_shell(
+        &mut boot,
+        turns,
+        seeded(),
+        extra_files(),
+        None,
+        refused,
+        home,
+    );
     shell.enter("/permissions");
     shell.key(Key::Down);
     shell.key(Key::Enter);
@@ -533,7 +559,7 @@ fn a_change_the_settings_file_refuses_still_applies_and_warns() {
     shell.key(Key::Enter);
     shell.key(Key::Enter);
     shell.key(Key::Esc);
-    let warning = r"⚠ Couldn't save this change to D:\p\ws\.ryuzi\settings.local.json, so it may stop applying when settings change or Ryuzi restarts. Check that the file holds valid JSON and that you can write to it and its folder, then restart Ryuzi and make the change again.";
+    let warning = r"⚠ Couldn't save this change to ~\ws\.ryuzi\settings.local.json, so it may stop applying when settings change or Ryuzi restarts. Check that the file holds valid JSON and that you can write to it and its folder, then restart Ryuzi and make the change again.";
     assert_eq!(
         shell.transcript,
         [Entry::Submitted {
@@ -566,9 +592,14 @@ fn a_change_the_settings_file_refuses_still_applies_and_warns() {
 
 /// Standards review of c281ae5: /permissions and /add-dir opened while a Turn's call waits for an
 /// answer show and change the Session's policy and folders at once, though the Turn holds its
-/// Actions until it ends. The call's prompt opens once each closes.
+/// Actions until it ends. The call's prompt opens once each closes. A lock held across the wait
+/// would block a key for good, so a watchdog ends the run then.
 #[test]
 fn the_panel_and_add_dir_work_while_a_turns_call_waits_for_an_answer() {
+    let _watchdog = watchdog(
+        "the_panel_and_add_dir_work_while_a_turns_call_waits_for_an_answer",
+        Duration::from_secs(120),
+    );
     let mut boot = Boot::default();
     let ping = |id| bash_call(id, "ping -n 1 127.0.0.1", "Ping the loopback address once");
     let turns = vec![

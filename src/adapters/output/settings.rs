@@ -73,28 +73,32 @@ fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
 /// `.ryuzi/settings.local.json` (ADR 0005), keeping every other key in its place, as a prompt's
 /// "don't ask again" choice saves it (fixtures/authorization/bash-repeat-approval-120x40.json:
 /// `{"permissions": {"allow": ["Bash(ping *)"]}}`, two-space indents and a final LF). A rule
-/// already there is not added again.
-pub fn add_local_allow_rule(workspace: &Path, rule: &str) -> io::Result<()> {
+/// already there is not added again. A file whose `permissions` or allow list has another shape
+/// is refused, as the /permissions panel's change refuses it.
+pub fn add_local_allow_rule(workspace: &Path, rule: &Rule) -> io::Result<()> {
     let file = workspace.join(".ryuzi").join("settings.local.json");
-    change(&file, |settings| {
-        let permissions = settings
-            .entry("permissions")
-            .or_insert_with(|| Value::Object(Map::new()));
-        let Some(permissions) = permissions.as_object_mut() else {
-            return Ok(false);
-        };
-        let allow = permissions
-            .entry("allow")
-            .or_insert_with(|| Value::Array(Vec::new()));
-        let Some(allow) = allow.as_array_mut() else {
-            return Ok(false);
-        };
-        if allow.iter().any(|known| known.as_str() == Some(rule)) {
-            return Ok(false);
-        }
-        allow.push(rule.into());
-        Ok(true)
+    let text = rule.text();
+    change_permissions(&file, Kind::Allow.name(), Order::Kept, |rules| {
+        add_once(rules, text)
     })
+}
+
+/// Adds `entry` to `entries` unless it is there; whether it was added.
+fn add_once(entries: &mut Vec<Value>, entry: String) -> bool {
+    if entries.iter().any(|known| known.as_str() == Some(&entry)) {
+        return false;
+    }
+    entries.push(entry.into());
+    true
+}
+
+/// The key order of a settings file a permission change rewrites.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Order {
+    /// The comparator's, as the /permissions panel and /add-dir rewrite a file.
+    Comparators,
+    /// The file's own, as a permission prompt's save keeps it, which no fixture orders.
+    Kept,
 }
 
 /// The top-level keys whose place in a rewritten file the comparator decides, in its order: those
@@ -128,14 +132,16 @@ fn ordered(object: &mut Map<String, Value>, order: &[&str]) {
 
 /// Changes the list `list` of `permissions` in the settings file `file` with `edit`, which says
 /// whether it changed anything, as the comparator rewrites a file it saves a permission change
-/// in: the file's keys in its order, and a key the change adds last in its object (ADR 0005;
-/// fixtures/settings/settings-key-order-and-detailed-view-120x40.json, order-perm-add-mixed and
-/// order-perm-add-ask-only). An emptied list stays (permissions-panel-flows-120x40.json,
-/// delete-project-ask). A `permissions` that is not an object, or a list that is not an array,
-/// is left as it is, and the error is of the kind `InvalidData`.
+/// in: with `order` the comparator's, the file's keys in its order, and a key the change adds
+/// last in its object (ADR 0005; fixtures/settings/settings-key-order-and-detailed-view-120x40.json,
+/// order-perm-add-mixed and order-perm-add-ask-only). An emptied list stays
+/// (permissions-panel-flows-120x40.json, delete-project-ask). A `permissions` that is not an
+/// object, or a list that is not an array, is left as it is, and the error is of the kind
+/// `InvalidData`.
 fn change_permissions(
     file: &Path,
     list: &str,
+    order: Order,
     edit: impl FnOnce(&mut Vec<Value>) -> bool,
 ) -> io::Result<()> {
     let invalid = |what: String| {
@@ -144,15 +150,20 @@ fn change_permissions(
             format!("{}: {what}", file.display()),
         )
     };
+    let reorder = order == Order::Comparators;
     change(file, |settings| {
-        ordered(settings, &KEY_ORDER);
+        if reorder {
+            ordered(settings, &KEY_ORDER);
+        }
         let permissions = settings
             .entry("permissions")
             .or_insert_with(|| Value::Object(Map::new()));
         let Some(permissions) = permissions.as_object_mut() else {
             return Err(invalid("\"permissions\" is not a JSON object".to_owned()));
         };
-        ordered(permissions, &PERMISSION_ORDER);
+        if reorder {
+            ordered(permissions, &PERMISSION_ORDER);
+        }
         let entries = permissions
             .entry(list)
             .or_insert_with(|| Value::Array(Vec::new()));
@@ -169,19 +180,15 @@ fn change_permissions(
 /// it. A rule already there is not added again.
 pub fn add_rule(file: &Path, kind: Kind, rule: &Rule) -> io::Result<()> {
     let text = rule.text();
-    change_permissions(file, kind.name(), |rules| {
-        if rules.iter().any(|known| known.as_str() == Some(&text)) {
-            return false;
-        }
-        rules.push(text.into());
-        true
+    change_permissions(file, kind.name(), Order::Comparators, |rules| {
+        add_once(rules, text)
     })
 }
 
 /// Removes every entry that is `rule` from the `kind` rules of the settings file `file`, as the
 /// /permissions panel deletes it.
 pub fn delete_rule(file: &Path, kind: Kind, rule: &Rule) -> io::Result<()> {
-    change_permissions(file, kind.name(), |rules| {
+    change_permissions(file, kind.name(), Order::Comparators, |rules| {
         let before = rules.len();
         rules.retain(|known| known.as_str().and_then(Rule::parse).as_ref() != Some(rule));
         rules.len() != before
@@ -193,13 +200,12 @@ pub fn delete_rule(file: &Path, kind: Kind, rule: &Rule) -> io::Result<()> {
 /// (fixtures/settings/add-dir-120x40-and-print.json, remember-accept-edits).
 pub fn add_directory(file: &Path, folder: &Path) -> io::Result<()> {
     let folder = folder.to_string_lossy().into_owned();
-    change_permissions(file, "additionalDirectories", |folders| {
-        if folders.iter().any(|known| known.as_str() == Some(&folder)) {
-            return false;
-        }
-        folders.push(folder.into());
-        true
-    })
+    change_permissions(
+        file,
+        "additionalDirectories",
+        Order::Comparators,
+        |folders| add_once(folders, folder),
+    )
 }
 
 /// The settings file of `source` for `workspace`: the user file, or the project or local file
@@ -535,22 +541,46 @@ mod tests {
         assert_eq!(read(r#"{"model": "m"}"#), Some(SourceSettings::default()));
     }
 
+    /// A prompt's saved rule joins the local allow rules once, the file's keys kept in their
+    /// order; a local file whose `permissions` or allow list has another shape is left as it is
+    /// and refused, as the panel's save refuses it, so the prompt's save reports nothing saved.
     #[test]
     fn a_saved_rule_joins_the_local_allow_rules_once() {
         let scratch = profile::tests::Scratch::new("local-rule");
         let file = scratch.0.join(".ryuzi").join("settings.local.json");
-        add_local_allow_rule(&scratch.0, "Bash(ping *)").unwrap();
+        let ping = Rule::parse("Bash(ping *)").unwrap();
+        add_local_allow_rule(&scratch.0, &ping).unwrap();
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
             "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ping *)\"\n    ]\n  }\n}\n"
         );
-        add_local_allow_rule(&scratch.0, "Bash(ping *)").unwrap();
-        add_local_allow_rule(&scratch.0, "Bash(git *)").unwrap();
+        add_local_allow_rule(&scratch.0, &ping).unwrap();
+        add_local_allow_rule(&scratch.0, &Rule::parse("Bash(git *)").unwrap()).unwrap();
         let settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(
             settings["permissions"]["allow"],
             serde_json::json!(["Bash(ping *)", "Bash(git *)"])
         );
+        fs::write(
+            &file,
+            r#"{"model": "m", "permissions": {"ask": ["Bash(x)"]}, "env": {}}"#,
+        )
+        .unwrap();
+        add_local_allow_rule(&scratch.0, &ping).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\n  \"model\": \"m\",\n  \"permissions\": {\n    \"ask\": [\n      \"Bash(x)\"\n    \
+             ],\n    \"allow\": [\n      \"Bash(ping *)\"\n    ]\n  },\n  \"env\": {}\n}\n"
+        );
+        for seed in [
+            r#"{"permissions": []}"#,
+            r#"{"permissions": {"allow": "x"}}"#,
+        ] {
+            fs::write(&file, seed).unwrap();
+            let error = add_local_allow_rule(&scratch.0, &ping).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{seed}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), seed);
+        }
     }
 
     /// fixtures/settings/settings-key-order-and-detailed-view-120x40.json (order-perm-add-mixed,
@@ -575,7 +605,8 @@ mod tests {
                 .unwrap()
                 .clone()
         };
-        let scratch = profile::tests::Scratch::new("key-order");
+        // Its own name: profile's key-order test runs in the same process.
+        let scratch = profile::tests::Scratch::new("settings-key-order");
         let file = scratch.0.join("settings.json");
         let read = || fs::read_to_string(&file).unwrap();
         let rule = |text: &str| Rule::parse(text).unwrap();

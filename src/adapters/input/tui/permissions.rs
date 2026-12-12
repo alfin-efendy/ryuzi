@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use super::keys::Key;
-use super::view::PRODUCT;
+use super::view::{shown_workspace, PRODUCT};
 use super::wrap;
 use crate::application::policy::{Editor, NotSaved};
 use crate::application::tools::{Folder, TOOLS};
@@ -22,6 +22,8 @@ pub trait View {
     fn working(&self) -> Vec<PathBuf>;
     /// What a typed path names.
     fn folder(&self, entry: &str) -> Folder;
+    /// The home directory, which a settings file's path is shown from.
+    fn home(&self) -> Option<PathBuf>;
 }
 
 /// The Session as the panel changes it: each change applies at once, then is saved where it
@@ -50,6 +52,10 @@ impl View for Editor {
 
     fn folder(&self, entry: &str) -> Folder {
         Editor::folder(self, entry)
+    }
+
+    fn home(&self) -> Option<PathBuf> {
+        Editor::home(self)
     }
 }
 
@@ -257,7 +263,9 @@ impl Permissions {
                     let saved = host.add_rule(kind, &rule, source);
                     self.changes
                         .push(format!("Added {} rule {}", kind.name(), rule.text()));
-                    self.changes.extend(saved.err().as_ref().map(not_saved));
+                    let home = host.home();
+                    let warning = |error: NotSaved| not_saved(&error, home.as_deref());
+                    self.changes.extend(saved.err().map(warning));
                     self.back_to_list(0);
                 }
                 Key::Esc => self.back_to_list(0),
@@ -280,7 +288,9 @@ impl Permissions {
                     let saved = host.delete_rule(kind, &rule, source);
                     self.changes
                         .push(format!("Deleted {} rule {}", kind.name(), rule.text()));
-                    self.changes.extend(saved.err().as_ref().map(not_saved));
+                    let home = host.home();
+                    let warning = |error: NotSaved| not_saved(&error, home.as_deref());
+                    self.changes.extend(saved.err().map(warning));
                     let last = self.items(host).len().saturating_sub(1);
                     self.back_to_list(self.selected.min(last));
                 }
@@ -801,10 +811,11 @@ fn source_name(source: Source) -> &'static str {
 
 /// The warning row of a change that applies to the Session but was not saved, which may stop
 /// applying when the settings change or the Session ends (static reading of the comparator's
-/// bundle, chunk-jr8btpsj.js).
-fn not_saved(not_saved: &NotSaved) -> String {
+/// bundle, chunk-jr8btpsj.js), naming the file from `home` when it lies there, as the comparator
+/// does (P27 differential evidence 2adb76b0-bfb7-4a88-8dd0-b9692f18c668, c-notsaved).
+fn not_saved(not_saved: &NotSaved, home: Option<&Path>) -> String {
     let place = match &not_saved.file {
-        Some(file) => file.display().to_string(),
+        Some(file) => shown_workspace(file, home),
         None => source_name(not_saved.source).to_owned(),
     };
     let mut row = format!(

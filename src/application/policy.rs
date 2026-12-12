@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::tools::{judged, Folder, SharedJudgement, ToolSpec};
+use super::tools::{self, judged, Folder, SharedJudgement, ToolSpec};
 use crate::domain::permission::{Kind, Rule, Source};
 
 /// A change that applies to the Session but that its settings file did not take.
@@ -71,10 +71,16 @@ impl Editor {
         judged(&self.judgement).places.working.clone()
     }
 
-    /// What `/add-dir` makes of `entry`.
+    /// The home directory.
+    pub fn home(&self) -> Option<PathBuf> {
+        judged(&self.judgement).places.home.clone()
+    }
+
+    /// What `/add-dir` makes of `entry`, looked up on disk without the judgement's lock held.
     pub fn folder(&self, entry: &str) -> Folder {
-        let judgement = judged(&self.judgement).clone();
-        judgement.folder(
+        let places = judged(&self.judgement).places.clone();
+        tools::folder(
+            &places,
             entry,
             |path| self.files.exists(path),
             |path| self.files.is_dir(path),

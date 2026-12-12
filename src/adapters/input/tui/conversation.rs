@@ -1670,6 +1670,10 @@ impl View for NoPolicy {
     fn folder(&self, entry: &str) -> tools::Folder {
         tools::Folder::Missing(entry.into())
     }
+
+    fn home(&self) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 /// The Session as the /permissions panel and /add-dir change it: its policy and working
@@ -1714,6 +1718,10 @@ impl View for PanelHost<'_> {
 
     fn folder(&self, entry: &str) -> tools::Folder {
         self.view().folder(entry)
+    }
+
+    fn home(&self) -> Option<std::path::PathBuf> {
+        self.view().home()
     }
 }
 
