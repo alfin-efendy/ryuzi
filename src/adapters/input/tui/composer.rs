@@ -1058,9 +1058,9 @@ fn editor_name() -> String {
 }
 
 /// The editor command is VISUAL, trimmed, if that is not empty, else EDITOR so, else
-/// 'start /wait notepad', as the comparator reads both variables (evidence
-/// 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*). Its name comes from the
-/// IDE table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
+/// 'start /wait notepad', as the comparator reads both variables
+/// (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json). Its name comes from the IDE
+/// table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
 /// a table by the whole command, lowercased; else by the base name of its first space-separated
 /// word, lowercased; else it is that lowercased base name with its first letter capitalized, or
 /// the whole command so when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
@@ -1138,8 +1138,9 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
 }
 
 /// `value` without the whitespace at either end that JavaScript's trim removes, as the comparator
-/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF (a
-/// static reading).
+/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF
+/// (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json measured U+FEFF and U+00A0
+/// trimmed and U+0085 kept).
 fn trimmed(value: &str) -> &str {
     value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
@@ -2293,7 +2294,7 @@ mod tests {
     #[test]
     fn visual_and_editor_are_trimmed_and_a_blank_one_is_unset() {
         // The comparator trims VISUAL and EDITOR when it reads them, and a blank value is unset
-        // (evidence 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*).
+        // (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json).
         let name = |visual: Option<&str>, editor: Option<&str>| {
             named_editor(visual.map(Into::into), editor.map(Into::into))
         };
@@ -2303,10 +2304,69 @@ mod tests {
         assert_eq!(name(None, Some("androidstudio  ")), "Android Studio");
         assert_eq!(name(Some("\t\r\n"), Some(" ")), "Notepad");
         assert_eq!(name(Some(" pycharm --wait "), None), "Pycharm");
-        // JavaScript's trim: U+FEFF goes and U+0085 stays (a static reading).
+        // JavaScript's trim: U+FEFF goes and U+0085 stays.
         assert_eq!(name(Some("\u{feff}vscode\u{3000}"), None), "VS Code");
         assert_eq!(name(Some("vscode\u{85}"), None), "Vscode\u{85}");
         assert_eq!(name(Some("code\u{85}"), None), "Code\u{85}");
+    }
+
+    /// The hint row of a two-line draft at 120x40 whose notice is `notice`, as the fullscreen
+    /// frame draws it: its text without the blank cells around it, and its first and last drawn
+    /// cells.
+    fn hint_row(notice: &str) -> (String, usize, usize) {
+        use super::super::view::{DraftView, Frame};
+        use ratatui::buffer::Buffer;
+        use ratatui::layout::Rect;
+        use ratatui::widgets::Widget;
+        let area = Rect::new(0, 0, 120, 40);
+        let mut buffer = Buffer::empty(area);
+        let mut text = Draft::default();
+        text.insert("a\n");
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&text, 120),
+            notice: Some(notice.into()),
+            ..Default::default()
+        };
+        (&frame).render(area, &mut buffer);
+        let row: String = (0..120u16).map(|x| buffer[(x, 34)].symbol()).collect();
+        let drawn: Vec<usize> = (0..120u16)
+            .filter(|x| buffer[(*x, 34)].symbol() != " ")
+            .map(usize::from)
+            .collect();
+        (row.trim().to_owned(), drawn[0], drawn[drawn.len() - 1])
+    }
+
+    #[test]
+    fn every_case_of_the_trim_and_ide_key_fixture() {
+        // fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json: each case's variables give
+        // its hint, laid out to end at its cells. U+0085 is not trimmed, takes no cell and is not
+        // drawn; a VISUAL of U+0085 alone hides EDITOR.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        let keys = fixture["ideKeys"].as_array().unwrap();
+        assert_eq!((cases.len(), keys.len()), (10, 15));
+        for case in cases.iter().chain(keys) {
+            let variable = |name: &str| {
+                case["env"]
+                    .get(name)
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+            };
+            let context = format!("{}", case["env"]);
+            let name = named_editor(variable("VISUAL"), variable("EDITOR"));
+            let (shown, first, last) = hint_row(&format!("ctrl+g to edit in {name}"));
+            assert_eq!(shown, case["hint"].as_str().unwrap(), "{context}");
+            let cells = case["cells"].as_array().unwrap();
+            let cells = (
+                cells[0].as_u64().unwrap() as usize,
+                cells[1].as_u64().unwrap() as usize,
+            );
+            assert_eq!((first, last), cells, "{context}");
+        }
     }
 
     #[test]

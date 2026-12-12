@@ -4,7 +4,7 @@
 //! bullets as '- ' nested two columns further in per level, numbered items as written, fenced
 //! code verbatim without its fences, and a table drawn with box-drawing lines, a rule between
 //! every two rows. Blocks are separated by one blank row; each source line of a paragraph keeps
-//! its own rows, wrapped at words.
+//! its own rows, wrapped at words as the comparator wraps a reply's lines ([`wrap::hard`]).
 
 use unicode_width::UnicodeWidthStr;
 
@@ -45,11 +45,18 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// A line's rows, wrapped at words; an empty line keeps one row.
+/// A line's rows, wrapped at words as the comparator wraps a reply's lines: a word longer than the
+/// row starts on the row of the word before it unless that takes more rows, and after a row that
+/// is exactly full the next holds one cell less ([`wrap::hard`], evidence
+/// 694b6f36-cf78-48de-b5e2-598987e0358d and 0a59ade9-9b6a-470f-883a-bb7feeb07bcf). The space a
+/// row ends with is not drawn. An empty line keeps one row.
 fn wrapped(line: &str, width: usize) -> Vec<String> {
     match line.is_empty() {
         true => vec![String::new()],
-        false => wrap::words(line, width.max(1)),
+        false => wrap::hard(line, width)
+            .into_iter()
+            .map(|row| row.trim_end_matches(' ').to_owned())
+            .collect(),
     }
 }
 
