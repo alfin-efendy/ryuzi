@@ -1026,3 +1026,372 @@ fn not_a_session(value: &str) -> String {
          and does not match any session title.\n"
     )
 }
+
+// P14: named Sessions, an ID chosen at launch, a run that keeps nothing, and the Model each Turn
+// was sent to (fixtures/sessions/print-session-id.json, print-no-persistence.json,
+// print-resume-by-title.json; ADR 0008, ADR 0036).
+
+impl Profile {
+    /// Every journal the profile holds, as `{projectKey}/{name}`, in name order.
+    fn journals(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        let Ok(projects) = fs::read_dir(self.config().join("projects")) else {
+            return found;
+        };
+        for project in projects.flatten() {
+            let Ok(files) = fs::read_dir(project.path()) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let name = file.file_name().to_string_lossy().into_owned();
+                if name.ends_with(".jsonl") {
+                    found.push(format!("{}/{name}", project.file_name().to_string_lossy()));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+}
+
+/// Asserts a refusal: exit 1, nothing on stdout, `stderr` and no request.
+fn assert_refused(step: &Step, stderr: &str) {
+    assert_eq!(step.code(), Some(1), "stderr: {}", step.stderr());
+    assert_eq!(step.stdout(), "");
+    assert_eq!(step.stderr(), stderr);
+    assert!(step.requests.is_empty(), "a request was sent");
+}
+
+/// fixtures/sessions/print-session-id.json steps 1-4, 6 and 7, and its fresh-profile negatives:
+/// `--session-id` names the new Session, its journal and every record; an ID the working
+/// directory's project already holds, a value that is not a UUID, and `--session-id` with `-c` or
+/// `--resume` are refused before any request; another workspace accepts the same ID, and an
+/// uppercase ID is kept as given. Step 5 needs `--fork-session` (P15).
+#[test]
+fn print_session_id_names_the_new_session_and_is_refused_when_taken_or_invalid() {
+    let profile = Profile::new();
+    let u = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+    let v = "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
+    let upper = "C1D2E3F4-A5B6-4C7D-8E9F-0A1B2C3D4E5F";
+    let json = ["--output-format", "json"];
+    let argv = |head: &[&'static str], prompt: &'static str| -> Vec<&'static str> {
+        let mut argv = head.to_vec();
+        argv.extend(["-p", prompt]);
+        argv.extend(json);
+        argv
+    };
+    let step = profile.answer(
+        profile.ws_a(),
+        &argv(&["--session-id", u], "First prompt."),
+        "Reply one.",
+    );
+    step.assert_answered(u, "Reply one.");
+    let journal = profile.journal(profile.ws_a(), u);
+    let kept = records(&journal);
+    assert_chain(&kept, u);
+    let before = fs::read(&journal).unwrap();
+
+    let in_use = format!("Error: Session ID {u} is already in use.\n");
+    let step = profile.answer(
+        profile.ws_a(),
+        &argv(&["--session-id", u], "Second prompt."),
+        "Unused.",
+    );
+    assert_refused(&step, &in_use);
+    let invalid = "Error: Invalid session ID. Must be a valid UUID.\n";
+    let step = profile.answer(
+        profile.ws_a(),
+        &argv(&["--session-id", "not-a-uuid"], "Second prompt."),
+        "Unused.",
+    );
+    assert_refused(&step, invalid);
+    let fork = "Error: --session-id with --continue or --resume also needs --fork-session.\n";
+    let step = profile.answer(
+        profile.ws_a(),
+        &argv(&["--session-id", v, "--resume", u], "Second prompt."),
+        "Unused.",
+    );
+    assert_refused(&step, fork);
+    assert_eq!(fs::read(&journal).unwrap(), before, "the journal changed");
+
+    let step = profile.answer(
+        &profile.ws_b,
+        &argv(&["--session-id", u], "Fourth prompt."),
+        "Reply four.",
+    );
+    step.assert_answered(u, "Reply four.");
+    assert_eq!(step.messages(), ["user: Fourth prompt."], "no history from ws-a");
+    assert_eq!(fs::read(&journal).unwrap(), before, "ws-a's journal changed");
+    assert!(profile.journal(&profile.ws_b, u).is_file());
+
+    let step = profile.answer(
+        profile.ws_a(),
+        &argv(&["--session-id", upper], "Fifth prompt."),
+        "Reply five.",
+    );
+    step.assert_answered(upper, "Reply five.");
+    let key_a = project_key(profile.ws_a());
+    assert!(
+        profile.journals().contains(&format!("{key_a}/{upper}.jsonl")),
+        "{:?}",
+        profile.journals()
+    );
+    assert_chain(&records(&profile.journal(profile.ws_a(), upper)), upper);
+
+    for (head, stderr) in [
+        (vec!["--session-id", "not-a-uuid"], invalid),
+        (vec!["--session-id", u, "-c"], fork),
+    ] {
+        let fresh = Profile::new();
+        let mut argv = head.clone();
+        argv.extend(["-p", "First prompt."]);
+        let step = fresh.answer(fresh.ws_a(), &argv, "Unused.");
+        assert_refused(&step, stderr);
+        assert!(fresh.journals().is_empty(), "{head:?}");
+    }
+}
+
+/// fixtures/sessions/print-no-persistence.json: `--no-session-persistence` reports a fresh
+/// Session ID and keeps no journal, so a later `-c` starts a new Session; with `-c` it reads the
+/// saved Session and writes nothing to it, so the next `-c` does not see that Turn.
+#[test]
+fn print_without_persistence_reports_an_id_and_keeps_nothing() {
+    let profile = Profile::new();
+    let json = ["--output-format", "json"];
+    let run = |head: &[&str], prompt: &str, reply: &str| {
+        let mut argv = head.to_vec();
+        argv.extend(["-p", prompt]);
+        argv.extend(json);
+        profile.answer(profile.ws_a(), &argv, reply)
+    };
+    let step = run(&["--no-session-persistence"], "First prompt.", "Reply one.");
+    let s1 = step.result()["session_id"].str().to_owned();
+    step.assert_answered(&s1, "Reply one.");
+    assert!(is_uuid_v4(&s1), "{s1}");
+    assert!(profile.journals().is_empty(), "{:?}", profile.journals());
+
+    let step = run(&["-c"], "Second prompt.", "Reply two.");
+    let s2 = step.result()["session_id"].str().to_owned();
+    step.assert_answered(&s2, "Reply two.");
+    assert_ne!(s2, s1, "nothing was kept to continue");
+    assert_eq!(step.messages(), ["user: Second prompt."]);
+    let journal = profile.journal(profile.ws_a(), &s2);
+    let before = fs::read(&journal).unwrap();
+
+    let step = run(
+        &["--no-session-persistence", "-c"],
+        "Third prompt.",
+        "Reply three.",
+    );
+    step.assert_answered(&s2, "Reply three.");
+    assert_eq!(
+        step.messages(),
+        [
+            "user: Second prompt.",
+            "assistant: Reply two.",
+            "user: Third prompt."
+        ]
+    );
+    assert_eq!(fs::read(&journal).unwrap(), before, "the Turn was written");
+    assert!(!journal.with_extension("lock").exists(), "a lock was left");
+
+    let step = run(&["-c"], "Fourth prompt.", "Reply four.");
+    step.assert_answered(&s2, "Reply four.");
+    assert_eq!(
+        step.messages(),
+        [
+            "user: Second prompt.",
+            "assistant: Reply two.",
+            "user: Fourth prompt."
+        ],
+        "the unsaved Turn is missing"
+    );
+    let key_a = project_key(profile.ws_a());
+    assert_eq!(profile.journals(), [format!("{key_a}/{s2}.jsonl")]);
+}
+
+/// The refusal of print `--resume` without a value (fixtures/sessions/print-resume-by-title.json
+/// steps 10 and 11), with Ryuzi's command name.
+const RESUME_NEEDS_VALUE: &str = "Error: --resume requires a valid session ID or session title \
+                                  when used with --print. Usage: ryuzi -p --resume \
+                                  <session-id|title>\n";
+
+/// fixtures/sessions/print-resume-by-title.json: `--name` titles a print Session; `--resume`
+/// finds a title in the working directory's project as a whole, ignoring case and surrounding
+/// spaces; several matches are listed newest first with their modification times; a part of a
+/// title, a title from another workspace and `--resume` without a value are refused before any
+/// request.
+#[test]
+fn print_resumes_a_session_by_its_whole_title_in_the_project() {
+    let profile = Profile::new();
+    let json = ["--output-format", "json"];
+    let named = |prompt: &str, title: &str, reply: &str| {
+        let mut argv = vec!["-p", prompt, "--name", title];
+        argv.extend(json);
+        let step = profile.answer(profile.ws_a(), &argv, reply);
+        assert_eq!(step.code(), Some(0), "stderr: {}", step.stderr());
+        step.result()["session_id"].str().to_owned()
+    };
+    let s1 = named("First prompt.", "Alpha title", "Reply one.");
+    let s2 = named("Second prompt.", "Shared title", "Reply two.");
+    thread::sleep(Duration::from_millis(50));
+    let s3 = named("Third prompt.", "Shared title", "Reply three.");
+    let titled = records(&profile.journal(profile.ws_a(), &s1));
+    assert_chain(&titled, &s1);
+    assert!(
+        titled
+            .iter()
+            .any(|record| record.get("title").is_some_and(|t| t.str() == "Alpha title")),
+        "no title record"
+    );
+
+    let mut history = vec!["user: First prompt.".to_owned(), "assistant: Reply one.".to_owned()];
+    for (value, prompt, reply) in [
+        ("Alpha title", "Fourth prompt.", "Reply four."),
+        ("ALPHA title", "Fifth prompt.", "Reply five."),
+        ("  Alpha title  ", "Sixth prompt.", "Reply six."),
+    ] {
+        let mut argv = vec!["--resume", value, "-p", prompt];
+        argv.extend(json);
+        let step = profile.answer(profile.ws_a(), &argv, reply);
+        step.assert_answered(&s1, reply);
+        let mut expected = history.clone();
+        expected.push(format!("user: {prompt}"));
+        let messages = step.messages();
+        assert_eq!(
+            messages.iter().filter(|m| !m.contains(NO_RESPONSE)).count(),
+            expected.len(),
+            "{value:?}: {messages:?}"
+        );
+        assert_eq!(messages.last(), expected.last(), "{value:?}");
+        history.extend([format!("user: {prompt}"), format!("assistant: {reply}")]);
+    }
+
+    let before: Vec<Vec<u8>> = [&s1, &s2, &s3]
+        .iter()
+        .map(|id| fs::read(profile.journal(profile.ws_a(), id)).unwrap())
+        .collect();
+    let step = profile.answer(
+        profile.ws_a(),
+        &["--resume", "Alpha", "-p", "Seventh prompt."],
+        "Unused.",
+    );
+    assert_refused(&step, &not_a_session("Alpha"));
+    let mut argv = vec!["--resume", "Shared title", "-p", "Seventh prompt."];
+    argv.extend(json);
+    let step = profile.answer(profile.ws_a(), &argv, "Unused.");
+    assert_eq!(step.code(), Some(1));
+    assert_eq!(step.stdout(), "");
+    assert!(step.requests.is_empty());
+    let stderr = step.stderr();
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(
+        lines[0],
+        "Error: --resume \"Shared title\" matches 2 sessions. Pass one of these session IDs to \
+         disambiguate:"
+    );
+    assert_eq!(lines.len(), 3, "{stderr}");
+    assert!(stderr.ends_with(")\n"));
+    let listed: Vec<(&str, &str)> = lines[1..]
+        .iter()
+        .map(|line| {
+            let line = line.strip_prefix("  ").expect("two spaces");
+            let (id, modified) = line.split_once("  (modified ").expect("its time");
+            (id, modified.strip_suffix(')').expect("a parenthesis"))
+        })
+        .collect();
+    assert_eq!([listed[0].0, listed[1].0], [s3.as_str(), s2.as_str()]);
+    for (_, modified) in &listed {
+        let bytes = modified.as_bytes();
+        assert_eq!(bytes.len(), 24, "{modified}");
+        assert!(modified.ends_with('Z') && bytes[10] == b'T' && bytes[19] == b'.');
+    }
+    assert!(listed[0].1 >= listed[1].1, "newest first");
+
+    for argv in [
+        vec!["-p", "Eighth prompt.", "--resume"],
+        vec!["--resume", "-p", "Ninth prompt."],
+    ] {
+        let step = profile.answer(profile.ws_a(), &argv, "Unused.");
+        assert_refused(&step, RESUME_NEEDS_VALUE);
+    }
+    let step = profile.answer(
+        &profile.ws_b,
+        &["--resume", "Alpha title", "-p", "Tenth prompt."],
+        "Unused.",
+    );
+    assert_refused(&step, &not_a_session("Alpha title"));
+    let after: Vec<Vec<u8>> = [&s1, &s2, &s3]
+        .iter()
+        .map(|id| fs::read(profile.journal(profile.ws_a(), id)).unwrap())
+        .collect();
+    assert!(before == after, "a refusal changed a journal");
+}
+
+/// A Turn's prompt record names the Provider-qualified Model it was sent to, and a print run
+/// whose Model's Provider is not the one the reopened Session last sent to is refused with ADR
+/// 0010's headless consent line before anything is sent (ADR 0008, ADR 0036).
+#[test]
+fn print_keeps_a_reopened_sessions_provider() {
+    let profile = Profile::new();
+    let id = profile.create();
+    let journal = profile.journal(profile.ws_a(), &id);
+    let kept = records(&journal);
+    let prompt = kept
+        .iter()
+        .find(|record| record["type"].str() == "user")
+        .expect("a prompt record");
+    assert_eq!(prompt["model"].str(), format!("anthropic::{MODEL}"));
+
+    // The same Session, as if its last Turn had gone to another Provider.
+    let text = journal_text(&journal);
+    let rerouted: String = text
+        .lines()
+        .map(|line| {
+            let from = format!("\"model\":\"anthropic::{MODEL}\"");
+            if !line.contains(&from) {
+                return format!("{line}\n");
+            }
+            let body = line[..line.len() - r#","crc":"00000000"}"#.len()]
+                .replace(&from, "\"model\":\"openai::gpt-5.5\"");
+            let body = format!("{body}}}");
+            format!(
+                "{},\"crc\":\"{:08x}\"}}\n",
+                &body[..body.len() - 1],
+                crc32(body.as_bytes())
+            )
+        })
+        .collect();
+    fs::write(&journal, &rerouted).unwrap();
+    let step = profile.answer(profile.ws_a(), &["-c", "-p", "Second prompt."], "Unused.");
+    assert_refused(
+        &step,
+        &format!(
+            "Error: Sending this conversation to Anthropic (anthropic::{MODEL}) needs your \
+             confirmation, which a non-interactive run cannot give. Nothing was sent.\n"
+        ),
+    );
+    assert_eq!(journal_text(&journal), rerouted, "the journal changed");
+}
+
+/// fixtures/sessions/interactive-forks-and-ids-120x40.json launches 5 and 6, with piped streams:
+/// an interactive `--session-id` the project already holds, and `--no-session-persistence`
+/// outside print mode, are refused on stderr with status 1 before the shell starts.
+#[test]
+fn interactive_session_id_in_use_and_no_persistence_are_refused() {
+    let profile = Profile::new();
+    let u = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
+    let step = profile.answer(
+        profile.ws_a(),
+        &["--session-id", u, "-p", "First prompt."],
+        "Reply one.",
+    );
+    assert_eq!(step.code(), Some(0), "stderr: {}", step.stderr());
+    let step = profile.answer(profile.ws_a(), &["--session-id", u], "Unused.");
+    assert_refused(&step, &format!("Error: Session ID {u} is already in use.\n"));
+    let step = profile.answer(profile.ws_a(), &["--no-session-persistence"], "Unused.");
+    assert_refused(
+        &step,
+        "Error: --no-session-persistence only works with --print.\n",
+    );
+}
