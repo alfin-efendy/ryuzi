@@ -2927,6 +2927,67 @@ fn an_empty_amend_on_no_is_a_plain_no() {
     assert_eq!(record.provider.requests().len(), 1);
 }
 
+const ACCEPT_EDITS_FOOTER: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
+const PLAN_FOOTER: &str = "  ⏸ plan mode on (shift+tab to cycle)";
+
+/// fixtures/authorization/mode-cycle-no-auto-120x40.json: without auto mode, Shift+Tab in the
+/// composer cycles the default mode, acceptEdits and plan mode, each with its footer, and nothing
+/// is drawn on row 35 on the way back to the default mode (ADR 0041's owner edit, D53). Ryuzi's
+/// default footer stays as it was. The mode the cycle reaches decides the next prompt's calls:
+/// acceptEdits runs a mkdir in the workspace without asking.
+#[test]
+fn shift_tab_cycles_the_modes_without_auto_mode() {
+    let mut boot = Boot::default();
+    let call = bash_call("t1", "mkdir marker", "Create a marker directory");
+    let turns = vec![vec![call], text("Done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    assert_eq!(shell.screen()[39], "");
+    for footer in [ACCEPT_EDITS_FOOTER, PLAN_FOOTER, "", ACCEPT_EDITS_FOOTER] {
+        shell.key(Key::BackTab);
+        let screen = shell.screen();
+        assert_eq!(screen[39], footer);
+        assert_eq!(screen[35], "");
+    }
+    shell.prompt("Create the marker directory.");
+    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert_eq!(record.ran(), ["mkdir marker"]);
+    assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+}
+
+/// fixtures/settings/permission-default-mode-and-bypass-120x40.json: the shell starts in the mode
+/// its settings give, with that mode's footer; from dontAsk the first Shift+Tab goes to the
+/// default mode, and the cycle does not offer dontAsk again.
+#[test]
+fn the_shell_starts_in_its_settings_mode_and_the_cycle_leaves_dont_ask() {
+    for (mode, footer) in [
+        (Mode::AcceptEdits, ACCEPT_EDITS_FOOTER),
+        (Mode::Plan, PLAN_FOOTER),
+        (Mode::DontAsk, "  ⏵⏵ don't ask on (shift+tab to cycle)"),
+    ] {
+        let mut boot = Boot::default();
+        let mut policy = Policy::default();
+        policy.mode = mode;
+        let (mut shell, _) = tool_shell(&mut boot, Vec::new(), policy, None);
+        assert_eq!(shell.screen()[39], footer, "{mode:?}");
+        if mode == Mode::DontAsk {
+            for footer in ["", ACCEPT_EDITS_FOOTER, PLAN_FOOTER, ""] {
+                shell.key(Key::BackTab);
+                assert_eq!(shell.screen()[39], footer);
+            }
+        }
+    }
+}
+
+/// A start in bypassPermissions needs the comparator's consent dialog, which Ryuzi does not draw
+/// yet, so the shell starts in the default mode instead; the other modes start as given.
+#[test]
+fn the_shell_does_not_start_in_bypass_permissions_without_its_consent() {
+    assert_eq!(interactive_start(Mode::BypassPermissions), Mode::Default);
+    for mode in [Mode::Default, Mode::AcceptEdits, Mode::Plan, Mode::DontAsk] {
+        assert_eq!(interactive_start(mode), mode);
+    }
+}
+
 const REJECTION: &str = "The user doesn't want to proceed with this tool use. The tool use was \
                          rejected (eg. if it was a file edit, the new_string was NOT written to \
                          the file). STOP what you are doing and wait for the user to tell you how \

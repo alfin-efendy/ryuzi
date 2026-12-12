@@ -1,0 +1,28 @@
+{
+  "ticket": "P20",
+  "entry": "A settings defaultMode in the shell: the start-up footers for the user, project and local files (permission-default-mode-and-bypass-120x40), the decisions of permission-default-mode-print, and the composer's Shift+Tab cycle without auto mode (mode-cycle-no-auto-120x40), as C08 records them.",
+  "seam": "S2 for the footers and the cycle; S1 and S3 for print's decisions",
+  "conditions": "The shell starts in the mode print mode would start in: --permission-mode default, else the merged settings' defaultMode (a later file winning; bypassPermissions not from a project or local file, nor when a file disables it). Its footer is drawn from the first composer frame: acceptEdits '  ⏵⏵ accept edits on (shift+tab to cycle)', plan '  ⏸ plan mode on (shift+tab to cycle)', dontAsk '  ⏵⏵ don't ask on (shift+tab to cycle)', each followed by ' · esc to interrupt' while a Turn runs with an empty draft. Shift+Tab (CSI Z) in the composer cycles default → acceptEdits → plan → default; from dontAsk it goes to default, and the cycle never offers dontAsk again. Nothing is drawn on row 35 on the return to the default mode (ADR 0041's owner edit, D53: no 'auto mode disabled by settings'). The mode the cycle reaches decides the next Turn's calls, and Edit's choice 2 (acceptEdits) changes the footer at once. print's start-mode decisions are wave 9's (tests/tool_loop.rs, P20-settings-rules.json) and are unchanged.",
+  "evidence": {
+    "F08": ["fixtures/authorization/mode-cycle-no-auto-120x40.json", "docs/adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md", "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"],
+    "F09": ["fixtures/settings/permission-default-mode-and-bypass-120x40.json", "fixtures/settings/permission-default-mode-print.json"]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "testName": "shift_tab_cycles_the_modes_without_auto_mode; the_shell_starts_in_its_settings_mode_and_the_cycle_leaves_dont_ask; the_shell_does_not_start_in_bypass_permissions_without_its_consent; the_sequences_the_console_host_sends",
+  "read": ["fixtures/authorization/mode-cycle-no-auto-120x40.json", "fixtures/settings/permission-default-mode-and-bypass-120x40.json"],
+  "tests": ["src/adapters/input/tui/tests.rs", "src/adapters/input/tui/keys.rs", "tests/tool_loop.rs"],
+  "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/conversation.rs", "src/adapters/input/tui/keys.rs"],
+  "narrowed": {
+    "defaultFooter": "the comparator's default-mode footer, '  ⏸ manual mode on · ? for shortcuts' (and '  ⏸ manual mode on' with a draft, '  ⏸ manual mode on · esc to interrupt' while a Turn runs), advertises the '?' shortcuts panel, which Ryuzi does not have. Ryuzi keeps its default footer as before (blank, or '  esc to interrupt' while a Turn runs). Not delivered.",
+    "agentsSuffix": "' · ← for agents' is a timed suffix of the comparator's agents view, which Ryuzi does not have; the fixtures match it or nothing.",
+    "planMode": "plan mode reached by the start or the cycle decides calls with Ryuzi's existing plan policy (print's: a write is denied with 'Cannot write to … while in plan mode'), with no plan instructions, no ExitPlanMode and no 'Ready to code?' dialog (P20-plan-dialog.json). The comparator interactively asks with the default mode's prompts while auto mode is disabled (C08 entry 28, raised to the owner against ADR 0041's two-choice wording). Unverified.",
+    "bypassStart": "a start in bypassPermissions (user-bypass-accept, user-bypass-decline, allow-dsp-*, dsp-consented and the disable-* cases) needs the comparator's WARNING consent dialog, which is not delivered: the shell starts in the default mode instead, and the cycle has no bypass step. Unverified.",
+    "flagStart": "--permission-mode acceptEdits, dontAsk or plan on the shell's command line (flag-over-user) stays refused by cli.rs as before; only --permission-mode default and the settings start the shell in a mode. Not delivered.",
+    "inTurnCycle": "a Shift+Tab while a Turn runs changes the footer at once and the Actions' mode from the next Turn on: the running Turn holds the Actions. The comparator's in-Turn effect is not measured.",
+    "promptShiftTab": "Shift+Tab inside a permission prompt, and the Edit prompt's ' (shift+tab)' hint on choice 2, are not part of this record; the prompt ignores Shift+Tab.",
+    "autoAndNudge": "auto mode and its nudge (user-auto, nudge-no, nudge-yes) are left out (ADR 0025)."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

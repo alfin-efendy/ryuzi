@@ -280,6 +280,8 @@ mod tests {
     #[test]
     fn the_sequences_the_console_host_sends() {
         let sequences = [
+            // Shift+Tab (fixtures/authorization/mode-cycle-no-auto-120x40.json).
+            ("\x1b[Z", Key::BackTab),
             ("\x1b[A", Key::Up),
             ("\x1b[B", Key::Down),
             ("\x1b[C", Key::Right),
