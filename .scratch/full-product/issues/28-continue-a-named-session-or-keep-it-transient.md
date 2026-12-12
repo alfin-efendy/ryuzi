@@ -24,6 +24,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts f
 
 - [ ] Create two Sessions, list and resume the selected one after restart, retaining route restrictions. A no-persistence run is absent after restart; a damaged tail is reported rather than silently dropped as success.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] The exit's resume hint after a launch that ran only commands. The comparator keeps a session transcript and prints the hint after exit-paths.json's '/tui classic from the fullscreen renderer' (evidence `325ce115-577a-4221-b1f8-1dc7e26da03f`), but not after its 'relaunch in classic, then /tui fullscreen'. Ryuzi prints none, because its journal keeps no command record. ADR 0013 keeps `/login` and `/model` in the journal as non-turn events, so this is not a deliberate difference. Which command-only launches keep a Session is queued in [C06](06-characterize-session-lifecycle.md); see [the exit hint's clearance](../clearances/P14-exit-resume-hint.json) `unverified.commandOnlySessions`.
 
 Contract tracks: [C06](06-characterize-session-lifecycle.md). A track being open or partially measured is not clearance for this slice.
 
@@ -65,3 +66,20 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - [C06](06-characterize-session-lifecycle.md): the console title after launches 5 and 6, the hint's dim rows, the interactive invalid `--session-id`, and print `--name` on a titled Session;
     - [C07](07-characterize-workspace-context.md): the attribution reminder and the system message the comparator sends when a reopened Session's Model changes; Ryuzi sends neither.
   - Outside scope: after the `--continue` refusal the comparator also resets modifyOtherKeys (state [4] against Ryuzi's untouched state), an equivalent end state that is not counted.
+- 2026-12-13, wave 10, the fix of the Standards review and the Spec review of `f6f8ee7` (code at `f6941b8`). Neither review has an evidence ID; no comparator was run for this fix. The regression test is at `d839bdf` and the code at `10d83da`.
+  - Standards, blocking: print `-c` without access to the configured Model's Provider printed the consent refusal with an empty Provider ('Sending this conversation to  (::claude-opus-5-5)'). Main answers 'Not logged in · Please run /login'. The print adapter judged the recorded route against a Provider it did not have. The domain now judges a headless reopen (`Session::reopen`), and only with an Active Model; without one the dispatch check refuses as before. The chat maps the domain's consent to the headless refusal (`Chat::reopen_headless`). `print_without_access_is_not_logged_in_whatever_the_reopened_route` failed at `d839bdf` on `f6941b8`'s code (stdout empty) and passes at `10d83da`, with the Session's own route and with a rerouted one.
+  - Standards, minor:
+    - `ModelRef::qualified` writes the `provider::id` form next to `SelectedModel::parse`, and the recorder takes the checked request's Model. Neither input adapter formats it any longer.
+    - `Saved.size`, `Saved.prompt`, `Saved.title` and `journal::last_prompt` are removed until the picker needs them.
+    - The store's `latest` chooses the Session to continue from the files' times, reading only first records and only for the shell. Only `--resume` by title reads the project's journals.
+    - `routed`'s doc comment no longer sits on `kept`'s.
+  - Spec, blocking (records): [the exit hint's clearance](../clearances/P14-exit-resume-hint.json) no longer calls the command-only launch a deliberate difference. ADR 0013 stores `/login` and `/model` in the journal as non-turn events, so the record is restated as not delivered (`unverified.commandOnlySessions`). The Delivery list above gains an unchecked item, and C06 has the measurement queued (evidence `325ce115-577a-4221-b1f8-1dc7e26da03f`).
+  - Spec, minor (records):
+    - [P14.json](../clearances/P14.json) no longer carries the damaged-tail report or the store port sentence. This ticket's Blocked-by line and Delivery hold the report; [the store's clearance](../clearances/P14-resume-picker-and-continue.json) holds the port.
+    - P14.json states the refusals' order against first run and trust as unverified, and C06 has the measurement queued.
+    - The shell's reopened route and the damaged-tail report are still raised for Decide (above). Neither has a D-number yet.
+  - Outside scope: Ryuzi's journal has no command record (its records are messages, prompts, titles, the no-response reply and Turn ends). ADR 0013, with ADRs 0026 and 0027, keeps `/login`, `/model`, `/memory`, `/context`, `/compact`, `/clear` and `/export` there as non-turn events that a resumed Session shows again. Raised in the wave 10 result for the ticket that owns those commands.
+  - Checks at `10d83da`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked` passes: 505 unit tests (2 new), `sessions` 14 (1 new), `print` 28, `stream_json` 32, `tool_loop` 24, `cli_root` 23, `context` 12, `cli_auth` 10, `openai` 7, `print_interrupt` 5.
+    - Pseudo-console tests, run with `--ignored` one at a time and without the serial lock, because none of them compares millisecond bounds: `terminal_sessions` 3, `terminal_shell` 13, `terminal_access` 8 and `terminal_openai` 6 all passed.

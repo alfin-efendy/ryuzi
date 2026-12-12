@@ -2,7 +2,7 @@
   "ticket": "P14",
   "entry": "The Provider-qualified Model of each Turn in the journal, so that a reopened Session keeps its route restrictions (ADR 0008, ADR 0036); narrowed where it would change Model resolution, which is the owner's: recorded and restored through the existing selector parse only.",
   "seam": "S4 with S1 and S3",
-  "conditions": "Each prompt record carries the Provider-qualified Model it was sent to, 'model':'provider::id', in print mode and in the shell; a reopened Session's route is the last one, read with SelectedModel::parse. A print run whose Model's Provider differs from that route, with history to send, is refused with ADR 0010 part 3's line 'Error: Sending this conversation to {name} ({provider}::{id}) needs your confirmation, which a non-interactive run cannot give. Nothing was sent.', exit 1, no request and no journal change. Prompt records without a Model, as P13 wrote them, read back as before.",
+  "conditions": "Each prompt record carries the Provider-qualified Model its checked request went to, 'model':'provider::id', in print mode and in the shell, written by the domain's ModelRef::qualified; a reopened Session's route is the last one, read with SelectedModel::parse. The domain judges a headless reopen (Session::reopen) and the chat refuses it as it refuses a headless selection that needs consent: a print run whose Active Model belongs to another Provider than that route, with history to send, is refused with ADR 0010 part 3's line 'Error: Sending this conversation to {name} ({provider}::{id}) needs your confirmation, which a non-interactive run cannot give. Nothing was sent.', exit 1, no request and no journal change. A print run without an Active Model, whose Model's Provider has no access, is not judged by the route: the dispatch check refuses its prompt as before, in text output with 'Not logged in · Please run /login' on stdout, exit 1, nothing on stderr, no request and no journal change. Prompt records without a Model, as P13 wrote them, read back as before.",
   "evidence": {
     "F06": [
       "docs/adr/0008-print-source-uses-the-anthropic-adapter.md",
@@ -16,10 +16,14 @@
   "predecessors": [
     "P13"
   ],
-  "testName": "print_keeps_a_reopened_sessions_provider; records_round_trip_with_their_checksums; without_persistence_a_session_is_only_read; continue_shows_a_killed_call_and_sends_its_unknown_outcome_once; a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once",
-  "read": [],
+  "testName": "print_keeps_a_reopened_sessions_provider; print_without_access_is_not_logged_in_whatever_the_reopened_route; a_headless_reopen_keeps_the_provider_the_history_last_went_to; a_qualified_model_reads_back_as_itself; records_round_trip_with_their_checksums; without_persistence_a_session_is_only_read; continue_shows_a_killed_call_and_sends_its_unknown_outcome_once; a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once",
+  "read": [
+    "fixtures/print/input-and-value-errors.json"
+  ],
   "tests": [
     "tests/sessions.rs",
+    "src/domain/session/tests.rs",
+    "src/domain/model.rs",
     "src/adapters/output/journal.rs",
     "src/application/session.rs",
     "src/adapters/input/tui/tests.rs"
@@ -27,12 +31,14 @@
   "source": [
     "src/domain/journal.rs",
     "src/domain/model.rs",
+    "src/domain/session.rs",
+    "src/application/chat.rs",
     "src/application/session.rs",
     "src/adapters/input/print.rs",
     "src/adapters/input/tui/conversation.rs",
     "src/adapters/output/journal.rs"
   ],
-  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e on p14/w10-p14-named-sessions-resume-picker.",
+  "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e, and the fix of the Standards review of f6f8ee7: its test at d839bdf, the domain's headless reopen, judged only with an Active Model, and ModelRef::qualified at 10d83da, on p14/w10-p14-named-sessions-resume-picker.",
   "narrowed": {
     "shellRoute": "the shell does not act on a reopened route: its launch keeps its own selection, and asking for consent or reselecting the recorded Model at launch would change Model resolution under ADR 0036. No open decision covers it; it is raised for Decide in the ticket's wave 10 comment."
   },
