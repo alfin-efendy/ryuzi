@@ -198,7 +198,7 @@
   "timedEffects": {
     "evidenceId": "abe0d7ef-f4b9-45d1-90f8-772610534840",
     "conditions": [
-      "the three cases run as in conditions, with the main evidence's settling; detailed-paste-draft again with every wait 800 ms and the same settling (fast-detailed-paste-draft); and again with 800 ms waits and no settling after the composer step, the text write and the keys, only after each snapshot, as the independent verifier's script did (quick-detailed-paste-draft). After the clear snapshot each fast and quick run samples 32 screens 250 ms apart without waiting for the output to settle. Two runs of each",
+      "the three cases run as in conditions, with the main evidence's settling; detailed-paste-draft again with every wait 800 ms and the same settling (fast-detailed-paste-draft); and again with 800 ms waits and no settling after the text write and the keys, only after the wait for the composer and the snapshots from draft on, as the independent verifier's script did (quick-detailed-paste-draft). After the clear snapshot each fast and quick run samples 32 screens 250 ms apart without waiting for the output to settle. Two runs of each",
       "conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'manual mode on' (a cursor-forward sequence counted as a space). The composer snapshot came 2,288 to 3,595 ms after it"
     ],
     "agentsSuffix": {

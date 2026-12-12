@@ -273,7 +273,7 @@
   "timedEffects": {
     "evidenceId": "65d503fa-f068-4838-ade6-c426a0c2743b",
     "conditions": [
-      "the six cases run as in conditions, with the main evidence's settling. The five written cases again with no settling after the composer step, the text write and the keys, only after the snapshot that follows Enter or Esc, as the independent verifier's script did (fast-): the composer, 3,000 ms, the text, 800 ms and a snapshot, Enter, 3,000 ms and a snapshot, and for the two panels Esc, 2,000 ms and a snapshot. The two panels again with Enter, 1,500 ms, Esc, 800 ms and a snapshot (quick-), sooner than conditions allow. Each fast and quick run then samples 24 screens 250 ms apart in place of the 6,000 ms hold. Two runs of each",
+      "the six cases run as in conditions, with the main evidence's settling. The five written cases again with no settling after the text write and the keys, only after the wait for the composer and the snapshot that follows Enter or Esc, as the independent verifier's script did for the text and the keys (fast-): the composer, 3,000 ms, the text, 800 ms and a snapshot, Enter, 3,000 ms and a snapshot, and for the two panels Esc, 2,000 ms and a snapshot. The two panels again with Enter, 1,500 ms, Esc, 800 ms and a snapshot (quick-), sooner than conditions allow. Each fast and quick run then samples 24 screens 250 ms apart in place of the 6,000 ms hold. Two runs of each",
       "conpty-capture records the screen at every step. Times are milliseconds after the composer's first frame: the arrival of the output chunk that completes the footer's first 'manual mode on' (a cursor-forward sequence counted as a space)"
     ],
     "agentsSuffix": {
