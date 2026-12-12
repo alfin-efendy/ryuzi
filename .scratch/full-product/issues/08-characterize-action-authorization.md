@@ -81,7 +81,11 @@ Raised by the wave 10 second fix round, open:
   - w10-e3-cycle-2: it was drawn 9.974 s after the composer's first frame, against the stated 9.943–9.969 s.
 
   Restate both bounds, in entry 27, in the fixture and in the register proposal's mode-cycle row, as observed over all the captures. The other option is to measure again under the serial lock.
-- [ ] The U+00A0 cells. A row that starts with "❯" has U+00A0 after it, and a row that starts with "  ⎿" has "⎿", a space, then U+00A0. This was seen in the settled frames of `bb5601ae-686f-454f-9cc5-340678aefa7d` (driver/nbsp.py) and noted by the check `0cf3d560-d5b5-40d9-ab7b-163a256421b9` of `840e831`. Only [bash-prompt-deny-120x40](../../../fixtures/authorization/bash-prompt-deny-120x40.json) and [plan-dialog-no-auto-outcomes-120x40](../../../fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json) say so; the other authorization fixtures write such rows with plain spaces and no rule. State the rule in those fixtures.
+- [ ] The U+00A0 cells. Only the composer's row has U+00A0 after "❯", empty or with text typed. Echoed prompt rows ("❯ Plan the marker.") and choice pointers ("❯ 1. Yes") have a plain space after "❯". A row that starts with "  ⎿" has "⎿", a space, then U+00A0. The exception is the Bash prompt's command row "  ⎿  $ mkdir marker", which has two plain spaces while the prompt is open and gets U+00A0 after Esc. No other cell holds U+00A0. This was read from every step record of 50 captures of entry 28's cases (`23fbded8-cd1f-4292-9b71-2632d253b850`, driver/nbsp3.py, third fix round below), confirming the check `f6f98dae-7cbd-4a67-9ddb-ee92e2b39018` of `e984587`. The rule this item first stated, from `bb5601ae-686f-454f-9cc5-340678aefa7d`'s nbsp.py, was wrong: that script looked only at rows that hold U+00A0. [plan-dialog-no-auto-outcomes-120x40](../../../fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json) now states the rule. [bash-prompt-deny-120x40](../../../fixtures/authorization/bash-prompt-deny-120x40.json) states it for the composer only. The other authorization fixtures write such rows with plain spaces and state no rule. State it in those fixtures, measured on their own rows (other tools' command rows were not read).
+
+Raised by the wave 10 third fix round, open:
+
+- [ ] Interactive 120x40, [plan-dialog-no-auto-120x40](../../../fixtures/authorization/plan-dialog-no-auto-120x40.json)'s Enter step (entry 17). Its normalization says rows not listed are blank or unchanged, but the step lists neither the header rows 1 to 3 nor anything for them, although the dialog had covered them. After choice 1 the screen draws the header there: " ▐▛███▛█   Claude Code v2.1.337", "▝▜██████▀  Opus 5.5 · API Usage Billing" and " ▝▝   ▝▝   ~\ws". This was read in place from `bb5601ae-686f-454f-9cc5-340678aefa7d`'s w10-e4-choice1 run 1. The third fix round found and fixed the same gap in plan-dialog-no-auto-outcomes-120x40's steps[4] (`23fbded8-cd1f-4292-9b71-2632d253b850`). List the header rows in that step with terminal/first-run-120x40's placeholders, and check the fixture's other frames for rows that changed without being listed.
 
 ### Probe conditions
 
@@ -590,17 +594,18 @@ The wave 9 interactive conditions apply, with these changes:
       - The notification has priority medium and no timeout, so it gets `chunk-n8rb8454.js`'s default of 8000 ms. That queue shows one notification at a time.
       - The effort notice is the notification `effort-level`, with priority high and a 10000 ms timeout.
     - Negative path: no request is sent and nothing is written; the profile's settings stay as seeded.
-28. **"Ready to code?" outcomes without auto mode.** [plan-dialog-no-auto-outcomes-120x40](../../../fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json), evidence `81f3d67c-a5e3-4ae9-b135-2772a82f89fb`. The ask case was re-measured in `2b762f92-bd35-4da2-9eae-a7c2bb56ffee` (fix round below). It was measured again, together with w10-e4-choice1, in `bb5601ae-686f-454f-9cc5-340678aefa7d` (second fix round below).
+28. **"Ready to code?" outcomes without auto mode.** [plan-dialog-no-auto-outcomes-120x40](../../../fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json), evidence `81f3d67c-a5e3-4ae9-b135-2772a82f89fb`. The ask case was re-measured in `2b762f92-bd35-4da2-9eae-a7c2bb56ffee` (fix round below). It was measured again, together with w10-e4-choice1, in `bb5601ae-686f-454f-9cc5-340678aefa7d` (second fix round below), and once more, with w10-e4-enter3 and w10-e4-bypass, in `23fbded8-cd1f-4292-9b71-2632d253b850` (third fix round below).
     - Invocation: interactive 120x40, `--permission-mode plan`, `disableAutoMode` `"disable"`, wave 9's plan mock; probe roots of 40 to 49 characters. Seven cases with two runs each: choice 1, choice 2, Shift+Tab on an empty choice 3, Enter on choice 3 with text, Enter on an empty choice 3, the ask for Bash and Write calls, and the bypassPermissions branch (`--allow-dangerously-skip-permissions`).
     - Choice 3 is an input: with the focus on it, an inverse cursor cell sits on the placeholder's first character, then after the typed text. Shift+Tab on it while empty approves into acceptEdits, as choices 1 and 2 do, with no text block.
-    - Enter with text rejects the plan with the feedback: the request goes out at once, ending with the `tool_result` "… To tell you how to proceed, the user said:\n{text}" (`is_error` true, cache marker on it). Plan mode stays, and the revised plan reopens the dialog with the focus on choice 1. The transcript draws the rejected plan in a box under "Rejected Claude's plan:".
+    - Enter with text rejects the plan with the feedback: the request goes out at once, ending with the `tool_result` "… To tell you how to proceed, the user said:\n{text}" (`is_error` true, cache marker on it). Plan mode stays, and the revised plan reopens the dialog with the focus on choice 1; its plan box grows by the added line, so the box's lower dashed rule moves from row 13 to row 14. The transcript draws the rejected plan in a box under "Rejected Claude's plan:".
     - Enter on an empty choice 3 rejects as Esc does. The turn stops, no request follows, and the STOP rejection goes out with the next prompt, followed by "[Request interrupted by user for tool use]\n". Static reading: the choice handler returns without acting for an empty choice 3, so another path rejects; it was not traced.
     - Transcript records:
       - choice 1, Shift+Tab and the bypass choice record `permissionDecision` `{"decision": "accept", "source": "user_temporary", "grantScope": "session", "shownPlanDigest": <SHA-256 of the plan text>, "reasonCode": "unknown"}`;
       - choice 2 records the same without `shownPlanDigest`;
       - each approval is followed by a `plan_mode_exit` attachment and a `permission-mode` record (acceptEdits, default or bypassPermissions);
       - the feedback rejection records `userFeedback`, `holdsPersonsWords` true and `permissionDecision` `{"decision": "reject", "source": "user_reject", "reasonCode": "unknown"}`;
-      - the empty rejection records `toolDenialBeforeRun` true and no `permissionDecision`.
+      - the empty rejection records `toolDenialBeforeRun` true and no `permissionDecision`;
+      - each Write of the plan file runs without a prompt and records `permissionDecision` `{"decision": "accept", "source": "config", "reasonType": "other"}`, except in the bypass branch, where `reasonType` is `"mode"` (third fix round below).
     - Plan mode's asks with auto mode disabled are the default mode's prompts, not plan-mode-120x40's two-choice fallback. Bash `mkdir marker` gets "1. Yes / 2. Yes, and always allow access to {ws} from this project / 3. No". A Write gets " Create file" with "2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)". Esc rejects each before it runs. While the Bash prompt is open, the first cell of its tool row ("Creating a marker directory", row 8) blinks between "●" and a space. The Write prompt's tool row stays "● Write(note.txt)" (second fix round below).
     - Bypass branch:
       - the warning dialog's focus starts on "No, exit"; accepting it rewrites the profile's settings.json with `skipDangerousModePermissionPrompt` true;
@@ -720,13 +725,13 @@ Findings:
 - Agreement: the new runs agreed with each other and with `2b762f92`'s and `81f3d67c`'s runs of the same cases on every settled frame, request, message body and directory entry, once the plan-mode reminder's date line ("Today's date is 2026-12-13.") was set aside.
   - The agreement scripts mask a leading "● " or two spaces on every row. So w10-e4-ask's listed rows were also checked exactly against the corrected fixture, in the new runs, `2b762f92`'s and `81f3d67c`'s, and every one matched.
   - The raw bytes of main requests 2 and 3 end with the STOP `tool_result`, the interruption text block and the next prompt with its cache marker. The transcript records have `toolDenialBeforeRun` true and no `permissionDecision`. The profile has no `plans/`, and the workspace is empty.
-- U+00A0, which the verifier noted: a row that starts with "❯" has U+00A0 after it, and a row that starts with "  ⎿" has "⎿", a space, then U+00A0. The fixture did not say so.
+- U+00A0, which the verifier noted. The fixture did not say where it sits. This round wrote that a row starting with "❯" has U+00A0 after it and that a row starting with "  ⎿" has "⎿", a space, then U+00A0. That rule was wrong: the third fix round below found U+00A0 after "❯" in the composer's row only, and two plain spaces in the Bash prompt's command row while the prompt is open.
 
 Corrections, in plan-dialog-no-auto-outcomes-120x40:
 
 - w10-e4-ask's row 8 is `{blink}Creating a marker directory`, and a normalization defines `{blink}`.
 - `conditions[2]` gives ExitPlanMode as `{"plan": "{plan}"}`, and says the comparator adds `planFilePath` to its echo.
-- New members: `toolRowBlink` and `exitPlanModeInput` give the observations with the evidence ID. A normalization states the U+00A0 rule as bash-prompt-deny-120x40 does. The coverage names the exact row check.
+- New members: `toolRowBlink` and `exitPlanModeInput` give the observations with the evidence ID. A normalization stated the U+00A0 rule above, which the third fix round corrects. The coverage names the exact row check.
 - Entry 28 gains the blink. The register proposal's wave 10 bullet and its evidence list name `bb5601ae`. The "Ready to code?" outcomes row makes no claim about either value, so it does not change.
 
 No entry is blocked. Hygiene:
@@ -741,6 +746,56 @@ Two observations outside this round's scope are queued above, under "Raised by t
 
 - the verifier's mode-cycle times beyond mode-cycle-no-auto-120x40's observed bounds;
 - the U+00A0 rule, which other authorization fixtures do not state.
+
+### Wave 10 third fix round
+
+An independent verifier (evidence `f6f98dae-7cbd-4a67-9ddb-ee92e2b39018`) checked `e984587`. Both corrections of the second fix round held: w10-e4-ask's row 8 as `{blink}Creating a marker directory`, and ExitPlanMode as `{"plan": ...}` only. It rejected plan-dialog-no-auto-outcomes-120x40 for three other values and listed each as a hygiene issue:
+
+- `normalizations[3]` put U+00A0 after every leading "❯" and after "⎿ " in every row that starts with "  ⎿". The echoed prompt rows have a plain space, and the Bash prompt's command row has two plain spaces while the prompt is open. This ticket stated the same wrong rule in the open Measurement item "The U+00A0 cells" and in the second fix round's findings.
+- `expected.transcript.planWrite` gave every plan-file Write `"reasonType": "other"`. In w10-e4-bypass it is `"mode"`.
+- `steps[3]` did not list row 14, which changes from blank to the plan box's lower dashed rule.
+
+All three were measured again in evidence `23fbded8-cd1f-4292-9b71-2632d253b850`:
+
+- Runs: w10-e4-enter3, w10-e4-bypass and w10-e4-ask, two each, with the fixture's scenarios. The driver was `bb5601ae`'s, changed only in its probe folder. Read-only analysis scripts were added: nbsp3.py, planwrite.py, step3rows.py and fxcheck.py.
+- Conditions: wave 10's. `HTTPS_PROXY` and `HTTP_PROXY` pointed at `127.0.0.1:19121`, this fix node's assigned port, held by the refusing logger. No run held the serial lock, because no millisecond bound is compared.
+- Earlier captures, read in place: 44 runs of entry 28's cases. They are `81f3d67c`'s 14, `2b762f92`'s 2 and `bb5601ae`'s 4, and the checks' runs: `5e787a16` of `152b979` (12), `0cf3d560` of `840e831` (4) and `f6f98dae` of `e984587` (8).
+
+Findings:
+
+- U+00A0: every row of every step record of the 50 captures was read.
+  - The composer's row has U+00A0 after "❯", empty and with text typed.
+  - Echoed prompt rows and choice pointers have a plain space after "❯".
+  - Rows that start with "  ⎿" have "⎿", a space, then U+00A0. The exception is "  ⎿  $ mkdir marker" while the Bash prompt is open: it has two plain spaces in all 12 captures of w10-e4-ask, and gets U+00A0 after Esc.
+  - No other cell holds U+00A0. The verifier was right.
+- The plan-file Write: w10-e4-bypass records `{"decision":"accept","source":"config","reasonType":"mode"}` in all six of its runs. The other 40 plan-file Writes, in 32 runs of choice 1, choice 2, Shift+Tab, enter3 and enter3-empty, record `"reasonType":"other"`.
+- The revised plan's dialog: in all eight w10-e4-enter3 captures, exactly rows 12, 13, 14, 34 and 36 change. Row 14 changes from blank to `  {dashedRule116}`, as the verifier said.
+- The same row check found one more gap of that kind. `steps[4]` (Enter on the revised dialog) draws the header rows 1 to 3 and the composer rows 36 to 38 without listing them. The dialog had covered those rows.
+- Agreement: the two runs of each case agreed with each other, and the first agreed with `81f3d67c`'s runs 2 and 3 of the same case. They agreed on every settled frame, request, message body and directory entry, with the date line set aside. Against the corrected fixture, every listed row of the steps and of the bypass and ask frames matched exactly in all six runs. No non-blank row of `steps[1]` to `steps[4]` changed without being listed.
+
+Corrections, in plan-dialog-no-auto-outcomes-120x40:
+
+- The U+00A0 normalization states the rule above. New member: `nbspCells`.
+- `expected.transcript.planWrite` excepts the bypass case. New member: `planWriteDecision`.
+- `steps[3]` lists row 14 as `  {dashedRule116}`, and the first normalization defines `{dashedRule116}` as plan-mode-120x40 does. New member: `revisedPlanRows`.
+- `steps[4]` lists the header rows, with terminal/first-run-120x40's placeholders, and the composer rows.
+- The rule for unlisted rows now applies to `steps[1]` to `steps[4]`. A case's frames list only the rows that case compares.
+- w10-e4-enter3-empty's "after Enter" row 39 now ends in `{agentsSuffix}`. The verifier's step record right after the key showed the suffix, which the row as written excluded.
+- `conditions[5]` and the coverage name the new runs.
+
+Corrections in this ticket: entry 28 adds the plan-file Write and the box's moved rule, and the second fix round's U+00A0 finding is marked wrong. The open Measurement item "The U+00A0 cells" now states the measured rule. The register proposal's wave 10 bullet and its evidence list name `23fbded8`. The "Ready to code?" outcomes row makes no claim about these values, so it does not change.
+
+`bb5601ae`'s PROBE.md still states the wrong rule. It is an earlier capture, so it is left unchanged (owner decision D9).
+
+No entry is blocked. Hygiene:
+
+- All six runs exited 0. None left a process of the comparator's tree or held a non-loopback connection. w10-e4-ask run 1 lists PID 12928 as an unrelated process, a reused PID.
+- Credential Manager held 41 targets before and after each run.
+- The logger recorded only the driver's six port checks, and the git stub logged nothing.
+- Redactions: the host name, in 48 of the harness's mid-run copies of `.claude.json` and `sessions/` files. A rescan after the analysis files were added found no identity term and no real-profile name.
+- The comparator's sha256 matched the pin before the first probe, after the last and at export.
+
+One observation outside this round's scope is queued above, under "Raised by the wave 10 third fix round": plan-dialog-no-auto-120x40's Enter step leaves out the header rows in the same way.
 
 ### Register proposal (F08)
 
@@ -757,7 +812,7 @@ The proposed text for the F08 part of [the compatibility register](../../../plan
 - Each case ran at least twice, and its runs agreed. A verifier found that the fixtures for entries 1 and 5 named mock commands their runs had not used. Both entries were measured again under correctly stated conditions, and the new runs agree with the first. No run created a Credential Manager entry or left a process behind. In waves 8 to 10, no comparator process held a connection to a non-loopback address.
 - In wave 8 a verifier also found interactive footers and effort-notice rows written as fixed values. Those rows depend on the time since the composer's first frame (C03's rule), and a permission prompt ends the effort notice early. The fixtures for entries 9, 10 and 12 to 16 now write those rows as placeholders. Faster re-runs agree with every other row. Wave 9 measured that window from the raw output (evidence `978bd883-de51-42c3-bddd-9c972dd8e666` and `f5eb8c91-a1fc-43ab-a6f8-1be46391e579`, six runs per case). The window starts at the composer's first frame. It covers an idle composer, a composer back from a prompt closed early, and the mode cycle. In each, one redraw erased the effort notice and then the suffix, which went 9.984–10.011 s after that frame. The effort notice went first, unless a prompt had ended it earlier. The fixtures for entries 9 and 10 state these bounds.
 - Wave 9's interactive plan cases set `disableAutoMode` to `"disable"` in the user settings. Their mock was probe-owned: it kept `tools/mock-provider`'s request log and replies, and put the plan file's path, which holds random words, into the queued Write. The ctrl+g cases set `VISUAL` to a probe-owned stub.
-- Wave 10's entries 27 and 28 set `disableAutoMode` to `"disable"` as well, and entry 28 used wave 9's plan mock. Entry 30 padded each probe root with `x` to an exact length and put the profile in a short directory beside it. Each model's requests were compared in their own order, because a title request and a main request sent together can arrive in either order. A verifier then found entry 27's row-35 notice written as a fixed value and entry 28's plan file claimed for a case that writes none. Both cases were measured again. The notice is now a timed row: when it appears and its 8.000–8.002 s lifetime were read from the raw output (evidence `2b762f92-bd35-4da2-9eae-a7c2bb56ffee`). The plan file is now excepted for the ask case. A second check found two more wrong values in entry 28. The ask case's Bash tool row was written without its blink, and the mock's ExitPlanMode input was stated with a `planFilePath` the mock never sent; the comparator adds that key when it echoes the call. Both were measured again (evidence `bb5601ae-686f-454f-9cc5-340678aefa7d`).
+- Wave 10's entries 27 and 28 set `disableAutoMode` to `"disable"` as well, and entry 28 used wave 9's plan mock. Entry 30 padded each probe root with `x` to an exact length and put the profile in a short directory beside it. Each model's requests were compared in their own order, because a title request and a main request sent together can arrive in either order. A verifier then found entry 27's row-35 notice written as a fixed value and entry 28's plan file claimed for a case that writes none. Both cases were measured again. The notice is now a timed row: when it appears and its 8.000–8.002 s lifetime were read from the raw output (evidence `2b762f92-bd35-4da2-9eae-a7c2bb56ffee`). The plan file is now excepted for the ask case. A second check found two more wrong values in entry 28. The ask case's Bash tool row was written without its blink, and the mock's ExitPlanMode input was stated with a `planFilePath` the mock never sent; the comparator adds that key when it echoes the call. Both were measured again (evidence `bb5601ae-686f-454f-9cc5-340678aefa7d`). A third check found three more wrong values in entry 28. The rule for U+00A0 cells was wrong: only the composer's row has U+00A0 after "❯". The plan-file Write's decision in the bypass branch has `reasonType` "mode", not "other". And a row the revised plan's dialog changes was left out. All three were measured again (evidence `23fbded8-cd1f-4292-9b71-2632d253b850`).
 
 | Invocation | Observation | Limit |
 | --- | --- | --- |
@@ -832,6 +887,7 @@ Evidence (wave 10):
 - The Read prompt at long roots, at 80x24 and with offset or limit: `4baf93ad-aa94-4e0c-9e9d-d6ec84a93fda`.
 - The mode cycle's notice and the plan-mode ask's profile, re-measured after the independent check `5e787a16-d6af-4296-a468-83c5cec1a1df` of `152b979`: entries 27 and 28 `2b762f92-bd35-4da2-9eae-a7c2bb56ffee`.
 - The plan-mode ask's Bash tool row and the mock's ExitPlanMode input, re-measured after the independent check `0cf3d560-d5b5-40d9-ab7b-163a256421b9` of `840e831`: entry 28 `bb5601ae-686f-454f-9cc5-340678aefa7d`.
+- The U+00A0 cells, the plan-file Write's decision and the revised plan's dialog rows, re-measured after the independent check `f6f98dae-7cbd-4a67-9ddb-ee92e2b39018` of `e984587`: entry 28 `23fbded8-cd1f-4292-9b71-2632d253b850`.
 
 These are comparator observations, not verification of a Ryuzi binary. F08 is partially characterized: the thirty entries above. The two questions the wave 5 fixtures mark as `identity.undecided` are settled by [ADR 0025](../docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md):
 
@@ -916,4 +972,11 @@ Questions, task tools, ask rules and interactive dontAsk have not been character
 - 2026-12-13, wave 10 second fix round: answers the independent check `0cf3d560-d5b5-40d9-ab7b-163a256421b9` of `840e831bde8f9623a04ec47ed9f769f8b16ea4ff`. The check confirmed the first fix round's changes and every other value it re-ran. It rejected plan-dialog-no-auto-outcomes-120x40 for two values, and listed both as hygiene issues. The first was w10-e4-ask's Bash prompt row 8, written fixed although it blinks. The second was `conditions[2]`'s ExitPlanMode input, given with a `planFilePath` the mock never sent.
   - Both were measured again on `c08/w10-c08-grant-update-plan-dialog-wraps`, evidence `bb5601ae-686f-454f-9cc5-340678aefa7d`: w10-e4-ask twice and w10-e4-choice1 twice. The new runs agreed with each other and with the earlier captures (`81f3d67c-a5e3-4ae9-b135-2772a82f89fb`, `2b762f92-bd35-4da2-9eae-a7c2bb56ffee`) on every compared record once the date line was set aside. The verifier's observations agree with the new runs.
   - Both corrections stand, and no entry is blocked. The changes are listed under "Wave 10 second fix round". Two observations outside this round's scope are queued as open Measurement items: the verifier's mode-cycle times beyond mode-cycle-no-auto-120x40's observed bounds, and the U+00A0 rule that other authorization fixtures do not state.
+  - No independent check has run on this round yet. The comparator's sha256 matched the pin before the first probe and after the last.
+- 2026-12-13, wave 10 third fix round: answers the independent check `f6f98dae-7cbd-4a67-9ddb-ee92e2b39018` of `e98458702d270a69c5a379601558440c73423cb2`. The check confirmed both corrections of the second fix round and every other value it compared. It rejected plan-dialog-no-auto-outcomes-120x40 for three values and listed each as a hygiene issue:
+  - the U+00A0 normalization, which this ticket also stated in an open Measurement item and in the second fix round's findings;
+  - `expected.transcript.planWrite`, whose `reasonType` "other" does not hold in w10-e4-bypass ("mode");
+  - `steps[3]`, which did not list row 14.
+  - All three were measured again on `c08/w10-c08-grant-update-plan-dialog-wraps`, evidence `23fbded8-cd1f-4292-9b71-2632d253b850`: w10-e4-enter3, w10-e4-bypass and w10-e4-ask twice each. The same scripts read 44 earlier captures in place. The new runs agreed with each other and with `81f3d67c-a5e3-4ae9-b135-2772a82f89fb`'s runs of the same cases. The verifier's observations agree with the new runs.
+  - All three corrections stand, and no entry is blocked. The same row check found that `steps[4]` left out the header and composer rows. Now `steps[4]` lists them, and w10-e4-enter3-empty's "after Enter" row 39 allows the timed suffix that the verifier's run showed. The changes are listed under "Wave 10 third fix round". One observation outside this round's scope is queued as an open Measurement item: plan-dialog-no-auto-120x40's Enter step leaves out the header rows in the same way.
   - No independent check has run on this round yet. The comparator's sha256 matched the pin before the first probe and after the last.
