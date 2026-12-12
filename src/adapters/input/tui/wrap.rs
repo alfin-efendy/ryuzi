@@ -43,7 +43,10 @@ pub fn words(text: &str, width: usize) -> Vec<String> {
 /// each line at single spaces, filling rows greedily, the space at a break ending the row it
 /// follows. After a row that is exactly full, the space starts the next row, which is drawn
 /// without it but holds one cell less. A word wider than a row is broken by grapheme, from the row
-/// it follows unless that takes more rows than starting a new one.
+/// it follows unless that takes more rows than starting a new one. A space that a mark or a joiner
+/// follows is no break but part of the word around it
+/// (fixtures/terminal/reply-line-end-spaces.json, joined-space-after-full-row and
+/// joined-space-before-long-word).
 pub fn hard(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     text.split('\n')
@@ -53,7 +56,16 @@ pub fn hard(text: &str, width: usize) -> Vec<String> {
 
 fn hard_line(line: &str, width: usize) -> Vec<String> {
     let mut rows = vec![String::new()];
-    for (index, word) in line.split(' ').enumerate() {
+    let mut words = Vec::new();
+    let mut start = 0;
+    for (at, grapheme) in line.grapheme_indices(true) {
+        if grapheme == " " {
+            words.push(&line[start..at]);
+            start = at + 1;
+        }
+    }
+    words.push(&line[start..]);
+    for (index, word) in words.into_iter().enumerate() {
         let length = cells(word);
         let mut used = rows.last().map_or(0, |row| cells(row));
         if index > 0 {
@@ -99,7 +111,7 @@ fn break_word(rows: &mut Vec<String>, word: &str, width: usize) {
     let mut used = rows.last().map_or(0, |row| cells(row));
     let mut graphemes = word.graphemes(true).peekable();
     while let Some(grapheme) = graphemes.next() {
-        let length = draft::grapheme_cells(grapheme);
+        let length = grapheme_cells(grapheme);
         if used + length > width {
             rows.push(String::new());
             used = 0;
@@ -121,7 +133,18 @@ fn push(rows: &mut [String], text: &str) {
 
 /// The cells `text` takes, grapheme by grapheme.
 pub fn cells(text: &str) -> usize {
-    text.graphemes(true).map(draft::grapheme_cells).sum()
+    text.graphemes(true).map(grapheme_cells).sum()
+}
+
+/// The cells a grapheme takes as the comparator counts them ([`draft::grapheme_cells`]), but one
+/// for a space that a mark or a joiner follows (fixtures/terminal/reply-line-end-spaces.json,
+/// joined-space-before-long-word: a space U+200D joins takes one cell, as one U+0301 or U+FE0F
+/// joins does).
+fn grapheme_cells(grapheme: &str) -> usize {
+    match grapheme.starts_with(' ') {
+        true => 1,
+        false => draft::grapheme_cells(grapheme),
+    }
 }
 
 /// `text` broken into rows of at most `width` cells, by whole graphemes, a grapheme that does not
@@ -131,7 +154,7 @@ pub fn graphemes(text: &str, width: usize) -> Vec<String> {
     let mut rows = vec![String::new()];
     let mut used = 0;
     for grapheme in text.graphemes(true) {
-        let length = draft::grapheme_cells(grapheme);
+        let length = grapheme_cells(grapheme);
         if used > 0 && used + length > width {
             rows.push(String::new());
             used = 0;
@@ -328,7 +351,10 @@ mod tests {
                 "{joined:?}"
             );
             assert_eq!(
-                hard(&format!("{} {joined}{}", "x".repeat(100), "y".repeat(30)), 118),
+                hard(
+                    &format!("{} {joined}{}", "x".repeat(100), "y".repeat(30)),
+                    118
+                ),
                 [
                     format!("{} {joined}{}", "x".repeat(100), "y".repeat(17)),
                     "y".repeat(13)

@@ -1561,9 +1561,9 @@ mod tests {
                 assert_eq!(trimmed(&submitted, width), echo, "{name}");
                 let mut expected: Vec<String> = reply.iter().map(|row| seen(row)).collect();
                 if name.starts_with("joined-space-before-long-word") {
-                    while let Some(at) = (1..expected.len()).find(|&at| {
-                        expected[at].is_empty() && expected[at - 1].contains('\u{301}')
-                    }) {
+                    while let Some(at) = (1..expected.len())
+                        .find(|&at| expected[at].is_empty() && expected[at - 1].contains('\u{301}'))
+                    {
                         expected.remove(at);
                     }
                 }
