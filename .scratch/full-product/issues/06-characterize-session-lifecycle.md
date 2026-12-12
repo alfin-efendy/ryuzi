@@ -423,6 +423,15 @@ Wave 8's [probe conditions](#probe-conditions-1) apply, with these differences:
    - Observed with a fresh profile: the theme picker, the API key prompt and the security notes come before the trust dialog; then the same line, cursor and exit code appear. **The report comes after onboarding and the trust dialog, never before.**
    - Negative path: with the reachability checks refused (403 at the proxy port), a fresh profile shows `Unable to connect to Anthropic services`, `Failed to connect to api.anthropic.com: ERR_PROXY_TUNNEL` and the proxy hint. It exits 1 before the theme picker, and the unknown ID is never reported. This is first-run's negative path.
    - Runs: two runs of each state, and of the negative path, agreed. The proxy port logged only the fresh-profile reachability CONNECTs: refused in the negative path, answered locally in the fresh case. Nothing left the loopback interface.
+4. **Interactive: a call refused at the permission prompt, then reopened.** [tty-reopen-refused-call-120x40](../../../fixtures/sessions/tty-reopen-refused-call-120x40.json), evidence `ea7e4e72-512f-497e-ae16-e5b6b02c8c9f`.
+   - Invocation: `claude --permission-mode default` in a trusted Workspace, conhost 120x40. The mock answers with a Bash `mkdir marker` tool_use. Choice 4 (No) is picked with Up and Enter, and the session is closed with Ctrl+C twice. It is then reopened with `--permission-mode default --continue` and with `--resume <id>`, in both orders, sending one prompt per reopen.
+   - Observed live: rows 8 to 10 read `  Did not run 1 call`, `  ⎿  $ mkdir marker` and `  ⎿  Interrupted · What should Claude do instead?`. No request follows, and the directory is not made.
+   - Observed after either reopen: the transcript draws the same three rows, unchanged, with no row for a synthetic reply.
+   - Observed in the next request: it carries the tool_use, then a user message holding the refusal `tool_result` (`is_error` true, string content) and a text block `[Request interrupted by user for tool use]` with no LF at its end. A synthetic assistant `No response requested.` follows, and the new prompt comes last as its own user message, with the cache marker.
+     - The live Session instead ends the marker with LF and joins the next prompt to that user message (bash-prompt-deny).
+     - The reopen also writes the synthetic reply to the file, so a second reopen sends it once, not twice.
+   - Negative path: none; every launch exits 0.
+   - Runs: two runs of each order agreed, except for the blinking cell, the spinner verb and the clock time. Every end check ran and found nothing.
 
 ## Comments
 
