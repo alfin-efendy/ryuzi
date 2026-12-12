@@ -87,6 +87,7 @@ Wave 10 entries (15 onwards) share the wave 9 conditions, with these differences
 - Peer: [mcp-peer](../../../tools/mcp-peer/README.md) gains `--method-status METHOD=CODE`, which answers every `POST` of that JSON-RPC method with the status (text/plain `mcp-peer status CODE`) without handling it, and `--status-header 'NAME: VALUE'`, which adds a header to each such answer and to the answers of `--fault N=status:CODE`. The tool passes `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and its tests, a new HTTP test among them.
 - Only the MCP server through the proxy: entries 16 and 17 set `NO_PROXY=localhost` and name the mock `http://localhost:<port>`, as entry 14's middle case does, so only the MCP server on 127.0.0.1 goes to the proxy.
 - No pilot run is kept: one pilot run of entry 15's first case checked the driver and was deleted before batch A.
+- Re-measurements after review (entries 16 and 17, the fix comment of 2026-12-12): the key suffix is `-c11w10probeB` and the proxy logger listens on the runner's assigned port. The machine-wide serial lock was held for each batch. The no-call and late cases slow the mock with `--tick-ms`.
 
 ### Entries
 
