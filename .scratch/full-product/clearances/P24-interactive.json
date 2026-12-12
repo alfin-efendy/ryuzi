@@ -1,0 +1,42 @@
+{
+  "ticket": "P24",
+  "entry": "Run and interrupt an owned process in the interactive shell at 120x40 (fixtures/authorization/bash-process-control-120x40.json): the launch with the fixture's arguments, the rows of calls in replies of their own, a background command's start and the notification turn its end starts, and the cleanup of the background commands at exit. Delivery item 1 for the interactive shell. The Bash rules (timeouts, output limits, sleeps, exit codes, background output files) are P24.json's.",
+  "seam": "S1 for the launch (the packaged binary on a Windows pseudo console through tools/conpty-capture, against tools/mock-provider with queued scripts, under the git egress guard), the TUI shell with in-memory effects for the rows (src/adapters/input/tui/tests.rs), and S4 for the folders left after exit",
+  "conditions": "The interactive shell starts with --allowedTools or --allowed-tools (one or more values, each a list of rules as the setting's lists are written), alone or with --permission-mode default and --add-dir, in any order; the rules allow their calls for the Session as a launch rule does. A missing value after it is the usage error print mode gives ('argument missing'); any other option or another permission mode keeps 'ryuzi: unsupported invocation' and exit 1. A call in a reply of its own collapses to its own row when the next call starts or the Turn ends ('Ran 1 shell command', ' · 1 failed' after a failed one); a refused sleep runs nothing and leaves 'Did not run 1 call' and its command. A background command returns the interactive started text at once ('… You will be notified when it completes — do not poll that file or sleep while waiting. …'). With no Turn running and no panel open, its end draws '● Background command \"{description}\" completed (exit code 0)' (or 'failed with exit code N') as a row of its own and sends the notification prompt of P24.json on its own, with no key; the reply and the completion row follow. Esc does not withdraw that Turn. The journal records the notification as the Turn's prompt, and a reopened Session shows the row in its place. At exit, every running background command's tree is ended and the per-session task tree is removed, leaving at most an empty ryuzi\\ (ADR 0019).",
+  "evidence": {
+    "F08": [
+      "fixtures/authorization/bash-process-control-120x40.json",
+      "evidence b8fe8784-28b5-4b13-abf6-81ead79bac70",
+      "fixtures/authorization/bash-process-control-print.json",
+      "docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"
+    ]
+  },
+  "gates": ["D0", "M2"],
+  "predecessors": ["P20", "P13"],
+  "testName": "allowed_tools_start_the_shell_with_their_rules; calls_in_replies_of_their_own_each_keep_a_row; a_background_commands_end_starts_a_turn_of_its_own; a_background_commands_end_starts_a_turn_with_allowed_tools_given_at_launch",
+  "read": [
+    "fixtures/authorization/bash-process-control-120x40.json"
+  ],
+  "tests": ["src/adapters/input/cli.rs", "src/adapters/input/tui/tests.rs", "tests/terminal_shell.rs", "tests/common/mock.rs"],
+  "source": [
+    "src/adapters/input/cli.rs",
+    "src/adapters/input/tui.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/application/tools.rs",
+    "src/application/tools/bash.rs",
+    "src/adapters/output/tools.rs"
+  ],
+  "narrowed": {
+    "foldedSummaryRow": "the checks prompt's 'Read 1 file, ran 3 shell commands · 1 failed' (four replies of one call each folded into one row, the refused sleep counted as failed and the head command as a read) is not built. Each call that ran keeps its own 'Ran 1 shell command' row and the refused sleep its 'Did not run 1 call' rows (calls_in_replies_of_their_own_each_keep_a_row). The comparator's rules for folding and for counting a Bash call as a read come from static reading only. A difference, unverified, queued for C08.",
+    "interactiveNotificationTurn": "built: the row, the request sent on its own and its reply. Not built: the ' · 1 shell still running' suffix of the completion row and the '1 shell · ↓ to manage' footer while a background shell runs, and their removal at its end. Ryuzi's own choices, not measured: Esc during the notification turn does nothing before reply content (the comparator's Esc there is not measured); an end while a panel is open waits for the panel to close; an end during a Turn waits for that Turn. Unverified.",
+    "runningRows": "the running call's suffix '({seconds}s · 2 lines)', the '(ctrl+b to run in background)' row and the footer while a command runs (step 1) are not built: Ryuzi's running rows stay those of P20. Unverified.",
+    "ctrlBAndTaskPanel": "ctrl+b moving a running command to the background ('Command was manually backgrounded by user with ID: …'), ↓ and Enter opening the task panel, its detail rows and 'x to stop' are not built. Unverified.",
+    "exitDialog": "the 'Background work is running' dialog on a double Ctrl+C while a background shell runs ('Exit and stop tasks', 'Move to background and exit', 'Stay') is not built: a double Ctrl+C exits at once, ending the background commands and removing their task folders. Unverified.",
+    "rowsOutsideThisEntry": "the parity check of 7e400a5 (evidence 079430d1-40da-4a7d-a4c1-39db844627f4) also saw rows this entry does not build and does not claim: the header's model name, footer row 39 ('  ⏸ manual mode on · ? for shortcuts' where Ryuzi's is blank), the effort row 35, and the comparator's resume hint at exit ('Resume this session with:'), which Ryuzi does not print. They belong to the tickets that own the header, footer and exit.",
+    "interactiveDifferential": "no pseudo-console differential of this fixture against the comparator ran after the launch fix. The pseudo-console test a_background_commands_end_starts_a_turn_with_allowed_tools_given_at_launch runs Ryuzi alone with the fixture's arguments: the composer opens, the allowed background command starts without a prompt, its end draws the row and sends the notification on its own, and at exit only an empty ryuzi\\ is left. The fixture's 40 s sleep is shortened to 2 s there. Unverified against the comparator."
+  },
+  "differential": "the parity check of 7e400a5 (evidence 079430d1-40da-4a7d-a4c1-39db844627f4, the verifier's run): a mismatch at launch. Under the fixture's argv '--permission-mode default --allowedTools Bash' Ryuzi printed 'ryuzi: unsupported invocation' and exited 1, because the interactive forms accepted no --allowedTools. Fixed in this round (allowed_tools_start_the_shell_with_their_rules; the pseudo-console test above); not rerun against the comparator. The same check saw the comparator leave a conhost.exe in one interactive run, a comparator-side observation outside this entry.",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12; split by entry 2026-12-13)"
+}

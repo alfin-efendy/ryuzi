@@ -1,0 +1,42 @@
+{
+  "ticket": "P24",
+  "entry": "The cases of fixtures/authorization/bash-failures-print.json and bash-failures-120x40.json that P20's clearances leave unclaimed (P20 claims none of these fixtures; it delivered Esc during a running call ending the tree): a nonzero exit with both streams, a timeout that expires, output beyond the result limit and a background command with its notification turn, in print mode and in the interactive shell at 120x40.",
+  "seam": "S1 (the packaged binary with piped streams against tools/mock-provider with queued tool_use scripts, under the git egress guard; for the interactive launch, the binary on a Windows pseudo console) and S4 (the commands' output, exit status, the saved output file, the background task's output file and the folders left after exit); the TUI shell with in-memory effects for the interactive rows (src/adapters/input/tui/tests.rs)",
+  "conditions": "The Bash rules and print mode's wait are P24.json's conditions: the failure texts ('Exit code {n}\\n' and the output, its cut and the no-output line), the timeout's tree end and 'Exit code 143\\nCommand timed out after {d}', the persisted output above 30000 characters, and a background command's started text, output file and notification turn with result_index and origin. The interactive launch, rows and notification turn are P24-interactive.json's conditions; in this fixture a failed call's row is 'Ran 1 shell command · 1 failed' and the persisted output's 'Ran 1 shell command'.",
+  "evidence": {
+    "F08": [
+      "fixtures/authorization/bash-failures-print.json",
+      "evidence 4f3775bf-0be8-41d4-8bad-065c41551064",
+      "fixtures/authorization/bash-failures-120x40.json",
+      "evidence 2a8e2a4c-8973-4738-8e56-7e4ae50642f5",
+      "docs/adr/0019-leave-at-most-an-empty-ryuzi-temporary-directory.md",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"
+    ]
+  },
+  "gates": ["D0", "M2"],
+  "predecessors": ["P20", "P13"],
+  "testName": "print_bash_failures_return_the_measured_results; exit_code_1_of_a_search_is_a_success; a_failed_commands_text_keeps_its_leading_lines_and_is_cut_in_the_middle; large_output_is_saved_with_a_preview; a_background_command_notifies_with_its_end; a_failed_shell_command_is_counted_in_its_collapsed_row; a_background_commands_end_starts_a_turn_of_its_own; a_background_commands_end_starts_a_turn_with_allowed_tools_given_at_launch",
+  "read": [
+    "fixtures/authorization/bash-failures-print.json",
+    "fixtures/authorization/bash-failures-120x40.json"
+  ],
+  "tests": ["tests/tool_loop.rs", "tests/terminal_shell.rs", "src/application/tools/bash.rs", "src/adapters/input/tui/tests.rs"],
+  "source": [
+    "src/application/tools.rs",
+    "src/application/tools/bash.rs",
+    "src/adapters/input/print.rs",
+    "src/adapters/input/tui/conversation.rs",
+    "src/adapters/output/tools.rs"
+  ],
+  "narrowed": {
+    "backgroundTimedBounds": "the fixture's run_in_background case ('sleep 20; echo c08-bg-done') is shortened to 'sleep 1; echo c08-bg-done' in the integration test, and the interactive wait to 2 s in the pseudo-console test; the full-length print case is compared in the differential.",
+    "notificationText": "the notification prompt's opening is Ryuzi's own sentence where bash-failures-120x40.json's expected.notification names the comparator's '[SYSTEM NOTIFICATION - NOT USER INPUT]' (P24.json, narrowed.notificationText and registerNotes.notificationReminder). A difference pending the owner's classification; unverified.",
+    "failureCut": "the failure text's cut above 11024 characters, its kept leading blank lines, the quiet failure's 'Exit code {n}\\n\\n\\n(Bash returned no output)' and a failing background command's notification come from observations outside these fixtures (P24.json, evidence.probe); the fixtures measure exit 3 with both streams only. Unverified; queued for C08.",
+    "runningRowsAndShellCount": "the long wait's running rows (its '({seconds}s · 2 lines)' suffix, '(ctrl+b to run in background)' and the 'esc to interrupt' footer) and the ' · 1 shell still running' suffix and '1 shell · ↓ to manage' footer after the background start are not built (P24-interactive.json, narrowed.runningRows and interactiveNotificationTurn). Unverified.",
+    "escDuringCall": "Esc during the long wait (step 4 and its Esc) is P20's (P20-interactive-prompts.json); not claimed here.",
+    "interactiveDifferential": "no pseudo-console differential of bash-failures-120x40.json against the comparator ran after the launch fix; the rows are checked through the shell with in-memory effects and the pseudo-console test runs Ryuzi alone. Unverified against the comparator."
+  },
+  "differential": "evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, checking 6aa412b's debug build against the pinned comparator (hash checked before and after each batch, refusing logger on 127.0.0.1:19260, git egress guard with no stub line, Credential Manager target names unchanged, no process left by either side). Print mode, one run per side. Batches b1 and b2 (untimed): f1 (exit 3 with both streams) and f3 (seq 1 40000, persisted, the saved file 228894 bytes on both sides) match in requests, tool_result members and text (paths, session and task IDs normalized), stdout JSON, exit status and the saved files. Batches b3 and b4 (timed, under the serial lock): f2 (timeout 1500 ms) and f4 (background 'sleep 20', the notification turn, result_index 1 and origin) match, f4's notification prompt then being the comparator's text, which Ryuzi no longer sends (narrowed.notificationText). Timings, not compared (whole run, comparator / Ryuzi): f2 2.77 s / 1.66 s; f4 21.39 s / 20.39 s. Interactive: the parity check of 7e400a5 (evidence 079430d1-40da-4a7d-a4c1-39db844627f4) found bash-failures-120x40 a mismatch at launch ('ryuzi: unsupported invocation', exit 1, under '--permission-mode default --allowedTools Bash'). Fixed in this round (P24-interactive.json); not rerun against the comparator.",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12; split by entry 2026-12-13)"
+}

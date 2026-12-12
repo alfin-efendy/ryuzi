@@ -18,7 +18,7 @@ Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a particular Action](34-approve-or-deny-a-particular-action.md); [P13: Recover a Session without repeating an Action](27-recover-a-session-without-repeating-an-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 10 scope ([clearance](../clearances/P24.json)): the print fixture `bash-process-control-print.json`, the interactive `bash-process-control-120x40.json` and the cases of `bash-failures-print.json` and `bash-failures-120x40.json` that P20 leaves unclaimed. Narrowed as unverified there: the running rows' suffix and ctrl+b hint, ctrl+b and the task panel, the interactive notification turn and its rows, the exit dialog, the folded summary row, a timeout after output (the comparator moves the command to the background), `BASH_MAX_OUTPUT_LENGTH`, the other persisted-output forms, stream-json background turns, an interrupt while print mode waits, durations of a minute or more, simultaneous ends, and delivery item 2 (no fixture characterizes `CLAUDE_TMPDIR`).
+Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a particular Action](34-approve-or-deny-a-particular-action.md); [P13: Recover a Session without repeating an Action](27-recover-a-session-without-repeating-an-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 10 scope, one clearance per entry: the print fixture `bash-process-control-print.json` ([P24.json](../clearances/P24.json)), the interactive `bash-process-control-120x40.json` ([P24-interactive.json](../clearances/P24-interactive.json)) and the cases of `bash-failures-print.json` and `bash-failures-120x40.json` that P20 leaves unclaimed ([P24-bash-failures.json](../clearances/P24-bash-failures.json)). Delivery item 2 is not cleared (no fixture characterizes `CLAUDE_TMPDIR`). Narrowed as unverified there: the progress message in the print fixture's first case, the notification prompt's opening (Ryuzi's own until the owner classes the comparator's), the exit-code-1 list beyond grep and test, the rule-free echo and sleep parts beyond the one measured command, text output's wait, an interrupt while print mode waits (handled, not measured), a timeout after output (the comparator moves the command to the background), `BASH_MAX_OUTPUT_LENGTH`, the other persisted-output forms, stream-json background turns, durations of a minute or more, simultaneous ends; interactively, the folded summary row, the running rows' suffix and ctrl+b hint, ctrl+b and the task panel, the shell count in the completion row and footer, the exit dialog, and the interactive differential.
 
 ## Delivery
 
@@ -34,12 +34,12 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 
 ## Comments
 
-- 2026-12-12, wave 10 (workflow under owner delegation), on p24/w10-p24-bash-process-control, built on `main` at 0337d40 (P20 and P13 integrated):
+- 2026-12-12, wave 10 (workflow under owner delegation), on p24/w10-p24-bash-process-control, built on `main` at 83ec7f1 (P20 and P13 integrated at 0337d40; base corrected 2026-12-13):
   - Clearance recorded in [P24.json](../clearances/P24.json) for the scope in the Blocked-by line. Tests first in 27c5ae7: `print_bash_failures_return_the_measured_results` and `print_bash_process_control_returns_the_measured_results` (tests/tool_loop.rs) and `a_failed_shell_command_is_counted_in_its_collapsed_row` (src/adapters/input/tui/tests.rs), each failing before the change.
   - 6aa412b: the Bash tool takes `timeout` and `run_in_background`. Its timeouts follow `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`, and a timeout ends the process tree with exit code 143. Standard output and standard error form one stream. Exit code 1 of a search or a comparison is a success. A failure is an error result in the error member order, cut as the comparator cuts it. Output over 30000 characters is saved under the Session's `tool-results` folder and previewed. A first `sleep` of 25 s or more is blocked unless it runs in the background. A background command runs in a job of its own. Print mode waits for it and prints its notification turn's result with `result_index` and `origin`. At exit, running background commands are ended and their task folders removed (ADR 0019). A part that only sleeps or echoes needs no rule. The shell's collapsed row counts a failed call (' · 1 failed').
   - 08d7be1: the test harness holds Git Bash's shared /tmp at the test root while the tests run. Git for Windows' runtime shares one mount table among the processes that run at once, with /tmp at the TEMP of whichever process came first. This wave's longer-lived commands let overlapping runs inherit a removed /tmp, and four tool_loop cases failed in one full run with 'bash.exe: warning: could not find /tmp, please create!' in their output. The mechanism was reproduced outside the tests and the fix checked there before the change.
   - Differential: evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, checking 6aa412b against the pinned comparator, print mode.
-    - Matched (requests, tool_result members and text, stdout JSON, exit status and saved files), with the four fixture cases of bash-failures-print, the five shape cases of bash-process-control-print and 18 observations:
+    - Matched (requests, tool_result members and text, stdout JSON, exit status and saved files), with the four fixture cases of bash-failures-print, the five shape cases of bash-process-control-print and 18 observations (restated 2026-12-13: p1-shapes' sixth request differed by the comparator's progress message, and o15 and o18 differed in the later parity check; see the next comment):
       - untimed, batches b1 and b2;
       - timed, under the serial lock, batches b3 and b4: the timeouts, the clamp, the background notification turn and the long sleeps at full length.
     - Differed only as narrowed: o2, the timeout after output, still differed on its rerun under the lock.
@@ -54,5 +54,61 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` are read unprefixed (ADR 0004's open class).
     - The sleep-block text names the comparator's Monitor tool, which Ryuzi does not offer.
     - ADR 0019's premise is contradicted: the comparator's per-session tree holds `.output` files.
-    - Outside this entry's scope: the comparator sent a system-role progress nudge ('The user hasn't heard from you in a while. …') in p1-shapes' sixth request.
+    - The comparator sent a system-role progress nudge ('The user hasn't heard from you in a while. …') in p1-shapes' sixth request. (Restated 2026-12-13: this is within the entry, a difference in the print fixture's first case; see the next comment.)
   - Three Measurement items raised for C08 in [ticket 08](08-characterize-action-authorization.md): the timeout after output, the failure text's cut and failed notification, and the progress nudge.
+- 2026-12-13, wave 10 fix round (workflow under owner delegation), on p24/w10-p24-bash-process-control at 74cd821, base `main` at 83ec7f1. Answers the parity check of 7e400a5 (evidence 079430d1-40da-4a7d-a4c1-39db844627f4) and the spec review:
+  - The clearance is split by entry: [P24.json](../clearances/P24.json) (print mode), [P24-interactive.json](../clearances/P24-interactive.json) and [P24-bash-failures.json](../clearances/P24-bash-failures.json). Delivery item 2 is not cleared.
+  - Launch: under the interactive fixtures' `--permission-mode default --allowedTools Bash` Ryuzi printed 'ryuzi: unsupported invocation' and exited 1 (entries 2 and 3 of evidence 079430d1). Reproduced with the branch's debug build of the same code. 74cd821 takes `--allowedTools` and `--allowed-tools` beside `--permission-mode default` and `--add-dir` (`allowed_tools_start_the_shell_with_their_rules`; the pseudo-console test `a_background_commands_end_starts_a_turn_with_allowed_tools_given_at_launch`).
+  - Rows: the record said each call collapses to its own row, but the shell kept one call slot, so of four single-call replies only the last call's 'Did not run 1 call' rows stayed (evidence 079430d1). Each call now collapses when the next starts (`calls_in_replies_of_their_own_each_keep_a_row`, failing before the change). The comparator's folded row stays narrowed.
+  - The interactive notification turn is built: the background command's end draws '● Background command "…" completed (exit code 0)', sends the notification on its own and draws the reply; a reopen shows the row (`a_background_commands_end_starts_a_turn_of_its_own`, failing without it). The interactive started text no longer promises a notification that never comes. The shell count in the completion row and footer is not built.
+  - An interrupt while print mode waits: Ctrl+C was taken by the run's console handler and the wait went on; Ctrl+Break exited and left the task folder (ADR 0019). Now Ctrl+C ends the wait and prints the last result, and Ctrl+Break ends the background commands and removes their folders before exiting 0 (`print_ctrl_c_while_waiting_for_a_background_command_ends_the_wait`, `print_ctrl_break_while_waiting_for_a_background_command_leaves_no_task_folder`, both failing without the change). The comparator's behavior there is not measured.
+  - The notification prompt's reminder had been copied from raw captures. It is now Ryuzi's own sentence (ADR 0025's prose), keeping the comparator's `<task-notification>`. Whether the comparator's reminder is a short functional message is a question for the Decide phase (P24.json, `registerNotes.notificationReminder`, citing evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0); ticket 08 queues its text.
+  - Record corrections:
+    - p1-shapes was recorded as matched but differed. The comparator's sixth request carries the progress message, as request 5 of both runs of the fixture's first case does in evidence fa95d5f3-f1e0-43e3-a5b6-eb5bc332d28b (`narrowed.progressNudge`).
+    - o15 and o18, reported as matching in c7818a7c, differ in 079430d1. Both are outside the entry and already in P20's C08 item.
+    - Code comments cite evidence c7818a7c-6b52-4d85-a8b2-22bb28389765 in place of "probe batch b0".
+    - The testName lists now name every test, `timeouts_read_in_milliseconds_or_seconds` included.
+    - The first comment's base is corrected to 83ec7f1.
+  - Checks at 74cd821:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean.
+    - `cargo test --locked --no-fail-fast` passes, every target included.
+    - An earlier full run of the same code failed five timed retry and thinking-row unit tests. It ran while other nodes ran pseudo-console and parity runs without the lock. Those tests wait fixed times in their helpers and use a scripted shell without Actions, so P24's paths do not reach them. They passed 3 of 3 alone, and in 2 of 3 further unit runs (`a_persistent_401_counts_down_each_wait_and_ends_with_the_invalid_key_row` failed once).
+    - Under the serial lock, terminal_shell passes 14 of 14 and terminal_context 2 of 2. Two earlier lane runs under the same load each failed one or two other tests waiting for an exit after Ctrl+C twice (`invalid_project_settings_dialog_exit_escape_and_continue`, then `the_first_prompt_lists_a_loading_local_settings_file_in_the_git_ignore_file` and `trust_in_a_workspace_grants_nothing_to_its_sibling`); each passed alone and in the clean run.
+  - Unverified, with reasons in the clearances' `narrowed`:
+    - print mode:
+      - the progress message;
+      - the notification text;
+      - the exit-code-1 list beyond grep and test (static reading);
+      - the rule-free echo and sleep parts beyond the one measured print command, in every mode;
+      - text output's wait;
+      - the comparator's side of an interrupt while print mode waits;
+      - the timeout after output;
+      - `BASH_MAX_OUTPUT_LENGTH`;
+      - the other persisted-output forms;
+      - stream-json background turns;
+      - durations of a minute or more;
+      - simultaneous ends.
+    - interactively:
+      - the folded summary row;
+      - the running rows;
+      - ctrl+b and the task panel;
+      - the shell count;
+      - the exit dialog;
+      - Esc during a notification turn;
+      - a pseudo-console differential against the comparator after the launch fix (not run in this round).
+    - Delivery item 2.
+  - C08 Measurement items added in ticket 08:
+    - the merged stream and stream-json's `stderr` (o1);
+    - exit code 1 as a success (o3, o7, and the static list);
+    - the '700ms' form and durations of a minute or more (o8);
+    - the notification text;
+    - text output's wait and an interrupt while waiting;
+    - the rule-free parts (o18);
+    - the folded row's rules.
+
+    The progress-message item now cites fa95d5f3 (both runs) and c7818a7c batch b1.
+  - Out of scope, for whoever records them:
+    - o15 and o18, already P20's C08 item;
+    - the comparator left a conhost.exe in one interactive run of evidence 079430d1;
+    - rows other tickets own: the header's model name, footer row 39 ('  ⏸ manual mode on · ? for shortcuts', blank in Ryuzi), the effort row 35, and the resume hint at exit, which Ryuzi does not print;
+    - the verifier reported that its own run ended another node's processes.
