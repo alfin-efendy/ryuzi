@@ -4,7 +4,8 @@
   "status": "characterized",
   "evidenceId": "6a8d6835-c35a-425e-99b9-9f04d39b8fe9",
   "relatedEvidence": {
-    "independentCheck": "37829668-c654-4d27-be65-35d315a7e79b: the independent check of commit 4179623. It reproduced both cases and, in extra runs without a tool_use, found that the CONNECTs after start-up come from the start-up retry schedule, not from the call (remeasure)"
+    "independentCheck": "37829668-c654-4d27-be65-35d315a7e79b: the independent check of commit 4179623. It reproduced both cases and, in extra runs without a tool_use, found that the CONNECTs after start-up come from the start-up retry schedule, not from the call (remeasure)",
+    "secondIndependentCheck": "8aab3c48-9c34-40b3-bf55-c86adfd94288: the independent check of commit b0cbe741217eaf2e8916c1404943db8f65675a7f. It reproduced every case of this fixture; its type http runs without a call reached all three steps and sent two CONNECTs, as retrySchedule's rule counts them"
   },
   "platform": "Windows",
   "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
@@ -55,14 +56,14 @@
       "expect": {
         "proxy": [
           "the CONNECT of the type http case, answered 403: the start-up attempt",
-          "the same CONNECT at each step of retrySchedule reached before the run exits; a type sse server refused this way is dialed at every step. The call makes no CONNECT of its own: it waits for the schedule's next dial, the first step's here. Every run of this case exited before the second step, so two CONNECTs in all"
+          "the same CONNECT at each step of retrySchedule reached before the run exits; a type sse server refused this way is dialed at every step. The call makes no CONNECT of its own: it waits for the dial in flight at the tool_use, or otherwise for the schedule's next dial, the first step's here. Every run of this case exited before the second step, so two CONNECTs in all"
         ],
         "peer": "no connection reaches the peer",
         "discovery": "none",
         "init": { "mcp_servers": [{ "name": "peer", "status": "failed", "source": "dynamic" }] },
         "firstRequest": "the type http case's message, with the server line 'peer: \"SSE error: Proxy refused to open a tunnel: 403 Forbidden\"' (no code in parentheses)",
         "toolResult": "the type http case's",
-        "toolResultTiming": "the tool_result follows the schedule's next CONNECT after the tool_use, here the first step's",
+        "toolResultTiming": "the tool_result follows the failure of the dial in flight at the tool_use, or otherwise of the schedule's next dial (retrySchedule): here the first step's",
         "records": ["system/init", "assistant", "user", "assistant", "result/success"],
         "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2 },
         "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
@@ -127,12 +128,12 @@
       "expect": {
         "proxy": [
           "the start-up CONNECT, answered 403",
-          "one more at each of the three steps of retrySchedule: four in all. The tool_use arrives after the second step's CONNECT; the call makes no CONNECT of its own and waits for the third step's"
+          "one more at each of the three steps of retrySchedule: four in all. The call makes no CONNECT of its own. In every run (two here and three in the check 8aab3c48-9c34-40b3-bf55-c86adfd94288) the tool_use came after the second step's dial had failed, so the call waited for the third step's; where the tool_use lands against that dial is timed, as in the late case of mcp-http-proxy-407-print"
         ],
         "peer": "no connection reaches the peer",
         "requests": "both provider requests equal the legacy SSE case's (system text, messages and tools)",
         "toolResult": "the type http case's",
-        "toolResultTiming": "the tool_result follows the schedule's third-step CONNECT",
+        "toolResultTiming": "the tool_result follows the failure of the dial in flight at the tool_use, or otherwise of the schedule's next dial (retrySchedule): the third step's in every run",
         "records": ["system/init", "assistant", "user", "assistant", "result/success"],
         "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2 },
         "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
@@ -145,18 +146,18 @@
   ],
   "retrySchedule": {
     "evidenceId": "7378f8c2-1084-4850-bf86-b09b7ef789f8",
-    "rule": "when a remote server fails at start-up, the comparator dials it again in one retry pass of three steps, separated by waits of 500, 1500 and 4000 ms; no step follows the third. A step dials only the servers it counts as retryable: a type http server whose CONNECT got 403 only at the third step, and a type sse server refused the same way at every step (a 407 to CONNECT at every step and a 407 to an absolute-form request at none: mcp-http-proxy-407-print). Each step reached before the run exits sends one more attempt, so the number of attempts is one plus the number of such steps. While the pass holds a server, a call to one of its tools makes no attempt of its own: it waits until the pass's next dial of that server has failed (a dial in flight when the call comes counts: the late case of mcp-http-proxy-407-print), then fails with the plain 'No such tool available' error",
+    "rule": "when a remote server fails at start-up, the comparator dials it again in one retry pass of three steps, separated by waits of 500, 1500 and 4000 ms; no step follows the third. A step dials only the servers it counts as retryable: a type http server whose CONNECT got 403 only at the third step, and a type sse server refused the same way at every step (a 407 to CONNECT at every step and a 407 to an absolute-form request at none: mcp-http-proxy-407-print). Each step that dials the server and is reached before the run exits sends one more attempt, so the number of attempts is one plus the number of such steps (two for a type http server that lives past the third step, not four). While the pass holds a server, a call to one of its tools makes no attempt of its own: it waits until the dial in flight at the tool_use has failed, or otherwise the pass's next dial of that server (a dial in flight was seen only in the late case of mcp-http-proxy-407-print, b4ae775f-3fa4-4208-8851-0c90f2748f72), then fails with the plain 'No such tool available' error",
     "observed": [
       "step 1: 508 to 699 ms after the start-up CONNECT (type sse: 522, 529, 539, 550, 560 and 699 ms in 7378f8c2-1084-4850-bf86-b09b7ef789f8; 508 and 510 ms in 37829668-c654-4d27-be65-35d315a7e79b; 565 and 659 ms in 6a8d6835-c35a-425e-99b9-9f04d39b8fe9)",
       "step 2: 2017 to 2082 ms after it (type sse: 2040, 2056, 2075 and 2082 ms in 7378f8c2-…; 2017 ms in 37829668-…)",
       "step 3: 6020 to 6227 ms after it (type sse: 6078, 6087, 6105 and 6227 ms in 7378f8c2-…, 6035 ms in 37829668-…; type http: 6047, 6052, 6062 and 6132 ms in 7378f8c2-…, 6064 and 6107 ms in 6a8d6835-…, 6020 and 6039 ms in 37829668-…)",
       "no CONNECT after step 3 in the four no-call runs, which exited 12763 to 12915 ms after the start-up CONNECT"
     ],
-    "static": "the modules agree (chunk-yz3mk6s7.js and chunk-7mkcewee.js): the pass waits 500, 1500 and 4000 ms, with no jitter outside hosted sessions; at every step it dials a failed server whose error code is in its transient set (ERR_PROXY_TUNNEL among them) unless its CONNECT got 403, and a failed type sse server with no error code; at its last step it also dials a server whose CONNECT got 403 (proxyConnectStatus 403). A call's dial waits in 50 ms steps while a pass holds the server (chunk-jweyq8hm.js). Not confirmed with a debug log",
-    "timing": "milliseconds on the system clock between the proxy logger's receipt of each CONNECT and of the start-up CONNECT; observed minimum–maximum values, not compared. Compared: which steps dial which server, that no attempt comes from the call, and that the tool_result follows the next dial"
+    "static": "the modules agree (chunk-yz3mk6s7.js and chunk-7mkcewee.js): the pass waits 500, 1500 and 4000 ms, with no jitter outside hosted sessions; at every step it dials a failed server whose error code is in its transient set (ERR_PROXY_TUNNEL among them) unless its CONNECT got 403, and a failed type sse server with no error code; at its last step it also dials a server whose CONNECT got 403 (proxyConnectStatus 403). A call's dial waits in 50 ms steps while a pass holds the server and the server's row is still the one the call saw; an attempt that settles replaces the row (chunk-jweyq8hm.js). Not confirmed with a debug log",
+    "timing": "milliseconds on the system clock between the proxy logger's receipt of each CONNECT and of the start-up CONNECT; observed minimum–maximum values, not compared. Compared: which steps dial which server, that no attempt comes from the call, and that the tool_result follows the failure of the dial in flight at the tool_use, or otherwise of the next dial"
   },
   "expected": {
-    "rule": "A proxy's 403 to CONNECT for an https MCP server URL marks the server failed with ERR_PROXY_TUNNEL, not needs-auth: no discovery request is made and the failed-to-connect message names the proxy's refusal. The start-up retry schedule (retrySchedule) dials the server again, type http only at its last step and type sse at every step, with or without a call. A call to the server's tool makes no connection attempt of its own: it waits for the schedule's next dial, then fails with the plain 'No such tool available' error. The run continues and exits 0. This differs from a proxy's 403 to an absolute-form http request (mcp-http-proxy-print), which marks the server needs-auth.",
+    "rule": "A proxy's 403 to CONNECT for an https MCP server URL marks the server failed with ERR_PROXY_TUNNEL, not needs-auth: no discovery request is made and the failed-to-connect message names the proxy's refusal. The start-up retry schedule (retrySchedule) dials the server again, type http only at its last step and type sse at every step, with or without a call. A call to the server's tool makes no connection attempt of its own: it waits for the failure of the dial in flight at the tool_use, or otherwise of the schedule's next dial, then fails with the plain 'No such tool available' error. The run continues and exits 0. This differs from a proxy's 403 to an absolute-form http request (mcp-http-proxy-print), which marks the server needs-auth.",
     "credentialManager": "no target added or removed (41 target names before and after each batch)",
     "network": "every socket of the comparator went to the proxy logger or the mock on loopback",
     "stubs": "neither the BROWSER stub nor the GIT_SSH_COMMAND stub ran",
