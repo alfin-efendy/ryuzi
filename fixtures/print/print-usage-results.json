@@ -3,6 +3,192 @@
   "family": "F05",
   "status": "characterized",
   "evidenceId": "07dca6d5-1ec2-4cef-bebb-b2a2b82cece5",
+  "remeasurement": {
+    "evidenceId": "ce294b72-64eb-4519-a88d-d61c4e460df5",
+    "why": "the independent verifier of 2d13941 (evidence 2f62c2fa-5375-490e-92ec-99fc18cb3f86) found that the UUID placeholders did not follow the stated rule: the fixture writer counted from {uuid2}, so every variant that writes records gave session_id as {uuid2} and each later UUID one number too high; its runs matched every other compared value",
+    "conditions": "the conditions above, with the proxy variables and the refusing logger at http://127.0.0.1:19101 (the re-measuring node's assigned port; it logged no connection), the re-measuring node's own probe root, and the mock built again, outside the repository, from main's tools/mock-provider at 83ec7f1; a driver of its own read each variant's argv, stdinUtf8 and providerArgs and the scripts from this fixture, and every variant ran twice (r1, r2), up to four runs at a time, each in fresh directories",
+    "result": "in all 22 variants both runs agree with each other, with the verifier's run and with this fixture's stdout records, final LF, stderr, exit code and requests under the normalizations as stated; the fixture as committed at 2d13941 differed in stdoutRecords in all 21 variants that write records, by the numbering only",
+    "runs": {
+      "result-json-rich-usage": [
+        "u-rich-json/r1",
+        "u-rich-json/r2"
+      ],
+      "result-json-no-request-id": [
+        "u-noreqid-json/r1",
+        "u-noreqid-json/r2"
+      ],
+      "result-json-empty-request-id": [
+        "u-emptyreqid-json/r1",
+        "u-emptyreqid-json/r2"
+      ],
+      "result-json-only-x-amzn-requestid": [
+        "u-amzn-json/r1",
+        "u-amzn-json/r2"
+      ],
+      "result-json-both-request-ids": [
+        "u-both-json/r1",
+        "u-both-json/r2"
+      ],
+      "follow-up-rich-stream-json": [
+        "u-follow-rich-sj/r1",
+        "u-follow-rich-sj/r2"
+      ],
+      "follow-up-rich-json": [
+        "u-follow-rich-json/r1",
+        "u-follow-rich-json/r2"
+      ],
+      "follow-up-exceed-stream-json": [
+        "u-follow-exceed-sj/r1",
+        "u-follow-exceed-sj/r2"
+      ],
+      "follow-up-exceed-json": [
+        "u-follow-exceed-json/r1",
+        "u-follow-exceed-json/r2"
+      ],
+      "one-exceed-stream-json": [
+        "u-one-exceed-sj/r1",
+        "u-one-exceed-sj/r2"
+      ],
+      "one-exceed-json": [
+        "u-one-exceed-json/r1",
+        "u-one-exceed-json/r2"
+      ],
+      "durations-give-count-stream-json": [
+        "u-durations-count-sj/r1",
+        "u-durations-count-sj/r2"
+      ],
+      "durations-give-count-json": [
+        "u-durations-count-json/r1",
+        "u-durations-count-json/r2"
+      ],
+      "later-usage-zero-stream-json": [
+        "u-later-zero-sj/r1",
+        "u-later-zero-sj/r2"
+      ],
+      "later-usage-zero-json": [
+        "u-later-zero-json/r1",
+        "u-later-zero-json/r2"
+      ],
+      "later-usage-null-stream-json": [
+        "u-later-null-sj/r1",
+        "u-later-null-sj/r2"
+      ],
+      "later-usage-null-json": [
+        "u-later-null-json/r1",
+        "u-later-null-json/r2"
+      ],
+      "later-usage-durations-only-stream-json": [
+        "u-later-durations-sj/r1",
+        "u-later-durations-sj/r2"
+      ],
+      "later-usage-durations-only-json": [
+        "u-later-durations-json/r1",
+        "u-later-durations-json/r2"
+      ],
+      "two-prompts-exceed-stream-json": [
+        "u-two-prompts-exceed-sj/r1",
+        "u-two-prompts-exceed-sj/r2"
+      ],
+      "two-prompts-rich-stream-json": [
+        "u-two-prompts-rich-sj/r1",
+        "u-two-prompts-rich-sj/r2"
+      ],
+      "two-prompts-json-output-refused": [
+        "u-two-prompts-rich-json/r1",
+        "u-two-prompts-rich-json/r2"
+      ]
+    },
+    "observedExitMs": {
+      "result-json-rich-usage": [
+        881,
+        909
+      ],
+      "result-json-no-request-id": [
+        885,
+        913
+      ],
+      "result-json-empty-request-id": [
+        891,
+        998
+      ],
+      "result-json-only-x-amzn-requestid": [
+        906,
+        893
+      ],
+      "result-json-both-request-ids": [
+        881,
+        897
+      ],
+      "follow-up-rich-stream-json": [
+        890,
+        916
+      ],
+      "follow-up-rich-json": [
+        901,
+        920
+      ],
+      "follow-up-exceed-stream-json": [
+        870,
+        870
+      ],
+      "follow-up-exceed-json": [
+        940,
+        945
+      ],
+      "one-exceed-stream-json": [
+        933,
+        923
+      ],
+      "one-exceed-json": [
+        932,
+        928
+      ],
+      "durations-give-count-stream-json": [
+        921,
+        963
+      ],
+      "durations-give-count-json": [
+        846,
+        821
+      ],
+      "later-usage-zero-stream-json": [
+        844,
+        821
+      ],
+      "later-usage-zero-json": [
+        865,
+        815
+      ],
+      "later-usage-null-stream-json": [
+        862,
+        851
+      ],
+      "later-usage-null-json": [
+        861,
+        812
+      ],
+      "later-usage-durations-only-stream-json": [
+        860,
+        826
+      ],
+      "later-usage-durations-only-json": [
+        865,
+        818
+      ],
+      "two-prompts-exceed-stream-json": [
+        901,
+        897
+      ],
+      "two-prompts-rich-stream-json": [
+        700,
+        858
+      ],
+      "two-prompts-json-output-refused": [
+        327,
+        401
+      ]
+    }
+  },
   "platform": "Windows",
   "host": "the comparator in its own hidden console (CREATE_NEW_CONSOLE, SW_HIDE), stdin, stdout and stderr piped; no terminal",
   "comparator": {
@@ -70,7 +256,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0103146,
             "usage": {
               "input_tokens": 21,
@@ -149,7 +335,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -198,7 +384,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.00014800000000000002,
             "usage": {
               "input_tokens": 12,
@@ -277,7 +463,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -328,7 +514,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.00014800000000000002,
             "usage": {
               "input_tokens": 12,
@@ -407,7 +593,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -458,7 +644,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.00014800000000000002,
             "usage": {
               "input_tokens": 12,
@@ -537,7 +723,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -587,7 +773,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.00014800000000000002,
             "usage": {
               "input_tokens": 12,
@@ -666,7 +852,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -733,8 +919,8 @@
               ]
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "isSynthetic": true
           },
@@ -774,15 +960,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid5}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid4}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000002"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0309134,
             "usage": {
               "input_tokens": 51,
@@ -861,7 +1047,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid6}",
+            "uuid": "{uuid5}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -936,7 +1122,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0309134,
             "usage": {
               "input_tokens": 51,
@@ -1015,7 +1201,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -1086,8 +1272,8 @@
               ]
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "isSynthetic": true
           },
@@ -1121,15 +1307,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid5}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid4}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000002"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0111836,
             "usage": {
               "input_tokens": 51,
@@ -1208,7 +1394,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid6}",
+            "uuid": "{uuid5}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -1283,7 +1469,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0111836,
             "usage": {
               "input_tokens": 51,
@@ -1362,7 +1548,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -1447,15 +1633,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000001"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.00028080000000000005,
             "usage": {
               "input_tokens": 21,
@@ -1534,7 +1720,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid5}",
+            "uuid": "{uuid4}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -1603,7 +1789,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.00028080000000000005,
             "usage": {
               "input_tokens": 21,
@@ -1682,7 +1868,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -1763,15 +1949,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000001"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.000295,
             "usage": {
               "input_tokens": 21,
@@ -1850,7 +2036,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid5}",
+            "uuid": "{uuid4}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -1919,7 +2105,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.000295,
             "usage": {
               "input_tokens": 21,
@@ -1998,7 +2184,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -2089,15 +2275,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000001"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.00023276000000000001,
             "usage": {
               "input_tokens": 21,
@@ -2176,7 +2362,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid5}",
+            "uuid": "{uuid4}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -2245,7 +2431,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.00023276000000000001,
             "usage": {
               "input_tokens": 21,
@@ -2324,7 +2510,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -2415,15 +2601,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000001"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.01032076,
             "usage": {
               "input_tokens": 21,
@@ -2502,7 +2688,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid5}",
+            "uuid": "{uuid4}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -2571,7 +2757,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.01032076,
             "usage": {
               "input_tokens": 21,
@@ -2650,7 +2836,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -2741,15 +2927,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000001"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.01064416,
             "usage": {
               "input_tokens": 21,
@@ -2828,7 +3014,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid5}",
+            "uuid": "{uuid4}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -2897,7 +3083,7 @@
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.01064416,
             "usage": {
               "input_tokens": 21,
@@ -2976,7 +3162,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid3}",
+            "uuid": "{uuid2}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -3071,15 +3257,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000001"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0106292,
             "usage": {
               "input_tokens": 21,
@@ -3158,7 +3344,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid5}",
+            "uuid": "{uuid4}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -3219,15 +3405,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid7}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid6}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000002"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0111836,
             "usage": {
               "input_tokens": 30,
@@ -3306,7 +3492,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid8}",
+            "uuid": "{uuid7}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -3424,15 +3610,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid4}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid3}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000001"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0106292,
             "usage": {
               "input_tokens": 21,
@@ -3511,7 +3697,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid5}",
+            "uuid": "{uuid4}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -3578,15 +3764,15 @@
               "context_management": null
             },
             "parent_tool_use_id": null,
-            "session_id": "{uuid2}",
-            "uuid": "{uuid7}",
+            "session_id": "{uuid1}",
+            "uuid": "{uuid6}",
             "timestamp": "{isoTime}",
             "request_id": "req_mock_000002"
           },
           {
             "duration_api_ms": "{ms}",
             "stop_reason": "end_turn",
-            "session_id": "{uuid2}",
+            "session_id": "{uuid1}",
             "total_cost_usd": 0.0309134,
             "usage": {
               "input_tokens": 30,
@@ -3665,7 +3851,7 @@
             "ttft_ms": "{ms}",
             "type": "result",
             "duration_ms": "{ms}",
-            "uuid": "{uuid8}",
+            "uuid": "{uuid7}",
             "ttft_stream_ms": "{ms}",
             "time_to_request_ms": "{ms}",
             "first_content_frame_ms": "{ms}",
@@ -3762,9 +3948,9 @@
   },
   "normalizations": [
     "duration_api_ms, duration_ms, ttft_ms, ttft_stream_ms, time_to_request_ms and first_content_frame_ms are {ms}; timestamp and written_at are {isoTime}",
-    "every UUID (session_id, uuid) is {uuidN}, numbered in order of first appearance within the run",
+    "every UUID (session_id, uuid) is {uuidN}, numbered from {uuid1} in order of first appearance in the run's stdout, the system/init records counted although their bodies are left out. In json output session_id is {uuid1} and uuid {uuid2}. In stream-json output the first system/init record's session_id is {uuid1} and its uuid {uuid2}, and with two prompts the second system/init record's uuid is {uuid5}; the records given therefore show no {uuid2} in the stream-json variants and no {uuid5} in the two-prompt variants",
     "the system/init record is kept only by its type and subtype: its body (tools, paths, the messaging socket) is stream-json-two-deltas's and differs by run in the profile path and the socket name",
     "requests lists the model and stream flag of each Messages request in arrival order"
   ],
-  "coverage": "print mode with json and stream-json output (stream-json with --verbose), the API-key route and the mock's scripts only. Not covered: text output, a usage member of another JSON type, iterations and fallback_credit other than [] and null, more than two requests in a follow-up, more than two prompts, interactive mode's cost display, and Bedrock or Vertex request IDs"
+  "coverage": "print mode with json and stream-json output (stream-json with --verbose), the API-key route and the mock's scripts only. Not covered: text output, a usage member of another JSON type, iterations and fallback_credit other than [] and null, more than two requests in a follow-up, more than two prompts, interactive mode's cost display, and Bedrock or Vertex request IDs The re-measurement (remeasurement.evidenceId) ran every variant twice more and matched every compared value under the normalizations as stated."
 }
