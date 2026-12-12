@@ -1,0 +1,30 @@
+{
+  "ticket": "P16",
+  "entry": "Stream-json records of P16's context (mention attachments, the instruction files), where the stream-json and file-mentions fixtures record them.",
+  "seam": "S1 (the packaged binary with piped streams) and S3 (the request at tools/mock-provider)",
+  "conditions": "With stream-json input and output, the instruction files change the request only: each user record gives the records system/init, assistant and result/success, as without instruction files; init's memory_paths holds only the key 'auto'; and no record names an instruction file or carries its text. The request's instruction sources and their order are those of print mode with the prompt as an argument (prompt-sources-print.json).",
+  "evidence": {
+    "F07": [
+      "fixtures/context/prompt-sources-print.json", "evidence f3947fd9-992a-4be5-8474-a6c92a6465a6",
+      "fixtures/context/file-mentions-print.json"
+    ],
+    "F05": [
+      "fixtures/print/stream-json-input.json"
+    ]
+  },
+  "gates": ["D0", "M1", "M2"],
+  "predecessors": [],
+  "builtOn": "843af16, the merge of C07's wave 10 branch c07/w10-c07-imports-dialog-cache-marker-search-t at 42a32f1 (which contains main at 83ec7f1) into P16's wave 9 branch head c96d0af.",
+  "testName": "the_prompt_source_does_not_move_the_reminders",
+  "read": ["fixtures/context/prompt-sources-print.json", "fixtures/context/file-mentions-print.json", "fixtures/print/stream-json-input.json"],
+  "tests": ["tests/context.rs"],
+  "source": [],
+  "narrowed": {
+    "noCodeChange": "The records already had this shape; c10dd6f adds the checks to the existing test, which passes without a code change.",
+    "mentionAttachments": "Neither fixture records a mention in a stream-json run, so what the records hold for a mention attachment is not measured. Queued for C07 as a Measurement item. Unverified.",
+    "memoryPathValue": "memory_paths.auto is the auto-memory folder on the comparator and '' on Ryuzi, the value P08.json settles by analogy with ADR 0020 (ticket 22's Decide item). Not P16's to change."
+  },
+  "differential": "Evidence ce272e4b-d46e-4e69-8b4a-6d66b4d1d9f6 at c10dd6f, case p-stream-instr (a user and a project instruction file, one user record): the record kinds, init's member names and order and memory_paths' keys are equal, no record names an instruction file or carries its text on either side, and the request's sources are equal (user, then project).",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

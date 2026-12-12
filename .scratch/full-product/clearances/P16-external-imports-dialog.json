@@ -1,0 +1,31 @@
+{
+  "ticket": "P16",
+  "entry": "After C07: the external-imports dialog (ADR 0043), its rows, choices and keys, and what each choice writes (hasAgentsMdExternalIncludesApproved) and sends, against C07's new fixture. This closes the second Delivery box if the comparison matches.",
+  "seam": "S2 (the pseudo console at 120x40), S3 (the request at tools/mock-provider) and S4 (the project's entry in Ryuzi's profile state)",
+  "conditions": "At startup, before the welcome screen and in the main screen buffer, after the trust dialog's Yes in an untrusted workspace, the shell asks 'Allow external AGENTS.md file imports?' when the project's entry has neither hasAgentsMdExternalIncludesApproved nor hasAgentsMdExternalIncludesWarningShown and a project file (AGENTS.md or a .ryuzi/rules file) imports a file outside the workspace. The rows are the fixture's with ADR 0003's identity substitution: the rule, the title, the two-row warning, 'External imports:' with each path absolute with backslashes in import order ('~/' expanded), the first six of more than six followed by '… +N imports not shown.' and 'Yes covers those too, plus any this project adds later.', the 'Important:' row, the two choices with '❯' on 'No, disable external imports', and 'Enter to confirm · Esc to disable'. Down and Up move the pointer; Enter confirms it; Esc is No. Every choice writes hasAgentsMdExternalIncludesWarningShown true and hasAgentsMdExternalIncludesApproved (true for Yes, false otherwise) in the project's entry; Yes sends the imported files after the importing file in import order, each labelled as a project file, all of them, including those the dialog did not list; No sends the importing file only. The dialog is not shown again once WarningShown is set, nor for an import inside the workspace or one made only by the user's file.",
+  "evidence": {
+    "F07": [
+      "fixtures/context/external-imports-dialog-120x40.json",
+      "evidence 5aa7fd02-34a6-476a-92d1-d81800d27dc4 (remeasured 6cba633c-25d0-4098-b620-23becd1306b2)",
+      "docs/adr/0043-approve-external-imports-as-the-comparator-does.md",
+      "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+      "docs/adr/0003-substitute-identity-in-root-help.md",
+      "docs/adr/0004-own-profile-and-environment-namespace.md"
+    ]
+  },
+  "gates": ["D0", "M1", "M2"],
+  "predecessors": [],
+  "builtOn": "843af16, the merge of C07's wave 10 branch c07/w10-c07-imports-dialog-cache-marker-search-t at 42a32f1 (which contains main at 83ec7f1) into P16's wave 9 branch head c96d0af. The fixture comes from C07's 618a4e1, with a90846d naming its two requests by model.",
+  "testName": "the_imports_dialog_asks_once_and_keeps_the_answer",
+  "read": ["fixtures/context/external-imports-dialog-120x40.json", "fixtures/context/import-paths-and-cycles-print.json", "fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json"],
+  "tests": ["tests/terminal_context.rs"],
+  "source": ["src/adapters/input/tui.rs", "src/adapters/input/tui/view.rs", "src/adapters/output/instructions.rs", "src/adapters/output/profile.rs"],
+  "narrowed": {
+    "securityLink": "The fixture's row 14, the comparator's link to its security documentation, is blank in Ryuzi: the fixture's ryuziDifference.open item, an open owner decision (whether the link is identity text under ADR 0003 and what Ryuzi shows there). Unverified until the owner decides.",
+    "untrustedEntryMembers": "In the untrusted case, the comparator's new project entry starts with allowedTools, mcpContextUris, mcpServers, enabledMcpjsonServers and disabledMcpjsonServers; Ryuzi's holds the trust and import flags only. A difference that predates this entry, in the profile state's shape, outside P16.",
+    "unmeasured": "the dialog's order relative to MCP-server and API-key dialogs, Ctrl+C on the dialog, a key guard after it appears, the middle cut of a long path, seven or eight imports, an import of a local file (AGENTS.local.md), approval set without the warning flag, a failed write of the profile state, and the comparator's session-naming request are not measured. Unverified."
+  },
+  "differential": "Evidence ce272e4b-d46e-4e69-8b4a-6d66b4d1d9f6 at c10dd6f (code of the dialog: bda1ba6), one run per side per case, with WT_SESSION as the fixture's launches: d-enter, d-down-enter, d-esc (also without WT_SESSION), x-nine, x-rule, x-updown (snapshots after Down and after Up), u-untrusted, n-shown, n-user, n-inside. With ADR 0026's names mapped, every dialog row is equal in every snapshot except the security link row; the flags written and the sources sent are equal in all ten cases; the instruction blocks are byte-equal after the label mapping. The comparator's last-session members at exit and the untrusted entry's leading members are outside this entry.",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

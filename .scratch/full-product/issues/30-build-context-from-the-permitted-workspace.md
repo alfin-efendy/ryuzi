@@ -16,14 +16,14 @@ Predecessors: none
 
 Clearance: recorded
 
-Integrated: 0337d40c77f0315127c6b93f08745a56d4a18186 for P16's six clearances (P16, P16-system-field, P16-environment-context, P16-file-mentions, P16-interactive-instruction-layouts, P16-varied-inputs): instruction files under ADR 0026 and 0043, the system field under ADR 0044, the environment context, @file mentions in print mode, the interactive layouts and request inspection, each with the rows its clearance narrows; the external-imports dialog is narrowed out. Pending: the external-imports dialog (no C07 fixture; the second Delivery box); the comparator's `# Environment update` messages for a resume from another directory and a folder a prompt grants (D47 and D48, ruled parity by ADR 0048 on 2026-12-12; P13 and P20 deliver them once C06's and C08's fixtures record them); the shell's mention attachment and its Read row; and every other entry.
+Integrated: 0337d40c77f0315127c6b93f08745a56d4a18186 for P16's six clearances (P16, P16-system-field, P16-environment-context, P16-file-mentions, P16-interactive-instruction-layouts, P16-varied-inputs): instruction files under ADR 0026 and 0043, the system field under ADR 0044, the environment context, @file mentions in print mode, the interactive layouts and request inspection, each with the rows its clearance narrows; the external-imports dialog is narrowed out. Pending: the five wave 10 entries on `p16/w10-p16-imports-dialog-mentions-standards` (P16-standards-round-1, P16-shell-mentions, P16-stream-json-records, P16-external-imports-dialog and P16-mention-instruction-order: Standards round 1's refactor, the shell's mention attachment and its rows, the stream-json records, the external-imports dialog and the mention order with an instruction file); the comparator's `# Environment update` messages for a resume from another directory and a folder a prompt grants (D47 and D48, ruled parity by ADR 0048 on 2026-12-12; P13 and P20 deliver them once C06's and C08's fixtures record them); and every other entry.
 
-Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). The six wave 9 entries (instruction files, the system field, environment context, file mentions, the interactive Loaded rows and the varied-input inspection) are cleared on C07's fixtures and ADRs 0026, 0043 and 0044 ([P16.json](../clearances/P16.json) and the P16-*.json files beside it); the external-imports dialog stays blocked on its C07 fixture.
+Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). The six wave 9 entries (instruction files, the system field, environment context, file mentions, the interactive Loaded rows and the varied-input inspection) are cleared on C07's fixtures and ADRs 0026, 0043 and 0044 ([P16.json](../clearances/P16.json) and the P16-*.json files beside it). The five wave 10 entries are cleared on C07's wave 10 fixtures (`external-imports-dialog-120x40.json`, `mention-with-instructions-print.json`), P04's submitted-mention fixtures, `file-mentions-print.json`, `prompt-sources-print.json` and ADRs 0025, 0026 and 0043 ([P16-standards-round-1.json](../clearances/P16-standards-round-1.json), [P16-shell-mentions.json](../clearances/P16-shell-mentions.json), [P16-stream-json-records.json](../clearances/P16-stream-json-records.json), [P16-external-imports-dialog.json](../clearances/P16-external-imports-dialog.json), [P16-mention-instruction-order.json](../clearances/P16-mention-instruction-order.json)). Still blocked: the dialog's security link row, on the open decision that the dialog fixture's `ryuziDifference.open` names; agent mentions' submitted note, on agents (M6); MCP resource mentions, on the MCP client's ticket; mentions in stream-json records, on a C07 measurement.
 
 ## Delivery
 
 - [x] Vary the working root, added directory, prompt source and attachment one at a time. Inspect the request at its destination; only eligible `AGENTS.md` instructions are read as project instructions.
-- [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C07](07-characterize-workspace-context.md), [C09](09-characterize-settings-and-policy.md). A track being open or partially measured is not clearance for this slice.
 
@@ -101,3 +101,59 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - [P16-interactive-instruction-layouts.json](../clearances/P16-interactive-instruction-layouts.json)'s `entry` now agrees with its `conditions`. It was measured with P20's Read at `e11fdfa` and with P21's Read on the merged code at `4443b2d`.
   - [ADR 0048](../../../docs/adr/0048-announce-a-changed-working-directory-with-the-comparators-update.md) settles D47's first part and D48. [P16-environment-context.json](../clearances/P16-environment-context.json)'s `narrowed.resumeFromAnotherDirectory` no longer calls the update "a kind it does not send". Both update messages stay narrowed here, because P13 and P20 deliver them.
   - No code changes.
+- 2026-12-13, wave 10 delivery on `p16/w10-p16-imports-dialog-mentions-standards` (workflow under owner delegation).
+  - Base: `843af16`, which merges C07's wave 10 branch at `42a32f1` (holding `main` at `83ec7f1`) into P16's wave 9 head `c96d0af`.
+  - Clearances: [P16-standards-round-1.json](../clearances/P16-standards-round-1.json), [P16-shell-mentions.json](../clearances/P16-shell-mentions.json), [P16-stream-json-records.json](../clearances/P16-stream-json-records.json), [P16-external-imports-dialog.json](../clearances/P16-external-imports-dialog.json) and [P16-mention-instruction-order.json](../clearances/P16-mention-instruction-order.json).
+  - Standards round 1 (wave 9 finding 3), `faa572e`:
+    - The Bash flag is named `offers_bash`.
+    - `Places::additional()` replaces the two `working[1..]` slices.
+    - `instructions::session`'s doc is corrected.
+    - This is a refactor: seven print cases' request bodies are byte-identical at `843af16`, `faa572e` and `c10dd6f`.
+  - The mention order with an instruction file (`mention-with-instructions-print.json`):
+    - `c603795` adds `a_mention_comes_before_the_instruction_and_git_reminders`.
+    - It passed on its first run, so no code change follows it.
+  - The external-imports dialog (ADR 0043, `external-imports-dialog-120x40.json`):
+    - Tests first, `87e659d`: three pseudo-console tests in tests/terminal_context.rs and unit tests of the rows, the listed imports and the kept answer. The dialog cases timed out waiting for its title, and the unit tests failed on the stubs.
+    - Implementation: `bda1ba6`.
+  - The shell's mention attachment and its rows:
+    - Tests first, `2e40819`: three pseudo-console tests in tests/terminal_discovery.rs. They failed with no row drawn and the prompt sent alone.
+    - Implementation: `40fd0bb`. The shell attaches through print mode's code, draws the Read, 'Listed directory' and 'Referenced' rows, and records the attachments in the journal before the prompt, in print mode too.
+    - `432928f` corrects the agent mention test's reason (M6, not M2).
+    - P04-mention-list.json's pending 'what a submitted mention sends' is now checked for the kinds the clearance lists. P04's records are left for the Integrate phase to restate.
+  - Stream-json records (`prompt-sources-print.json`):
+    - `c10dd6f` extends `the_prompt_source_does_not_move_the_reminders`.
+    - It passes without a code change.
+  - Checks:
+    - At `432928f` (code `40fd0bb`; with RYUZI_TEST_ROOT, TEMP and TMP under the probe root): `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean. `cargo test --locked` passes: 507 unit tests, cli_auth 10, cli_root 23, cli_version 1, context 13, openai 7, print 28, print_interrupt 5, sessions 8, stream_json 32, tool_loop 24, terminal_discovery 2 and terminal_shell 1.
+    - The pseudo-console lanes at `c10dd6f` pass: terminal_access 8, terminal_composer 8, terminal_context 5, terminal_default_renderer 20, terminal_discovery 22, terminal_exit 6, terminal_help 11, terminal_model 6, terminal_openai 6, terminal_retry 5 and terminal_shell 13.
+    - `composer_hints_last_their_periods` ('"Ctrl-C" lasted 979 ms') failed once in a first lane run on a machine loaded by other agents' probes, then passed in the full rerun.
+    - Not run: the live lanes (openai 2, print 1, stream_json 2, terminal_live 2).
+  - Differential: evidence `ce272e4b-d46e-4e69-8b4a-6d66b4d1d9f6`, the implementer's own, checked `c10dd6f`. One run per side per case.
+    - Conditions: comparator sha256 checked before and after; refusing logger at 127.0.0.1:19210; git egress guard (the stub never ran); 41 Credential Manager target names before and after, none added.
+    - The logger saw 24 `CONNECT downloads.claude.ai:443` and one connection without a request line, from the comparator's 25 interactive launches.
+    - Redactions: the dummy key only; the scan found no host, user or home-path hits.
+    - Entry 1: `p-env-dirs` matches. Both sides list the settings folder, then the `--add-dir` folder.
+    - Mentions: ten interactive cases match.
+      - Matched: the row with its no-break space, no row for binary and missing files, the call and result, folder entries, the empty-file warning, the block order with git context, and the large file's notice.
+      - The comparator's echo and pointer glyph is '>' without `WT_SESSION`, '❯' with it.
+    - Stream-json: `p-stream-instr` matches.
+    - Mention order: `p-mention-instr` and `p-mention-instr-git` match.
+    - Dialog: ten cases (`d-enter`, `d-down-enter`, `d-esc`, `x-nine`, `x-rule`, `x-updown`, `u-untrusted`, `n-shown`, `n-user`, `n-inside`).
+      - Every row is equal after ADR 0026's names, except the security link row.
+      - The flags written and the sources sent are equal in all ten.
+  - Delivery: the second box is checked. The dialog and its negative paths were compared at S2, S3 and S4 and match. Its security link row stays unverified on the open decision that the fixture's `ryuziDifference.open` names.
+  - Unverified:
+    - the dialog's security link row (open decision);
+    - the dialog's order beside MCP-server and API-key dialogs, Ctrl+C, a key guard, a cut long path, seven or eight imports, a local file's import, approval without the warning flag, and a failed state write;
+    - agent mentions' submitted note (M6) and MCP resource mentions (the MCP client);
+    - mentions in stream-json records (no fixture; raised for C07 as a Measurement item);
+    - two or more mentions in a prompt, a range past the end, '#L5' and '#2-4', large or hidden folders, CRLF and BOM files, a reopened journal's rows, the second turn's history, and print mode's folder and range mentions;
+    - the comparator's session-naming request;
+    - the live lanes.
+  - Observed, outside these entries:
+    - The comparator's untrusted project entry starts with `allowedTools`, `mcpContextUris`, `mcpServers`, `enabledMcpjsonServers` and `disabledMcpjsonServers`, and it adds last-session members at exit. Ryuzi writes neither.
+    - The init record's `memory_paths.auto` is '' on Ryuzi (P08's value) and `additional_directories` is always [] (the comparator's value with `--add-dir` is unmeasured).
+    - mention-keys' test still names M2 for its '@READ' submission.
+    - Before `40fd0bb`, print mode's journal did not record a prompt's attachments.
+    - Entry 1's Ryuzi-only request runs used `GIT_SSH_COMMAND='exit 255'` without a logging stub.
+  - Integrated stays pending for these five entries: the Integrate phase moves them into `main`, the Integrated line and the gate cells.

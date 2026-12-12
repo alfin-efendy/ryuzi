@@ -1,0 +1,27 @@
+{
+  "ticket": "P16",
+  "entry": "Wave 9 finding 3, Standards round 1's minor findings on fix round 1's environment code. Rename the 'shell: bool' that shadows Shell; give the places().working[1..] slice duplicated in src/main.rs and src/adapters/input/tui.rs one helper; correct instructions::session's doc. This is a refactor: verify the same requests before and after (P16's print and layout cases).",
+  "seam": "S1 (the packaged binary with piped streams) and S3 (the request at tools/mock-provider); the shell's requests through the existing pseudo-console context tests",
+  "conditions": "A refactor with no change in behavior. The flag that says whether the Bash tool is offered is named offers_bash in src/main.rs, src/adapters/input/tui.rs, src/domain/context.rs and src/adapters/output/instructions.rs, so it no longer shadows the Shell type. Places::additional() (src/domain/permission.rs) returns the working directories after the project root, the settings' then --add-dir's, and replaces the two working[1..] slices. instructions::session's doc names its parameters as they are. The request bodies of P16's print layouts and the shell's context requests are the same before and after.",
+  "evidence": {
+    "F07": [
+      "fixtures/context/environment-git-add-dir-print.json",
+      "fixtures/context/instruction-files-print.json",
+      "fixtures/context/interactive-instruction-layouts-120x40.json",
+      ".scratch/full-product/waves/w9.md (finding 3)"
+    ]
+  },
+  "gates": ["D0", "M1", "M2"],
+  "predecessors": [],
+  "builtOn": "843af16, the merge of C07's wave 10 branch c07/w10-c07-imports-dialog-cache-marker-search-t at 42a32f1 (which contains main at 83ec7f1) into P16's wave 9 branch head c96d0af.",
+  "testName": "the_environment_names_the_working_directories_the_settings_and_add_dir_add",
+  "read": ["fixtures/context/environment-git-add-dir-print.json", "fixtures/context/instruction-files-print.json"],
+  "tests": ["tests/context.rs", "tests/terminal_context.rs"],
+  "source": ["src/main.rs", "src/adapters/input/tui.rs", "src/domain/context.rs", "src/domain/permission.rs", "src/adapters/output/instructions.rs"],
+  "narrowed": {
+    "testsFirst": "A refactor adds no test: the existing print tests (tests/context.rs) and pseudo-console context tests (tests/terminal_context.rs) pass before and after."
+  },
+  "differential": "Ryuzi-only, before and after: the request bodies of seven print cases (plain, an instruction layout with an import, a rule and a local file, add-dir with RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD and a settings folder, Bash disallowed, a mention, --append-system-prompt and a git repository) are byte-identical at 843af16, faa572e and c10dd6f (evidence ce272e4b-d46e-4e69-8b4a-6d66b4d1d9f6, logs/entry1-requests). Against the comparator, case p-env-dirs of the same evidence at c10dd6f: both environment messages list the settings folder, then the --add-dir folder, under 'Additional working directories:'.",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}
