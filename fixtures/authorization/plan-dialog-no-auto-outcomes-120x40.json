@@ -3,6 +3,7 @@
   "family": "F08",
   "status": "characterized",
   "evidenceId": "81f3d67c-a5e3-4ae9-b135-2772a82f89fb",
+  "fixEvidenceId": "2b762f92-bd35-4da2-9eae-a7c2bb56ffee",
   "platform": "Windows",
   "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
@@ -13,7 +14,8 @@
     "the conditions of authorization/grant-update-request-120x40.json (fresh directories, environment, git egress guard, refusing logger on 127.0.0.1:19120, seeded onboarding and trust, no permission rule), launched with --permission-mode plan",
     "auto mode is unavailable: the profile's settings.json is {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}",
     "the mock of authorization/plan-dialog-no-auto-120x40.json (the request log and SSE replies of tools/mock-provider, plus the substitution of the plan file path read from the plan-mode instructions). Unless a case says otherwise its claude-opus-5-5 replies are: Write {\"file_path\": \"{profile}\\\\plans\\\\plan-the-marker-{adj}-{noun}.md\", \"content\": \"{plan}\"}; ExitPlanMode {\"plan\": \"{plan}\", \"planFilePath\": the same path}; text 'Coding done.'. {plan} is '## Plan\\n\\n1. Create the marker directory.\\n2. Report back.\\n'. Requests for claude-haiku-5-5 (titles) get 'ok'",
-    "first prompt 'Plan the marker.'; probe roots of 40 to 49 characters"
+    "first prompt 'Plan the marker.'; probe roots of 40 to 49 characters",
+    "fixEvidenceId's runs: w10-e4-ask only, two runs with the same scenario, mock and settings, with HTTPS_PROXY and HTTP_PROXY at 127.0.0.1:19121 (the re-measuring node's assigned port, held by a logger that refuses every request; it recorded only the driver's own port checks), the same git egress guard (the stub logged nothing) and probe roots of 43 characters"
   ],
   "provider": {
     "tool": "probe-owned loopback mock (the request log and SSE replies of tools/mock-provider, plus the plan-path substitution)",
@@ -156,7 +158,7 @@
     "requests": "plan mode's instructions ('Plan mode is active. ...') are in the second message (role system) of every main request, before and after the approval; the approval adds the system-role 'Exited Plan Mode' message and does not rewrite them. No request carries the safeguards member",
     "files": {
       "workspace": "no entries in any case (the asked mkdir and Write were rejected)",
-      "profile": "plans/plan-the-marker-{adj}-{noun}.md with the last plan text, and the session files; settings.json is unchanged except in the bypass case",
+      "profile": "every case but w10-e4-ask leaves plans/plan-the-marker-{adj}-{noun}.md with the last plan's text ({plan2} in w10-e4-enter3, {plan} in the others), and the session files. w10-e4-ask writes no plan. Its script has no Write of the plan file and no ExitPlanMode, and Esc rejects its Bash call and its Write of {ws}\\note.txt. Its profile has no plans/ directory. It holds .claude.json, backups/, history.jsonl, projects/{key}/{session}.jsonl and projects/{key}/memory/, sessions/ and the seeded settings.json (evidenceId's runs 2 and 3, and fixEvidenceId's two runs). settings.json is unchanged except in the bypass case",
       "credentialManager": "no target added or removed (41 before and after every run)"
     },
     "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing",
@@ -179,5 +181,5 @@
     "{agentsSuffix} is C08 entry 24's timed suffix ' · ← for agents'; where it is not written the frame came after it went.",
     "Rows not listed are blank or unchanged; the terminal cursor stays hidden. Frames are compared after the screen settled, except 'after Enter' in w10-e4-enter3-empty, which is also the first frame after the key."
   ],
-  "coverage": "Two runs of each case in separate fresh profiles (w10-e4-choice1 runs 1 and 2, w10-e4-enter3-empty runs 1 and 2, the others runs 2 and 3 after a single pilot) agreed on every settled frame, the exit status (0), every request's model, tool names, roles and tool_results, the message bodies, and every directory entry. The w10-e4-enter3 pilot waited for the dialog to go after Enter and timed out because the revised plan reopened it at once; its script was changed to wait for the revised plan. Not covered: Shift+Tab after text typed on choice 3 (authorization/plan-dialog-no-auto-120x40.json has it), a rejected plan followed by Esc in the composer (no change was drawn), images as feedback, and the bypass branch's warning answered with Esc or 'No, exit'."
+  "coverage": "Two runs of each case in separate fresh profiles (w10-e4-choice1 runs 1 and 2, w10-e4-enter3-empty runs 1 and 2, the others runs 2 and 3 after a single pilot) agreed on every settled frame, the exit status (0), every request's model, tool names, roles and tool_results, the message bodies, and every directory entry. The w10-e4-enter3 pilot waited for the dialog to go after Enter and timed out because the revised plan reopened it at once; its script was changed to wait for the revised plan. fixEvidenceId's two runs of w10-e4-ask agreed with each other and with evidenceId's runs 2 and 3, under the same normalizations, on every settled frame, the exit status, every request and message body, and every directory entry, the profile without plans/ included. Not covered: Shift+Tab after text typed on choice 3 (authorization/plan-dialog-no-auto-120x40.json has it), a rejected plan followed by Esc in the composer (no change was drawn), images as feedback, and the bypass branch's warning answered with Esc or 'No, exit'."
 }
