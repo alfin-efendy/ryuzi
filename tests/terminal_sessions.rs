@@ -1,0 +1,305 @@
+//! The shell's Session options on a Windows pseudo console, driven through `tools/conpty-capture`
+//! and checked against C06's fixtures after Ryuzi's identity substitutions (seams S2 and S4): a
+//! new Session named by `--session-id`, the exit's resume hint in both renderers, and the launches
+//! refused before the shell opens, which leave the console named.
+//!
+//! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
+//! host, so they run only when asked for: `cargo test -- --ignored`.
+
+#![cfg(windows)]
+
+mod common;
+
+use std::fs;
+use std::path::Path;
+
+use common::json::Json;
+use common::mock::MockProvider;
+use common::shell::{
+    assert_restored, assert_screen, exit_by_ctrl_c_twice, keys, row, substitute, text, tree,
+    wait_exit, wait_for, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
+};
+
+const SIZE: (usize, usize) = (120, 40);
+/// The Model the fixtures' main requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
+const MODEL: &str = "claude-opus-5-5";
+/// The classic settings file, as /tui classic leaves it.
+const CLASSIC: &str = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";
+/// A `--session-id` that is not a UUID, refused in every mode (chunk-8wnzpmd9.js, static
+/// reading), with print mode's line (fixtures/sessions/print-session-id.json).
+const INVALID_SESSION_ID: &str = "Error: Invalid session ID. Must be a valid UUID.";
+const U: &str = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+
+/// The composer, `prompt` and Enter once it is drawn, the reply, then Ctrl+C twice.
+fn prompt_steps(prompt: &str, reply: &str) -> Vec<Step> {
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", prompt),
+        wait_for("typed", prompt),
+        keys("send", &["Enter"]),
+        wait_for("reply", reply),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    steps
+}
+
+/// The probe's mock and Model, for each launch's environment.
+fn environment(mock: &MockProvider) -> [(&'static str, String); 2] {
+    [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ]
+}
+
+/// The Models of the requests the mock has received, in order.
+fn requested(mock: &MockProvider) -> Vec<String> {
+    mock.log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|record| {
+            Json::parse(record["bodyUtf8"].str())["model"]
+                .str()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The journals the profile keeps, as `{projectKey}/{sessionId}.jsonl`.
+fn journals(probe: &Probe) -> Vec<String> {
+    let projects = probe.profile.join("projects");
+    if !projects.exists() {
+        return Vec::new();
+    }
+    tree(&projects)
+        .into_iter()
+        .filter(|entry| entry.ends_with(".jsonl"))
+        .collect()
+}
+
+/// Every file and directory under the probe's profile, home and temporary directories and
+/// `workspace`, with each file's bytes.
+fn files(probe: &Probe, workspace: &Path) -> Vec<(String, Option<Vec<u8>>)> {
+    [
+        probe.profile.as_path(),
+        probe.home.as_path(),
+        probe.temp.as_path(),
+        workspace,
+    ]
+    .into_iter()
+    .flat_map(|dir| {
+        tree(dir).into_iter().map(move |entry| {
+            let path = dir.join(&entry);
+            let bytes = path.is_file().then(|| fs::read(&path).unwrap());
+            (format!("{}/{entry}", dir.display()), bytes)
+        })
+    })
+    .collect()
+}
+
+/// The exit's resume hint rows of resume-picker-and-continue-120x40.json launch 1, for the
+/// Session `id`.
+fn hint_rows(id: &str) -> Vec<(usize, String)> {
+    let picker = common::fixture("sessions/resume-picker-and-continue-120x40.json");
+    let Json::Object(rows) = &picker["launches"][0]["expected"]["mainScreenAfterExit"] else {
+        panic!("no rows after launch 1's exit")
+    };
+    rows.iter()
+        .map(|(index, text)| {
+            let text = substitute(text.str(), SIZE.0, "").replace("{S1}", id);
+            (index.parse().unwrap(), text)
+        })
+        .collect()
+}
+
+/// Launches Ryuzi with `args` in `workspace`, which is refused before the shell opens: status 1,
+/// `line` alone on row 0 of the main screen, the cursor shown at the start of row 1, no shell mode
+/// set, the console named after Ryuzi's command
+/// (fixtures/sessions/resume-picker-and-continue-120x40.json launch 8's `title`), no request
+/// and no file changed.
+fn assert_refused_before_the_shell(
+    probe: &Probe,
+    mock: &MockProvider,
+    workspace: &Path,
+    args: &[&str],
+    line: &str,
+) {
+    let context = format!("{args:?}");
+    let before = files(probe, workspace);
+    let requests = requested(mock).len();
+    let capture: Capture = probe.launch_with(
+        args,
+        workspace,
+        SIZE,
+        &[wait_exit("exit")],
+        &environment(mock),
+    );
+    assert_eq!(capture.exit_code(), 1, "{context}");
+    let after = capture.screen("after-exit");
+    assert_eq!(after["buffer"].str(), "main", "{context}");
+    assert_screen(after, &[(0, line.to_owned())], &context);
+    assert_eq!(after["cursor"]["row"].integer(), 1, "{context}");
+    assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
+    assert!(
+        after["cursor"]["visible"].bool(),
+        "{context}: cursor hidden"
+    );
+    let modes = &after["modes"];
+    assert!(!modes["alternateScreen"].bool(), "{context}");
+    assert!(!modes["bracketedPaste"].bool(), "{context}");
+    assert_eq!(modes["kittyKeyboardStack"], Json::parse("[]"), "{context}");
+    assert_eq!(after["title"].str(), COMMAND, "{context}: title");
+    assert_eq!(
+        requested(mock).len(),
+        requests,
+        "{context}: a request was sent"
+    );
+    assert!(
+        files(probe, workspace) == before,
+        "{context}: a file changed"
+    );
+}
+
+/// fixtures/sessions/interactive-forks-and-ids-120x40.json launches 4, 5 and 6: `--session-id`
+/// names a new shell Session, whose journal and exit hint take the ID, with one request to the
+/// main Model (no title request, ADR 0007); the same ID again, and `--no-session-persistence`,
+/// are refused before the shell opens with the fixture's row 0 and nothing changed. A
+/// `--session-id` that is not a UUID is refused the same way (static reading).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn session_id_names_a_new_shell_session_and_its_refusals_leave_the_console_named() {
+    let fixture = common::fixture("sessions/interactive-forks-and-ids-120x40.json");
+    let launches = fixture["launches"].array();
+    assert_eq!(launches[3]["argv"].strings(), ["--session-id", "{U}"]);
+    let probe = Probe::new();
+    let ws_a = probe.dir("ws-a");
+    probe.seed_profile(&[&ws_a]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Delta reply.");
+
+    let capture = probe.launch_with(
+        &["--session-id", U],
+        &ws_a,
+        SIZE,
+        &prompt_steps("Delta topic.", "Delta reply."),
+        &environment(&mock),
+    );
+    assert_eq!(capture.exit_code(), 0, "launch 4");
+    let after = capture.screen("after-exit");
+    assert_restored(after, "launch 4");
+    assert_screen(after, &hint_rows(U), "launch 4");
+    assert_eq!(after["cursor"]["row"].integer(), 3, "launch 4");
+    assert_eq!(after["cursor"]["col"].integer(), 0, "launch 4");
+    let kept = journals(&probe);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(kept[0].ends_with(&format!("/{U}.jsonl")), "{kept:?}");
+    assert_eq!(requested(&mock), [MODEL]);
+
+    for (n, args) in [
+        (5_usize, &["--session-id", U][..]),
+        (6, &["--no-session-persistence"]),
+    ] {
+        let launch = &launches[n - 1];
+        assert_eq!(launch["n"].integer(), n as i64);
+        let argv: Vec<String> = launch["argv"]
+            .strings()
+            .iter()
+            .map(|arg| arg.replace("{U}", U))
+            .collect();
+        assert_eq!(argv, args, "launch {n}");
+        let line = launch["expected"]["mainScreenRows"]["0"]
+            .str()
+            .replace("{U}", U);
+        assert_refused_before_the_shell(&probe, &mock, &ws_a, args, &line);
+    }
+    assert_refused_before_the_shell(
+        &probe,
+        &mock,
+        &ws_a,
+        &["--session-id", "not-a-uuid"],
+        INVALID_SESSION_ID,
+    );
+    probe.assert_no_provider_request();
+}
+
+/// fixtures/sessions/resume-picker-and-continue-120x40.json launch 8 and printSessionsOnly:
+/// `--continue` in a project without a Session, and in one with only a print Session, is refused
+/// before the shell opens with the fixture's row 0, the console named and the print Session
+/// unchanged.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn continue_without_a_shell_session_is_refused_with_the_console_named() {
+    let fixture = common::fixture("sessions/resume-picker-and-continue-120x40.json");
+    let launch = &fixture["launches"][7];
+    assert_eq!(launch["argv"].strings(), ["--continue"]);
+    let expected = &launch["expected"];
+    assert_eq!(expected["title"].str(), "{command}");
+    assert_eq!(expected["cursor"].str(), "row 1, column 0, shown");
+    let line = expected["rows"]["0"].str();
+
+    let probe = Probe::new();
+    let ws_b = probe.dir("ws-b");
+    probe.seed_profile(&[&ws_b]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Alpha reply.");
+    assert_refused_before_the_shell(&probe, &mock, &ws_b, &["--continue"], line);
+
+    let print = probe.run_piped_with(&["-p", "Alpha topic."], &ws_b, &environment(&mock));
+    assert_eq!(print.status.code(), Some(0), "the print Session");
+    assert_eq!(journals(&probe).len(), 1, "the print Session's journal");
+    assert_refused_before_the_shell(&probe, &mock, &ws_b, &["--continue"], line);
+    probe.assert_no_provider_request();
+}
+
+/// fixtures/terminal/classic-stream-and-esc-120x40.json rows 21 to 24 and exit-paths.json's
+/// classic exit: in the classic renderer the hint follows the frame's footer after one blank row,
+/// and the cursor ends in column 0 of the row after it.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_classic_exit_hint_follows_the_footer_after_a_blank_row() {
+    let fixture = common::fixture("terminal/classic-stream-and-esc-120x40.json");
+    let rows = fixture["steps"]
+        .array()
+        .iter()
+        .filter_map(|step| step.get("mainScreen"))
+        .find(|rows| rows.get("23").is_some())
+        .expect("the main screen after the exit");
+    let footer = rows["21"].str();
+    assert!(rows.get("22").is_none(), "row 22 is blank");
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(CLASSIC);
+    let mock = MockProvider::start(&probe.dir("mock"), "Classic reply.");
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &prompt_steps("Classic topic.", "Classic reply."),
+        &environment(&mock),
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let after = capture.screen("after-exit");
+    assert_restored(after, "classic exit");
+    let kept = journals(&probe);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let id = kept[0]
+        .rsplit_once('/')
+        .and_then(|(_, name)| name.strip_suffix(".jsonl"))
+        .unwrap();
+    let first = substitute(rows["23"].str(), SIZE.0, "");
+    let hint = (0..SIZE.1)
+        .find(|index| row(after, *index) == first)
+        .expect("the hint's first row");
+    assert!(hint >= 2, "the hint is at row {hint}");
+    assert_eq!(row(after, hint - 1), "", "the row above the hint");
+    assert!(
+        row(after, hint - 2).starts_with(footer),
+        "the footer above the blank row: {:?}",
+        row(after, hint - 2)
+    );
+    let second = substitute(rows["24"].str(), SIZE.0, "").replace("{sessionId}", id);
+    assert_eq!(row(after, hint + 1), second);
+    assert_eq!(after["cursor"]["row"].integer() as usize, hint + 2);
+    assert_eq!(after["cursor"]["col"].integer(), 0);
+    assert_eq!(requested(&mock), [MODEL]);
+    probe.assert_no_provider_request();
+}

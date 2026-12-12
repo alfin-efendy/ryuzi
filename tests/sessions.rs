@@ -8,7 +8,7 @@ mod common;
 
 use std::env;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
@@ -1387,17 +1387,39 @@ fn print_keeps_a_reopened_sessions_provider() {
     assert_eq!(journal_text(&journal), rerouted, "the journal changed");
 }
 
-/// fixtures/sessions/interactive-forks-and-ids-120x40.json launch 6, with piped streams:
-/// `--no-session-persistence` outside print mode is refused on stderr with status 1 before
-/// anything starts. Launch 5, an interactive `--session-id` the project already holds, needs a
-/// terminal; its refusal is the print one's, from the same Session store.
+/// The shell's refusals of `--no-session-persistence` and of a `--session-id` that is not a UUID
+/// (fixtures/sessions/interactive-forks-and-ids-120x40.json, launch 6) are given on a terminal
+/// only (tests/terminal_sessions.rs). With stdout piped and no `-p`, the comparator runs a launch
+/// as print mode (fixtures/cli/hidden-options.json, `nonInteractive`), which a launch without
+/// `-p` does not do yet: it stays unsupported, with nothing sent or kept, even with a prompt on
+/// stdin.
 #[test]
-fn no_persistence_outside_print_mode_is_refused() {
+fn shell_session_options_with_piped_streams_stay_unsupported() {
     let profile = Profile::new();
-    let step = profile.answer(profile.ws_a(), &["--no-session-persistence"], "Unused.");
-    assert_refused(
-        &step,
-        "Error: --no-session-persistence only works with --print.\n",
-    );
+    let mock = MockProvider::start(profile.dirs.harness(), "Unused.");
+    for argv in [
+        &["--no-session-persistence"][..],
+        &["--session-id", "not-a-uuid"],
+    ] {
+        for stdin in ["", "First prompt."] {
+            let mut child = profile
+                .command(profile.ws_a(), argv, &mock)
+                .spawn()
+                .expect("launch");
+            let mut input = child.stdin.take().unwrap();
+            input.write_all(stdin.as_bytes()).unwrap();
+            drop(input);
+            let output = child.wait_with_output().expect("wait");
+            let context = format!("{argv:?} with stdin {stdin:?}");
+            assert_eq!(output.status.code(), Some(1), "{context}");
+            assert_eq!(output.stdout, b"", "{context}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr),
+                "ryuzi: unsupported invocation\n",
+                "{context}"
+            );
+        }
+    }
+    assert!(mock.finish().is_empty(), "a request was sent");
     assert!(profile.journals().is_empty());
 }

@@ -50,6 +50,14 @@ pub enum Invocation {
         status: u8,
         set_up: bool,
     },
+    /// A check of an interactive launch's options failed: `message` on stderr and status 1, once
+    /// the console is named, as the comparator names its own before its checks. Only a launch
+    /// with stdin and stdout on a terminal is refused so: with stdout piped the comparator runs
+    /// the launch as print mode (fixtures/cli/hidden-options.json, `nonInteractive`), which a
+    /// launch without `-p` does not do yet.
+    ShellRefused {
+        message: String,
+    },
     /// `--remote` alone, which needs stdout on a terminal.
     Cloud,
     /// `--rc` alone, which needs stdout on a terminal or a trusted Workspace.
@@ -128,6 +136,13 @@ fn refused(message: &str) -> Result<Invocation, UsageError> {
         message: message.to_owned(),
         status: 1,
         set_up: false,
+    })
+}
+
+/// The refusal of an interactive launch's options with `message`.
+fn shell_refused(message: &str) -> Result<Invocation, UsageError> {
+    Ok(Invocation::ShellRefused {
+        message: message.to_owned(),
     })
 }
 
@@ -249,8 +264,10 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             shell(Reopen::Resume(id.to_string()))
         }
         Some(["--session-id", id]) if session::is_uuid(id) => shell(Reopen::Named(id.to_string())),
-        Some(["--session-id", id]) if !id.starts_with('-') => refused(INVALID_SESSION_ID),
-        Some(["--no-session-persistence"]) => refused(PERSISTENCE_NEEDS_PRINT),
+        // The comparator checks a `--session-id` value in every mode (chunk-8wnzpmd9.js, static
+        // reading); without `-p`, Ryuzi refuses it only where the shell would run.
+        Some(["--session-id", id]) if !id.starts_with('-') => shell_refused(INVALID_SESSION_ID),
+        Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
         // The shell starts in the default mode only. Plan mode's start is characterized
         // (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its two-choice prompt,
         // plan file and dialog are not delivered, so it is refused until they are; a start in
@@ -1015,10 +1032,18 @@ mod tests {
                 &["--resume", u, "--session-id", u, "-p", "y"],
                 SESSION_ID_NEEDS_FORK,
             ),
-            (&["--session-id", "x"], INVALID_SESSION_ID),
-            (&["--no-session-persistence"], PERSISTENCE_NEEDS_PRINT),
         ] {
             assert_eq!(refusal(args).as_deref(), Some(message), "{args:?}");
+        }
+        // Without `-p`, the shell's refusals.
+        for (args, expected) in [
+            (&["--session-id", "x"][..], INVALID_SESSION_ID),
+            (&["--no-session-persistence"], PERSISTENCE_NEEDS_PRINT),
+        ] {
+            let Ok(Invocation::ShellRefused { message }) = parsed(args) else {
+                panic!("{args:?}: not a shell refusal");
+            };
+            assert_eq!(message, expected, "{args:?}");
         }
         let Ok(Invocation::Print(options)) = parsed(&[
             "-p",
