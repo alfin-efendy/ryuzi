@@ -3,14 +3,18 @@
   "family": "F11",
   "status": "characterized",
   "evidenceId": "f09d9d75-d56a-43cc-bd3e-f6a2ea617019",
+  "relatedEvidence": {
+    "independentCheck": "37829668-c654-4d27-be65-35d315a7e79b: the independent check of commit 4179623. It reproduced the three cases and, in an extra run of the https case without a tool_use, found CONNECT pairs at the start-up retry schedule's steps (remeasure)"
+  },
   "platform": "Windows",
   "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
   "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
   "conditions": [
-    "as in mcp-https-connect-403-print: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key, NO_PROXY=localhost and ANTHROPIC_BASE_URL=http://localhost:{mockPort}, so only the MCP server on 127.0.0.1 goes through the proxy; telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160 with no credentials in the URL, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the git egress guard and a BROWSER logging stub; a trusted workspace; stdin closed at once",
-    "127.0.0.1:19160 is held by a logger that records each request line and its headers and answers every request, CONNECT included, 'HTTP/1.1 407 Proxy Authentication Required' with Proxy-Authenticate: Basic realm=\"c11-probe\", Content-Length: 0 and Connection: close; it opens no tunnel and forwards nothing",
+    "as in mcp-https-connect-403-print: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key, NO_PROXY=localhost and ANTHROPIC_BASE_URL=http://localhost:{mockPort}, so only the MCP server on 127.0.0.1 goes through the proxy; telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19160 (19161 in the re-measurement) with no credentials in the URL, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the git egress guard and a BROWSER logging stub; a trusted workspace; stdin closed at once",
+    "the proxy port is held by a logger that records each request line and its headers and answers every request, CONNECT included, 'HTTP/1.1 407 Proxy Authentication Required' with Proxy-Authenticate: Basic realm=\"c11-probe\", Content-Length: 0 and Connection: close; it opens no tunnel and forwards nothing",
     "tools/mcp-peer --listen 127.0.0.1:0 --name peer-server is started by the driver so the port is real; it receives nothing in these cases",
-    "the mock answers the first request with entry 7's tool_use of mcp__peer__echo (id toolu_c11_000001, input {\"text\": \"hello 1\"}) and later requests with 'Mock reply.'; argv adds --allowedTools mcp__peer__echo"
+    "the mock answers the first request with entry 7's tool_use of mcp__peer__echo (id toolu_c11_000001, input {\"text\": \"hello 1\"}) and later requests with 'Mock reply.'; argv adds --allowedTools mcp__peer__echo. The no-call cases queue no tool_use, so the first request gets 'Mock reply.'",
+    "the re-measured cases (remeasure) ran under the machine-wide serial lock, with nothing else timed on the machine"
   ],
   "provider": {
     "tool": "tools/mock-provider",
@@ -28,7 +32,7 @@
           "POST http://127.0.0.1:{peerPort}/mcp HTTP/1.1 with headers Proxy-Connection: Keep-Alive, Accept: application/json, text/event-stream, Accept-Encoding: identity, Content-Type: application/json, User-Agent: claude-code/2.1.337 (sdk-cli), mcp-method: server/discover, mcp-protocol-version: 2026-07-28, Connection: keep-alive, Host: 127.0.0.1:{peerPort}, Content-Length: 458; answered 407",
           "POST http://127.0.0.1:{peerPort}/mcp HTTP/1.1, the initialize (Content-Length: 341, no MCP header); answered 407",
           "GET http://127.0.0.1:{peerPort}/mcp HTTP/1.1 with headers Proxy-Connection: Keep-Alive, Accept: text/event-stream, Accept-Encoding: identity, User-Agent: claude-code/2.1.337 (sdk-cli), Connection: keep-alive, Host: 127.0.0.1:{peerPort}: the legacy HTTP+SSE fallback on the same URL; answered 407",
-          "the same three requests once more after the tool_use; six in all. No request carries Proxy-Authorization"
+          "the same three requests once more: the call's own attempt, begun at once after the tool_use. The start-up retry schedule does not dial a server refused this way (see the no-call case), so six in all. No request carries Proxy-Authorization"
         ],
         "peer": "no connection reaches the peer",
         "discovery": "none",
@@ -43,7 +47,7 @@
         "stderrUtf8": "",
         "exitCode": 0
       },
-      "observed": "the call's attempt began 13 and 14 ms after the tool_use record. Not compared"
+      "observed": "the call's attempt began 13 and 14 ms after the tool_use record (f09d9d75-d56a-43cc-bd3e-f6a2ea617019), 32 and 41 ms (b4ae775f-3fa4-4208-8851-0c90f2748f72), and 10 to 11 ms in 37829668-c654-4d27-be65-35d315a7e79b; the tool_result came 83 and 103 ms after the tool_use (b4ae775f-…). Not compared"
     },
     {
       "name": "https URL, Streamable HTTP (CONNECT)",
@@ -52,23 +56,24 @@
       "expect": {
         "proxy": [
           "CONNECT 127.0.0.1:{peerPort} HTTP/1.1 with headers Host: 127.0.0.1:{peerPort} and Proxy-Connection: Keep-Alive and no body; answered 407",
-          "a second CONNECT in the same attempt, after 'version negotiation probe failed on the http transport; reconnecting pinned legacy'; answered 407",
-          "the same two CONNECTs once more after the tool_use; four in all. No request carries Proxy-Authorization"
+          "a second CONNECT in the same attempt, after 'version negotiation probe failed on the http transport; reconnecting pinned legacy'; answered 407. This pair is the start-up attempt",
+          "the same pair at each step of retrySchedule reached before the run exits: the schedule dials a server refused this way at every step. The call makes no attempt of its own: it waits for the schedule's next attempt, the first step's here. Every run of this case exited before the second step, so four CONNECTs in all. No request carries Proxy-Authorization"
         ],
         "peer": "no connection reaches the peer",
         "discovery": "none",
         "init": { "mcp_servers": [{ "name": "peer", "status": "failed", "source": "dynamic" }] },
         "firstRequest": "the http URL case's message, with the server line 'peer (ERR_PROXY_TUNNEL): \"Proxy refused to open a tunnel: 407 Proxy Authentication Required\"'",
         "toolResult": { "type": "tool_result", "content": "<tool_use_error>Error: No such tool available: mcp__peer__echo</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c11_000001" },
+        "toolResultTiming": "the tool_result follows the failure of the schedule's next attempt after the tool_use",
         "tool_use_result": "Error: No such tool available: mcp__peer__echo",
         "records": ["system/init", "assistant", "user", "assistant", "result/success"],
         "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2 },
         "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
-        "mcpLog": "per attempt: the transport lines with \"hasAuthProvider\":true, 'No token data found', 'version negotiation probe failed on the http transport; reconnecting pinned legacy', 'No token data found', 'HTTP Connection failed after {n}ms: Proxy refused to open a tunnel: 407 Proxy Authentication Required (code: ERR_PROXY_TUNNEL, errno: none)', an error entry with its stack, 'Connection failed after {n}ms, {n}ms of it awake (ERR_PROXY_TUNNEL): Proxy refused to open a tunnel: 407 Proxy Authentication Required' and an error entry 'Connection failed (ERR_PROXY_TUNNEL): …'. Two attempts, the same lines both times",
+        "mcpLog": "per attempt (the start-up attempt and each attempt of the schedule): the transport lines with \"hasAuthProvider\":true, 'No token data found', 'version negotiation probe failed on the http transport; reconnecting pinned legacy', 'No token data found', 'HTTP Connection failed after {n}ms: Proxy refused to open a tunnel: 407 Proxy Authentication Required (code: ERR_PROXY_TUNNEL, errno: none)', an error entry with its stack, 'Connection failed after {n}ms, {n}ms of it awake (ERR_PROXY_TUNNEL): Proxy refused to open a tunnel: 407 Proxy Authentication Required' and an error entry 'Connection failed (ERR_PROXY_TUNNEL): …'. The same lines for every attempt",
         "stderrUtf8": "",
         "exitCode": 0
       },
-      "observed": "the second attempt began 503 and 530 ms after the first attempt failed (351 and 32 ms after the tool_use record); the runs took 1.42 and 3.60 s. Not compared"
+      "observed": "the tool_use came 196 and 306 ms after the first CONNECT, the next pair 376 and 408 ms after the tool_use, and the tool_result 431 and 518 ms after the tool_use; the runs exited 715 and 977 ms after the first CONNECT and took 1.5 and 3.48 s (b4ae775f-3fa4-4208-8851-0c90f2748f72). In f09d9d75-d56a-43cc-bd3e-f6a2ea617019 the second attempt began 503 and 530 ms after the first attempt failed, 351 and 32 ms after the tool_use record, and the runs took 1.42 and 3.60 s. The steps' offsets are in retrySchedule. Not compared"
     },
     {
       "name": "http URL, legacy SSE",
@@ -77,7 +82,7 @@
       "expect": {
         "proxy": [
           "GET http://127.0.0.1:{peerPort}/sse HTTP/1.1 with headers Proxy-Connection: Keep-Alive, Accept: text/event-stream, Accept-Encoding: identity, User-Agent: claude-code/2.1.337 (sdk-cli), Connection: keep-alive, Host: 127.0.0.1:{peerPort}; answered 407",
-          "one more after the tool_use; two in all. No request carries Proxy-Authorization"
+          "one more: the call's own attempt, begun at once after the tool_use. The start-up retry schedule does not dial a server refused this way (see the no-call case), so two in all. No request carries Proxy-Authorization"
         ],
         "peer": "no connection reaches the peer",
         "discovery": "none",
@@ -91,21 +96,120 @@
         "stderrUtf8": "",
         "exitCode": 0
       },
-      "observed": "the call's attempt began 133 and 14 ms after the tool_use record. Not compared"
+      "observed": "the call's attempt began 133 and 14 ms after the tool_use record (f09d9d75-d56a-43cc-bd3e-f6a2ea617019), 43 and 44 ms (b4ae775f-3fa4-4208-8851-0c90f2748f72), and 10 to 11 ms in 37829668-c654-4d27-be65-35d315a7e79b; the tool_result came 48 and 49 ms after the tool_use (b4ae775f-…). Not compared"
+    },
+    {
+      "name": "http URL, Streamable HTTP, no tool_use",
+      "evidenceId": "b4ae775f-3fa4-4208-8851-0c90f2748f72",
+      "config": "the http URL case's",
+      "toolUses": 0,
+      "mockArgs": ["--tick-ms", "1800"],
+      "expect": {
+        "proxy": ["the http URL case's three start-up requests, each answered 407, and nothing more: three in all, in runs that exited 12870 and 12946 ms after the first request"],
+        "peer": "no connection reaches the peer",
+        "init": "the http URL case's",
+        "firstRequest": "the http URL case's first request: equal system text, messages and tools",
+        "records": ["system/init", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 1 },
+        "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
+        "mcpLog": "the http URL case's first-attempt lines only",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "the runs took 13.52 and 13.62 s. Not compared"
+    },
+    {
+      "name": "https URL, Streamable HTTP (CONNECT), no tool_use",
+      "evidenceId": "b4ae775f-3fa4-4208-8851-0c90f2748f72",
+      "config": "the https URL case's",
+      "toolUses": 0,
+      "mockArgs": ["--tick-ms", "1800"],
+      "expect": {
+        "proxy": [
+          "the https URL case's start-up pair of CONNECTs, each answered 407",
+          "the same pair at each of the three steps of retrySchedule, and nothing after the last: eight CONNECTs in all, without any call, in runs that exited 6570 and 6649 ms after the last step"
+        ],
+        "peer": "no connection reaches the peer",
+        "init": "the https URL case's",
+        "firstRequest": "the https URL case's first request: equal system text, messages and tools",
+        "records": ["system/init", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 1 },
+        "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
+        "mcpLog": "the https URL case's lines for each of the four attempts",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "the runs exited 12826 and 12860 ms after the first CONNECT and took 13.49 and 13.53 s. Not compared"
+    },
+    {
+      "name": "https URL, Streamable HTTP (CONNECT), late tool_use",
+      "evidenceId": "b4ae775f-3fa4-4208-8851-0c90f2748f72",
+      "config": "the https URL case's",
+      "toolUses": 1,
+      "mockArgs": ["--tick-ms", "500", "--queue-events", "queue-1.sse"],
+      "expect": {
+        "proxy": [
+          "the start-up pair of CONNECTs, then the same pair at each step of retrySchedule reached before the run exits. The tool_use came while the second step's attempt was in flight, and the call made no attempt of its own. The slowed second reply kept these runs alive past the third step, so eight CONNECTs in all"
+        ],
+        "peer": "no connection reaches the peer",
+        "requests": "both provider requests equal the https URL case's (system text, messages and tools)",
+        "toolResult": "the https URL case's",
+        "toolResultTiming": "the tool_result follows the failure of the second step's attempt, which was in flight at the tool_use",
+        "records": ["system/init", "assistant", "user", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 2 },
+        "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
+        "mcpLog": "the https URL case's lines for each of the four attempts",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "the second step's first CONNECT came 29 and 22 ms before the tool_use and its second 5 and 10 ms after it; the tool_result came 62 ms after the tool_use in both runs; the third step's pair came 4052 and 4045 ms after the tool_use; the runs exited 6850 and 6740 ms after the first CONNECT and took 7.62 and 7.46 s. Not compared"
+    },
+    {
+      "name": "http URL, legacy SSE, no tool_use",
+      "evidenceId": "b4ae775f-3fa4-4208-8851-0c90f2748f72",
+      "config": "the legacy SSE case's",
+      "toolUses": 0,
+      "mockArgs": ["--tick-ms", "1800"],
+      "expect": {
+        "proxy": ["the legacy SSE case's start-up GET, answered 407, and nothing more: one in all, in runs that exited 12761 and 12828 ms after it"],
+        "peer": "no connection reaches the peer",
+        "init": "the legacy SSE case's",
+        "firstRequest": "the legacy SSE case's first request: equal system text, messages and tools",
+        "records": ["system/init", "assistant", "result/success"],
+        "result": { "subtype": "success", "is_error": false, "result": "Mock reply.", "num_turns": 1 },
+        "profileFilesAdded": "neither .credentials.json nor mcp-needs-auth-cache.json",
+        "mcpLog": "the legacy SSE case's first-attempt lines only",
+        "stderrUtf8": "",
+        "exitCode": 0
+      },
+      "observed": "the runs took 13.29 and 13.55 s. Not compared"
     }
   ],
+  "retrySchedule": {
+    "evidenceId": "b4ae775f-3fa4-4208-8851-0c90f2748f72",
+    "rule": "the start-up retry schedule of mcp-https-connect-403-print (one pass, waits of 500, 1500 and 4000 ms, one attempt per step reached before exit, and a call that waits for the schedule's next attempt instead of making its own). It dials a server refused with 407 to CONNECT (ERR_PROXY_TUNNEL) at every step, two CONNECTs per attempt. It never dials a server refused with 407 to an absolute-form request (the status 407, type http or type sse): there a call makes its own attempt at once",
+    "observed": [
+      "step 1: 517 to 748 ms after the start-up attempt's first CONNECT (572, 575, 585, 590, 601 and 714 ms in b4ae775f-3fa4-4208-8851-0c90f2748f72; 560 and 748 ms in f09d9d75-d56a-43cc-bd3e-f6a2ea617019; 517 and 524 ms in 37829668-c654-4d27-be65-35d315a7e79b)",
+      "step 2: 2040 to 2195 ms after it (2140, 2145, 2167 and 2195 ms in b4ae775f-…; 2040 ms in 37829668-…)",
+      "step 3: 6070 to 6276 ms after it (6207, 6211, 6256 and 6276 ms in b4ae775f-…; 6070 ms in 37829668-…)",
+      "nothing after step 3, and nothing at all after the start-up attempt for the http URLs, in the no-call runs, which exited 12761 to 12946 ms after the first request"
+    ],
+    "static": "the modules' transient set (chunk-7mkcewee.js) holds ERR_PROXY_TUNNEL and not the status 407; a CONNECT refused with another status than 403 is not excluded from it",
+    "timing": "milliseconds on the system clock between the proxy logger's receipt of each request and of the start-up attempt's first request; observed minimum–maximum values, not compared. Compared: which server each step dials, that a call to a server the schedule holds makes no attempt of its own, and that a call to a server it does not hold makes one at once"
+  },
   "expected": {
-    "rule": "A 407 from the proxy, to an absolute-form request or to CONNECT, marks the server failed with the status (407) or ERR_PROXY_TUNNEL, never needs-auth: no discovery request is made, no credentials or needs-auth state is written, and the comparator never answers the Proxy-Authenticate challenge (no request carries Proxy-Authorization). A rejected Streamable HTTP initialize falls back to a legacy HTTP+SSE GET on the same URL, which gets 407 too. A call to the server's tool makes one more attempt and fails; the run continues and exits 0.",
-    "credentialManager": "no target added or removed (41 target names before and after the batch)",
+    "rule": "A 407 from the proxy, to an absolute-form request or to CONNECT, marks the server failed with the status (407) or ERR_PROXY_TUNNEL, never needs-auth: no discovery request is made, no credentials or needs-auth state is written, and the comparator never answers the Proxy-Authenticate challenge (no request carries Proxy-Authorization). A rejected Streamable HTTP initialize falls back to a legacy HTTP+SSE GET on the same URL, which gets 407 too. After a 407 to an absolute-form request no retry follows: a call to the server's tool makes one attempt of its own at once and fails with '… could not. It can be tried again in 10 s.'. After a 407 to CONNECT the start-up retry schedule (retrySchedule) dials the server at every step, two CONNECTs per attempt, with or without a call; a call makes no attempt of its own, waits for the schedule's next attempt and fails with the plain 'No such tool available'. The run continues and exits 0.",
+    "credentialManager": "no target added or removed (41 target names before and after each batch)",
     "network": "every socket of the comparator went to the proxy logger or the mock on loopback",
     "stubs": "neither the BROWSER stub nor the GIT_SSH_COMMAND stub ran",
-    "entriesAfterExit": "as in mcp-http-client-lifecycle-print"
+    "entriesAfterExit": "as in mcp-http-client-lifecycle-print; runs that lived past the 5000 ms housekeeping timer (the no-call and late cases) also left the profile's .last-cleanup (transient, ADR 0015)"
   },
   "identity": {
     "settled": "as in mcp-http-client-lifecycle-print (ADR 0037 and its owner edit)",
     "undecided": {
       "messages": "the failed-to-connect message and the tool_use_error texts are the comparator's; 'Proxy refused to open a tunnel' and 'Non-200 status code' are runtime and SDK errors, passed through. Ryuzi's wording is not decided",
-      "proxyAs407": "treating a proxy's 407 as a connection failure, without answering the challenge, is the comparator's behavior; ADR 0050 part 4 rules only on a proxy's 403"
+      "proxyAs407": "treating a proxy's 407 as a connection failure, without answering the challenge, is the comparator's behavior; ADR 0050 part 4 rules only on a proxy's 403",
+      "retryTiming": "the start-up retry schedule and a call that waits for it are the comparator's behavior; whether Ryuzi retries a refused tunnel at all is not decided"
     }
   },
   "normalizations": [
@@ -113,5 +217,22 @@
     "Proxy entries are compared in order without the logger's connection counter, times and process IDs.",
     "MCP log lines are compared between the runs with digits normalized: equal in order in every case."
   ],
-  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles, system text and tool_results, every proxy entry, every peer log record and every directory entry except the transient file-watch probe. Not covered: credentials in the proxy URL (whether the comparator then sends Proxy-Authorization), other Proxy-Authenticate schemes (NTLM, Negotiate), a proxy that accepts credentials and forwards, a 407 with a body, NO_PROXY unset (the provider request through the 407 proxy), type sse with an https URL, and the interactive client."
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout records (volatile fields removed), stderr, exit status, every provider request's model, tool names, roles, system text and tool_results, every proxy entry, every peer log record and every directory entry except the transient file-watch probe. The re-measurement's runs of the three first cases equal the main evidence's on all of these. Not covered: credentials in the proxy URL (whether the comparator then sends Proxy-Authorization), other Proxy-Authenticate schemes (NTLM, Negotiate), a proxy that accepts credentials and forwards, a 407 with a body, NO_PROXY unset (the provider request through the 407 proxy), type sse with an https URL, a call made after the schedule's last step or after the call's own '10 s' wait, and the interactive client.",
+  "remeasure": {
+    "evidenceId": "b4ae775f-3fa4-4208-8851-0c90f2748f72",
+    "cases": [
+      "http URL, Streamable HTTP",
+      "https URL, Streamable HTTP (CONNECT)",
+      "http URL, legacy SSE",
+      "http URL, Streamable HTTP, no tool_use",
+      "https URL, Streamable HTTP (CONNECT), no tool_use",
+      "https URL, Streamable HTTP (CONNECT), late tool_use",
+      "http URL, legacy SSE, no tool_use"
+    ],
+    "conditions": [
+      "the conditions of this fixture, two runs per case, each in fresh profile, home, app data, temporary and workspace directories, with the driver of 7378f8c2-1084-4850-bf86-b09b7ef789f8 (mcp-https-connect-403-print's re-measurement); HTTPS_PROXY and HTTP_PROXY at the refusing logger on 127.0.0.1:19161 in mode 407; the dummy key's suffix -c11w10probeB; tools/mcp-peer and tools/mock-provider built from 4179623; the machine-wide serial lock held for the whole batch"
+    ],
+    "observed": "the two runs of each case agree on every compared key, and the MCP log lines are equal in order with digits normalized. Each run of the first three cases equals the same-numbered run of the main evidence. The proxy entry times are in retrySchedule and the cases' observed notes. The comparator's sha256 matched the pin before the first and after the last run, the Credential Manager held 41 target names before and after, every comparator socket was loopback, no request carried Proxy-Authorization, no stub ran and no process was left behind",
+    "correction": "the version of 4179623 said in its rule that a call makes one more attempt and fails, and in the https case that the same two CONNECTs come once more after the tool_use, four in all. The check 37829668-c654-4d27-be65-35d315a7e79b found CONNECT pairs at the start-up retry schedule's steps in a run without a call. For the https URL the later pairs come from the schedule, the call waits for its next attempt and makes none itself, and the total depends on how long the run lives. For the http URLs the call does make its own attempt, and the no-call cases show that nothing else retries those servers. The cases and the rule now state this, and retrySchedule gives the steps"
+  }
 }

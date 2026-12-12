@@ -46,7 +46,7 @@
         "stderrUtf8": "",
         "exitCode": 0
       },
-      "observed": "the tool_use came 120 and 134 ms after the first CONNECT, the second CONNECT 5913 and 6012 ms after the tool_use, and the tool_result 5934 and 6102 ms after the tool_use (7378f8c2-1084-4850-bf86-b09b7ef789f8); the tool_result came 5904 and 5919 ms after the tool_use in 6a8d6835-c35a-425e-99b9-9f04d39b8fe9 and 5926 ms in 37829668-c654-4d27-be65-35d315a7e79b. The second CONNECT's offset from the first is in retrySchedule. The runs took 6.83 and 7.03 s (7378f8c2-…) and 7.24 s (6a8d6835-…). Not compared"
+      "observed": "the tool_use came 120 and 134 ms after the first CONNECT, the second CONNECT 5913 and 6012 ms after the tool_use, and the tool_result 5934 and 6102 ms after the tool_use (7378f8c2-1084-4850-bf86-b09b7ef789f8); the tool_result came 5904 and 5919 ms after the tool_use in 6a8d6835-c35a-425e-99b9-9f04d39b8fe9 and 5928 ms between the transcript records of 37829668-c654-4d27-be65-35d315a7e79b (5926 ms in the check's report, which timed the stdout records). The second CONNECT's offset from the first is in retrySchedule. The runs took 6.83 and 7.03 s (7378f8c2-…) and 7.24 s (6a8d6835-…). Not compared"
     },
     {
       "name": "https server URL, legacy SSE",
@@ -70,7 +70,7 @@
         "stderrUtf8": "",
         "exitCode": 0
       },
-      "observed": "the tool_use came 206 and 324 ms after the first CONNECT, the second CONNECT 333 and 375 ms after the tool_use, and the tool_result 388 and 465 ms after the tool_use; the runs exited 707 and 1315 ms after the first CONNECT and took 1.83 and 4.09 s (7378f8c2-1084-4850-bf86-b09b7ef789f8). In 6a8d6835-c35a-425e-99b9-9f04d39b8fe9 the tool_result came 200 and 247 ms after the tool_use and the runs took 2.15 and 2.31 s; in 37829668-c654-4d27-be65-35d315a7e79b the second CONNECT came about 306 ms after the tool_use. Not compared"
+      "observed": "the tool_use came 206 and 324 ms after the first CONNECT, the second CONNECT 333 and 375 ms after the tool_use, and the tool_result 388 and 465 ms after the tool_use; the runs exited 707 and 1315 ms after the first CONNECT and took 1.83 and 4.09 s (7378f8c2-1084-4850-bf86-b09b7ef789f8). In 6a8d6835-c35a-425e-99b9-9f04d39b8fe9 the tool_result came 200 and 247 ms after the tool_use and the runs took 2.15 and 2.31 s; in 37829668-c654-4d27-be65-35d315a7e79b the tool_use came 197 ms after the first CONNECT and the second CONNECT 311 ms after the tool_use (its proxy log against its transcript). Not compared"
     },
     {
       "name": "https server URL, Streamable HTTP, no tool_use",
@@ -145,7 +145,7 @@
   ],
   "retrySchedule": {
     "evidenceId": "7378f8c2-1084-4850-bf86-b09b7ef789f8",
-    "rule": "when a remote server fails at start-up, the comparator dials it again in one retry pass of three steps, separated by waits of 500, 1500 and 4000 ms; no step follows the third. A step dials only the servers it counts as retryable: a type http server whose CONNECT got 403 only at the third step, and a type sse server refused the same way at every step. Each step reached before the run exits sends one more attempt, so the number of attempts is one plus the number of such steps. While the pass holds a server, a call to one of its tools makes no attempt of its own: it waits until the pass's next dial of that server has failed, then fails with the plain 'No such tool available' error",
+    "rule": "when a remote server fails at start-up, the comparator dials it again in one retry pass of three steps, separated by waits of 500, 1500 and 4000 ms; no step follows the third. A step dials only the servers it counts as retryable: a type http server whose CONNECT got 403 only at the third step, and a type sse server refused the same way at every step (a 407 to CONNECT at every step and a 407 to an absolute-form request at none: mcp-http-proxy-407-print). Each step reached before the run exits sends one more attempt, so the number of attempts is one plus the number of such steps. While the pass holds a server, a call to one of its tools makes no attempt of its own: it waits until the pass's next dial of that server has failed (a dial in flight when the call comes counts: the late case of mcp-http-proxy-407-print), then fails with the plain 'No such tool available' error",
     "observed": [
       "step 1: 508 to 699 ms after the start-up CONNECT (type sse: 522, 529, 539, 550, 560 and 699 ms in 7378f8c2-1084-4850-bf86-b09b7ef789f8; 508 and 510 ms in 37829668-c654-4d27-be65-35d315a7e79b; 565 and 659 ms in 6a8d6835-c35a-425e-99b9-9f04d39b8fe9)",
       "step 2: 2017 to 2082 ms after it (type sse: 2040, 2056, 2075 and 2082 ms in 7378f8c2-…; 2017 ms in 37829668-…)",
