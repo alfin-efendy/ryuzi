@@ -1387,6 +1387,41 @@ fn the_environment_names_the_repository_and_added_directories() {
     }
 }
 
+/// The environment message names every additional working directory the Actions judge against
+/// (P21-workspace-boundary.json): the settings' `permissions.additionalDirectories` first, then
+/// `--add-dir`'s, each once; a missing folder and a file are not working directories and are not
+/// named (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, p21-d04, d13 and ax3).
+#[test]
+fn the_environment_names_the_working_directories_the_settings_and_add_dir_add() {
+    let dirs = FreshDirs::new();
+    let home = dirs.dir("home");
+    let (extra_a, extra_b) = (home.join("extraA"), home.join("extraB"));
+    let settings = format!(
+        "{{\"permissions\": {{\"additionalDirectories\": [\"{}\"]}}}}\n",
+        extra_a.display().to_string().replace('\\', "/")
+    );
+    let files = [
+        ("config/settings.json", settings),
+        ("home/extraA/a.txt", "a\n".to_owned()),
+        ("home/extraB/b.txt", "b\n".to_owned()),
+        ("home/outside/notes.txt", "notes\n".to_owned()),
+    ];
+    let (b, missing, file) = (
+        extra_b.display().to_string(),
+        home.join("missing").display().to_string(),
+        home.join(r"outside\notes.txt").display().to_string(),
+    );
+    let case =
+        Case::new(&files).args(&["--add-dir", &b, "--add-dir", &missing, "--add-dir", &file]);
+    let run = run_in(dirs, &case);
+    run.assert_answered(1, "settings and --add-dir");
+    let mut lines = plain_environment(&run.path("workspace"));
+    lines.push(" - Additional working directories:".into());
+    lines.push(format!("  - {}", run.path("home/extraA")));
+    lines.push(format!("  - {}", run.path("home/extraB")));
+    assert_eq!(environment_lines(&run.bodies()[0]), lines);
+}
+
 /// fixtures/context/workspace-isolation-print.json: two workspaces that share one profile, one
 /// after the other and at the same time, each send only their own `AGENTS.md` and working
 /// directory; and in a repository's subfolder the walk does not stop at the repository root,

@@ -131,11 +131,13 @@ fn main() -> ExitCode {
                     _ => false,
                 }
             };
-            // The Actions every prompt's request offers the tools of, and the Session's context;
-            // the OpenAI adapter sends neither yet.
+            // The Actions every prompt's request offers the tools of, and the Session's context,
+            // whose environment names the working directories the Actions judge against; the
+            // OpenAI adapter sends neither yet.
             let mut actions = print_actions(&options.permissions);
+            let additional = actions.places().working[1..].to_vec();
             let (context, attachments) =
-                instructions::session("print", &workspace, &system, &added, &added);
+                instructions::session("print", &workspace, &system, &added, &additional);
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
