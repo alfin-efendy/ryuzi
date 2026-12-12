@@ -373,6 +373,31 @@ mod tests {
         );
     }
 
+    /// Wave 9 report, finding 3 (Standards' review of P21): a context count near the limit of a
+    /// number, which Grep takes as a whole number of 0 or more, shows the lines to the file's end
+    /// rather than overflowing its sum.
+    #[test]
+    fn a_context_count_at_the_limit_shows_the_lines_to_the_end() {
+        let scratch = Scratch::new("search-context-limit");
+        let file = scratch.0.join("a.txt");
+        fs::write(&file, "one\nneedle\nthree\nfour\n").unwrap();
+        let content = LineQuery {
+            before: usize::MAX,
+            after: usize::MAX,
+            target: file,
+            ..query(&scratch.0, "needle", Mode::Content)
+        };
+        assert_eq!(
+            search(&content).unwrap()[0].lines,
+            [
+                Line::Context(1, "one".into()),
+                Line::Match(2, "needle".into()),
+                Line::Context(3, "three".into()),
+                Line::Context(4, "four".into()),
+            ]
+        );
+    }
+
     /// Glob lists files only, hidden ones too and ignored ones too, the pattern relative to the
     /// base; a pattern that leaves the base matches nothing.
     #[test]

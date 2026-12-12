@@ -4051,3 +4051,366 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         shell.wait(|shell| !shell.conversation.busy());
     }
 }
+
+/// A Read call with `input`: its file_path and any of offset, limit and pages.
+fn read_call_with(id: &str, input: serde_json::Value) -> Content {
+    let serde_json::Value::Object(input) = input else {
+        unreachable!()
+    };
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: "Read".into(),
+        input,
+    })
+}
+
+/// The Read prompt's rows from its rule to its hint on a screen `width` columns wide: the call's
+/// rows `call` between the dashed rules, the choices as drawn, and the blank rows around the call
+/// when `margins`. The hint leaves out ' · Tab to amend' (P20).
+fn read_prompt_layout(
+    width: usize,
+    call: &[String],
+    choices: &[String],
+    margins: bool,
+) -> Vec<String> {
+    let mut rows = vec!["─".repeat(width), " Read file".to_owned()];
+    rows.extend(margins.then(String::new));
+    rows.push("╌".repeat(width));
+    rows.extend(call.iter().cloned());
+    rows.push("╌".repeat(width));
+    rows.extend(margins.then(String::new));
+    rows.push(" Do you want to proceed?".to_owned());
+    rows.extend(choices.iter().cloned());
+    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows
+}
+
+/// fixtures/authorization/read-prompt-root-lengths-120x40-80x24.json (C08, evidence
+/// 4baf93ad-aa94-4e0c-9e9d-d6ec84a93fda), past webfetch-read-ask-prompt-120x40.json's lengths:
+/// - the Read row ' Read({path})' is broken after column 118 and goes on in column 1, mid-word
+///   (readRow), and ends ' · lines {a}-{b}' with offset and limit, ' · from line {a}' with offset
+///   alone;
+/// - the blank rows around the call are left out once the input's summary reaches the width less
+///   20, offset and limit counted ('file_path: "{path}", offset: 1, limit: 2'), and on a screen of
+///   fewer than 28 rows whatever its length (blankRows);
+/// - a folder longer than choice 2's column starts after 'from ' and is broken at the column's
+///   end, so choice 2 takes two rows again (choice2).
+///
+/// Each added row moves the rows above it up by one, and one blank row stays above the rule.
+#[test]
+fn the_read_prompt_follows_the_long_root_offset_and_short_screen_layouts() {
+    #[derive(Clone, Copy)]
+    enum Kind {
+        Outside,
+        OffsetLimit,
+        Offset,
+        AskRule,
+    }
+    use Kind::{AskRule, Offset, OffsetLimit, Outside};
+    let cases = [
+        (Outside, 93, 120),
+        (Outside, 94, 120),
+        (Outside, 95, 120),
+        (Outside, 98, 120),
+        (Outside, 99, 120),
+        (Outside, 105, 120),
+        (Outside, 106, 120),
+        (Outside, 120, 120),
+        (AskRule, 99, 120),
+        (AskRule, 100, 120),
+        (OffsetLimit, 47, 120),
+        (OffsetLimit, 48, 120),
+        (Offset, 57, 120),
+        (Offset, 58, 120),
+        (Outside, 28, 80),
+        (Outside, 29, 80),
+        (Outside, 41, 80),
+        (Outside, 42, 80),
+        (AskRule, 33, 80),
+        (AskRule, 34, 80),
+    ];
+    let accept = "Yes, and switch to accept edits (auto-approve file edits and common file \
+                  commands) for this session";
+    for (kind, length, width) in cases {
+        let height = if width == 120 { 40 } else { 24 };
+        let (home, posix) = root_of(length);
+        let outside = format!(r"{home}\outside\notes.txt");
+        let source = format!(r"{home}\ws\src\a.txt");
+        let folder = format!("{posix}/outside");
+        let (call, policy, files) = match kind {
+            AskRule => {
+                let settings = permission::SourceSettings {
+                    ask: vec![Rule::parse("Read(src/**)").unwrap()],
+                    ..Default::default()
+                };
+                let policy = Policy::new(
+                    &permission::Launch::default(),
+                    &[(permission::Source::User, &settings)],
+                    true,
+                );
+                let call = read_call("toolu_c08_100611", &source);
+                (
+                    call,
+                    policy,
+                    vec![(PathBuf::from(&source), b"alpha\n".to_vec())],
+                )
+            }
+            _ => {
+                let input = match kind {
+                    OffsetLimit => {
+                        serde_json::json!({"file_path": outside, "offset": 1, "limit": 2})
+                    }
+                    Offset => serde_json::json!({"file_path": outside, "offset": 1}),
+                    _ => serde_json::json!({"file_path": outside}),
+                };
+                let call = read_call_with("toolu_c08_100601", input);
+                let files = vec![(PathBuf::from(&outside), b"outside line 1\n".to_vec())];
+                (call, Policy::default(), files)
+            }
+        };
+        // The Read rows: the call drawn whole, or broken after its 113th character of path.
+        let call_rows = match (kind, length, width) {
+            (AskRule, 100, 120) => vec![format!(" Read({source}"), " )".to_owned()],
+            (AskRule, ..) => vec![format!(" Read({source})")],
+            (OffsetLimit, ..) => vec![format!(" Read({outside} · lines 1-2)")],
+            (Offset, ..) => vec![format!(" Read({outside} · from line 1)")],
+            (Outside, 95.., 120) => vec![
+                format!(" Read({}", &outside[..113]),
+                format!(" {})", &outside[113..]),
+            ],
+            (Outside, ..) => vec![format!(" Read({outside})")],
+        };
+        let second: Vec<String> = match (kind, length, width) {
+            (AskRule, _, 120) => vec![format!("   2. {accept}")],
+            (AskRule, ..) => vec![
+                "   2. Yes, and switch to accept edits (auto-approve file edits and common file"
+                    .to_owned(),
+                "      commands) for this session".to_owned(),
+            ],
+            (OffsetLimit | Offset, ..) => vec![format!(
+                "   2. Yes, allow reading from {folder} during this session"
+            )],
+            (Outside, 93, 120) => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during this"),
+                "      session".to_owned(),
+            ],
+            (Outside, 94..=98, 120) => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during"),
+                "      this session".to_owned(),
+            ],
+            (Outside, 99..=105, 120) => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder}"),
+                "      during this session".to_owned(),
+            ],
+            (Outside, _, 120) => vec![
+                format!("   2. Yes, allow reading from {}", &posix[..89]),
+                format!("      {}/outside during this session", &posix[89..]),
+            ],
+            (Outside, 28 | 29, _) => vec![
+                format!("   2. Yes, allow reading from {folder} during this"),
+                "      session".to_owned(),
+            ],
+            (Outside, 41, _) => vec![
+                format!("   2. Yes, allow reading from {folder}"),
+                "      during this session".to_owned(),
+            ],
+            (Outside, ..) => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during this session"),
+            ],
+        };
+        let mut choices = vec![" ❯ 1. Yes".to_owned()];
+        choices.extend(second);
+        choices.push("   3. No".to_owned());
+        let margins = matches!((kind, length), (OffsetLimit, 47) | (Offset, 57));
+        let expected = read_prompt_layout(width, &call_rows, &choices, margins);
+
+        let places = Places {
+            working: vec![PathBuf::from(format!(r"{home}\ws"))],
+            home: Some(PathBuf::from(&home)),
+        };
+        let turns = vec![vec![call], text("Done.")];
+        let mut boot = Boot::default();
+        let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, places, files);
+        shell.enter("Read the note.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let screen = shell.screen_at(width, height);
+        let top = screen.len() - expected.len();
+        assert_eq!(screen[top..], expected, "{length} at {width}x{height}");
+        assert_eq!(screen[top - 1], "", "{length} at {width}x{height}");
+        // Esc: nothing is read and nothing more is sent.
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(record.provider.requests().len(), 1, "{length}");
+    }
+}
+
+/// The Read row beyond the measured offset cases, by static reading of the comparator's Read
+/// renderer (chunk-jy8ws8ad.js) and of its dialog's input summary (chunk-7efwbsvy.js): a limit
+/// alone reads from line 1, an offset of 0 names no line, pages are named, and an input with a
+/// key the renderer does not draw is shown as its summary.
+#[test]
+fn a_read_row_names_its_lines_and_breaks_at_the_width() {
+    let cases = [
+        (
+            serde_json::json!({"file_path": OUTSIDE, "limit": 5}),
+            r" Read(D:\p\outside\notes.txt · lines 1-5)",
+        ),
+        (
+            serde_json::json!({"file_path": OUTSIDE, "offset": 3, "limit": 2}),
+            r" Read(D:\p\outside\notes.txt · lines 3-4)",
+        ),
+        (
+            serde_json::json!({"file_path": OUTSIDE, "offset": 0}),
+            r" Read(D:\p\outside\notes.txt)",
+        ),
+        (
+            serde_json::json!({"file_path": OUTSIDE, "pages": "1-3"}),
+            r" Read(D:\p\outside\notes.txt · pages 1-3)",
+        ),
+        (
+            serde_json::json!({"file_path": OUTSIDE, "allow_large": true}),
+            r#" Read(file_path: "D:\p\outside\notes.txt", allow_large: true)"#,
+        ),
+    ];
+    for (input, row) in cases {
+        let mut boot = Boot::default();
+        let call = read_call_with("toolu_c08_100601", input);
+        let turns = vec![vec![call], text("Done.")];
+        let (mut shell, _) = tool_shell_in(
+            &mut boot,
+            turns,
+            Policy::default(),
+            None,
+            read_places(),
+            outside_files(),
+        );
+        shell.enter("Read the note.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let screen = shell.screen();
+        let at = screen
+            .iter()
+            .position(|line| line == " Read file")
+            .expect("the prompt is drawn");
+        assert_eq!(screen[at + 3], row);
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// A journal that holds its first record until the test lets it go, as a slow disk holds the
+/// first record's lock file and its sync. It gives up after a while, so that a shell that waits for
+/// it on its input step fails the test rather than hanging it.
+struct HeldJournal {
+    entered: Sender<()>,
+    release: Option<std::sync::mpsc::Receiver<()>>,
+    records: Arc<Mutex<Vec<Record>>>,
+    gave_up: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl crate::application::session::Journal for HeldJournal {
+    fn append(&mut self, record: &Record) -> Result<(), String> {
+        if let Some(release) = self.release.take() {
+            let _ = self.entered.send(());
+            if release.recv_timeout(Duration::from_secs(5)).is_err() {
+                self.gave_up
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        self.records.lock().unwrap().push(record.clone());
+        Ok(())
+    }
+}
+
+/// Wave 9 report, finding 1c (lane TIP-tools, evidence d516ab80-a258-475f-9de5-64206e1b7912,
+/// read-outside-digit-3, step p1-enter): Ryuzi drew nothing for 400 ms after a Session's first
+/// Enter while its journal took the lock and synced it. The comparator draws the prompt and its
+/// spinner at once (fixtures/settings/webfetch-read-ask-prompt-120x40.json and
+/// authorization/read-outside-prompt-120x40.json, step p1-enter), so Enter draws them before the
+/// journal records the prompt, and the request waits for the record: a prompt the journal has not
+/// recorded is not sent (ADR 0010, part 4).
+#[test]
+fn the_first_enter_draws_the_prompt_before_the_journal_records_it() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    let (entered, writing) = std::sync::mpsc::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    let journal = HeldJournal {
+        entered,
+        release: Some(held),
+        records: Arc::default(),
+        gave_up: Arc::default(),
+    };
+    let (records, gave_up) = (journal.records.clone(), journal.gave_up.clone());
+    shell.transcript = shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+    shell.enter("Say done.");
+    assert!(
+        !gave_up.load(std::sync::atomic::Ordering::SeqCst),
+        "Enter waited for the journal before the frame"
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Say done.");
+    assert!(screen[34].ends_with(" Working…"), "{:?}", screen[34]);
+    // The request waits for the prompt's record, which the journal is writing now.
+    writing
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the journal records the prompt");
+    assert!(
+        record.provider.requests().is_empty(),
+        "nothing is sent before the prompt is recorded"
+    );
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[8], "● Done.");
+    assert_eq!(record.provider.requests().len(), 1);
+    assert_eq!(
+        records.lock().unwrap()[0],
+        Record::Message(user("Say done."))
+    );
+    assert!(!gave_up.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+/// A journal whose first record fails, as on a full disk, and whose later records are kept.
+#[derive(Default)]
+struct FullOnce {
+    failed: bool,
+}
+
+impl crate::application::session::Journal for FullOnce {
+    fn append(&mut self, _: &Record) -> Result<(), String> {
+        match std::mem::replace(&mut self.failed, true) {
+            false => Err("the disk is full".into()),
+            true => Ok(()),
+        }
+    }
+}
+
+/// A prompt the journal cannot record is not sent: the row under it says why, the Session drops
+/// it, and the composer takes the next prompt (ADR 0010, part 4).
+#[test]
+fn a_prompt_the_journal_cannot_record_is_not_sent() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    shell.transcript = shell.conversation.open_journal(
+        Recorder::new(Box::<FullOnce>::default()),
+        &Reopened::default(),
+    );
+    shell.enter("Say done.");
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Say done.");
+    assert_eq!(
+        screen[7],
+        "  ⎿ \u{a0}The Session could not be recorded: the disk is full"
+    );
+    assert!(record.provider.requests().is_empty(), "nothing is sent");
+    shell.prompt("Say again.");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].messages, [user("Say again.")]);
+}
