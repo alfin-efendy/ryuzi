@@ -93,9 +93,11 @@ fn overrides(base: &Path, first: &[String], globs: &[String]) -> Result<Override
 }
 
 /// The query's pattern as ripgrep compiles it: wrapped in a non-capturing group, `^` and `$` at
-/// line ends, case ignored with -i, and `.` matching a line end in multiline mode.
+/// line ends, case ignored with -i, and `.` matching a line end in multiline mode. Outside
+/// multiline mode a pattern with a line end as a literal is refused, as ripgrep refuses it.
 fn matcher(query: &LineQuery) -> Result<Regex, String> {
-    RegexBuilder::new(&format!("(?:{})", query.pattern))
+    let pattern = format!("(?:{})", query.pattern);
+    let regex = RegexBuilder::new(&pattern)
         .case_insensitive(query.case_insensitive)
         .multi_line(true)
         .dot_matches_new_line(query.multiline)
@@ -106,7 +108,32 @@ fn matcher(query: &LineQuery) -> Result<Regex, String> {
                 "compiled regex exceeds size limit of {limit} bytes"
             )),
             other => rg(other),
-        })
+        })?;
+    let parsed = regex_syntax::ParserBuilder::new()
+        .multi_line(true)
+        .build()
+        .parse(&pattern);
+    match parsed {
+        Ok(hir) if !query.multiline && has_line_end(&hir) => Err(rg(
+            "the literal \"\\n\" is not allowed in a regex\n\nConsider enabling multiline mode \
+             with the --multiline flag (or -U for short).\nWhen multiline mode is enabled, new \
+             line characters can be matched.",
+        )),
+        _ => Ok(regex),
+    }
+}
+
+/// Whether a pattern matches a line end as a literal, which ripgrep refuses outside multiline
+/// mode; a class that holds one is not refused.
+fn has_line_end(hir: &regex_syntax::hir::Hir) -> bool {
+    use regex_syntax::hir::HirKind;
+    match hir.kind() {
+        HirKind::Literal(literal) => literal.0.contains(&b'\n'),
+        HirKind::Repetition(repetition) => has_line_end(&repetition.sub),
+        HirKind::Capture(capture) => has_line_end(&capture.sub),
+        HirKind::Concat(parts) | HirKind::Alternation(parts) => parts.iter().any(has_line_end),
+        HirKind::Empty | HirKind::Class(_) | HirKind::Look(_) => false,
+    }
 }
 
 /// What the search finds in the file at `path`, if it matches. A file the walk found stops at

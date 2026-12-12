@@ -2710,13 +2710,16 @@ fn print_read_rule_forms_decide_as_measured() {
     }
 }
 
+/// A file placed before a run: its probe path and its bytes.
+type ProbeFile = (String, Vec<u8>);
+
 /// The extra files of a C07 rider case: each `{ws}\…` or `{home}\…` key as a probe file with the
 /// content and modification time the case's text gives (`'text' (N = n)`, `text (+n s)` and
 /// the like), as `content` builds it from the key and the case's text.
 fn rider_files(
     files: &Json,
     content: impl Fn(&str, &str) -> (Vec<u8>, u64),
-) -> (Vec<(String, Vec<u8>)>, Vec<(String, u64)>) {
+) -> (Vec<ProbeFile>, Vec<(String, u64)>) {
     let Json::Object(files) = files else {
         return (Vec::new(), Vec::new());
     };
