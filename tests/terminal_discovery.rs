@@ -1252,40 +1252,74 @@ fn the_mention_list_in_git_workspaces() {
     let armed = [(35, ending_at(ESC_HINT, 118)), (37, "❯\u{a0}@src\\".into())];
     assert_rows(capture.screen("src esc"), &armed, "esc with no list arms");
 
-    // fixtures/discovery/git-subfolder-and-worktree-120x40.json, the repository subfolder.
-    let probe = Probe::new();
-    let repo = probe.dir("run/repo");
-    mention_workspace(&repo);
-    let sub = repo.join("sub");
-    let files = [
-        (
-            repo.join(".ryuzi/commands/root-cmd.md"),
-            "---\ndescription: Root project command\n---\nRoot.\n",
-        ),
-        (sub.join("sub-notes.txt"), "sub notes\n"),
-        (sub.join("deep/leaf.rs"), "fn leaf() {}\n"),
-        (
-            sub.join(".ryuzi/commands/sub-cmd.md"),
-            "---\ndescription: Sub project command\n---\nSub.\n",
-        ),
-    ];
-    for (path, content) in &files {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, content).unwrap();
-    }
-    // The @ index also holds the two project command files by their absolute paths, with every
-    // folder above them, so no query of the fixture's may match one of those.
-    let config = [files[0].0.clone(), files[3].0.clone()];
-    for query in ["READ", "leaf", "app", "notes"] {
-        assert_form(&config, query, &[], "git subfolder");
-    }
-    init_repository(&probe, &repo);
-    commit_all(&probe, &repo, "Add probe workspace");
-    probe.seed_profile(&[&repo, &sub]);
+    // fixtures/discovery/git-subfolder-and-worktree-120x40.json, the repository subfolder. The
+    // @ index also holds each project command file by its absolute path, with every folder above
+    // it, and such a path matches a query when the test root supplies the query's letters. So
+    // the queries run in a repository without command files, whose rows are the fixture's under
+    // any root (no relative path of a command file matches them), and the command files' own
+    // rows in a second launch.
+    let subfolder = |commands: bool| {
+        let probe = Probe::new();
+        let repo = probe.dir("run/repo");
+        mention_workspace(&repo);
+        let sub = repo.join("sub");
+        let mut files = vec![
+            (sub.join("sub-notes.txt"), "sub notes\n"),
+            (sub.join("deep/leaf.rs"), "fn leaf() {}\n"),
+        ];
+        if commands {
+            files.extend([
+                (
+                    repo.join(".ryuzi/commands/root-cmd.md"),
+                    "---\ndescription: Root project command\n---\nRoot.\n",
+                ),
+                (
+                    sub.join(".ryuzi/commands/sub-cmd.md"),
+                    "---\ndescription: Sub project command\n---\nSub.\n",
+                ),
+            ]);
+        }
+        for (path, content) in &files {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        init_repository(&probe, &repo);
+        commit_all(&probe, &repo, "Add probe workspace");
+        probe.seed_profile(&[&repo, &sub]);
+        (probe, sub)
+    };
+    let (probe, sub) = subfolder(true);
     let steps = [
         composer(),
         text("at", "@"),
         keys("at cleared", &["Esc", "Backspace"]),
+        text("root", "/root-c"),
+        keys("root cleared", &["Backspace"; 7]),
+        text("sub", "/sub-c"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(&[], &sub, (120, 40), &steps, &with_git(&probe));
+    assert_no_ssh(&probe);
+    let top = [".ryuzi\\", "deep\\", "sub-notes.txt"];
+    assert_rows(capture.screen("at"), &list(35, &top, None), "subfolder @");
+    let root = [(
+        35,
+        entry(true, "/root-cmd", "Root project command (project)", COLUMN),
+    )];
+    assert_rows(capture.screen("root"), &root, "the root's project command");
+    let sub_cmd = [(
+        35,
+        entry(true, "/sub-cmd", "Sub project command (project)", COLUMN),
+    )];
+    assert_rows(
+        capture.screen("sub"),
+        &sub_cmd,
+        "the subfolder's project command",
+    );
+    let (probe, sub) = subfolder(false);
+    let steps = [
+        composer(),
         text("read", "@READ"),
         keys("read cleared", &["Backspace"; 5]),
         text("leaf", "@leaf"),
@@ -1298,17 +1332,11 @@ fn the_mention_list_in_git_workspaces() {
             &[["Esc"].as_slice(), &["Backspace"; 12]].concat(),
         ),
         text("notes", "@notes"),
-        keys("notes cleared", &["Backspace"; 6]),
-        text("root", "/root-c"),
-        keys("root cleared", &["Backspace"; 7]),
-        text("sub", "/sub-c"),
         keys("exit", &["Ctrl+C", "Ctrl+C"]),
         wait_exit("exited"),
     ];
     let capture = probe.launch_with(&[], &sub, (120, 40), &steps, &with_git(&probe));
     assert_no_ssh(&probe);
-    let top = [".ryuzi\\", "deep\\", "sub-notes.txt"];
-    assert_rows(capture.screen("at"), &list(35, &top, None), "subfolder @");
     assert_rows(
         capture.screen("read"),
         &list(35, &["..\\README.md"], None),
@@ -1335,69 +1363,52 @@ fn the_mention_list_in_git_workspaces() {
     assert_drawn_cursor(capture.screen("app tab"), 37, 14, "subfolder tab");
     let notes = list(35, &["..\\notes.txt", "sub-notes.txt"], None);
     assert_rows(capture.screen("notes"), &notes, "@notes");
-    let root = [(
-        35,
-        entry(true, "/root-cmd", "Root project command (project)", COLUMN),
-    )];
-    assert_rows(capture.screen("root"), &root, "the root's project command");
-    let sub_cmd = [(
-        35,
-        entry(true, "/sub-cmd", "Sub project command (project)", COLUMN),
-    )];
-    assert_rows(
-        capture.screen("sub"),
-        &sub_cmd,
-        "the subfolder's project command",
-    );
 
-    // The linked worktree, whose .git is a file.
-    let probe = Probe::new();
-    let main = probe.dir("run/main");
-    mention_workspace(&main);
-    let command = main.join(".ryuzi/commands/probe-cmd.md");
-    fs::create_dir_all(command.parent().unwrap()).unwrap();
-    fs::write(
-        &command,
-        "---\ndescription: Probe project command\n---\nSay the word probe.\n",
-    )
-    .unwrap();
-    init_repository(&probe, &main);
-    commit_all(&probe, &main, "Add probe workspace");
-    let wt = probe.dir("run").join("wt");
-    git(
-        &probe,
-        &main,
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "-b",
-            "wt-branch",
-            &wt.to_string_lossy(),
-        ],
-    );
-    // The worktree's own checkout of the command file is the one Ryuzi reads and indexes.
-    let config = [wt.join(".ryuzi/commands/probe-cmd.md")];
-    for query in ["app", "READ"] {
-        assert_form(&config, query, &[], "git worktree");
-    }
-    probe.seed_profile(&[&wt, &main]);
+    // The linked worktree, whose .git is a file. The worktree's own checkout of the command file
+    // is the one Ryuzi reads and indexes by its absolute path, so the queries run in a worktree
+    // without it, as in the subfolder above.
+    let worktree = |command: bool| {
+        let probe = Probe::new();
+        let main = probe.dir("run/main");
+        mention_workspace(&main);
+        if command {
+            let command = main.join(".ryuzi/commands/probe-cmd.md");
+            fs::create_dir_all(command.parent().unwrap()).unwrap();
+            fs::write(
+                &command,
+                "---\ndescription: Probe project command\n---\nSay the word probe.\n",
+            )
+            .unwrap();
+        }
+        init_repository(&probe, &main);
+        commit_all(&probe, &main, "Add probe workspace");
+        let wt = probe.dir("run").join("wt");
+        git(
+            &probe,
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "wt-branch",
+                &wt.to_string_lossy(),
+            ],
+        );
+        probe.seed_profile(&[&wt, &main]);
+        (probe, wt)
+    };
+    let (probe, wt) = worktree(false);
     let steps = [
         composer(),
-        text("at", "@"),
-        keys("at cleared", &["Esc", "Backspace"]),
         text("app", "@app"),
         keys("app cleared", &["Backspace"; 4]),
         text("read", "@READ"),
-        keys("read cleared", &["Backspace"; 5]),
-        text("probe", "/probe-c"),
         keys("exit", &["Ctrl+C", "Ctrl+C"]),
         wait_exit("exited"),
     ];
     let capture = probe.launch_with(&[], &wt, (120, 40), &steps, &with_git(&probe));
     assert_no_ssh(&probe);
-    let top = [".git", ".gitignore", ".ryuzi\\", "docs\\", "notes.txt"];
-    assert_rows(capture.screen("at"), &list(35, &top, None), "worktree @");
     let app = ["src/app\\", "src/app/main.rs", "src/app/util.rs"];
     assert_rows(
         capture.screen("app"),
@@ -1409,6 +1420,19 @@ fn the_mention_list_in_git_workspaces() {
         &list(35, &["README.md"], None),
         "worktree @READ",
     );
+    let (probe, wt) = worktree(true);
+    let steps = [
+        composer(),
+        text("at", "@"),
+        keys("at cleared", &["Esc", "Backspace"]),
+        text("probe", "/probe-c"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(&[], &wt, (120, 40), &steps, &with_git(&probe));
+    assert_no_ssh(&probe);
+    let top = [".git", ".gitignore", ".ryuzi\\", "docs\\", "notes.txt"];
+    assert_rows(capture.screen("at"), &list(35, &top, None), "worktree @");
     let probe_cmd = [(
         35,
         entry(
@@ -2432,10 +2456,10 @@ fn assert_form(config: &[PathBuf], query: &str, expected: &[String], form: &str)
 
 #[test]
 fn the_form_guard_sees_letters_split_between_the_root_and_the_files() {
-    // The standards review of wave 8: 's' from 'ryuzi-probes', 'h' and 'a' from 'root-head',
+    // The standards review of wave 8: 's' from the root's 'qs', 'h' and 'a' from 'root-head',
     // 'r' and 'e' from 'profile' and 'd' from 'no-description' make the agent file without a
     // description match '@shared', and so every other agent file. Under 'r2' only the three
-    // of form A match.
+    // of form A match. The roots are made up: no test names a machine's folder.
     let config = |root: &str| {
         let profile = Path::new(root).join("profile").join("agents");
         let project = Path::new(root).join("ws").join(".ryuzi").join("agents");
@@ -2461,11 +2485,11 @@ fn the_form_guard_sees_letters_split_between_the_root_and_the_files() {
         .map(|path| format!(r"{root}\{path}"))
         .collect()
     };
-    let good = r"D:\ryuzi-probes\p04w8-std\r2\p1-0-1";
+    let good = r"Q:\qs\r2\p1-0-1";
     let mut expected = shared(good);
     expected.sort();
     assert_eq!(matching(&config(good), "shared"), expected);
-    let bad = r"D:\ryuzi-probes\p04w8-std\root-head\p1-0-1";
+    let bad = r"Q:\qs\root-head\p1-0-1";
     let mut expected: Vec<String> = config(bad)
         .iter()
         .map(|path| path.to_string_lossy().into_owned())
@@ -2474,17 +2498,17 @@ fn the_form_guard_sees_letters_split_between_the_root_and_the_files() {
     assert_eq!(matching(&config(bad), "shared"), expected);
     // Every folder above a file is indexed, up to the drive root.
     let held = indexed(&config(good));
-    assert!(held.contains(&r"D:\ryuzi-probes\".to_string()));
-    assert!(!held.contains(&r"D:\".to_string()));
+    assert!(held.contains(&r"Q:\qs\".to_string()));
+    assert!(!held.contains(&r"Q:\".to_string()));
 }
 
 #[test]
 fn the_git_guard_sees_a_root_that_supplies_a_querys_letters() {
-    // The parity check of be4a5c8 (evidence ce804774-6b60-4c80-8277-94b3ffea864b) ran
-    // the_mention_list_in_git_workspaces under '...\parity-p04\t': its 'a' and the 'p' of 'p04'
-    // and of the probe's own folder spell '@app' in the indexed path of the root's command file,
-    // so the subfolder's list gained rows. A root without them adds none. A query with a capital
-    // letter matches only in its own case.
+    // The parity check of be4a5c8 (evidence ce804774-6b60-4c80-8277-94b3ffea864b) ran the git
+    // lane under a root whose 'a', with the 'p' of the probe's own folder and of 'repo', spelled
+    // '@app' in the indexed path of the root's command file, so the subfolder's list gained rows.
+    // A root without them adds none. A query with a capital letter matches only in its own case.
+    // The roots are made up: no test names a machine's folder.
     let config = |root: &str| {
         let run = Path::new(root).join("run").join("repo");
         [
@@ -2492,14 +2516,14 @@ fn the_git_guard_sees_a_root_that_supplies_a_querys_letters() {
             run.join(r"sub\.ryuzi\commands\sub-cmd.md"),
         ]
     };
-    let bad = r"D:\ryuzi-probes\parity-p04\t\p1-0-1";
+    let bad = r"Q:\a\t\p1-0-1";
     assert!(matching(&config(bad), "app")
         .contains(&format!(r"{bad}\run\repo\.ryuzi\commands\root-cmd.md")));
-    let good = r"D:\ryuzi-probes\p04w8fix3\t\p1-0-1";
+    let good = r"Q:\q\t\p1-0-1";
     for query in ["READ", "leaf", "app", "notes"] {
         assert!(matching(&config(good), query).is_empty(), "{query}");
     }
-    let lower = r"D:\ryuzi-probes\read\t\p1-0-1";
+    let lower = r"Q:\read\t\p1-0-1";
     assert!(matching(&config(lower), "READ").is_empty());
     assert!(!matching(&config(lower), "read").is_empty());
 }
@@ -3018,4 +3042,334 @@ fn hidden_hosted_and_color_commands() {
     );
     assert_profile(&probe, &["history.jsonl"], "hidden and hosted");
     probe.assert_no_provider_request();
+}
+
+/// The launch of a C03 discovery fixture whose name starts with `name`.
+fn launch_of<'a>(fixture: &'a Json, name: &str) -> &'a Json {
+    fixture["launches"]
+        .array()
+        .iter()
+        .find(|launch| launch["name"].str().starts_with(name))
+        .unwrap_or_else(|| panic!("no launch {name}"))
+}
+
+/// A fixture step's input as a harness step: its text, with the fixture's invented secrets
+/// written out, or its keys.
+fn replayed(step: &Json) -> Step {
+    let label = step["label"].str();
+    let input = &step["input"];
+    match input.get("text") {
+        Some(typed) => text(label, &invented(typed.str())),
+        None => {
+            let names = input["keys"].strings();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            keys(label, &names)
+        }
+    }
+}
+
+/// `text` with the placeholders of fixtures/discovery/slash-args-row-120x40.json written out.
+fn invented(text: &str) -> String {
+    text.replace(
+        "{fakeAnthropicKey}",
+        &["sk-ant-", "PROBE0FAKE0TOKEN0000"].concat(),
+    )
+    .replace(
+        "{fakeGithubToken}",
+        &["ghp_", "PROBE0FAKE0TOKEN0000000000"].concat(),
+    )
+    .replace("{fakeAwsKeyId}", &["AKIA", "PROBEFAKE0000000"].concat())
+    .replace("{fakeBearerValue}", "PROBE0FAKE0TOKEN00")
+}
+
+/// A step's changed rows from `first` to `last`, with the full-width rule written out and each
+/// row passed through `shown`; `None` from `shown` leaves the row out.
+fn changed(
+    step: &Json,
+    (first, last): (usize, usize),
+    columns: usize,
+    shown: impl Fn(&str) -> Option<String>,
+) -> Vec<(usize, String)> {
+    let Json::Object(rows) = &step["rowsChanged"] else {
+        panic!("rowsChanged is not an object");
+    };
+    rows.iter()
+        .filter_map(|(row, text)| {
+            let row: usize = row.parse().unwrap();
+            let text = text.str().replace("{ruleFullWidth}", &rule(columns));
+            // The fixtures trim trailing white space, the empty prompt's no-break space too.
+            let text = match text.as_str() {
+                "❯" => "❯\u{a0}".to_string(),
+                _ => text,
+            };
+            ((first..=last).contains(&row))
+                .then(|| shown(&text).map(|text| (row, text)))
+                .flatten()
+        })
+        .collect()
+}
+
+/// The comparator's refusal reason for a command it is not set up for, as Ryuzi words it: the
+/// not-available line of ADR 0038 (D37); every other row as the comparator draws it.
+fn as_ryuzi(text: &str) -> Option<String> {
+    let refused = [
+        " needs a {assistantName} subscription.",
+        " isn't available while ",
+    ];
+    let reason = text
+        .strip_prefix("∷ /")
+        .filter(|rest| refused.iter().any(|words| rest.contains(words)));
+    Some(match reason {
+        Some(rest) => {
+            let name = rest.split(' ').next().unwrap_or_default();
+            format!("∷ /{name} is not available in Ryuzi.")
+        }
+        None => invented(text),
+    })
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn each_refusal_names_its_arguments_with_secrets_masked() {
+    // fixtures/discovery/slash-args-row-120x40.json, launches 2, 6 and 7, with ADR 0038's line
+    // in place of each refusal's reason (D37); a line that holds a secret-like argument stays
+    // out of history.jsonl. Then a hidden exact-name built-in typed with an argument, which the
+    // comparator runs (launch 8): Ryuzi adds no arguments row for it.
+    let fixture = common::fixture("discovery/slash-args-row-120x40.json");
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut expected_history: Vec<String> = Vec::new();
+    for (name, before) in [
+        ("launch 2", None),
+        ("launch 6", Some("launch 5")),
+        ("launch 7", Some("launch 6")),
+    ] {
+        let launch = launch_of(&fixture, name);
+        let fixture_steps = launch["steps"].array();
+        let mut steps = vec![composer()];
+        steps.extend(fixture_steps.iter().map(replayed));
+        steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
+        let capture = probe.launch(&workspace, (120, 40), &steps);
+        for step in fixture_steps {
+            let label = step["label"].str();
+            let rows = changed(step, (4, 38), 120, as_ryuzi);
+            assert_rows(capture.screen(label), &rows, &format!("{name} {label}"));
+        }
+        assert_eq!(capture.exit_code(), 0, "{name}");
+        let after = launch["historyAfterLaunch"].strings();
+        let earlier = before.map_or_else(Vec::new, |before| {
+            launch_of(&fixture, before)["historyAfterLaunch"].strings()
+        });
+        expected_history.extend(after[earlier.len()..].iter().cloned());
+    }
+    assert_eq!(history(&probe), expected_history);
+    let steps = [
+        composer(),
+        text("agents", "/agents now"),
+        keys("agents enter", &["Enter"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let screen = capture.screen("agents enter");
+    for index in 4..36 {
+        assert!(
+            !row(screen, index).starts_with("∷ Args from"),
+            "row {index}: {}",
+            row(screen, index)
+        );
+    }
+    assert_eq!(history(&probe), expected_history);
+    assert_profile(&probe, &["history.jsonl"], "refusals");
+    probe.assert_no_provider_request();
+}
+
+/// A menu entry's first row in the comparator's fixture, as Ryuzi draws it at `column`.
+fn at_column(row: &str, column: usize) -> String {
+    let selected = row.starts_with("  ❯ ");
+    let rest = row
+        .strip_prefix("  ❯ ")
+        .or_else(|| row.strip_prefix("    "))
+        .unwrap_or_else(|| panic!("no marker in {row:?}"));
+    let (label, description) = rest
+        .split_once("  ")
+        .unwrap_or_else(|| panic!("no description in {row:?}"));
+    entry(selected, label, description.trim_start(), column)
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn nested_and_indented_front_matter_in_the_menu() {
+    // fixtures/discovery/front-matter-nesting-120x40.json, the command rows: a description
+    // nested under another key is not read, nor is any key when one is indented under a plain
+    // value; a front matter indented all alike, or by a tab, is read. The fixture's column is
+    // 32 (a bundled skill's name); Ryuzi's is 23. The @ rows of its agents show absolute paths,
+    // which depend on the run directory, and are checked by the agents adapter's tests.
+    let fixture = common::fixture("discovery/front-matter-nesting-120x40.json");
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let Json::Object(files) = &fixture["contributions"]["profile"] else {
+        panic!("no profile files");
+    };
+    for (name, content) in files {
+        let path = probe.profile.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content.str()).unwrap();
+    }
+    let commands: Vec<&Json> = fixture["launches"][0]["steps"]
+        .array()
+        .iter()
+        .filter(|step| step["label"].str().starts_with("c-fm-"))
+        .collect();
+    let mut steps = vec![composer()];
+    for step in &commands {
+        let label = step["label"].str();
+        steps.push(replayed(step));
+        steps.push(cleared(&format!("{label} cleared"), 12));
+    }
+    steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    for step in &commands {
+        let label = step["label"].str();
+        let selected = step["selected"].str();
+        let Json::Object(rows) = &step["rowsChanged"] else {
+            panic!("rowsChanged is not an object");
+        };
+        let shown = rows
+            .iter()
+            .map(|(_, text)| text.str())
+            .find(|text| text.starts_with(&format!("  ❯ {selected} ")))
+            .unwrap_or_else(|| panic!("{label}: no selected row"));
+        assert_listed(capture.screen(label), 35, &at_column(shown, COLUMN), label);
+    }
+    assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn wide_and_emoji_descriptions_in_the_menu() {
+    // fixtures/discovery/menu-wide-descriptions-120x40.json and -80x24.json: descriptions cut in
+    // cells, a wide character never split. A user command with a 25-cell name holds Ryuzi's
+    // column at the fixture's 32. The rows of /wide-zwj are left out: the console host keeps only
+    // the first code point of each joined sequence, so they show neither program's measure, and
+    // the later code points Ryuzi writes land past the row's end. /wide-zwj gets two letters in
+    // place of each sequence, so that its entry keeps its two rows and the windows their shape.
+    for (size, name) in [((120, 40), "120x40"), ((80, 24), "80x24")] {
+        let (columns, rows) = size;
+        let fixture = common::fixture(&format!("discovery/menu-wide-descriptions-{name}.json"));
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let Json::Object(files) = &fixture["contributions"]["profile"] else {
+            panic!("no profile files");
+        };
+        let anchor = (
+            "commands/column-anchor-for-a-test.md".to_string(),
+            Json::String("---\ndescription: Holds the column\n---\nSay anchor.\n".into()),
+        );
+        for (file, content) in files.iter().chain([&anchor]) {
+            let path = probe.profile.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let content = content
+                .str()
+                .replace("👨\u{200d}👩\u{200d}👧", "FM")
+                .replace("🇯🇵", "JP")
+                .replace("👍🏽", "TU");
+            fs::write(path, content).unwrap();
+        }
+        let checked: Vec<&Json> = fixture["launches"][0]["steps"]
+            .array()
+            .iter()
+            .filter(|step| step["label"].str() != "w-wide-zwj")
+            .collect();
+        let mut steps = vec![composer()];
+        for step in &checked {
+            if step["input"].get("afterDraft").is_some() {
+                steps.push(cleared(&format!("{} cleared", step["label"].str()), 12));
+            }
+            steps.push(replayed(step));
+        }
+        steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
+        let capture = probe.launch(&workspace, size, &steps);
+        let zwj = ["/wide-zwj", "👨", "🇯", "Family"];
+        for step in &checked {
+            let label = step["label"].str();
+            let list = changed(step, (rows - 9, rows - 5), columns, |text| {
+                (!zwj.iter().any(|mark| text.contains(mark))).then(|| text.to_owned())
+            });
+            assert_rows(capture.screen(label), &list, &format!("{name} {label}"));
+        }
+        assert_eq!(capture.exit_code(), 0);
+        probe.assert_no_provider_request();
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn folder_suggestions_from_the_mention_list() {
+    // fixtures/discovery/mention-folder-insert-120x40.json and -80x24.json, outside git: a
+    // suggestion written whole, by Tab or Enter, is followed by one space and closes the list;
+    // Tab writes a shared prefix longer than the query with no space and keeps the list and its
+    // selection. Launch 2 runs in the mention-keys workspace, launch 3 in a second workspace.
+    for (size, name) in [((120, 40), "120x40"), ((80, 24), "80x24")] {
+        let (columns, rows) = size;
+        let fixture = common::fixture(&format!("discovery/mention-folder-insert-{name}.json"));
+        let probe = Probe::new();
+        let first = probe.dir("ws");
+        let second = probe.dir("ws2");
+        keys_workspace(&first);
+        mention_workspace(&second);
+        probe.seed_profile(&[&first, &second]);
+        for (index, workspace) in [(0, &first), (1, &second)] {
+            let launch = &fixture["launches"][index];
+            let fixture_steps = launch["steps"].array();
+            let mut steps = vec![composer()];
+            for step in fixture_steps {
+                if step["input"].get("afterDraft").is_some() {
+                    steps.push(cleared(&format!("{} cleared", step["label"].str()), 24));
+                }
+                steps.push(replayed(step));
+            }
+            steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
+            let capture = probe.launch(workspace, size, &steps);
+            let tied = ["src\\app\\util.rs", "src\\app\\main.rs"];
+            for step in fixture_steps {
+                let label = step["label"].str();
+                let context = format!("{name} {label}");
+                let screen = capture.screen(label);
+                let expected = changed(step, (rows - 9, rows - 3), columns, |text| {
+                    (!text.contains("{tiedFile")).then(|| text.to_owned())
+                });
+                assert_rows(screen, &expected, &context);
+                // The two files the query matches equally well, in either order.
+                let Json::Object(changes) = &step["rowsChanged"] else {
+                    panic!("rowsChanged is not an object");
+                };
+                let mut drawn: Vec<String> = changes
+                    .iter()
+                    .filter(|(_, text)| text.str().contains("{tiedFile"))
+                    .map(|(at, text)| {
+                        let shown = row(screen, at.parse().unwrap());
+                        let marker = &text.str()[..text.str().find('+').unwrap()];
+                        assert!(shown.starts_with(marker), "{context}: {shown:?}");
+                        shown.trim_start_matches([' ', '❯', '+']).to_owned()
+                    })
+                    .collect();
+                drawn.sort();
+                if !drawn.is_empty() {
+                    let mut both = tied.map(String::from).to_vec();
+                    both.sort();
+                    assert_eq!(drawn, both, "{context}: tied files");
+                }
+                let cursor = &step["drawnCursor"];
+                let at = |key: &str| usize::try_from(cursor[key].integer()).unwrap();
+                assert_drawn_cursor(screen, at("row"), at("column"), &context);
+            }
+            assert_eq!(capture.exit_code(), 0, "{name}");
+        }
+        probe.assert_no_provider_request();
+    }
 }

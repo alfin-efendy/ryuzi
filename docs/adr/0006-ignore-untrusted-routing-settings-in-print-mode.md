@@ -15,3 +15,4 @@ Rationale: the [parity decision](0001-parity-contract.md) requires consent befor
 - Interactive mode is unchanged: nothing is sent before the trust decision, and an accepted workspace applies all its values.
 - Untrusted local settings in print mode were not measured; the fixture covers the project file only.
 - The notice wording is Ryuzi's own and is fixed by the entry that implements it.
+- Owner edit, 2026-12-12, by the owner in person: [ADR 0052](0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md) (D54) applies this decision's rationale to what an untrusted workspace's own files would run. In print mode its project and local hooks do not run and its `.mcp.json` servers do not start, each with a stderr notice. Without that, a hook or server could read the credentials this decision keeps from an untrusted destination.

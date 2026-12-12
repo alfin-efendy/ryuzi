@@ -1,0 +1,507 @@
+{
+ "case": "mention-folder-insert-80x24",
+ "family": "F03",
+ "status": "characterized",
+ "evidenceId": "9aed815f-5ed5-434b-a323-8bcdd12e8ad0",
+ "platform": "Windows",
+ "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+ "conditions": [
+  "fresh profile, home, app data, temporary and workspace directories for each run, all in one run directory under a probe root outside the account's home directory; no directory between that root and the drive root holds a .claude directory, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; minimal PATH (System32, Windows, Wbem, WindowsPowerShell) without git; NO_COLOR=1; telemetry, nonessential traffic and the autoupdater off; NO_PROXY=127.0.0.1,localhost; HTTPS_PROXY and HTTP_PROXY at a refusing loopback logger on the node's assigned proxy port (measured: 127.0.0.1:19120), which answers every connection with 403; ANTHROPIC_BASE_URL at the loopback logging mock (tools/mock-provider, canned reply 'ok')",
+  "git egress guard in every launch, although git is not on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments in the run directory and exits 255; the stub logged nothing in any run",
+  "seeded onboarding: before launch 1 the probe wrote the profile's .claude.json (hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the dummy key's last 20 characters in customApiKeyResponses.approved, and hasTrustDialogAccepted true for every workspace folder, keyed by the path with forward slashes) and settings.json ({\"theme\": \"auto\"}). No onboarding screen or trust dialog was shown",
+  "launch 1 of every run is the seeded profile's first start: the composer, 8 s idle, then Ctrl+C twice. In it the comparator tried the official plugin marketplace through the proxy (CONNECT downloads.claude.ai:443); git is not on PATH, so the fail reason recorded is git_unavailable, which the logger refused, and recorded the attempt in .claude.json with a retry time. The measured launches are relaunches into that profile within that time (fixtures/discovery/warmup-marketplace-record-120x40.json gives the precondition)",
+  "API key profile without a claude.ai account; default model and effort; ANTHROPIC_API_KEY held a dummy key beginning 'sk-ant-api03-', sent as x-api-key with no Authorization header; ANTHROPIC_AUTH_TOKEN, ANTHROPIC_SMALL_FAST_MODEL and ANTHROPIC_DEFAULT_HAIKU_MODEL unset",
+  "keys are win32-input-mode records; typed text is sent in one write unless a step's input says otherwise",
+  "a probe watcher polled the profile's top level, sessions/ and backups/ and the temporary directory's claude/ tree about once a millisecond in every launch (as in evidence 5efc55bc-0612-4c5c-bad2-d1797bc287fc); a load monitor sampled CPU use, and other probe nodes ran on the machine at the same time",
+  "the mock answers every request with a streamed 'ok'",
+  "the terminal is 80x24 from launch 1 on; the default (fullscreen) renderer",
+  "the workspace is not a git repository and holds README.md, notes.txt, alpha.txt, alpine/one.txt and docs/guide.md, the files of fixtures/discovery/mention-keys-120x40.json (launch 2); launch 3 runs in a second workspace folder of the same run directory, not a git repository either, holding README.md ('# Probe workspace', a blank line, 'Mention probe readme line.'), notes.txt, secret.log, .gitignore listing secret.log, src/lib.rs, src/app/main.rs, src/app/util.rs and docs/guide.md, the files of fixtures/discovery/mention-submit-120x40.json",
+  "the probe contributed no commands, skills, agents, plugins or MCP servers, so 'contributions' is empty"
+ ],
+ "size": {"columns": 80, "rows": 24},
+ "argv": [],
+ "stdinUtf8": null,
+ "contributions": {},
+ "summary": "a folder or file suggestion written into the draft from the @ list with Tab or Enter, outside a git repository: whether a space follows it and where the drawn cursor and the next typed character land; resolves the note of fixtures/discovery/mention-keys-120x40.json and mention-keys-80x24.json ('no space after it'), which their own drawn cursor contradicts",
+ "observed": {
+  "folderFromTheList": "Down then Tab or Enter on the folder 'alpine\\' writes '@alpine\\' and one space and closes the list; the drawn cursor is on the cell after the space (column 11 for '❯ @alpine\\ '), and a 'Z' typed next lands after the space ('@alpine\\ Z'). Tab with nothing selected writes the first suggestion the same way. The file 'alpha.txt' and the nested file 'alpine\\one.txt' are written with one space after them too, also after 'look at '",
+  "commonPrefix": "'@alpine' Tab: the two suggestions 'alpine\\' and 'alpine\\one.txt' share the prefix 'alpine\\', longer than the token, so Tab writes '@alpine\\' with no space and the list stays open with the same two rows; 'Z' typed next lands right after the backslash ('@alpine\\Z')",
+  "srcFolder": "'@src' lists 'src\\', 'src\\app\\', 'src\\lib.rs', 'src\\app\\util.rs' and 'src\\app\\main.rs', which share the prefix 'src\\'. Tab, with or without a selection (Down Tab, Down Down Tab), writes only that prefix, '@src\\' with no space (drawn cursor column 7), keeps the list open and keeps the selection; 'Z' typed next gives '@src\\Z'. Down then Enter writes the selected folder with one space, '@src\\ ' (drawn cursor column 8), and closes the list"
+ },
+ "staticReading": "chunk-7efwbsvy.js, the composer's Tab handler for an open file list (suggestion type 'file'): it takes the common prefix of all listed suggestions (tda); when that prefix is longer than the token after '@', it writes '@' and the prefix with isComplete false (no space after it) and searches again, so the list stays open with the same selection; otherwise it writes the selected suggestion, or the first when none is selected, through oTe with isComplete true, which adds one space after it whether the suggestion is a file or a folder, and closes the list. Enter on a selected suggestion writes it the same way as a complete suggestion (one space after it) and submits nothing.",
+ "launches": [
+  {
+   "name": "launch 2: '@alp' and '@alpine' (mention-keys workspace)",
+   "startRows": {
+    "rowRange": [0, 23],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 21, "column": 2},
+   "steps": [
+    {
+     "label": "f1a",
+     "input": {"text": "@alp", "readAfterMs": 1200},
+     "draft": "@alp",
+     "selected": null,
+     "rowsChanged": {"17": "    + alpine\\", "18": "    + alpha.txt", "19": "    + alpine\\one.txt", "21": "❯ @alp"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f1k1",
+     "input": {"keys": ["Down"]},
+     "draft": "@alp",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"17": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f1k2",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@alpine\\",
+     "selected": null,
+     "rowsChanged": {"17": "", "18": "", "19": "", "21": "❯ @alpine\\"},
+     "drawnCursor": {"row": 21, "column": 11}
+    },
+    {
+     "label": "f1z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@alpine\\ Z",
+     "selected": null,
+     "rowsChanged": {"21": "❯ @alpine\\ Z"},
+     "drawnCursor": {"row": 21, "column": 12}
+    },
+    {
+     "label": "f2a",
+     "input": {"text": "@alp", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@alp",
+     "selected": null,
+     "rowsChanged": {"17": "    + alpine\\", "18": "    + alpha.txt", "19": "    + alpine\\one.txt", "21": "❯ @alp"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f2k1",
+     "input": {"keys": ["Down"]},
+     "draft": "@alp",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"17": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f2k2",
+     "input": {"keys": ["Enter"], "readAfterMs": 800},
+     "draft": "@alpine\\",
+     "selected": null,
+     "rowsChanged": {"17": "", "18": "", "19": "", "21": "❯ @alpine\\"},
+     "drawnCursor": {"row": 21, "column": 11}
+    },
+    {
+     "label": "f2z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@alpine\\ Z",
+     "selected": null,
+     "rowsChanged": {"21": "❯ @alpine\\ Z"},
+     "drawnCursor": {"row": 21, "column": 12}
+    },
+    {
+     "label": "f3a",
+     "input": {"text": "@alp", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@alp",
+     "selected": null,
+     "rowsChanged": {"17": "    + alpine\\", "18": "    + alpha.txt", "19": "    + alpine\\one.txt", "21": "❯ @alp"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f3k1",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@alpine\\",
+     "selected": null,
+     "rowsChanged": {"17": "", "18": "", "19": "", "21": "❯ @alpine\\"},
+     "drawnCursor": {"row": 21, "column": 11}
+    },
+    {
+     "label": "f3z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@alpine\\ Z",
+     "selected": null,
+     "rowsChanged": {"21": "❯ @alpine\\ Z"},
+     "drawnCursor": {"row": 21, "column": 12}
+    },
+    {
+     "label": "f4a",
+     "input": {"text": "@alp", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@alp",
+     "selected": null,
+     "rowsChanged": {"17": "    + alpine\\", "18": "    + alpha.txt", "19": "    + alpine\\one.txt", "21": "❯ @alp"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f4k1",
+     "input": {"keys": ["Down"]},
+     "draft": "@alp",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"17": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f4k2",
+     "input": {"keys": ["Down"]},
+     "draft": "@alp",
+     "selected": "+ alpha.txt",
+     "rowsChanged": {"17": "    + alpine\\", "18": "  ❯ + alpha.txt"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f4k3",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@alpha.txt",
+     "selected": null,
+     "rowsChanged": {"17": "", "18": "", "19": "", "21": "❯ @alpha.txt"},
+     "drawnCursor": {"row": 21, "column": 13}
+    },
+    {
+     "label": "f4z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@alpha.txt Z",
+     "selected": null,
+     "rowsChanged": {"21": "❯ @alpha.txt Z"},
+     "drawnCursor": {"row": 21, "column": 14}
+    },
+    {
+     "label": "f5a",
+     "input": {"text": "@alp", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@alp",
+     "selected": null,
+     "rowsChanged": {"17": "    + alpine\\", "18": "    + alpha.txt", "19": "    + alpine\\one.txt", "21": "❯ @alp"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f5k1",
+     "input": {"keys": ["Down"]},
+     "draft": "@alp",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"17": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f5k2",
+     "input": {"keys": ["Down"]},
+     "draft": "@alp",
+     "selected": "+ alpha.txt",
+     "rowsChanged": {"17": "    + alpine\\", "18": "  ❯ + alpha.txt"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f5k3",
+     "input": {"keys": ["Down"]},
+     "draft": "@alp",
+     "selected": "+ alpine\\one.txt",
+     "rowsChanged": {"18": "    + alpha.txt", "19": "  ❯ + alpine\\one.txt"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "f5k4",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@alpine\\one.txt",
+     "selected": null,
+     "rowsChanged": {"17": "", "18": "", "19": "", "21": "❯ @alpine\\one.txt"},
+     "drawnCursor": {"row": 21, "column": 18}
+    },
+    {
+     "label": "f5z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@alpine\\one.txt Z",
+     "selected": null,
+     "rowsChanged": {"21": "❯ @alpine\\one.txt Z"},
+     "drawnCursor": {"row": 21, "column": 19}
+    },
+    {
+     "label": "f6a",
+     "input": {"text": "@alpine", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@alpine",
+     "selected": null,
+     "rowsChanged": {"18": "    + alpine\\", "19": "    + alpine\\one.txt", "21": "❯ @alpine"},
+     "drawnCursor": {"row": 21, "column": 9}
+    },
+    {
+     "label": "f6k1",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@alpine\\",
+     "selected": null,
+     "rowsChanged": {"21": "❯ @alpine\\"},
+     "drawnCursor": {"row": 21, "column": 10}
+    },
+    {
+     "label": "f6z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@alpine\\Z",
+     "selected": null,
+     "rowsChanged": {"18": "", "19": "", "21": "❯ @alpine\\Z"},
+     "drawnCursor": {"row": 21, "column": 11}
+    },
+    {
+     "label": "f7a",
+     "input": {"text": "look at @alp", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "look at @alp",
+     "selected": null,
+     "rowsChanged": {"17": "    + alpine\\", "18": "    + alpha.txt", "19": "    + alpine\\one.txt", "21": "❯ look at @alp"},
+     "drawnCursor": {"row": 21, "column": 14}
+    },
+    {
+     "label": "f7k1",
+     "input": {"keys": ["Down"]},
+     "draft": "look at @alp",
+     "selected": "+ alpine\\",
+     "rowsChanged": {"17": "  ❯ + alpine\\"},
+     "drawnCursor": {"row": 21, "column": 14}
+    },
+    {
+     "label": "f7k2",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "look at @alpine\\",
+     "selected": null,
+     "rowsChanged": {"17": "", "18": "", "19": "", "21": "❯ look at @alpine\\"},
+     "drawnCursor": {"row": 21, "column": 19}
+    },
+    {
+     "label": "f7z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "look at @alpine\\ Z",
+     "selected": null,
+     "rowsChanged": {"21": "❯ look at @alpine\\ Z"},
+     "drawnCursor": {"row": 21, "column": 20}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  },
+  {
+   "name": "launch 3: '@src' (second workspace)",
+   "startRows": {
+    "rowRange": [0, 23],
+    "1": "{logo} {productName} v{version}",
+    "2": "{logo} {activeModelLabel} · {billingLabel}",
+    "3": "{logo} {workspace}",
+    "20": "{ruleFullWidth}",
+    "21": "❯",
+    "22": "{ruleFullWidth}",
+    "23": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   },
+   "startDrawnCursor": {"row": 21, "column": 2},
+   "steps": [
+    {
+     "label": "g1a",
+     "input": {"text": "@src", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "15": "    + src\\",
+      "16": "    + src\\app\\",
+      "17": "    + src\\lib.rs",
+      "18": "    + {tiedFile 1}",
+      "19": "    + {tiedFile 2}",
+      "21": "❯ @src"
+     },
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "g1k1",
+     "input": {"keys": ["Down"]},
+     "draft": "@src",
+     "selected": "+ src\\",
+     "rowsChanged": {"15": "  ❯ + src\\"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "g1k2",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src\\",
+     "selected": "+ src\\",
+     "rowsChanged": {"21": "❯ @src\\"},
+     "drawnCursor": {"row": 21, "column": 7}
+    },
+    {
+     "label": "g1z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@src\\Z",
+     "selected": null,
+     "rowsChanged": {"15": "", "16": "", "17": "", "18": "", "19": "", "21": "❯ @src\\Z"},
+     "drawnCursor": {"row": 21, "column": 8}
+    },
+    {
+     "label": "g2a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "15": "    + src\\",
+      "16": "    + src\\app\\",
+      "17": "    + src\\lib.rs",
+      "18": "    + {tiedFile 1}",
+      "19": "    + {tiedFile 2}",
+      "21": "❯ @src"
+     },
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "g2k1",
+     "input": {"keys": ["Down"]},
+     "draft": "@src",
+     "selected": "+ src\\",
+     "rowsChanged": {"15": "  ❯ + src\\"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "g2k2",
+     "input": {"keys": ["Enter"], "readAfterMs": 800},
+     "draft": "@src\\",
+     "selected": null,
+     "rowsChanged": {"15": "", "16": "", "17": "", "18": "", "19": "", "21": "❯ @src\\"},
+     "drawnCursor": {"row": 21, "column": 8}
+    },
+    {
+     "label": "g2z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@src\\ Z",
+     "selected": null,
+     "rowsChanged": {"21": "❯ @src\\ Z"},
+     "drawnCursor": {"row": 21, "column": 9}
+    },
+    {
+     "label": "g3a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "15": "    + src\\",
+      "16": "    + src\\app\\",
+      "17": "    + src\\lib.rs",
+      "18": "    + {tiedFile 1}",
+      "19": "    + {tiedFile 2}",
+      "21": "❯ @src"
+     },
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "g3k1",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src\\",
+     "selected": null,
+     "rowsChanged": {"21": "❯ @src\\"},
+     "drawnCursor": {"row": 21, "column": 7}
+    },
+    {
+     "label": "g3z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@src\\Z",
+     "selected": null,
+     "rowsChanged": {"15": "", "16": "", "17": "", "18": "", "19": "", "21": "❯ @src\\Z"},
+     "drawnCursor": {"row": 21, "column": 8}
+    },
+    {
+     "label": "g4a",
+     "input": {"text": "@src", "afterDraft": "", "readAfterMs": 1200},
+     "draft": "@src",
+     "selected": null,
+     "rowsChanged": {
+      "15": "    + src\\",
+      "16": "    + src\\app\\",
+      "17": "    + src\\lib.rs",
+      "18": "    + {tiedFile 1}",
+      "19": "    + {tiedFile 2}",
+      "21": "❯ @src"
+     },
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "g4k1",
+     "input": {"keys": ["Down"]},
+     "draft": "@src",
+     "selected": "+ src\\",
+     "rowsChanged": {"15": "  ❯ + src\\"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "g4k2",
+     "input": {"keys": ["Down"]},
+     "draft": "@src",
+     "selected": "+ src\\app\\",
+     "rowsChanged": {"15": "    + src\\", "16": "  ❯ + src\\app\\"},
+     "drawnCursor": {"row": 21, "column": 6}
+    },
+    {
+     "label": "g4k3",
+     "input": {"keys": ["Tab"], "readAfterMs": 800},
+     "draft": "@src\\",
+     "selected": "+ src\\app\\",
+     "rowsChanged": {"21": "❯ @src\\"},
+     "drawnCursor": {"row": 21, "column": 7}
+    },
+    {
+     "label": "g4z",
+     "input": {"text": "Z", "readAfterMs": 800},
+     "draft": "@src\\Z",
+     "selected": null,
+     "rowsChanged": {"15": "", "16": "", "17": "", "18": "", "19": "", "21": "❯ @src\\Z"},
+     "drawnCursor": {"row": 21, "column": 8}
+    }
+   ],
+   "files": {},
+   "timedFiles": [
+    "added sessions/{pid}.json",
+    "added sessions/{pid}.{hash}.key",
+    "modified sessions/{pid}.json",
+    "removed sessions/{pid}.json",
+    "removed sessions/{pid}.{hash}.key"
+   ],
+   "timedTemp": [
+    "added claude/fswatch-probe-{hex12}",
+    "added claude/fswatch-probe-{hex12}/probe",
+    "modified claude/fswatch-probe-{hex12}/probe",
+    "removed claude/fswatch-probe-{hex12}",
+    "removed claude/fswatch-probe-{hex12}/probe"
+   ],
+   "historyAfterLaunch": null,
+   "mockRequests": [],
+   "proxyEvents": [],
+   "exitStatus": 0
+  }
+ ],
+ "normalizations": [
+  "Placeholders as in fixtures/discovery/slash-menu-120x40.json: in built-in descriptions {productName} stands for the product name, {assistantName} for the assistant's name, {activeModelLabel} for the active model's label and {instructionsFile} for the instructions file's name (ADR 0001); in this fixture every occurrence of the assistant's name in a description is {assistantName}, as in fixtures/discovery/menu-and-mention-list-40x20.json, and 'Anthropic' is recorded as shown. {productName[0:k]}… is the product name cut after k characters with '…'. {bundledSkillDescription '/name' line k} stands for the k-th row of a bundled skill's description and ' cut' marks a row that ends with '…'; that text is not copied. {ruleFullWidth} is a rule of '─' across the whole width. {workspace} is the launch folder and {runDir} the run directory, both with backslashes; {workspace[0:n]}… is the launch folder cut after n characters with '…', as in fixtures/terminal/classic-header-path.json. {logo}, {version}, {activeModelLabel} and {billingLabel} in header rows follow fixtures/terminal/relaunch-trusted-workspace.json.",
+  "Rows: with rowRange [a, b] only rows a to b are described; unlisted rows in the range are blank. Trailing spaces are ignored. The composer prompt is ❯ followed by a no-break space (U+00A0), as in fixtures/terminal/composer-editing-120x40.json; prompt echoes in the transcript use an ordinary space. drawnCursor is the single inverse cell the comparator draws as its cursor.",
+  "Step inputs: text is typed in one write at the cursor; with charGapMs it is sent as one write per character, charGapMs ms apart. writes lists separate writes of typed text: the first, then each afterMs ms after the previous one was written, without waiting for output in between. paste is pasted text, sent in one write between ESC [200~ and ESC [201~ (the comparator had turned bracketed paste on). keys are sent in order, gapMs apart when given; repeat n sends the key n times, one press at a time once the screen has settled (200 ms of quiet). A reading is taken readAfterMs (500 when not given) after the output that followed the input settled: 400 ms of quiet, or 1500 ms for an Enter that submits. An input {} is a reading with no other input, readAfterMs after the previous reading.",
+  "afterDraft \"\" means the driver first deleted the previous draft with Backspace presses (at least two more than its length) and checked that the composer was empty in both runs before typing; clearDraft marks a reading after such a deletion with no other input.",
+  "startRows gives the whole screen at the composer before the launch's first step, with startDrawnCursor. Each step's rowsChanged lists the rows of the whole screen that differ from the previous reading (from startRows for the first step), after the substitutions; '' marks a row that became blank, and unlisted rows are unchanged. rowsChangedAfterEachPress does the same after each press of a repeat.",
+  "The effort notice, the footer suffix ' · ← for agents', the boot write to .claude.json and .claude.json backups depend on elapsed time and follow timedEffects in fixtures/discovery/slash-menu-120x40.json; the effort notice row is listed only when a list row or notice holds it, and footer rows are listed without the suffix. File lists leave out .claude.json itself, its backups and the transient .claude.json.lock and .claude.json.tmp.* files.",
+  "timedFiles lists the session files sessions/{pid}.json and sessions/{pid}.{hash}.key that a launch added, modified or removed, read from the step snapshots and the watcher; timedTemp lists the file-watch probe claude/fswatch-probe-{hex12}/ and its file probe. Both are timed effects, observed but not compared (ADR 0015); sessionFiles in fixtures/discovery/slash-menu-120x40.json defines {pid}, {hash} and {hex12} and gives the order of the writes.",
+  "Byte sequences, repaint order and timing are not compared. Colors are not compared (NO_COLOR=1).",
+  "proxyEvents lists the connections the refusing logger received during the launch; empty means none. They depend on launch 1 having recorded the marketplace attempt (conditions).",
+  "historyAfterLaunch gives the display field of every line of the profile's history.jsonl after the launch, oldest first, read from the copies conpty-capture keeps; null means the file did not exist.",
+  "A step's draft and selected are read from its rows: draft is the text after the composer's prompt on its first row (null when no composer is drawn), including an argument hint drawn after the typed text (the drawn cursor marks where the typed text ends), selected the label of the list entry drawn with '  ❯ ' (null when none).",
+  "{tiedFile 1} and {tiedFile 2} stand for src\\app\\util.rs and src\\app\\main.rs, which the query matches equally well, in the order the list draws them on that screen; either order is accepted, as in fixtures/discovery/mention-list-80x24.json, whose normalizations give the reason (an unsorted file listing outside git) and the orders observed. In launch 3 of the four runs of this evidence (both sizes) util.rs came first in three and main.rs in one, and each launch kept its order on all 33 screens that drew the pair."
+ ],
+ "coverage": "Two runs, each in its own fresh run directory (fold80-1 and fold80-2 of this evidence), agreed on every listed row, drawn cursor, history line, exit status, file change, mock request and proxy event of every listed launch after the normalizations."
+}

@@ -98,10 +98,32 @@ pub enum Fault {
     Exit,
     /// No answer; keep reading.
     Hang,
+    /// The normal result, this many milliseconds late.
+    Slow(u64),
+    /// HTTP only: this status instead of an answer.
+    Status(u16),
+    /// HTTP only: 404 for an expired session, which is forgotten.
+    Expire,
+    /// HTTP only: close the connection without an answer.
+    Drop,
 }
 
 impl Fault {
     pub fn parse(value: &str) -> Result<Self, String> {
+        if let Some(ms) = value.strip_prefix("slow:") {
+            return ms
+                .parse()
+                .map(Self::Slow)
+                .map_err(|_| format!("slow:MS needs milliseconds, got '{ms}'"));
+        }
+        if let Some(code) = value.strip_prefix("status:") {
+            return code
+                .parse()
+                .ok()
+                .filter(|code| (100..=599).contains(code))
+                .map(Self::Status)
+                .ok_or_else(|| format!("status:CODE needs an HTTP status, got '{code}'"));
+        }
         match value {
             "malformed" => Ok(Self::Malformed),
             "malformed-only" => Ok(Self::MalformedOnly),
@@ -109,10 +131,17 @@ impl Fault {
             "tool-error" => Ok(Self::ToolError),
             "exit" => Ok(Self::Exit),
             "hang" => Ok(Self::Hang),
+            "expire" => Ok(Self::Expire),
+            "drop" => Ok(Self::Drop),
             _ => Err(format!(
-                "unknown fault '{value}' (expected malformed, malformed-only, error, tool-error, exit or hang)"
+                "unknown fault '{value}' (expected malformed, malformed-only, error, tool-error, exit, hang, slow:MS, status:CODE, expire or drop)"
             )),
         }
+    }
+
+    /// Whether the fault needs an HTTP transport.
+    pub fn http_only(self) -> bool {
+        matches!(self, Self::Status(_) | Self::Expire | Self::Drop)
     }
 }
 
@@ -129,6 +158,8 @@ pub struct Options {
     pub decision: Decision,
     /// (call number counted from 1, fault) pairs.
     pub faults: Vec<(u64, Fault)>,
+    /// `capabilities.tools.listChanged` in the `initialize` result.
+    pub list_changed: bool,
 }
 
 impl Default for Options {
@@ -140,16 +171,25 @@ impl Default for Options {
             tools: vec![Tool::Echo],
             decision: Decision::Allow,
             faults: Vec::new(),
+            list_changed: false,
         }
     }
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Action {
-    /// Write this line, then LF, to stdout.
+    /// Write this line, then LF, to stdout (over HTTP: answer with it).
     Send(String),
     /// Exit with this status without writing anything else.
     Exit(i32),
+    /// Wait this many milliseconds before the next action.
+    Delay(u64),
+    /// HTTP only: answer the request with this status and no JSON-RPC answer.
+    Status(u16),
+    /// HTTP only: forget the request's session and answer 404.
+    Expire,
+    /// HTTP only: close the connection without an answer.
+    Drop,
 }
 
 /// How a received line was read.
@@ -168,6 +208,16 @@ pub struct Peer {
 impl Peer {
     pub fn new(options: Options) -> Self {
         Self { options, calls: 0 }
+    }
+
+    /// The `tools/call` requests handled so far.
+    pub fn calls(&self) -> u64 {
+        self.calls
+    }
+
+    /// Replaces the tools that `tools/list` offers from now on.
+    pub fn set_tools(&mut self, tools: Vec<Tool>) {
+        self.options.tools = tools;
     }
 
     /// Handles one received line (without its line ending).
@@ -221,7 +271,7 @@ impl Peer {
             .unwrap_or_else(|| "2025-06-18".to_owned());
         json!({
             "protocolVersion": version,
-            "capabilities": {"tools": {"listChanged": false}},
+            "capabilities": {"tools": {"listChanged": self.options.list_changed}},
             "serverInfo": {"name": self.options.name, "version": self.options.server_version}
         })
     }
@@ -249,6 +299,10 @@ impl Peer {
             ))],
             Some(Fault::Exit) => vec![Action::Exit(FAULT_EXIT_STATUS)],
             Some(Fault::Hang) => Vec::new(),
+            Some(Fault::Slow(ms)) => vec![Action::Delay(ms), send(normal())],
+            Some(Fault::Status(code)) => vec![Action::Status(code)],
+            Some(Fault::Expire) => vec![Action::Expire],
+            Some(Fault::Drop) => vec![Action::Drop],
         }
     }
 
@@ -312,7 +366,7 @@ mod tests {
             .iter()
             .map(|a| match a {
                 Action::Send(line) => serde_json::from_str(line).expect("a JSON line"),
-                Action::Exit(code) => panic!("unexpected exit {code}"),
+                other => panic!("unexpected action {other:?}"),
             })
             .collect()
     }
@@ -342,6 +396,15 @@ mod tests {
         };
         let reply = &sent(&peer(set).handle(line).1)[0];
         assert_eq!(reply["result"]["protocolVersion"], "2024-11-05");
+        let declared = Options {
+            list_changed: true,
+            ..Options::default()
+        };
+        let reply = &sent(&peer(declared).handle(line).1)[0];
+        assert_eq!(
+            reply["result"]["capabilities"],
+            json!({"tools": {"listChanged": true}})
+        );
     }
 
     #[test]
@@ -429,7 +492,7 @@ mod tests {
         );
         assert!(serde_json::from_str::<Value>(match &first[0] {
             Action::Send(line) => line,
-            Action::Exit(_) => unreachable!(),
+            _ => unreachable!(),
         })
         .is_err());
         assert_eq!(
@@ -464,6 +527,47 @@ mod tests {
         assert!(second.is_empty());
         let (_, third) = p.handle(&call_line(3, "echo", json!({"text": "a"})));
         assert_eq!(sent(&third)[0]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn transport_faults_become_their_actions() {
+        let options = Options {
+            faults: vec![
+                (1, Fault::Slow(250)),
+                (2, Fault::Status(500)),
+                (3, Fault::Expire),
+                (4, Fault::Drop),
+            ],
+            ..Options::default()
+        };
+        let mut p = peer(options);
+        let (_, first) = p.handle(&call_line(1, "echo", json!({"text": "a"})));
+        assert_eq!(first[0], Action::Delay(250));
+        assert_eq!(
+            sent(&first[1..])[0]["result"]["content"][0]["text"],
+            "echo: a"
+        );
+        let (_, second) = p.handle(&call_line(2, "echo", json!({"text": "a"})));
+        assert_eq!(second, [Action::Status(500)]);
+        let (_, third) = p.handle(&call_line(3, "echo", json!({"text": "a"})));
+        assert_eq!(third, [Action::Expire]);
+        let (_, fourth) = p.handle(&call_line(4, "echo", json!({"text": "a"})));
+        assert_eq!(fourth, [Action::Drop]);
+        assert_eq!(p.calls(), 4);
+    }
+
+    #[test]
+    fn set_tools_changes_the_next_list() {
+        let mut p = peer(Options::default());
+        p.set_tools(vec![Tool::Echo, Tool::Approve]);
+        let (_, actions) = p.handle(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+        assert_eq!(
+            sent(&actions)[0]["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -503,5 +607,14 @@ mod tests {
         assert!(Decision::parse("ask").is_err());
         assert_eq!(Fault::parse("malformed-only"), Ok(Fault::MalformedOnly));
         assert!(Fault::parse("crash").is_err());
+        assert_eq!(Fault::parse("slow:1500"), Ok(Fault::Slow(1500)));
+        assert_eq!(Fault::parse("status:404"), Ok(Fault::Status(404)));
+        assert_eq!(Fault::parse("expire"), Ok(Fault::Expire));
+        assert_eq!(Fault::parse("drop"), Ok(Fault::Drop));
+        assert!(Fault::parse("slow:soon").is_err());
+        assert!(Fault::parse("status:99").is_err());
+        assert!(Fault::parse("status:600").is_err());
+        assert!(Fault::Status(500).http_only());
+        assert!(!Fault::Slow(1).http_only());
     }
 }

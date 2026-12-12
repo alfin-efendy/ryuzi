@@ -27,10 +27,11 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
-use super::cli;
+use super::session::Opened;
+use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, process, profile, settings,
-    temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, process, profile,
+    settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -38,6 +39,7 @@ use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
 use crate::domain::command::Catalog;
+use crate::domain::context::SystemOptions;
 use crate::domain::mention;
 use crate::domain::permission::{self, Places, Policy, Rule};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
@@ -76,7 +78,8 @@ pub struct EnvironmentKey {
 
 /// Runs the shell in the console that stdin and stdout are attached to, offering its commands
 /// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
-/// settings files name, if any, and the environment's `key`, if the user approves it.
+/// settings files name, if any, the environment's `key`, if the user approves it, and the
+/// Session `opened`, new or reopened from its journal.
 pub fn run<P: Profile>(
     opening: Opening<P>,
     slash_commands: bool,
@@ -84,6 +87,7 @@ pub fn run<P: Profile>(
     models: Models,
     key: Option<EnvironmentKey>,
     permissions: permission::Launch,
+    opened: Opened,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -94,6 +98,7 @@ pub fn run<P: Profile>(
         models,
         key,
         permissions,
+        opened,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -201,6 +206,7 @@ struct Launched {
     models: Models,
     key: Option<EnvironmentKey>,
     permissions: permission::Launch,
+    opened: Opened,
 }
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
@@ -367,20 +373,47 @@ fn session<P: Profile>(
             unsaved(&error, file.as_deref(), home.as_deref())
         })
     });
+    // The instruction files and the rest of the context are read once the Workspace is open and
+    // trusted, and go with every prompt's request (ADR 0026, ADR 0044). The environment names the
+    // working directories the Actions judge against: the settings' and the accepted `--add-dir`
+    // folders (read-outside-prompt-120x40.json, cases[1]).
+    let actions = shell_actions(&workspace, &permissions);
+    let (additional, shell) = actions
+        .lock()
+        .map(|shared| {
+            let shell = shared.offered().iter().any(|tool| tool.name == "Bash");
+            (shared.places().working[1..].to_vec(), shell)
+        })
+        .unwrap_or_default();
+    let (context, attachments) = instructions::session(
+        "interactive",
+        &workspace,
+        &SystemOptions::default(),
+        &[],
+        &additional,
+        shell,
+    );
+    chat.set_context(context);
+    if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {
+        shared.attach_with(Box::new(attachments));
+    }
+    let opened = launch.opened;
+    let mut conversation = conversation(chat, launch.models, &workspace, save)
+        .with_actions(actions, rule_saver(&workspace));
+    let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
+    transcript.extend(
+        failures
+            .into_iter()
+            .map(|failure| Entry::Notice(conversation::login_failed(failure))),
+    );
     let mut shell = Shell {
         shown,
         composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
-        conversation: conversation(chat, launch.models, &workspace, save).with_actions(
-            shell_actions(&workspace, &permissions),
-            rule_saver(&workspace),
-        ),
+        conversation,
         housekeeping: Some(housekeeping(&workspace)),
         workspace,
-        session: history::new_session_id(),
-        transcript: failures
-            .into_iter()
-            .map(|failure| Entry::Notice(conversation::login_failed(failure)))
-            .collect(),
+        session: opened.id,
+        transcript,
         info: (!left_out.is_empty()).then(|| view::started_without(&left_out)),
         scroll: 0,
         boot,
@@ -401,16 +434,20 @@ fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Con
     launched(chat, sources, pin, save)
 }
 
-/// The conversation at launch: the Model `sources` name, selected in the empty Session. A source
-/// that names no Model leaves it unset. When the project settings file named it, the notice under
-/// the header says so (fixtures/terminal/model-origin-display.json); the comparator shows none for
-/// `--model` or `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json).
+/// The conversation at launch: the Model `sources` name, selected in the empty Session by the one
+/// resolver (ADR 0036). When the project settings file named it, the notice under the header says
+/// so (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
+/// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
+/// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
 fn launched(mut chat: Chat, sources: ModelSources, pin: Option<Pin>, save: Save) -> Conversation {
-    let origin = sources
-        .pick()
-        .filter(|(selected, _)| chat.configure(selected).is_ok())
-        .map(|(_, origin)| origin);
-    let conversation = Conversation::new(chat, pin, save);
+    let (origin, error) = match sources.pick() {
+        None => (None, None),
+        Some((selected, origin)) => match chat.choose_headless(&selected) {
+            Ok(_) => (Some(origin), None),
+            Err(refused) => (None, Some(selection::refused(&refused))),
+        },
+    };
+    let conversation = Conversation::new(chat, pin, save).with_launch_error(error);
     match origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,
@@ -757,6 +794,14 @@ impl Shell<'_> {
                 self.conversation.paste(&text);
                 return Vec::new();
             }
+            // Esc before any reply content withdraws the Turn and gives its prompt back to the
+            // composer.
+            Input::Key(Key::Esc) if self.conversation.busy() => {
+                if let Some(prompt) = self.conversation.withdraw(&mut self.transcript) {
+                    self.composer.restore(&prompt);
+                    return Vec::new();
+                }
+            }
             _ => {}
         }
         self.composer.set_busy(self.conversation.busy());
@@ -861,6 +906,8 @@ impl Shell<'_> {
                     }
                 }
             }
+            // Such as the @ list's notice that its index could not be read.
+            self.transcript.extend(self.composer.take_notices());
         }
     }
 
@@ -965,10 +1012,11 @@ impl Shell<'_> {
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_hint(self.composer.hint())
-                .with_history(self.composer.history_label()),
+                .with_history(self.composer.history_label())
+                .with_placeholder(self.conversation.placeholder()),
             menu: self.composer.menu(),
             notice: self.composer.notice(),
-            footer: self.composer.footer(),
+            footer: self.composer.footer().or_else(|| self.interrupt_hint()),
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
@@ -997,6 +1045,14 @@ impl Shell<'_> {
             group: shown.group.clone(),
         };
         (shown, frame)
+    }
+
+    /// The footer's hint while a Turn runs with an empty draft: Esc interrupts it; with a draft
+    /// the comparator leaves it out (fixtures/terminal/retry-before-stream-120x40.json,
+    /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json).
+    fn interrupt_hint(&self) -> Option<&'static str> {
+        (self.conversation.busy() && self.composer.draft().is_empty())
+            .then_some("  esc to interrupt")
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,

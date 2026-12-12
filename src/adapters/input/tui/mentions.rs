@@ -127,7 +127,7 @@ pub fn longest_label(suggestions: &[Suggestion]) -> usize {
 /// cut to fit, or '* ', an agent's label padded to its column and the description cut with '…'
 /// to end two cells short of the width. The column follows `longest`, the longest label in
 /// the list, held at two fifths of the width but never short of this row's own label. Text is
-/// measured in terminal cells, as the rest of the view measures it.
+/// measured in terminal cells, as the command menu measures its rows (menu.rs).
 pub fn row(suggestion: &Suggestion, longest: usize, width: usize) -> String {
     match suggestion {
         Suggestion::Path(path) => {
@@ -264,8 +264,8 @@ mod tests {
 
     #[test]
     fn rows_count_wide_characters_in_cells() {
-        // As the rest of the TUI does (view.rs): a CJK character takes two cells. No fixture
-        // has wide characters in the @ list.
+        // As the command menu does (fixtures/discovery/menu-wide-descriptions-120x40.json): a
+        // CJK character takes two cells. No fixture has wide characters in the @ list.
         let wide = agent("日本語の名前", "Wide");
         let plain = agent("abc", "Plain");
         let longest = longest_label(&[wide.clone(), plain.clone()]);

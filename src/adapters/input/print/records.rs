@@ -10,22 +10,26 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::{cli, fail, json_line, model_usage, object, string, uuid_v4, Turn, CONNECTION_DROPPED};
-use crate::adapters::output::anthropic::{tool_result_json, Block, Event, Part};
-use crate::adapters::output::process;
-use crate::application::tools::{
-    self, run_turn, Actions, Answer, Cancel, Effects, Report, Step, INTERRUPTED,
+use super::{
+    cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_usage,
+    ms, object, string, subagent_stats, uuid_v4, Failure, Turn, INTERRUPTED,
 };
+use crate::adapters::output::anthropic::tool_result_json;
+use crate::adapters::output::process;
+use crate::application::retry::Retrying;
+use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects, Report, Step};
 use crate::domain::action::{ToolResult, ToolUse};
+use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::session::Message;
-use crate::domain::turn::{is_blank, is_whitespace, Reply, TurnError, Usage};
+use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
 
-/// One run's records: its session, the Model ID as sent, the permission mode, and the results
-/// written so far with their usage.
+/// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
+/// and the results written so far with their usage.
 pub struct Records {
     session: String,
     model: String,
+    provider: String,
     mode: Mode,
     cwd: String,
     results: usize,
@@ -33,10 +37,12 @@ pub struct Records {
 }
 
 impl Records {
-    pub fn new(model: String, mode: Mode) -> Records {
+    /// The records of a run in Session `session`.
+    pub fn new(model: ModelRef, mode: Mode, session: String) -> Records {
         Records {
-            session: uuid_v4(),
-            model,
+            session,
+            model: model.id,
+            provider: model.provider,
             mode,
             cwd: env::current_dir()
                 .map(|cwd| cwd.display().to_string())
@@ -97,22 +103,20 @@ impl Records {
     }
 
     /// Runs a Turn from `messages` with `send` and `actions` and writes its records as its events
-    /// arrive: a thinking estimate as thinking streams, a block's assistant record as it
-    /// completes, a user record for each tool call's result, the interruption after an
-    /// interrupted call, then the Turn's result. A dropped connection writes the comparator's
-    /// synthetic assistant record and an error result; the run then fails, as it does after any
-    /// other failure.
-    pub fn turn<F, E>(
+    /// arrive: a retry notice before each wait, a thinking estimate as thinking streams, a block's
+    /// assistant record as it completes, a user record for each tool call's result, the
+    /// interruption after an interrupted call, then the Turn's result. A dropped connection writes
+    /// the comparator's synthetic assistant record and an error result; the run then fails, as it
+    /// does after any other failure. The Turn's messages go to `record`, the Session's journal, as
+    /// they come.
+    pub fn turn<E: Effects>(
         &mut self,
-        send: &mut F,
+        send: &mut super::Send<'_>,
         actions: &mut Actions<E>,
         messages: &[Message],
         started: Instant,
-    ) -> Result<tools::Turn, ExitCode>
-    where
-        F: FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
-        E: Effects,
-    {
+        record: &mut dyn FnMut(&Message) -> Result<(), String>,
+    ) -> Result<tools::Turn, ExitCode> {
         let mut thinking = 0.0;
         let outcome = run_turn(
             actions,
@@ -121,6 +125,7 @@ impl Records {
                 send(wire, &mut |event| match event {
                     Event::Block(part) => self.part(&part),
                     Event::FollowUp(text) => self.follow_up(text),
+                    Event::Retry(retrying) => self.api_retry(&retrying),
                     event => {
                         let (estimate, count) = estimate(thinking, &event);
                         thinking = estimate;
@@ -137,37 +142,50 @@ impl Records {
                 }
             },
             &Cancel::default(),
+            record,
         );
-        let usage = match &outcome {
-            Ok(turn) => turn.reply.usage.clone(),
-            Err(TurnError::Dropped(usage)) => (**usage).clone(),
+        let (usage, ended, denied, stopped) = match &outcome {
+            Ok(turn) => (
+                turn.reply.usage.clone(),
+                Ok(&turn.reply),
+                turn.denials.as_slice(),
+                turn.stopped,
+            ),
+            Err(TurnError::Dropped { usage, gateway }) => (
+                (**usage).clone(),
+                Err(connection_dropped(gateway)),
+                &[][..],
+                false,
+            ),
+            Err(error) if is_unanswered(error) => return Err(self.failed(error, started)),
+            Err(TurnError::Interrupted) => return Err(self.interrupted(started)),
             Err(error) => return Err(fail(error)),
         };
         self.total = std::mem::take(&mut self.total) + usage.clone();
-        let (reply, denied, stopped) = match &outcome {
-            Ok(turn) => (Some(&turn.reply), turn.denials.as_slice(), turn.stopped),
-            Err(_) => {
-                self.synthetic();
-                (None, &[][..], false)
-            }
-        };
+        if let Err(error) = &outcome {
+            self.synthetic(error);
+        }
         if stopped {
-            self.interrupted();
+            self.interruption(tools::INTERRUPTED);
         }
         let turn = Turn {
             session: &self.session,
             model: &self.model,
+            provider: &self.provider,
             usage: &usage,
             total: &self.total,
             index: self.results,
             started,
             denials: denied,
         };
-        let mut members = turn.result(reply, stopped);
+        let mut members = turn.result(
+            ended.as_ref().map(|reply| *reply).map_err(String::as_str),
+            stopped,
+        );
         members.extend([
             (
                 "model_usage_since_last_result",
-                model_usage(&self.model, &usage),
+                model_usage(&self.model, &self.provider, &usage),
             ),
             ("written_at", string(&now())),
         ]);
@@ -175,7 +193,6 @@ impl Records {
         self.results += 1;
         outcome.map_err(|_| ExitCode::FAILURE)
     }
-
     /// Writes the user record of a tool call's result: the tool_result as the next request
     /// carries it, then what the tool reported and why it ran or did not
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
@@ -227,9 +244,10 @@ impl Records {
         ]));
     }
 
-    /// Writes the user record of the interruption that follows an interrupted tool call.
-    fn interrupted(&self) {
-        let content = object(&[("type", string("text")), ("text", string(INTERRUPTED))]);
+    /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
+    /// before any reply content.
+    fn interruption(&self, text: &str) {
+        let content = object(&[("type", string("text")), ("text", string(text))]);
         let message = object(&[
             ("role", string("user")),
             ("content", format!("[{content}]")),
@@ -353,17 +371,101 @@ impl Records {
         write(&object(&members));
     }
 
-    /// The comparator's synthetic assistant record for a dropped connection.
-    fn synthetic(&self) {
+    /// Writes system/api_retry before a wait: the retry's number, the most retries, the time left
+    /// and the failure it follows, by its status and the comparator's category for it
+    /// (fixtures/print/retry-before-stream.json).
+    fn api_retry(&self, retrying: &Retrying) {
+        let (status, category) = match &retrying.error {
+            TurnError::Answered(answer) => (
+                answer.status.to_string(),
+                match answer.status {
+                    529 => "overloaded",
+                    429 => "rate_limit",
+                    401 => "authentication_failed",
+                    500.. => "server_error",
+                    _ => "unknown",
+                },
+            ),
+            _ => ("null".to_owned(), "unknown"),
+        };
+        write(&object(&[
+            ("type", string("system")),
+            ("subtype", string("api_retry")),
+            ("attempt", retrying.attempt.to_string()),
+            ("max_retries", retrying.max_retries.to_string()),
+            ("retry_delay_ms", retrying.delay.as_millis().to_string()),
+            ("error_status", status),
+            ("error", string(category)),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("written_at", string(&now())),
+        ]));
+    }
+
+    /// Writes the records of a Turn that failed before any response content: the synthetic
+    /// assistant record with the comparator's message and the error result; the run fails.
+    fn failed(&mut self, error: &TurnError, started: Instant) -> ExitCode {
+        self.synthetic(error);
+        let mut members = Failure::new(error, started).result(&self.session, self.results);
+        members.extend([
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]);
+        write(&object(&members));
+        self.results += 1;
+        ExitCode::FAILURE
+    }
+
+    /// Writes the records of a Turn the user interrupted before any reply content: the user
+    /// record that says so and the error result, in the order and with the values of
+    /// fixtures/print/interrupt-before-first-event.json and interrupt-during-retry-wait.json; the
+    /// run succeeds.
+    fn interrupted(&mut self, started: Instant) -> ExitCode {
+        self.interruption(INTERRUPTED);
+        let zero = || "0".to_owned();
+        let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
+        write(&object(&[
+            ("duration_api_ms", zero()),
+            ("stop_reason", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("total_cost_usd", zero()),
+            ("usage", failure_usage()),
+            ("modelUsage", "{}".to_owned()),
+            ("permission_denials", "[]".to_owned()),
+            ("terminal_reason", string("aborted_streaming")),
+            ("fast_mode_state", string("off")),
+            ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+            ("subagent_stats", subagent_stats()),
+            ("safety_stops", zero()),
+            ("is_error", "true".to_owned()),
+            ("num_turns", "2".to_owned()),
+            ("subtype", string("error_during_execution")),
+            ("errors", format!("[{}]", string(diagnostic))),
+            ("type", string("result")),
+            ("duration_ms", ms(started, Instant::now())),
+            ("uuid", string(&uuid_v4())),
+            ("queued_turn_count", zero()),
+            ("result_index", self.results.to_string()),
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]));
+        self.results += 1;
+        ExitCode::SUCCESS
+    }
+
+    /// The comparator's synthetic assistant record for a Turn that failed: its message as the
+    /// text, the comparator's category for the failure, and for an error status the request's ID
+    /// and the status and error type, or for a connection that failed `connection_failed`
+    /// (fixtures/print/invalid-key-401.json, rate-limit-429.json, x-should-retry.json and
+    /// connection-error-before-response.json).
+    fn synthetic(&self, error: &TurnError) {
         let zeros = r#"{"web_search_requests":0,"web_fetch_requests":0}"#;
         let cache = r#"{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}"#;
         let usage = format!(
             r#"{{"output_tokens_details":null,"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"server_tool_use":{zeros},"service_tier":null,"cache_creation":{cache},"inference_geo":null,"iterations":null,"speed":null,"fallback_credit":null}}"#
         );
-        let content = format!(
-            r#"[{{"type":"text","text":{}}}]"#,
-            string(CONNECTION_DROPPED)
-        );
+        let text = failure::reason(error);
+        let content = format!(r#"[{{"type":"text","text":{}}}]"#, string(&text));
         let message = object(&[
             ("diagnostics", "null".to_owned()),
             ("id", string(&uuid_v4())),
@@ -378,17 +480,45 @@ impl Records {
             ("content", content),
             ("context_management", "null".to_owned()),
         ]);
-        write(&object(&[
+        let answer = match error {
+            TurnError::Answered(answer) | TurnError::Overloaded(answer) => Some(answer),
+            _ => None,
+        };
+        let category = match answer.map(|answer| answer.status) {
+            None | Some(500..) => "server_error",
+            Some(429) => "rate_limit",
+            Some(401) => "authentication_failed",
+            Some(_) => "unknown",
+        };
+        let mut members = vec![
             ("type", string("assistant")),
             ("message", message),
             ("parent_tool_use_id", "null".to_owned()),
             ("session_id", string(&self.session)),
             ("uuid", string(&uuid_v4())),
             ("timestamp", string(&now())),
-            ("error", string("server_error")),
-            ("is_api_error_message", "true".to_owned()),
-            ("api_error", string("connection_failed")),
-        ]));
+            ("error", string(category)),
+        ];
+        match answer {
+            Some(answer) => {
+                if let Some(id) = &answer.request_id {
+                    members.push(("request_id", string(id)));
+                }
+                members.extend([
+                    ("is_api_error_message", "true".to_owned()),
+                    ("api_error_status", answer.status.to_string()),
+                    (
+                        "api_error_type",
+                        answer.kind.as_deref().map_or("null".to_owned(), string),
+                    ),
+                ]);
+            }
+            None => members.extend([
+                ("is_api_error_message", "true".to_owned()),
+                ("api_error", string("connection_failed")),
+            ]),
+        }
+        write(&object(&members));
     }
 }
 
@@ -476,7 +606,7 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
             serde_json::from_str(line).map_err(|_| Unread::Malformed(malformed(line)))?;
         let message = &record["message"];
         match (record["type"].as_str(), message["role"].as_str()) {
-            (Some("user"), Some("user")) => match message["content"].as_str() {
+            (Some("user"), Some("user")) => match text_content(&message["content"]) {
                 Some(text) => prompts.push(text.to_owned()),
                 None => return Err(Unread::Unsupported),
             },
@@ -484,6 +614,20 @@ pub fn read_prompts(input: &str) -> Result<Vec<String>, Unread> {
         }
     }
     Ok(prompts)
+}
+
+/// A user record's text: its string content, or a list of one text block, which is sent as the
+/// one text block it is (fixtures/context/prompt-sources-print.json, two stream-json user records).
+/// Other lists are not read yet.
+fn text_content(content: &Value) -> Option<&str> {
+    match content {
+        Value::String(text) => Some(text),
+        Value::Array(blocks) => match blocks.as_slice() {
+            [block] if block["type"] == "text" => block["text"].as_str(),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The prompts of the Turns that user records written at once run: the first record's as soon
@@ -527,50 +671,12 @@ fn named_type(line: &str) -> Option<&str> {
 
 /// The current UTC time in ISO 8601 with milliseconds.
 fn now() -> String {
-    iso_time(process::now_ms())
-}
-
-/// `ms` since the Unix epoch as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
-fn iso_time(ms: u64) -> String {
-    let (days, of_day) = (ms / 86_400_000, ms % 86_400_000);
-    // Days to a civil date in the proleptic Gregorian calendar, by 400-year eras of 146097 days
-    // that start on 1 March.
-    let days = days as i64 + 719_468;
-    let era = days.div_euclid(146_097);
-    let of_era = days.rem_euclid(146_097);
-    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let march_month = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * march_month + 2) / 5 + 1;
-    let month = if march_month < 10 {
-        march_month + 3
-    } else {
-        march_month - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        of_day / 3_600_000,
-        of_day / 60_000 % 60,
-        of_day / 1000 % 60,
-        of_day % 1000
-    )
+    process::iso_time(process::now_ms())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn iso_times_are_utc_with_milliseconds() {
-        assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
-        assert_eq!(iso_time(1_733_616_000_123), "2024-12-08T00:00:00.123Z");
-        assert_eq!(
-            iso_time(951_782_400_000 + 3_723_004),
-            "2000-02-29T01:02:03.004Z"
-        );
-        assert_eq!(iso_time(4_102_444_799_999), "2099-12-31T23:59:59.999Z");
-    }
 
     #[test]
     fn user_records_give_their_prompts_and_a_malformed_line_refuses_all() {

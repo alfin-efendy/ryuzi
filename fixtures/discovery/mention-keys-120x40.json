@@ -100,7 +100,7 @@
       "row": 37,
       "column": 11
      },
-     "note": "Tab on the folder alpine\\ inserts '@alpine\\' with no space after it and closes the list"
+     "note": "Tab on the folder alpine\\ inserts '@alpine\\' and one space, so the drawn cursor is on the cell after the space, and closes the list (corrected in wave 9: fixtures/discovery/mention-folder-insert-120x40.json, evidence 9aed815f-5ed5-434b-a323-8bcdd12e8ad0, where a 'Z' typed next lands after the space)"
     },
     {
      "input": {

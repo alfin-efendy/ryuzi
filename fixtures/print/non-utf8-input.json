@@ -1,0 +1,104 @@
+{
+  "case": "non-utf8-input",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "2327d3dd-e479-4199-a2cb-fa347e3f2d9d",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "the conditions of fixtures/print/input-and-value-errors.json: fresh profile, workspace, home and temporary directories per run under a probe root on another drive, the home directory being the workspace's parent and also holding the profile, app data and temporary directories; no directory from the workspace up to the drive root holds .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git; environment built from scratch with a PATH of the Windows system folders only, which hold no git; telemetry, nonessential traffic and updates disabled; color disabled",
+    "dummy API key; ANTHROPIC_MODEL=claude-opus-5-5; project instruction-file discovery disabled (CLAUDE_CODE_DISABLE_CLAUDE_MDS=1); ANTHROPIC_BASE_URL at a loopback relay in front of the recording mock (tools/mock-provider) replying 'Mock reply.'. The relay records the raw request bytes, so the prompt is compared as sent, not as the mock's lossy log shows it",
+    "git egress guard set although no git is on PATH: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a stub that logs its arguments and exits 255; the stub logged nothing",
+    "HTTPS_PROXY and HTTP_PROXY at a refusing logger on the node's assigned loopback port; NO_PROXY=127.0.0.1,localhost. The logger recorded no connection in any run, and a 25 ms sample of the TCP table showed only loopback connections",
+    "stdout and stderr piped and read to their end; stdin written and closed at once. argv cases pass the prompt through CreateProcessW's UTF-16 command line, lone surrogates included, with stdin at EOF",
+    "the process shares the harness's console and starts suspended inside a job object; every run created one process and left none"
+  ],
+  "cases": [
+    {
+      "argv": ["-p"],
+      "stdinHex": "5265706c7920fffe207769746820c328206f6e6580206c696e652e0a",
+      "stdinDescription": "'Reply ', FF FE, ' with ', C3 '(', ' one', 80, ' line.', LF",
+      "expectPromptBlock": "Reply �� with �( one� line.\n",
+      "note": "each invalid byte, and the lead byte C3 cut short by '(', becomes one U+FFFD; the valid bytes are kept"
+    },
+    {
+      "argv": ["-p"],
+      "stdinHex": "5265706c792077697468206f6e65206c696e652e20e282",
+      "stdinDescription": "'Reply with one line. ' then E2 82, a three-byte sequence cut short at EOF, and no LF",
+      "expectPromptBlock": "Reply with one line. �",
+      "note": "the incomplete sequence at the end becomes one U+FFFD"
+    },
+    {
+      "argv": ["-p"],
+      "stdinHex": "52e9706f6e647320656e20756e65206c69676e653a20636166e92e0a",
+      "stdinDescription": "'Réponds en une ligne: café.' and LF in Latin-1 (E9 for each e acute)",
+      "expectPromptBlock": "R�ponds en une ligne: caf�.\n",
+      "note": "stdin is always decoded as UTF-8; a Latin-1 letter becomes U+FFFD, with no fallback to another encoding"
+    },
+    {
+      "argv": ["-p"],
+      "stdinHex": "efbbbf5265706c792077697468206f6e65206c696e652e0a",
+      "stdinDescription": "a UTF-8 byte order mark, then 'Reply with one line.' and LF",
+      "expectPromptBlock": "﻿Reply with one line.\n",
+      "note": "the byte order mark is not removed: it is the first character of the block"
+    },
+    {
+      "argv": ["-p"],
+      "stdinHex": "fffe5200650070006c0079002000770069007400680020006f006e00650020006c0069006e0065002e000a00",
+      "stdinDescription": "'Reply with one line.' and LF in UTF-16LE with its byte order mark",
+      "expectPromptBlock": "��R\u0000e\u0000p\u0000l\u0000y\u0000 \u0000w\u0000i\u0000t\u0000h\u0000 \u0000o\u0000n\u0000e\u0000 \u0000l\u0000i\u0000n\u0000e\u0000.\u0000\n\u0000",
+      "note": "UTF-16 is not detected: the bytes are read as UTF-8, so FF FE become two U+FFFD and each NUL stays a U+0000 character; the text is not refused as blank and is sent"
+    },
+    {
+      "argvTemplate": ["-p", "Reply {U+D800} with one line."],
+      "promptArgumentUtf16leHex": "5200650070006c007900200000d82000770069007400680020006f006e00650020006c0069006e0065002e00",
+      "stdinHex": "",
+      "argvDescription": "the prompt argument holds a lone high surrogate, the UTF-16 unit D800",
+      "expectPromptBlock": "Reply � with one line.",
+      "note": "the lone surrogate becomes U+FFFD; the request body is well-formed UTF-8"
+    },
+    {
+      "argvTemplate": ["-p", "Reply {U+DC00} with one line."],
+      "promptArgumentUtf16leHex": "5200650070006c007900200000dc2000770069007400680020006f006e00650020006c0069006e0065002e00",
+      "stdinHex": "",
+      "argvDescription": "a lone low surrogate, the UTF-16 unit DC00",
+      "expectPromptBlock": "Reply � with one line.",
+      "note": "as above"
+    },
+    {
+      "argvTemplate": ["-p", "Reply {U+DC00}{U+D800} with one line."],
+      "promptArgumentUtf16leHex": "5200650070006c007900200000dc00d82000770069007400680020006f006e00650020006c0069006e0065002e00",
+      "stdinHex": "",
+      "argvDescription": "a low surrogate followed by a high one: a reversed pair",
+      "expectPromptBlock": "Reply �� with one line.",
+      "note": "each unpaired surrogate becomes its own U+FFFD"
+    },
+    {
+      "argv": ["-p", "Reply 😀 with one line."],
+      "stdinHex": "",
+      "argvDescription": "control: a valid surrogate pair, U+1F600",
+      "expectPromptBlock": "Reply 😀 with one line.",
+      "note": "a valid pair is kept"
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "stdoutUtf8": "Mock reply.\n",
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "providerRequests": 1,
+      "requestBodyIsValidUtf8": true,
+      "promptPlacement": "the last text block of the first user message, as in fixtures/print/stdin-text.json; the stdin cases keep their bytes' own ending (an LF when stdin ends with one)",
+      "entriesAfterExit": "those of fixtures/print/stdin-text.json, with the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json"
+    }
+  },
+  "staticReading": "Print mode sets UTF-8 decoding on stdin, so the stream decoder replaces each ill-formed subsequence with U+FFFD and keeps a byte order mark as U+FEFF. The runtime builds argv from the UTF-16 command line and replaces unpaired surrogates with U+FFFD. Nothing in print mode rejects or warns about replaced characters.",
+  "forRyuzi": "Non-UTF-8 stdin and argv (ticket 20, Spec): the comparator never refuses them. It sends U+FFFD for every ill-formed UTF-8 subsequence and every unpaired surrogate, keeps a UTF-8 byte order mark, and does not detect UTF-16.",
+  "identity": "No message is involved.",
+  "normalizations": [
+    "Profile entries are the comparator's own layout under its configuration directory (ADR 0001, ADR 0004); compare the workspace, home and temporary-directory effects, with claude/ named ryuzi/ (ADR 0019).",
+    "expectPromptBlock is the decoded JSON string of the block; JSON escapes in this file are the characters themselves (\\ufffd is U+FFFD, \\u0000 is U+0000).",
+    "An unpaired surrogate cannot be held in a JSON string that every reader accepts, so those prompt arguments are written as argvTemplate, with {U+XXXX} standing for one UTF-16 unit, and exactly as promptArgumentUtf16leHex."
+  ],
+  "coverage": "Nine cases, twice each in fresh profiles; the runs agreed on stdout, stderr, exit status, request count, the raw prompt block and the directory listings. Exit 475-1535 ms after the process-creation call, observed, not compared. Not covered: invalid UTF-8 in a prompt argument (argv is UTF-16 on Windows), non-UTF-8 input with JSON or stream-json input or output, the whitespace check on U+FFFD or NUL-only input, and how the replaced text is stored in the session file."
+}

@@ -435,7 +435,10 @@ mod interrupt {
 
     #[link(name = "kernel32")]
     extern "system" {
-        fn SetConsoleCtrlHandler(handler: Option<extern "system" fn(u32) -> i32>, add: i32) -> i32;
+        fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
     }
 
     extern "system" fn handler(event: u32) -> i32 {

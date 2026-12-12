@@ -16,19 +16,25 @@ use super::wrap;
 use crate::adapters::input::{failure, selection};
 use crate::adapters::output::process;
 use crate::application::chat::{
-    Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
+    BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
+use crate::application::retry::{Interrupt, Retrying};
+use crate::application::session::Recorder;
 use crate::application::tools::{
     self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, INTERRUPTED,
+    REJECTED,
 };
-use crate::domain::action::{Content, ToolUse};
+use crate::domain::action::{Content, Outcome, ToolUse};
+use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{self, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
-use crate::domain::turn::{is_blank, TurnError};
+use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
+/// The Session's journal, shared with the thread that runs a Turn.
+type SharedRecorder = Arc<Mutex<Recorder>>;
 /// Saves a rule a prompt's second choice allows from now on, in the workspace's local settings.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
 
@@ -49,6 +55,10 @@ const POLL: Duration = Duration::from_millis(40);
 /// 133a55e3-7f2b-4e4f-b50d-34051c932a2f).
 const THOUGHT_NOTE: Duration = Duration::from_millis(2_000);
 const BLINK: Duration = Duration::from_millis(500);
+/// The composer's placeholder after a key the Provider refused, and after a server error or a
+/// connection that failed (fixtures/terminal/error-401-120x40.json, connection-error-120x40.json).
+const FIX_KEY: &str = "Once fixed, resend your message";
+const RESEND: &str = "Resend your message to try again";
 
 /// The settings file whose `model` setting decides the default for new sessions, when it is the
 /// local or the project file, and that setting: /model names it when it pins another Model.
@@ -66,23 +76,37 @@ pub struct Conversation {
     chat: Chat,
     running: Option<Running>,
     panel: Option<Panel>,
-    /// The notice under the header naming the file the Active Model came from, while that Model
-    /// is active.
-    origin: Option<(ModelRef, String)>,
+    /// The notice under the header naming the file the Session's Model came from, while that
+    /// Model is the Session's: its ID and the notice.
+    origin: Option<(String, String)>,
+    /// Why the launch's configured Model named no Model, which a prompt is refused with until a
+    /// Model is selected (ADR 0036).
+    launch_error: Option<String>,
     pin: Option<Pin>,
     save: Save,
     detailed: bool,
+    /// The composer's placeholder after the last Turn failed, until the next prompt.
+    placeholder: Option<&'static str>,
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
     /// offers no tools.
     actions: Option<(SharedActions, SaveRule)>,
     /// The places the Actions judge calls against when the shell opened, which a call's rows
     /// name its file from.
     places: Option<Places>,
+    /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
+    /// the Session is not kept.
+    journal: Option<SharedRecorder>,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
 struct Running {
     events: Receiver<Event>,
+    /// Ends the Turn's thread: its wait before a retry, or the connection it reads.
+    interrupt: Interrupt,
+    /// The submitted prompt, which a withdrawn Turn gives back to the composer.
+    prompt: String,
+    /// The wait before the request is sent again, while it lasts (ADR 0040).
+    wait: Option<Wait>,
     /// Ends a running tool call (Esc).
     cancel: Cancel,
     /// The tool call being shown.
@@ -100,6 +124,140 @@ struct Running {
     thinking: Option<Thinking>,
     /// When the block after a thinking block started, and how long the thinking took to then.
     thought: Option<(Instant, Duration)>,
+}
+
+/// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
+/// number and the most retries, when the request goes out, the label for what failed, and the
+/// local time a rate limit resets, when the label names one.
+struct Wait {
+    attempt: u32,
+    max: u32,
+    due: Instant,
+    label: String,
+    reset: Option<String>,
+}
+
+impl Wait {
+    /// The wait `retrying` announced at `now`. The label is 'API error' for the first two retries
+    /// and the Provider's error from the third, except that a rate limit the Provider names, or a
+    /// refused connection, is named from the first (fixtures/terminal/error-401-120x40.json,
+    /// rate-limit-unified-429-120x40.json and connection-error-120x40.json).
+    fn new(retrying: &Retrying, now: Instant) -> Wait {
+        let (label, reset) = match &retrying.error {
+            TurnError::Answered(answer) if answer.limit.is_some() => {
+                let limit = answer.limit.as_ref().expect("a limit");
+                (
+                    format!("{} reached", limit_name(&limit.claim)),
+                    limit.reset.map(reset_time),
+                )
+            }
+            error @ TurnError::Unreachable(Connection::Refused) => (error_label(error), None),
+            _ if retrying.attempt < 3 => ("API error".to_owned(), None),
+            error => (error_label(error), None),
+        };
+        Wait {
+            attempt: retrying.attempt,
+            max: retrying.max_retries,
+            due: now + retrying.delay,
+            label,
+            reset,
+        }
+    }
+
+    /// The retry row at `now`: the label, the time left rounded up to whole seconds, as minutes
+    /// and seconds from a minute on, with the reset time after it, or 'retrying…' once it is up,
+    /// and the attempt (fixtures/terminal/retry-before-stream-120x40.json,
+    /// retry-after-http-date-and-sixty-120x40.json).
+    fn row(&self, now: Instant) -> String {
+        let left = self.due.saturating_duration_since(now);
+        let countdown = match left.as_millis().div_ceil(1000) {
+            0 => "retrying…".to_owned(),
+            seconds => {
+                let time = match seconds {
+                    0..60 => format!("{seconds}s"),
+                    _ => format!("{}m {}s", seconds / 60, seconds % 60),
+                };
+                let reset = self
+                    .reset
+                    .as_ref()
+                    .map(|reset| format!(" ({reset})"))
+                    .unwrap_or_default();
+                format!("retrying in {time}{reset}")
+            }
+        };
+        format!(
+            "✻ {} · {countdown} · attempt {}/{}",
+            self.label, self.attempt, self.max
+        )
+    }
+}
+
+/// The retry row's name for what failed: an error status and the Provider's message, or the
+/// comparator's short name for a connection that failed.
+fn error_label(error: &TurnError) -> String {
+    match error {
+        TurnError::Answered(answer) => format!("{} {}", answer.status, answer.message),
+        TurnError::Unreachable(Connection::Dropped) | TurnError::Cut => {
+            "Connection dropped (ECONNRESET)".to_owned()
+        }
+        error => {
+            let reason = failure::reason(error);
+            reason
+                .strip_prefix("API Error: ")
+                .unwrap_or(&reason)
+                .to_owned()
+        }
+    }
+}
+
+/// Whether sending the prompt again may cure an error status the Turn ended with, so that the
+/// composer says to: a server error, or a rate limit the Provider did not mark
+/// `x-should-retry: false`, which the comparator takes as an account limit to wait out
+/// (fixtures/terminal/x-should-retry-120x40.json and rate-limit-unified-429-120x40.json). Not after
+/// a 400 (fixtures/terminal/error-400-120x40.json) or any other status.
+fn resend_may_cure(answer: &turn::Answer) -> bool {
+    match answer.status {
+        429 => answer.should_retry.as_deref() != Some("false"),
+        status => status >= 500,
+    }
+}
+
+/// A rate limit as the retry row names it, from the Provider's claim, its first letter capitalized
+/// (fixtures/terminal/rate-limit-unified-429-120x40.json: five_hour; the others by static reading
+/// of the comparator's names).
+fn limit_name(claim: &str) -> String {
+    let name = match claim {
+        "five_hour" => "5-hour limit",
+        "seven_day" => "weekly limit",
+        "seven_day_opus" => "Opus limit",
+        "seven_day_sonnet" => "Sonnet limit",
+        "overage" => "usage credit limit",
+        _ => "usage limit",
+    };
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// The local time `reset` (seconds since the Unix epoch) falls at, as the hour and am or pm, with
+/// the minutes only when they are not zero: '7am', '3:45pm'.
+fn reset_time(reset: u64) -> String {
+    let (hour, minute) = process::local_time();
+    let utc = process::now_ms() / 60_000 % 1440;
+    let offset = (i64::from(hour) * 60 + i64::from(minute) - utc as i64).rem_euclid(1440);
+    let local = ((reset / 60) as i64 + offset).rem_euclid(1440);
+    let (hour, minute) = (local / 60, local % 60);
+    let half = if hour < 12 { "am" } else { "pm" };
+    let hour = match hour % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    match minute {
+        0 => format!("{hour}{half}"),
+        _ => format!("{hour}:{minute:02}{half}"),
+    }
 }
 
 /// A thinking block of the running Turn: its text, when it started, and the Turn's elapsed time
@@ -132,6 +290,7 @@ impl Running {
             file: None,
             phase,
             started: now,
+            loaded: Vec::new(),
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
@@ -169,24 +328,31 @@ impl Running {
                 self.call = None;
             }
             Report::Denied | Report::Refused => {
-                let mut rows = vec!["  Did not run 1 call".to_owned()];
-                rows.extend(call.target().map(|target| format!("  ⎿ \u{a0}{target}")));
-                transcript.push(Entry::Rows(rows));
+                transcript.push(Entry::Rows(call.not_run()));
                 self.call = None;
             }
         }
     }
 
     /// A call that ran collapses to one row naming what ran, once the reply after it ends
-    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json: 'Ran 1 shell command').
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json: 'Ran 1 shell command'), with a
+    /// row under it for each file a read attached (fixtures/context/
+    /// interactive-instruction-layouts-120x40.json: '⎿  Loaded child\CLAUDE.md', ADR 0026).
     fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
-            let row = match call.tool.as_str() {
-                "Bash" => "  Ran 1 shell command".to_owned(),
-                "Read" => "  Read 1 file".to_owned(),
-                _ => format!("  Ran 1 {}", noun(&call.tool)),
-            };
-            transcript.push(Entry::Row(row));
+            let row = call.ran();
+            match call.loaded.is_empty() {
+                true => transcript.push(Entry::Row(row)),
+                false => {
+                    let mut rows = vec![row];
+                    rows.extend(
+                        call.loaded
+                            .iter()
+                            .map(|file| format!("  ⎿ \u{a0}Loaded {file}")),
+                    );
+                    transcript.push(Entry::Rows(rows));
+                }
+            }
         }
     }
 
@@ -210,6 +376,8 @@ struct Call {
     file: Option<String>,
     phase: Phase,
     started: Instant,
+    /// The files the call's read attached, named relative to the working directory.
+    loaded: Vec<String>,
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -298,6 +466,112 @@ impl Call {
         rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
         rows
     }
+
+    /// The rows a denied or refused call leaves: 'Did not run 1 call' and its target.
+    fn not_run(&self) -> Vec<String> {
+        let mut rows = vec!["  Did not run 1 call".to_owned()];
+        rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
+        rows
+    }
+
+    /// The one row a call that ran collapses to.
+    fn ran(&self) -> String {
+        match self.tool.as_str() {
+            "Bash" => "  Ran 1 shell command".to_owned(),
+            "Read" => "  Read 1 file".to_owned(),
+            _ => format!("  Ran 1 {}", noun(&self.tool)),
+        }
+    }
+}
+
+/// A finished Turn's completion row: how long it ran and the local time it finished.
+fn worked_row(elapsed: Duration, clock: &str) -> String {
+    format!("✻ Worked for {} · done {clock}", duration(elapsed))
+}
+
+/// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
+/// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
+/// denied or refused call; a call the user interrupted, or whose result the journal never got,
+/// with 'No result recorded for 1 call', its command and the interruption; and each finished
+/// Turn's completion row (fixtures/sessions/killed-action-continue-120x40.json,
+/// esc-interrupt-resume-120x40.json, resume-picker-and-continue-120x40.json). What the Session
+/// owed and wrote later, such as 'No response requested.', is not shown. A call's file is shown as
+/// `places` show it.
+fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    let mut calls: Vec<(String, Call)> = Vec::new();
+    let unrecorded = |calls: &mut Vec<(String, Call)>, entries: &mut Vec<Entry>| {
+        for (_, call) in calls.drain(..) {
+            entries.push(Entry::Rows(call.stopped("No result recorded for 1 call")));
+        }
+    };
+    for record in records {
+        match record {
+            Record::Message(Message::User(prompt)) => {
+                unrecorded(&mut calls, &mut entries);
+                entries.push(Entry::Submitted {
+                    line: prompt.clone(),
+                    result: Vec::new(),
+                });
+            }
+            Record::Message(Message::Assistant(text)) if !is_blank(text) => {
+                entries.push(Entry::Reply(text.clone()));
+            }
+            Record::Message(Message::AssistantBlocks(blocks)) => {
+                for block in blocks {
+                    match block {
+                        Content::Text(text) if !is_blank(text) => {
+                            entries.push(Entry::Reply(text.clone()));
+                        }
+                        Content::ToolUse(call) => calls.push((
+                            call.id.clone(),
+                            Call {
+                                tool: call.name.clone(),
+                                command: call.text("command").map(str::to_owned),
+                                description: call.text("description").map(str::to_owned),
+                                file: call.text("file_path").map(|path| shown_file(path, places)),
+                                phase: Phase::Running,
+                                started: Instant::now(),
+                                loaded: Vec::new(),
+                            },
+                        )),
+                        _ => {}
+                    }
+                }
+            }
+            Record::Message(Message::UserBlocks(blocks)) => {
+                for block in blocks {
+                    let Content::ToolResult(result) = block else {
+                        continue;
+                    };
+                    let Some(at) = calls.iter().position(|(id, _)| *id == result.tool_use_id)
+                    else {
+                        continue;
+                    };
+                    let (_, call) = calls.remove(at);
+                    entries.push(match result.outcome {
+                        Outcome::Ran(_) => Entry::Row(call.ran()),
+                        Outcome::Unknown => {
+                            Entry::Rows(call.stopped("No result recorded for 1 call"))
+                        }
+                        Outcome::NotRun if result.content == REJECTED => {
+                            Entry::Rows(call.stopped("No result recorded for 1 call"))
+                        }
+                        Outcome::NotRun => Entry::Rows(call.not_run()),
+                    });
+                }
+            }
+            Record::TurnEnded { elapsed_ms, clock } => {
+                unrecorded(&mut calls, &mut entries);
+                let elapsed = Duration::from_millis(*elapsed_ms);
+                entries.push(Entry::Row(worked_row(elapsed, clock)));
+            }
+            Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
+            | Record::NoResponse => {}
+        }
+    }
+    unrecorded(&mut calls, &mut entries);
+    entries
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -348,6 +622,8 @@ enum Event {
     Running,
     /// The call ran or was refused.
     Answered(Report),
+    /// The read that ran attached these files, named relative to the working directory.
+    Loaded(Vec<String>),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
     End(Result<Option<tools::Turn>, TurnError>),
 }
@@ -402,7 +678,12 @@ impl Prompt {
     /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
     /// not offered yet.
     fn rule_focused(&self) -> bool {
-        self.focus == 1 && matches!(self.question.offer, Offer::Rule(_))
+        self.is_rule(self.focus)
+    }
+
+    /// Whether choice `index`, from 0, is the rule's input.
+    fn is_rule(&self, index: usize) -> bool {
+        index == 1 && matches!(self.question.offer, Offer::Rule(_))
     }
 }
 
@@ -441,11 +722,37 @@ impl Conversation {
             running: None,
             panel: None,
             origin: None,
+            launch_error: None,
             pin,
             save,
             detailed: false,
+            placeholder: None,
             actions: None,
             places: None,
+            journal: None,
+        }
+    }
+
+    /// Records Turns in `recorder`, the Session's journal. A reopened Session's history, which
+    /// `reopened` read back, is restored for the next prompt, after the launch selected its Model,
+    /// and its transcript is returned, drawn as it was shown live with the places
+    /// [`Conversation::with_actions`] gave.
+    pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
+        if !reopened.history.is_empty() {
+            self.chat.restore(reopened.history.clone());
+        }
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        transcript(&reopened.records, self.places.as_ref())
+    }
+
+    /// Writes to the journal what `record` writes once the Turn's thread has ended; a failure
+    /// leaves the journal as the thread left it, which a reopened Session reads as such.
+    fn record(&self, record: impl FnOnce(&mut Recorder) -> Result<(), String>) {
+        if let Some(journal) = &self.journal {
+            let mut journal = journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _ = record(&mut journal);
         }
     }
 
@@ -460,13 +767,36 @@ impl Conversation {
         self
     }
 
-    /// Adds the notice under the header that the Active Model came from `file`.
+    /// Adds the notice under the header that the Session's Model came from `file`.
     pub fn with_origin(mut self, file: &str) -> Conversation {
-        self.origin = self.chat.active().map(|model| {
-            let text = format!("Using {} (from {file}) · /model", model.id);
-            (model.clone(), text)
+        self.origin = self.chat.model_id().map(|id| {
+            let text = format!("Using {id} (from {file}) · /model");
+            (id.to_owned(), text)
         });
         self
+    }
+
+    /// Keeps `error`, why the launch's configured Model named no Model, for the prompts submitted
+    /// before a Model is selected.
+    pub fn with_launch_error(mut self, error: Option<String>) -> Conversation {
+        self.launch_error = error;
+        self
+    }
+
+    /// After a selection or an access change: the origin notice stays only while its Model is the
+    /// Session's, and the launch error only while there is no Model.
+    fn settle(&mut self) {
+        let model = self.chat.model_id();
+        if self
+            .origin
+            .as_ref()
+            .is_some_and(|(id, _)| Some(id.as_str()) != model)
+        {
+            self.origin = None;
+        }
+        if model.is_some() {
+            self.launch_error = None;
+        }
     }
 
     /// Whether a Turn is running.
@@ -664,6 +994,7 @@ impl Conversation {
             ],
             Err(error) => vec![login_failed(error)],
         };
+        self.settle();
         transcript.push(Entry::Submitted { line, result });
     }
 
@@ -727,6 +1058,7 @@ impl Conversation {
             Ok(logged) => logged_in(&logged),
             Err(error) => login_failed(error),
         };
+        self.settle();
         transcript.push(Entry::Submitted {
             line,
             result: vec![result],
@@ -734,25 +1066,28 @@ impl Conversation {
     }
 
     /// `/logout <provider>`, typed as `line`: the Provider's saved credential and access go, and
-    /// so does an Active Model there; the history and the other Providers stay.
+    /// so does an Active Model there; the history and the other Providers stay. Bare `/logout`,
+    /// with `provider` empty, does so for the active Provider (ADR 0035), or names the connected
+    /// Providers when none is active.
     pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
-        let name = self.chat.name(provider).unwrap_or_default().to_owned();
-        let result = match self.chat.logout(provider) {
-            Ok(()) => {
-                if self.chat.active().is_none() {
-                    self.origin = None;
-                }
-                format!("Logged out of {name}")
+        let outcome = match provider {
+            "" => self.chat.logout_active(),
+            _ => self.chat.logout(provider).map(|()| {
+                BareLogout::LoggedOut(self.chat.name(provider).unwrap_or_default().to_owned())
+            }),
+        };
+        let result = match outcome {
+            Ok(BareLogout::LoggedOut(name)) => {
+                self.settle();
+                vec![selection::logged_out(&name)]
             }
-            Err(LogoutError::UnknownProvider(id)) => format!("Unknown provider: {id}"),
+            Ok(BareLogout::Unnamed(providers)) => selection::no_active_provider(&providers),
+            Err(LogoutError::UnknownProvider(id)) => vec![format!("Unknown provider: {id}")],
             Err(LogoutError::NotRemoved { name, reason }) => {
-                format!("Couldn't log out of {name}: {reason}")
+                vec![format!("Couldn't log out of {name}: {reason}")]
             }
         };
-        transcript.push(Entry::Submitted {
-            line,
-            result: vec![result],
-        });
+        transcript.push(Entry::Submitted { line, result });
     }
 
     /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the
@@ -787,13 +1122,7 @@ impl Conversation {
     /// not the save succeeded. The notice under the header goes with the Model it named.
     fn set(&mut self, model: &ModelRef, selector: &str) -> Vec<String> {
         let saved = (self.save)(selector);
-        if self
-            .origin
-            .as_ref()
-            .is_some_and(|(named, _)| named != model)
-        {
-            self.origin = None;
-        }
+        self.settle();
         let mut rows = vec![match saved {
             Ok(()) => format!(
                 "Set model to {} and saved as your default for new sessions",
@@ -813,20 +1142,69 @@ impl Conversation {
         rows
     }
 
-    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it.
+    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, once
+    /// the journal has recorded it (and, in a reopened Session, what the Session owed it first),
+    /// or refused: with no Model after a launch whose configured Model named none, in that
+    /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
-        let result = match self.chat.submit(&prompt) {
-            Ok(outgoing) => {
-                let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
-                self.running = Some(start(outgoing, actions, now));
-                Vec::new()
+        self.placeholder = None;
+        let result = match (self.chat.submit(&prompt), &self.launch_error) {
+            (Ok(outgoing), _) => {
+                let recorded = self.journal.as_ref().map_or(Ok(()), |journal| {
+                    let mut journal = journal
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    journal.prompt(&prompt)
+                });
+                match recorded {
+                    Ok(()) => {
+                        let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+                        let journal = self.journal.clone();
+                        self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
+                        Vec::new()
+                    }
+                    Err(why) => {
+                        self.chat.fail();
+                        vec![format!("The Session could not be recorded: {why}")]
+                    }
+                }
             }
-            Err(denied) => vec![refusal(&denied)],
+            (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
+            (Err(denied), _) => vec![selection::denied(&denied)],
         };
         transcript.push(Entry::Submitted {
             line: prompt,
             result,
         });
+    }
+
+    /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or
+    /// during a wait before a retry: the Turn is withdrawn. Its thread stops, sending nothing
+    /// more; its prompt leaves the transcript and the Session, and is returned to go back to the
+    /// composer; no interruption row is drawn (fixtures/terminal/esc-before-first-event-120x40.json,
+    /// esc-during-retry-wait-120x40.json, esc-during-401-retry-120x40.json and
+    /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
+    /// arrived, or with no Turn running.
+    pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
+        let running = self.running.as_ref()?;
+        if running.received > 0 || !running.block.is_empty() || !running.reply.is_empty() {
+            return None;
+        }
+        let running = self.running.take()?;
+        running.interrupt.set();
+        self.chat.fail();
+        if let Some(at) = transcript
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::Submitted { .. }))
+        {
+            transcript.remove(at);
+        }
+        Some(running.prompt)
+    }
+
+    /// The composer's placeholder after a Turn that failed: what to do before sending again.
+    pub fn placeholder(&self) -> Option<&'static str> {
+        self.placeholder
     }
 
     /// Takes the events the running Turn's thread sent: a text block's end adds the reply, unless
@@ -875,6 +1253,10 @@ impl Conversation {
                         running.end_block(transcript);
                     }
                 },
+                Ok(Event::Delta(Delta::Retry(retrying))) => {
+                    running.wait = Some(Wait::new(&retrying, now));
+                }
+                Ok(Event::Delta(Delta::Resent)) => running.wait = None,
                 Ok(Event::Delta(Delta::ToolStart(tool))) => {
                     running.call = Some(Call {
                         tool,
@@ -883,6 +1265,7 @@ impl Conversation {
                         file: None,
                         phase: Phase::Streaming,
                         started: now,
+                        loaded: Vec::new(),
                     });
                 }
                 Ok(Event::Delta(Delta::ToolInput(text))) => {
@@ -914,6 +1297,11 @@ impl Conversation {
                     }
                 }
                 Ok(Event::Answered(report)) => running.answered(&report, transcript),
+                Ok(Event::Loaded(files)) => {
+                    if let Some(call) = &mut running.call {
+                        call.loaded.extend(files);
+                    }
+                }
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -930,16 +1318,17 @@ impl Conversation {
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
-        let worked = || {
-            Entry::Row(format!(
-                "✻ Worked for {} · done {}",
-                duration(elapsed),
-                process::clock()
-            ))
+        // A finished Turn's completion row, which the journal keeps for a reopened transcript.
+        let worked = |conversation: &Conversation| {
+            let clock = process::clock();
+            let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+            conversation.record(|journal| journal.ended(elapsed_ms, &clock));
+            Entry::Row(worked_row(elapsed, &clock))
         };
         match ended {
             // The interruption follows the rejection in the history, and the next prompt joins
-            // them (fixtures/terminal/esc-during-tool-call-120x40.json).
+            // them (fixtures/terminal/esc-during-tool-call-120x40.json). No completion is
+            // recorded for an interrupted Turn (fixtures/sessions/esc-interrupt-resume-120x40.json).
             Ok(Some(turn)) if turn.stopped => {
                 let mut messages = turn.messages;
                 let results = messages.iter_mut().rev().find_map(|message| match message {
@@ -948,6 +1337,11 @@ impl Conversation {
                 });
                 if let Some(blocks) = results {
                     blocks.push(Content::Text(format!("{INTERRUPTED}\n")));
+                    // The journal keeps the marker without its LF, which a reopened Session sends
+                    // as it is (P13 differential, evidence 3cc1f419-b4cc-491a-b920-69a12d728110;
+                    // fixtures/sessions/esc-interrupt-resume-120x40.json).
+                    let marker = Message::UserBlocks(vec![Content::Text(INTERRUPTED.to_owned())]);
+                    self.record(|journal| journal.message(&marker));
                 }
                 self.chat.finish_with(messages);
             }
@@ -958,17 +1352,42 @@ impl Conversation {
                     .any(|m| matches!(m, Message::UserBlocks(_))) =>
             {
                 self.chat.finish_with(turn.messages);
-                transcript.push(worked());
+                transcript.push(worked(self));
             }
             Ok(_) => {
                 self.chat.finish(&reply);
-                transcript.push(worked());
+                transcript.push(worked(self));
             }
-            // An error status is shown as the comparator's API error notice
-            // (fixtures/terminal/error-400-120x40.json).
-            Err(TurnError::Answered { status, message }) => {
+            // After its retries, a key the Provider refused is a result row under the prompt,
+            // and the composer says to fix it (fixtures/terminal/error-401-120x40.json).
+            Err(TurnError::Answered(answer)) if answer.status == 401 => {
                 self.chat.fail();
-                transcript.push(Entry::Notice(format!("API Error: {status} {message}")));
+                let prompt = transcript
+                    .iter_mut()
+                    .rev()
+                    .find(|entry| matches!(entry, Entry::Submitted { .. }));
+                if let Some(Entry::Submitted { result, .. }) = prompt {
+                    result.push(failure::INVALID_KEY.to_owned());
+                }
+                self.placeholder = Some(FIX_KEY);
+            }
+            // Any other failure before response content is shown as the comparator's API error
+            // notice; after a server error, a rate limit or a connection that failed, the
+            // composer says to send the prompt again (fixtures/terminal/error-400-120x40.json,
+            // rate-limit-unified-429-120x40.json, x-should-retry-120x40.json and
+            // connection-error-120x40.json).
+            Err(
+                error @ (TurnError::Answered(_)
+                | TurnError::Overloaded(_)
+                | TurnError::Unreachable(_)
+                | TurnError::Cut),
+            ) => {
+                self.chat.fail();
+                transcript.push(Entry::Notice(failure::reason(&error).into_owned()));
+                self.placeholder = match &error {
+                    TurnError::Answered(answer) if !resend_may_cure(answer) => None,
+                    _ => Some(RESEND),
+                };
             }
             Err(error) => {
                 self.chat.fail();
@@ -995,11 +1414,11 @@ impl Conversation {
             .collect()
     }
 
-    /// Header row 2's label for the Active Model.
+    /// Header row 2's label for the Session's Model.
     pub fn model_label(&self) -> Option<String> {
-        let model = self.chat.active()?;
+        let id = self.chat.model_id()?;
         let billing = self.chat.billing().map(view::billing).unwrap_or_default();
-        Some(view::model_label(&model.id, billing))
+        Some(view::model_label(id, billing))
     }
 
     /// The notice under the header.
@@ -1016,6 +1435,10 @@ impl Conversation {
     /// Before any reply text, the elapsed time alone once [`TIMER`] has passed.
     pub fn spinner(&self, now: Instant) -> Option<String> {
         let running = self.running.as_ref()?;
+        // During a wait before a retry, the retry row takes the spinner's place.
+        if let Some(wait) = &running.wait {
+            return Some(wait.row(now));
+        }
         let elapsed = now.saturating_duration_since(running.started);
         let frame = (elapsed.as_millis() / SPIN.as_millis()) as usize % SPINNER.len();
         let mut row = format!("{} Working…", SPINNER[frame]);
@@ -1117,6 +1540,10 @@ impl Conversation {
     }
 }
 
+/// The cells before a permission prompt's choice label, ' ❯ 2. ', which its further rows are
+/// indented by.
+const CHOICE_INDENT: usize = 6;
+
 /// The permission prompt's rows, in the comparator's layout
 /// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
 /// rule, the tool's title and the call's description, the command between dashed rules, the
@@ -1129,7 +1556,12 @@ impl Conversation {
 /// would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
 /// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
 /// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
-/// The Read prompt has no auto-mode choice to leave out, so one blank row comes first.
+/// The Read prompt has no auto-mode choice to leave out, so one blank row comes first. A choice
+/// wider than its column breaks at words: its label starts six cells in, after ' ❯ 2. ', keeps
+/// its rows within the width less one column, and each further row is six spaces in
+/// (fixtures/background/bg-worktree-permission.json, choice2Wrap;
+/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength). The rule's choice
+/// is an input in the comparator, whose wrapping is not measured, so it keeps one row.
 fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     let call = &prompt.call;
     let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
@@ -1142,11 +1574,18 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
         "Read" => vec![String::new(), "─".repeat(width)],
         _ => vec![String::new(), String::new(), "─".repeat(width)],
     };
+    let mut margin = true;
     let question = match call.name.as_str() {
         "Read" => {
+            // The blank rows around the call are left out once the input's summary,
+            // 'file_path: "{path}"', is as long as the width less 20, counted as the comparator
+            // counts a string's length (settings/webfetch-read-ask-prompt-120x40.json,
+            // readOutsidePrompt.rootLength rule (2), and its static reading).
+            let summary = format!("file_path: \"{}\"", text("file_path"));
+            margin = summary.encode_utf16().count() < width.saturating_sub(20);
+            rows.push(" Read file".to_owned());
+            rows.extend(margin.then(String::new));
             rows.extend([
-                " Read file".to_owned(),
-                String::new(),
                 "╌".repeat(width),
                 format!(" Read({})", text("file_path")),
                 "╌".repeat(width),
@@ -1182,10 +1621,21 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             "Do you want to proceed?".to_owned()
         }
     };
-    rows.extend([String::new(), format!(" {question}")]);
+    rows.extend(margin.then(String::new));
+    rows.push(format!(" {question}"));
     for (index, (label, _)) in prompt.choices().iter().enumerate() {
         let marker = if index == prompt.focus { '❯' } else { ' ' };
-        rows.push(format!(" {marker} {}. {label}", index + 1));
+        let label_rows = match prompt.is_rule(index) {
+            true => vec![label.clone()],
+            false => wrap::hard(label, width.saturating_sub(CHOICE_INDENT + 1)),
+        };
+        for (at, row) in label_rows.iter().enumerate() {
+            let row = row.trim_end_matches(' ');
+            rows.push(match at {
+                0 => format!(" {marker} {}. {row}", index + 1),
+                _ => format!("{}{row}", " ".repeat(CHOICE_INDENT)),
+            });
+        }
     }
     rows.extend([String::new(), " Esc to cancel".to_owned()]);
     rows
@@ -1282,11 +1732,20 @@ pub fn duration(elapsed: Duration) -> String {
     }
 }
 
-/// Sends a submitted prompt's request on its own thread, whose events the shell polls. With the
+/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. With the
 /// shell's `actions`, the thread runs the Turn's tool loop: it asks the shell about each call that
-/// needs approval and waits for the answer, and reports each call as it runs and ends.
-fn start(outgoing: Outgoing, actions: Option<SharedActions>, now: Instant) -> Running {
+/// needs approval and waits for the answer, and reports each call as it runs and ends. The Turn's
+/// messages go to `journal` as they come (ADR 0010, part 4).
+fn start(
+    outgoing: Outgoing,
+    prompt: String,
+    actions: Option<SharedActions>,
+    journal: Option<SharedRecorder>,
+    now: Instant,
+) -> Running {
     let (send, events) = mpsc::channel();
+    let interrupt = Interrupt::default();
+    let ended = interrupt.clone();
     let cancel = Cancel::default();
     let stop = cancel.clone();
     thread::spawn(move || {
@@ -1294,18 +1753,32 @@ fn start(outgoing: Outgoing, actions: Option<SharedActions>, now: Instant) -> Ru
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));
         };
+        let mut record = |message: &Message| match &journal {
+            Some(journal) => journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .message(message),
+            None => Ok(()),
+        };
         let outcome = match actions {
-            None => outgoing.run(&mut delta).map(|_| None),
+            None => outgoing.run(&mut delta, &ended).and_then(|reply| {
+                if !reply.content.is_empty() {
+                    record(&Message::AssistantBlocks(reply.content.clone())).map_err(|why| {
+                        TurnError::Failed(format!("the Session could not be recorded: {why}"))
+                    })?;
+                }
+                Ok(None)
+            }),
             Some(actions) => {
                 let mut actions = actions
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let messages = outgoing.request.messages.clone();
+                let messages = outgoing.messages().to_vec();
                 let (asks, steps) = (send.clone(), send.clone());
                 run_turn(
                     &mut actions,
                     &messages,
-                    &mut |wire| outgoing.continue_with(wire, &mut delta),
+                    &mut |wire| outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended),
                     &mut |call, question| {
                         let (reply, answer) = mpsc::channel();
                         match asks.send(Event::Ask(call.clone(), question.clone(), reply)) {
@@ -1317,9 +1790,11 @@ fn start(outgoing: Outgoing, actions: Option<SharedActions>, now: Instant) -> Ru
                         let _ = steps.send(match step {
                             Step::Running => Event::Running,
                             Step::Answered(_, _, report) => Event::Answered(report.clone()),
+                            Step::Loaded(files) => Event::Loaded(files.to_vec()),
                         });
                     },
                     &stop,
+                    &mut record,
                 )
                 .map(Some)
             }
@@ -1328,6 +1803,9 @@ fn start(outgoing: Outgoing, actions: Option<SharedActions>, now: Instant) -> Ru
     });
     Running {
         events,
+        interrupt,
+        prompt,
+        wait: None,
         cancel,
         call: None,
         started: now,
@@ -1340,22 +1818,16 @@ fn start(outgoing: Outgoing, actions: Option<SharedActions>, now: Instant) -> Ru
     }
 }
 
-/// Why a submitted prompt was not sent. A Model without Provider access is refused in the words of
-/// the comparator's message for a request without a credential (static reading of its bundle, not
-/// compared).
-fn refusal(denied: &Denied) -> String {
-    match denied {
-        Denied::NoModel => "No model selected · Run /model to choose one".to_owned(),
-        Denied::NotLoggedIn(_) => "Not logged in · Please run /login".to_owned(),
-        Denied::OtherProvider { recipient, .. } => format!("Not sent to {recipient}"),
-        Denied::AwaitingPrompt | Denied::TurnRunning => "Not sent".to_owned(),
-    }
-}
-
 /// The result row of a login.
 fn logged_in(logged: &LoggedIn) -> String {
     match &logged.login {
         Login::Adopted(model) => format!("Logged in to {} · Using {}", logged.name, model.id),
+        // The one notice naming both Models when the launch's configured Model gave way (ADR
+        // 0036).
+        Login::Replaced { configured, model } => format!(
+            "Logged in to {} · Using {} in place of {configured}",
+            logged.name, model.id
+        ),
         Login::Kept => format!("Logged in to {}", logged.name),
         Login::AccessOnly => format!(
             "Logged in to {} · Run /model to choose a model",

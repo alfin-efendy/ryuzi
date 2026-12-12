@@ -359,8 +359,6 @@
         ],
         "sessionFile": {
           "recordTypes": [
-            "mode",
-            "permission-mode",
             "file-history-snapshot",
             "user",
             "attachment:environment",
@@ -377,14 +375,10 @@
             "api-request-blob",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "attachment:prompt_snapshot",
             "user",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "assistant",
             "system:turn_duration"
           ],
@@ -392,7 +386,9 @@
             "api-request-route",
             "atis-latch",
             "cost-state",
-            "last-prompt"
+            "last-prompt",
+            "mode",
+            "permission-mode"
           ],
           "conversation": [
             {
@@ -818,8 +814,6 @@
         ],
         "sessionFile": {
           "recordTypes": [
-            "mode",
-            "permission-mode",
             "file-history-snapshot",
             "user",
             "attachment:environment",
@@ -836,21 +830,19 @@
             "api-request-blob",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "attachment:prompt_snapshot",
             "user",
             "api-request-blob",
             "api-request",
-            "mode",
-            "permission-mode",
             "system:turn_duration"
           ],
           "metadataTypes": [
             "api-request-route",
             "atis-latch",
             "cost-state",
-            "last-prompt"
+            "last-prompt",
+            "mode",
+            "permission-mode"
           ],
           "conversation": [
             {
@@ -927,7 +919,7 @@
     "A step lists the rows that changed since the previous step; the first step lists its non-blank rows. Trailing spaces are ignored. labels give the first and last driver step at which the state was seen in the first run. drawnCursor is the one inverse cell (NO_COLOR leaves no other attribute); the terminal's own cursor is hidden and not compared.",
     "observedMs gives, per run, the first and last capture times at which the step's state was seen; observedEnterMs and observedRequestMs (mock arrival of each request, in order) are per run; observed values are not compared.",
     "requests lists every request of the relaunch in order; for claude-opus-5-5 the messages are given as in print/no-content-block-follow-up.json ({attributionReminder}, {environmentMessage}); the session-title request to claude-haiku-5-5 and the first main request are sent together and their relative order is not compared.",
-    "Session-file records are normalized as in print/no-content-block-follow-up.json."
+    "Session-file records are normalized as in print/no-content-block-follow-up.json, and mode and permission-mode records are left out of sessionFile.recordTypes and listed in sessionFile.metadataTypes as well: the comparator writes them only in its session-metadata batch, together with last-prompt and atis-latch, and appends that batch again asynchronously once enough bytes have been written since the last one (chunk-apeq4vjx.js), so records written meanwhile can come before it; their number and position vary with timing and are not compared. See terminal/queued-input-during-529-wait-120x40.json for a run in which the batch moved."
   ],
   "coverage": "Each variant ran twice: a first launch for onboarding, then the measured relaunch; both runs agreed on every distinct screen state in order (rows, title, buffer), the requests and their histories, the session file's record types and conversation records, the main screen after exit and exit status 0. Not covered: Windows Terminal itself, the classic renderer, 80x24, color, and a nudge after tool use."
 }

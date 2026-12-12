@@ -114,7 +114,7 @@
       "created": "1 in the cases without a tool_use reply; 2 in the three tool cases, whose Glob call starts its search process (each case's processesCreated)",
       "runningAfterExit": 0
     },
-    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit for the answered cases; the Glob call adds no entry; none for the invalid value",
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit for the answered cases, the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json; the Glob call adds no entry; none for the invalid value",
     "credentialStore": "no Windows Credential Manager target added or removed"
   },
   "staticReading": "The result subtypes error_max_turns and error_max_budget_usd belong to the result record's schema; the limit is checked when the next turn would start, after the tool results are recorded.",

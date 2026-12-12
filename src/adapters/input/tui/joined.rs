@@ -17,12 +17,14 @@
 //! and a blank written after either lands on what follows it (on the emo-short header row of
 //! header-emoji-and-combining-paths-120x40.json it erased the flag and the thumb's tone).
 //!
-//! A row the frame leaves blank, after it showed cells, is written whole as well, as the
-//! comparator writes it (evidence 23c1c301-3413-49af-9558-f92eb274c377, zwj-draft-m: conpty
-//! sends its blank row as 120 blanks). Where the harness showed such a row shifted after a flag
-//! row, a cell blank in both frames would otherwise keep what the shift put there, and the
-//! fixture's transcript shows none of the draft's cells after the reply's frame. With nothing
-//! left on the row, no blank can land on what follows a combining mark or a skin tone.
+//! A row the frame leaves blank, after it showed cells, is written whole as well. The comparator
+//! erases such a row in line, and conhost sends the erased row on as one run of spaces from its
+//! first cell, as it sends a row of blank cells written whole
+//! (fixtures/terminal/reply-frame-blank-rows-120x40.json: the reply frame's spinner row as
+//! `ESC[35;1H` and 120 spaces). Where the harness showed such a row shifted after a flag row, a
+//! cell blank in both frames would otherwise keep what the shift put there, and the fixture's
+//! transcript shows none of the draft's cells after the reply's frame. With nothing left on the
+//! row, no blank can land on what follows a combining mark or a skin tone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -374,8 +376,8 @@ mod tests {
     #[test]
     fn a_row_the_frame_leaves_blank_is_written_whole() {
         // emoji-sequences-draft-transcript-header-120x40.json, transcript: the reply's frame
-        // shows none of the draft's cells. The comparator writes such a row whole (evidence
-        // 23c1c301-3413-49af-9558-f92eb274c377, zwj-draft-m); written by its changed cells, a row
+        // shows none of the draft's cells. Conhost sends the comparator's erased row as a whole
+        // row of spaces (reply-frame-blank-rows-120x40.json); written by its changed cells, a row
         // the capture showed shifted after a flag row kept the cell its frame left unwritten.
         let mut backend = joined(8);
         draw(

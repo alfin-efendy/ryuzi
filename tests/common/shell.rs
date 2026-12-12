@@ -110,6 +110,16 @@ pub fn resize(label: &str, columns: usize, rows: usize) -> Step {
     ))
 }
 
+/// Sends an empty POST to `url`, a loopback address, such as a mock provider's tick route that
+/// releases held events, then lets the output settle.
+pub fn post(label: &str, url: &str) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "post": {}, "required": true}}"#,
+        quote(label),
+        quote(url)
+    ))
+}
+
 /// Waits `ms` milliseconds, then takes a snapshot.
 pub fn sleep(label: &str, ms: u64) -> Step {
     Step(format!(r#"{{"label": {}, "sleepMs": {ms}}}"#, quote(label)))
@@ -132,10 +142,47 @@ pub fn quick(step: Step) -> Step {
 
 /// Waits for the program to exit.
 pub fn wait_exit(label: &str) -> Step {
+    wait_exit_within(label, 15_000)
+}
+
+/// Waits up to `timeout_ms` for the program to exit.
+pub fn wait_exit_within(label: &str, timeout_ms: u64) -> Step {
     Step(format!(
-        r#"{{"label": {}, "waitExit": true, "timeoutMs": 15000, "required": true}}"#,
+        r#"{{"label": {}, "waitExit": true, "timeoutMs": {timeout_ms}, "required": true}}"#,
         quote(label)
     ))
+}
+
+/// The milliseconds within which a second Ctrl+C exits (fixtures/terminal/exit-paths.json).
+const EXIT_WINDOW_MS: i64 = 800;
+/// The label of the first pair [`exit_by_ctrl_c_twice`] writes.
+const EXIT_PAIR: &str = "ctrl-c-twice";
+/// The label of the wait after it.
+const EXIT_FIRST: &str = "exit-first";
+
+/// A launch's last steps: Ctrl+C twice, 300 ms apart, and the wait for the program to exit,
+/// whose snapshot is labelled `exit`.
+pub fn exit_by_ctrl_c_twice() -> [Step; 4] {
+    exit_by_ctrl_c_twice_apart(300)
+}
+
+/// As [`exit_by_ctrl_c_twice`], with the pair written `gap_ms` apart. A harness that stalls
+/// between the two writes for longer than the exit window gets no exit: the second press arms the
+/// window again, as any press after it does. That is what wave 8's one timeout of
+/// esc_on_a_typed_draft_after_an_armed_exit showed, as a harness that wrote its pair 932 ms apart
+/// showed before it (evidence 23c1c301-3413-49af-9558-f92eb274c377, escarm-cc-esc2 r01). So the
+/// pair is written once more after the first wait, and the launch fails only when the first pair,
+/// written within the window, did not end the program ([`Capture::assert_exit_pair`]).
+pub fn exit_by_ctrl_c_twice_apart(gap_ms: u64) -> [Step; 4] {
+    [
+        keys_apart(EXIT_PAIR, &["Ctrl+C", "Ctrl+C"], gap_ms),
+        Step(format!(
+            r#"{{"label": {}, "waitExit": true, "timeoutMs": 15000}}"#,
+            quote(EXIT_FIRST)
+        )),
+        quick(keys_apart("ctrl-c-twice-again", &["Ctrl+C", "Ctrl+C"], 300)),
+        wait_exit("exit"),
+    ]
 }
 
 /// Fresh home, profile, temporary and workspace directories for a series of launches, and a
@@ -266,6 +313,36 @@ impl Probe {
             .filter(|(_, entry)| entry.get("hasTrustDialogAccepted") == Some(&Json::Bool(true)))
             .map(|(key, _)| key.clone())
             .collect()
+    }
+
+    /// Saves `key` for the Provider `provider`, whose name the shell shows as `name`, in the
+    /// probe's profile through `/login <provider>` in a launch of its own at 120x40, as a user
+    /// does once (P07): the shell asks for the key, saves it with DPAPI and logs in. `extra` is
+    /// added to the launch's environment.
+    pub fn save_key(
+        &self,
+        cwd: &Path,
+        provider: &str,
+        name: &str,
+        key: &str,
+        extra: &[(&'static str, String)],
+    ) {
+        let steps = [
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("login", &format!("/login {provider}")),
+            sleep("typed", 300),
+            keys("login-enter", &["Enter"]),
+            wait_for("asked", &format!("Paste your {name} API key")),
+            paste("key", key),
+            sleep("pasted", 300),
+            keys("save", &["Enter"]),
+            wait_for("saved", &format!("Logged in to {name}")),
+            keys("exit-1", &["Ctrl+C"]),
+            keys("exit-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ];
+        let capture = self.launch_with(&[], cwd, (120, 40), &steps, extra);
+        assert_eq!(capture.exit_code(), 0, "saving the {name} key");
     }
 
     /// Runs the packaged binary with no arguments in `cwd` on a pseudo console of `size`
@@ -450,11 +527,17 @@ impl Probe {
             raw: fs::read(out.join("raw.vt")).unwrap(),
         };
         let failures = capture.result["stepFailures"].array();
-        assert!(failures.is_empty(), "steps failed: {failures:?}");
+        assert!(
+            failures.is_empty(),
+            "steps failed: {failures:?}; {}",
+            capture.last_writes()
+        );
         assert!(
             !capture.result["exit"]["terminatedByHarness"].bool(),
-            "the program did not exit by itself"
+            "the program did not exit by itself; {}",
+            capture.last_writes()
         );
+        capture.assert_exit_pair();
         capture
     }
 
@@ -489,6 +572,60 @@ impl Capture {
             .iter()
             .find(|record| record["label"].str() == label)
             .unwrap_or_else(|| panic!("no step {label}"))
+    }
+
+    /// Whether the wait of step `label` saw what it waited for.
+    pub fn waited(&self, label: &str) -> bool {
+        self.record(label)["outcome"]["matched"].bool()
+    }
+
+    /// After [`exit_by_ctrl_c_twice`]: the first pair ended the program, or the harness wrote its
+    /// two presses further apart than the exit window.
+    fn assert_exit_pair(&self) {
+        let Some(first) = self
+            .records
+            .iter()
+            .find(|record| record["label"].str() == EXIT_FIRST)
+        else {
+            return;
+        };
+        if first["outcome"]["matched"].bool() {
+            return;
+        }
+        let times = self.input_times(EXIT_PAIR);
+        let gap = times[times.len() - 1] - times[0];
+        assert!(
+            gap > EXIT_WINDOW_MS,
+            "the program did not exit on Ctrl+C twice written {gap} ms apart, within the \
+             {EXIT_WINDOW_MS} ms window; {}",
+            self.last_writes()
+        );
+    }
+
+    /// The last input writes with their harness times, the last output's time and how the
+    /// program ended: what tells a harness that stalled between two writes from a program that
+    /// did not act on them.
+    fn last_writes(&self) -> String {
+        let writes: Vec<String> = self
+            .inputs
+            .iter()
+            .filter(|input| input["origin"].str() != "reply")
+            .map(|input| {
+                format!(
+                    "{} at {} ms (step {})",
+                    input["origin"].str(),
+                    input["atMs"].integer(),
+                    input["step"].integer()
+                )
+            })
+            .collect();
+        let writes = &writes[writes.len().saturating_sub(4)..];
+        let output = self.output_times().last().copied().unwrap_or(-1);
+        format!(
+            "last writes: {}; last output at {output} ms; exit: {:?}",
+            writes.join(", "),
+            self.result["exit"]
+        )
     }
 
     /// The harness times, in milliseconds from start, of the input writes of the step `label`.
