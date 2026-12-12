@@ -500,7 +500,9 @@ impl<E: Effects> Actions<E> {
     /// unread.txt in acceptEdits; edit-write-remaining-print.json, the unread Edit); where it may
     /// not, the change is refused (add-dir-120x40-and-print.json, an Edit outside the working
     /// directories in acceptEdits). Static reading of the comparator's bundle, chunk-apeq4vjx.js,
-    /// gives the rule for both tools.
+    /// gives the rule for both tools; evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc measured it
+    /// outside any fixture for a Write and an Edit outside the working directories in the default
+    /// mode, acceptEdits and bypassPermissions, and under a Read ask rule in acceptEdits.
     fn unread_refused(&self, path: &Path) -> bool {
         !self.was_read(path) && !matches!(self.read_decision(path), Decision::Allow(_))
     }
@@ -586,8 +588,9 @@ impl<E: Effects> Actions<E> {
     /// read of its file, not against its proposal: one whose file the Session read and which no
     /// longer holds the bytes its change was proposed from writes nothing (case stale-write); one
     /// whose file the Session never read writes its content over what the file holds now, its
-    /// rows the diff against that (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55, case
-    /// stale-write-new: the file was made while the Create prompt was open), unless it may not
+    /// rows the diff against that (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55 and
+    /// 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case stale-write-new: the file was made while the
+    /// Create prompt was open), unless it may not
     /// read that file without asking (static reading). An Edit whose file changed is made again
     /// on what the file holds now: where its old_string is gone nothing is written, and where it
     /// is still there the edit is made, its result noting, for a file the Session read, that the
@@ -2326,7 +2329,10 @@ mod tests {
     /// permission: where the Session may read the file without asking, the file is changed unread
     /// (fixtures/authorization/write-over-and-edit-failures-print.json, unread.txt in
     /// acceptEdits); where it may not, the call is refused before the permission check
-    /// (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits-not-added, its Edit).
+    /// (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits-not-added, its Edit;
+    /// the Write and the Edit outside in the default mode and acceptEdits, and under a Read ask
+    /// rule, measured outside any fixture: evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, cases
+    /// outside-* and askrule-acceptEdits).
     #[test]
     fn an_unread_file_is_changed_only_where_it_may_be_read_without_asking() {
         let mut memory = Memory::default();
@@ -2378,7 +2384,8 @@ mod tests {
 
     /// A file made while a Write's Create prompt was open, which the Session never read, is
     /// written over, the change being the diff against what the file held then (evidence
-    /// d9f504d6-edd5-4b44-b7e2-e21ae4159e55, case stale-write-new), where the Session may read it
+    /// d9f504d6-edd5-4b44-b7e2-e21ae4159e55 and 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case
+    /// stale-write-new), where the Session may read it
     /// without asking; outside the working directories the Write is refused instead (static
     /// reading of the comparator's bundle, chunk-apeq4vjx.js).
     #[test]

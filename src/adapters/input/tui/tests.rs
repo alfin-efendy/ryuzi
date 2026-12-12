@@ -4542,6 +4542,59 @@ fn an_unread_file_outside_draws_its_refusal_rows() {
     assert_eq!(record.file(outside).as_deref(), Some("old line\n"));
 }
 
+/// A Write over a workspace file the Session never read asks with the Overwrite prompt and its
+/// diff, and Yes writes it, drawing the Edit-style summary, as the comparator does in the default
+/// mode (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case unread-overwrite, two runs per side).
+#[test]
+fn yes_on_an_overwrite_of_an_unread_file_writes_it() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\unread.txt";
+    let turns = vec![
+        vec![write_call("toolu_p22f_000024", path, "unread replaced\n")],
+        text("Write done."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("Change it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], "Write(unread.txt)");
+    assert_eq!(
+        screen[25..],
+        file_prompt(
+            "Overwrite file",
+            "unread.txt",
+            &["  1 -unread line", "  1 +unread replaced"],
+            "Do you want to overwrite unread.txt?",
+            &["Yes", ACCEPT_EDITS, "No"],
+            0,
+        )
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[8..=13],
+        [
+            "● Write(unread.txt)",
+            "  ⎿ \u{a0}Added 1 line, removed 1 line",
+            "      1 -unread line",
+            "      1 +unread replaced",
+            "",
+            "● Write done.",
+        ]
+    );
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages.last().unwrap().clone(),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+            "toolu_p22f_000024",
+            "The file D:\\p\\ws\\unread.txt has been updated successfully. (file state is current \
+             in your context — no need to Read it back)",
+            None,
+        ))])
+    );
+    assert_eq!(record.file(path).as_deref(), Some("unread replaced\n"));
+}
+
 /// The Edit prompt of the replace_all call of multi.txt: every replaced line in the preview, the
 /// removed ones first.
 fn multi_prompt() -> Vec<String> {
@@ -4689,7 +4742,8 @@ fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
 /// disk after the Overwrite or Edit prompt showed its diff, then Yes. A Write of a file the
 /// Session read writes nothing and the model is told to read the file again; a file made while
 /// a Create prompt was open, never read, is written over, its rows the diff against what it held
-/// (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55, case stale-write-new). An Edit is made again
+/// (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55, and 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc
+/// in three runs per side, case stale-write-new). An Edit is made again
 /// on what the file holds now: with its old_string gone it writes nothing either, and with it
 /// still there the edit is made on the changed file, noting the other changes when the Session
 /// had read the file.

@@ -3098,7 +3098,9 @@ fn assert_p22_measured(
 /// (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases remaining-bypass and failures-bypass,
 /// and the parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55; queued in C08): as acceptEdits,
 /// but the Write outside the workspace creates its file, unlisted. Edit's input checks fail as in
-/// the other modes, and the Write over a file the Session never read runs as in acceptEdits.
+/// the other modes, and the Write over a file the Session never read runs as in acceptEdits
+/// (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case failures-bypassPermissions, two runs per
+/// side with all seven calls).
 #[test]
 fn print_edit_and_write_cases_in_bypass_permissions() {
     let mode = Some("bypassPermissions");
