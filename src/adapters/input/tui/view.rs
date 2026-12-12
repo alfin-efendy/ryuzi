@@ -1519,12 +1519,14 @@ mod tests {
         // reply-line-before-block.json (evidence 2ddffa4d-be82-41a8-aff7-575e14bfb49e) and
         // reply-wrap-and-markdown.json (evidence c163aac2-2a56-458d-a677-1011dc014155), every
         // variant at 120x40 and 80x24: the echo's rows, a blank row, the reply's rows, a blank
-        // row and the completion row. Conhost's output carries no U+200D, no U+FE0F and not the
+        // row and the completion row. The screen shows no U+200D, no U+FE0F (joined.rs writes a
+        // space the selector joins without it, as the comparator's writer does) and not the
         // second emoji of a sequence a joiner makes, so both sides are compared without them.
         // Narrowed: the comparator's '…' where a joiner sequence fills a row's last two cells
-        // (P03-wrap-cells.json), and the blank row conhost's output puts after a full row that
-        // ends a long word with a space U+0301 joins (the fixture's note: whether the comparator
-        // wrote it was not checked), which the differential compares on the same host.
+        // (P03-wrap-cells.json), and the blank row the comparator's screen shows after a full row
+        // that ends a long word with a space U+0301 joins. On the same host Ryuzi's frame has no
+        // such row and conhost, giving the mark a cell of its own, pushes the row's last cell
+        // onto the next row (P03's differential, joined-space-before-long-word-120 and -80-a).
         let fixtures = [
             include_str!("../../../../fixtures/terminal/reply-line-end-spaces.json"),
             include_str!("../../../../fixtures/terminal/reply-tab-before-line-break.json"),

@@ -25,6 +25,12 @@
 //! cell blank in both frames would otherwise keep what the shift put there, and the fixture's
 //! transcript shows none of the draft's cells after the reply's frame. With nothing left on the
 //! row, no blank can land on what follows a combining mark or a skin tone.
+//!
+//! A space that U+FE0F joins to the next character is written as the space alone. The
+//! comparator's frame keeps the selector in the space's cell and its writer sends the space
+//! without it; conhost gives the selector a cell of its own, so a full row that held one pushed
+//! its last cell onto the next row (fixtures/terminal/reply-line-end-spaces.json,
+//! joined-space-after-full-row and joined-space-before-long-word-80-b).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -39,8 +45,9 @@ use super::draft;
 const JOINER: char = '\u{200d}';
 
 /// A backend that, right after it writes a joined emoji, writes blank cells over the cells the
-/// console draws its tail in, and then writes again what the frame shows there; and that writes
-/// whole a row, not blank before, that shows or showed a flag or that the frame leaves blank.
+/// console draws its tail in, and then writes again what the frame shows there; that writes
+/// whole a row, not blank before, that shows or showed a flag or that the frame leaves blank;
+/// and that writes a space U+FE0F joins without the selector.
 pub struct Joined<B> {
     inner: B,
     /// What the frames drawn since the screen was last cleared show, by row and column, without
@@ -108,6 +115,15 @@ fn tail(symbol: &str) -> u16 {
         .saturating_sub(cells(symbol))
 }
 
+/// `cell` as the console is sent it: a space U+FE0F joins without the selector.
+fn sent(mut cell: Cell) -> Cell {
+    if cell.symbol().starts_with(' ') && cell.symbol().contains('\u{fe0f}') {
+        let symbol = cell.symbol().replace('\u{fe0f}', "");
+        cell.set_symbol(&symbol);
+    }
+    cell
+}
+
 impl<B: Backend> Backend for Joined<B> {
     fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
     where
@@ -140,7 +156,7 @@ impl<B: Backend> Backend for Joined<B> {
         while let Some(((y, x), cell)) = pending.pop_first() {
             let from = x.saturating_add(cells(cell.symbol()));
             let to = from.saturating_add(tail(cell.symbol())).min(columns);
-            written.push((x, y, cell));
+            written.push((x, y, sent(cell)));
             for column in from..to {
                 written.push((column, y, Cell::EMPTY));
                 if let Some(shown) = self.shown.get(&(y, column)) {
