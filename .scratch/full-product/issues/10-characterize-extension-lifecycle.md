@@ -55,6 +55,21 @@ Raised by the owner rulings of 2026-12-12, open:
 - [ ] Print, piped, mock `tool_use`, a trusted Workspace ([ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit, D58): a PreToolUse hook's `permissionDecision` (`allow`, `deny`, `ask`) against a deny rule and against an ask rule for the same call.
 - [ ] Blocked: the same decisions under managed settings, which stay blocked until the orchestrator's end-of-parity pass ([delivery map](../../../plans/README.md)).
 
+Raised by P28's wave 10 checks, open. P28's clearances rely on these observations, or the checks found them, and no fixture holds them yet:
+
+- [ ] CLI, piped, a directory marketplace: `plugin install <plugin>@<market> --scope project`. Record its line `(scope: project)`, the project settings file it writes, and the record's projectPath. Also record the byte forms of `known_marketplaces.json` and `installed_plugins.json`: two-space indents and no final LF. Observed in evidence 8460b317-c0a0-413d-bac5-98d350b3115f.
+- [ ] Print, piped, mock: when the comparator makes a plugin's `plugins/data/{name}-{source}/` folder. It does so when a UserPromptSubmit hook of the plugin runs. It does not for a registered PreCompact hook that does not run, or for a plugin without hooks. Observed in evidence 8460b317-c0a0-413d-bac5-98d350b3115f.
+- [ ] Print, piped, stream-json, mock: plugin_errors for 84 `--plugin-dir` manifests. Record JavaScriptCore's JSON.parse wording, and the display rule: the 500-unit cut, controls and format characters as spaces, the '?' runs, ANSI CSI sequences, backticks, and combining marks on punctuation. Also record a byte order mark, invalid UTF-8, what the engine accepts (a lone surrogate escape, 1e400, deep nesting), a folder named `*.zip`, and a schema error. Observed in evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch A, in two runs that agree.
+- [ ] CLI, piped, a directory marketplace. Observed in evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B, in two runs that agree. Record:
+  - the cache folder for versions and names with '+', '.', '/', '\\' and '..', and without a version;
+  - an `installed_plugins.json` that is not JSON, or not an object, which is kept as `installed_plugins.unreadable.{date}.{sha256 prefix}.kept`;
+  - a `known_marketplaces.json` that is not JSON, at add and at install;
+  - a reinstall;
+  - user settings `[]`, and project settings that are not JSON;
+  - an unknown plugin or marketplace, a folder that is not a marketplace, and a repeated add.
+- [ ] Print, piped: `enabledPlugins` `{"c10-plugin@inline": true}` in the user, project or local settings. The comparator then writes `plugins/installed_plugins.json` as `{"version": 2, "plugins": {}}`: 35 bytes, two-space indents, no final LF. When the local settings file enables a user-installed plugin, it adds a local-scope record. Observed in evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8.
+- [ ] CLI, piped, without `ANTHROPIC_BASE_URL`: the comparator's `plugin` forms send `CONNECT api.anthropic.com:443`. Record what they ask for, and whether the result of a form depends on the answer. Observed in evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8. With a loopback `ANTHROPIC_BASE_URL`, evidence 2d8470be-a9e6-41ba-8299-52f8784963d2 logged no proxy connection.
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:
