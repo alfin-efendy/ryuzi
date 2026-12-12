@@ -179,8 +179,22 @@ impl Profile {
 
     /// Runs `argv` in `cwd` against a mock started with `mock_args`, to its end.
     fn step(&self, cwd: &Path, argv: &[&str], mock_args: &[&str]) -> Step {
+        self.step_with(cwd, argv, mock_args, |_| {})
+    }
+
+    /// Runs `argv` in `cwd` against a mock started with `mock_args`, to its end, with the command
+    /// as `adjust` leaves it.
+    fn step_with(
+        &self,
+        cwd: &Path,
+        argv: &[&str],
+        mock_args: &[&str],
+        adjust: impl FnOnce(&mut Command),
+    ) -> Step {
         let mock = MockProvider::start_with(self.dirs.harness(), mock_args);
-        let mut child = self.command(cwd, argv, &mock).spawn().expect("launch");
+        let mut command = self.command(cwd, argv, &mock);
+        adjust(&mut command);
+        let mut child = command.spawn().expect("launch");
         drop(child.stdin.take());
         let output = child.wait_with_output().expect("wait");
         assert_eq!(self.dirs.ssh_log(), "", "git tried ssh");
@@ -1357,11 +1371,25 @@ fn print_keeps_a_reopened_sessions_provider() {
     assert_eq!(prompt["model"].str(), format!("anthropic::{MODEL}"));
 
     // The same Session, as if its last Turn had gone to another Provider.
-    let text = journal_text(&journal);
-    let rerouted: String = text
+    let rerouted = reroute(&journal);
+    let step = profile.answer(profile.ws_a(), &["-c", "-p", "Second prompt."], "Unused.");
+    assert_refused(
+        &step,
+        &format!(
+            "Error: Sending this conversation to Anthropic (anthropic::{MODEL}) needs your \
+             confirmation, which a non-interactive run cannot give. Nothing was sent.\n"
+        ),
+    );
+    assert_eq!(journal_text(&journal), rerouted, "the journal changed");
+}
+
+/// Rewrites the journal at `journal` as if the Turns it sent to `anthropic::{MODEL}` had gone to
+/// `openai::gpt-5.5`, each changed record with its checksum recomputed, and returns its new text.
+fn reroute(journal: &Path) -> String {
+    let from = format!("\"model\":\"anthropic::{MODEL}\"");
+    let rerouted: String = journal_text(journal)
         .lines()
         .map(|line| {
-            let from = format!("\"model\":\"anthropic::{MODEL}\"");
             if !line.contains(&from) {
                 return format!("{line}\n");
             }
@@ -1375,16 +1403,37 @@ fn print_keeps_a_reopened_sessions_provider() {
             )
         })
         .collect();
-    fs::write(&journal, &rerouted).unwrap();
-    let step = profile.answer(profile.ws_a(), &["-c", "-p", "Second prompt."], "Unused.");
-    assert_refused(
-        &step,
-        &format!(
-            "Error: Sending this conversation to Anthropic (anthropic::{MODEL}) needs your \
-             confirmation, which a non-interactive run cannot give. Nothing was sent.\n"
-        ),
-    );
-    assert_eq!(journal_text(&journal), rerouted, "the journal changed");
+    fs::write(journal, &rerouted).unwrap();
+    rerouted
+}
+
+/// A print run whose Model's Provider has no access has no Active Model, so a reopened Session's
+/// route is not judged and the dispatch check refuses the prompt as before, with print mode's
+/// not-logged-in answer (fixtures/print/input-and-value-errors.json): exit 1, the line on stdout,
+/// nothing on stderr, no request and no journal change, whether the Session's last Turn went to
+/// the run's Provider or to another one.
+#[test]
+fn print_without_access_is_not_logged_in_whatever_the_reopened_route() {
+    let profile = Profile::new();
+    let id = profile.create();
+    let journal = profile.journal(profile.ws_a(), &id);
+    let without_key = || {
+        let argv = ["-c", "-p", "Second prompt."];
+        profile.step_with(profile.ws_a(), &argv, &["--reply", "Unused."], |command| {
+            command.env_remove("ANTHROPIC_API_KEY");
+        })
+    };
+    let assert_not_logged_in = |step: &Step, kept: &str| {
+        assert_eq!(step.code(), Some(1), "stderr: {}", step.stderr());
+        assert_eq!(step.stdout(), "Not logged in · Please run /login\n");
+        assert_eq!(step.stderr(), "");
+        assert!(step.requests.is_empty(), "a request was sent");
+        assert_eq!(journal_text(&journal), kept, "the journal changed");
+    };
+    let kept = journal_text(&journal);
+    assert_not_logged_in(&without_key(), &kept);
+    let rerouted = reroute(&journal);
+    assert_not_logged_in(&without_key(), &rerouted);
 }
 
 /// The shell's refusals of `--no-session-persistence` and of a `--session-id` that is not a UUID
