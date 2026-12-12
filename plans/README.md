@@ -55,6 +55,8 @@ Managed settings and signed-in comparator states stay blocked until the orchestr
 - `src/domain/fuzzy.rs`: kept, with its provenance note and notice entry ([ADR 0047](../docs/adr/0047-keep-fuzzy-rs-with-its-provenance-note.md)).
 - Owner confirmation: a child folder's `AGENTS.md` takes a child `CLAUDE.md`'s shape, a reminder after the `tool_result` and a `Loaded` row ([ADR 0026](../docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md)'s Consequences).
 
+**Provider work.** At the owner's request of 2026-12-12, the owner does the provider work by hand: [P06](../.scratch/multi-provider-chat/issues/01-offline-provider-routing.md) and P07–P12 (tickets 21–26 of the [local tracker](../docs/agents/issue-tracker.md)). The [handover](../.scratch/full-product/provider-handover.md) gives the state of that work, a code map, the contracts and the files each side changes. Until the owner says otherwise, the waves schedule no node for those tickets, and decisions D45, D46 and D49–D52 below are ruled with that work.
+
 **Open decisions.** D1–D44 are settled by ADRs 0003–0028 and 0030–0046, ADR 0029 rules when a ticket may be cleared, and ADR 0047 answers the owner question on `fuzzy.rs`. These are open; their numbers are proposed, and Decide assigns the final ones:
 
 - D45: the bare-logout cases ADR 0035 leaves open, the several-connected list's wording, an unreadable saved key, and the glossary's 'Active provider' ([wave 9 report](../.scratch/full-product/waves/w9.md#decisions); tickets 21 and 23).
