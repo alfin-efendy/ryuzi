@@ -139,7 +139,8 @@ fn list(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
 }
 
 /// The rows of the paragraph that starts at `at`, each line on rows of its own, and the line
-/// after it.
+/// after it. A line keeps the spaces it ends with: one that wraps after a full row takes a blank
+/// row (P03-wrap-cells.json, cases iw-sp-m and iw-sp-80-m). Other whitespace around it is dropped.
 fn paragraph(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
     let mut rows = Vec::new();
     let mut next = at;
@@ -149,7 +150,10 @@ fn paragraph(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
         if line.trim().is_empty() || starts_block {
             break;
         }
-        rows.extend(wrapped(&inline(line.trim()), width));
+        let line = line
+            .trim_start()
+            .trim_end_matches(|c: char| c != ' ' && c.is_whitespace());
+        rows.extend(wrapped(&inline(line), width));
         next += 1;
     }
     (rows, next)

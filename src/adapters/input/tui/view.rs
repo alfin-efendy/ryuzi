@@ -1413,6 +1413,43 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_line_keeps_the_spaces_it_ends_with_when_they_wrap() {
+        // The comparator at 120x40 and 80x24 (P03-wrap-cells.json; evidence
+        // 53d0d221-7ba3-49c4-8961-5c946d03d137, cases iw-sp-m and iw-sp-80-m): the first of two
+        // spaces fills a row; a lone space after a full row wraps to a blank row of its own; three
+        // spaces after a full row leave two on the next.
+        for width in [120, 80] {
+            let w = width - 2;
+            let half = (w - 1) / 2;
+            let full = format!("{} {}", "x".repeat(half), "y".repeat(w - 1 - half));
+            let reply = Entry::Reply(format!(
+                "{}  fg\n\n{} \n\n{full}   three\n\n{} {}",
+                "x".repeat(w - 1),
+                "m".repeat(w),
+                "k".repeat(w - 1),
+                "l".repeat(20)
+            ));
+            assert_eq!(
+                trimmed(&reply, width),
+                [
+                    format!("● {}", "x".repeat(w - 1)),
+                    "  fg".to_owned(),
+                    String::new(),
+                    format!("  {}", "m".repeat(w)),
+                    String::new(),
+                    String::new(),
+                    format!("  {full}"),
+                    "    three".to_owned(),
+                    String::new(),
+                    format!("  {}", "k".repeat(w - 1)),
+                    format!("  {}", "l".repeat(20)),
+                ],
+                "{width}"
+            );
+        }
+    }
+
+    #[test]
     fn a_dialog_path_breaks_by_cells() {
         // The comparator's trust dialog at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d,
         // case trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does
