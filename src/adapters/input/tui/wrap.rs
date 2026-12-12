@@ -309,9 +309,37 @@ mod tests {
         );
         // Spaces after a full row: the first starts the next row and is not drawn.
         assert_eq!(hard("abcde  fg", 5), ["abcde", " fg"]);
-        // Only a lone space is left out: a row starting with a space that a mark joins keeps it
-        // (a reading of the comparator, not run).
-        assert_eq!(hard("abcde \u{301}fg", 5), ["abcde", " \u{301}fg"]);
+    }
+
+    #[test]
+    fn a_space_a_mark_or_joiner_follows_is_part_of_the_word() {
+        // The comparator at 120x40 (fixtures/terminal/reply-line-end-spaces.json, evidence
+        // 2ddffa4d-be82-41a8-aff7-575e14bfb49e, joined-space-after-full-row-120 and
+        // joined-space-before-long-word-120): a space that U+200D, U+0301 or U+FE0F joins to the
+        // next character is no break, and it takes one cell.
+        let full = format!("{} {}", "x".repeat(58), "y".repeat(59));
+        for joined in ["\u{200d}", "\u{301}", "\u{fe0f}"] {
+            assert_eq!(
+                hard(&format!("{full} {joined}abc"), 118),
+                [
+                    format!("{} ", "x".repeat(58)),
+                    format!("{} {joined}abc", "y".repeat(59))
+                ],
+                "{joined:?}"
+            );
+            assert_eq!(
+                hard(&format!("{} {joined}{}", "x".repeat(100), "y".repeat(30)), 118),
+                [
+                    format!("{} {joined}{}", "x".repeat(100), "y".repeat(17)),
+                    "y".repeat(13)
+                ],
+                "{joined:?}"
+            );
+        }
+        assert_eq!(
+            hard(&format!("{} {}", "x".repeat(100), "y".repeat(30)), 118),
+            [format!("{} ", "x".repeat(100)), "y".repeat(30)]
+        );
     }
 
     #[test]
