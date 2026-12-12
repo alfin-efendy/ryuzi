@@ -68,7 +68,7 @@ Raised by [P21](35-read-or-search-permitted-files.md) (wave 9), open:
 - [ ] Interactive 120x40, a Read an ask rule matches: the comparator's frame right after Enter showed '  Waiting for permission…' and the composer before the prompt appeared (P21 differential, batch i1, read-user-ask-accept-edits steps p1-enter and p2-enter; the parity check of evidence `aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7` saw it in read-user-ask-yes at step p1-enter too). Measure when the prompt appears. P21 draws the prompt in that frame.
 - [ ] Print, piped, JSON: a Read, Grep or Glob whose path inside the workspace leads outside through a link. Seen with a directory junction: the comparator's refusal adds ' {path} resolves through a symlink to {target}, which is outside the allowed working directories.' after 'but you haven't granted it yet.' (P21's parity checks, evidence `aba0b5a6-2fb3-4334-aa0b-e947ca7ce4c7` and `0ae5ddc5-6ebd-43ad-a740-e457e81163c2`: jx1 a Read through the junction, jx4 and jx5 a Grep and a Glob whose path is the junction). Measure it with a symbolic link to a folder and to a file, a link inside an added directory, a link whose target lies in another working directory, and interactively (the prompt's rows and choices). P21 refuses with the sentence before it only.
 - [ ] Print, piped, JSON: a call whose path climbs out of the working directories through '..'. In one observation, a Read of '{ws}\sub\..\..\outside\notes.txt' (jx6, same evidence), the comparator listed permission_denials' tool_input with the path resolved ('{root}\h\outside\notes.txt'), while the tool_result and the echoed input match P21's. Measure Grep and Glob paths, '.' segments, forward slashes and a relative path. P21 lists the path as the model sent it.
-- [ ] Interactive 120x40 and 80x24, queued by [P20](34-approve-or-deny-a-particular-action.md) on 2026-12-12 (wave 9 fix round 2 on `w9/tip`, after lane TIP-tools, evidence `a6693316-76c5-4293-ba6b-86a1114ec59f`, case repeat-path): a permission prompt's choice wider than its column. The rule choice 'Yes, and don't ask again for: {rule}' with a rule wider than the row (how its input wraps, and where its cursor cell goes); a folder choice whose folder alone is wider than the label's 113-cell column (whether it starts on the row of the words before it); and the Bash prompt's choices at 80x24. P20 now wraps every other label at words within the width less one column, six cells in, as bg-worktree-permission.json's choice2Wrap measures at 120x40, and keeps the rule choice on one row ([P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json), unverified.ruleInput).
+- [x] Interactive 120x40 and 80x24, queued by [P20](34-approve-or-deny-a-particular-action.md) on 2026-12-12 (wave 9 fix round 2 on `w9/tip`, after lane TIP-tools, evidence `a6693316-76c5-4293-ba6b-86a1114ec59f`, case repeat-path): a permission prompt's choice wider than its column. The rule choice 'Yes, and don't ask again for: {rule}' with a rule wider than the row (how its input wraps, and where its cursor cell goes); a folder choice whose folder alone is wider than the label's 113-cell column (whether it starts on the row of the words before it); and the Bash prompt's choices at 80x24. P20 now wraps every other label at words within the width less one column, six cells in, as bg-worktree-permission.json's choice2Wrap measures at 120x40, and keeps the rule choice on one row ([P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json), unverified.ruleInput). Measured as entry 29 (wave 10).
 
 ### Probe conditions
 
@@ -530,7 +530,7 @@ Wave 10 assignments, measured as entries 25 to 30:
 - [x] Interactive 120x40: choice 2 for `mkdir -p ../x`, a second grant of that folder, and a grant of a folder already added: the label, whether the next request announces the folder again, and the decisions that follow: entry 26.
 - [x] Interactive 120x40: the composer's Shift+Tab cycle and footers in a session that starts in the default mode with no auto mode available (ADR 0025): entry 27.
 - [x] Interactive 120x40, plan mode with auto mode disabled (ADR 0041's owner edit, D53): Shift+Tab on an empty choice 3, Enter on choice 3 with text, the transcript records after each choice, the ask for a write call in plan mode, and the bypassPermissions branch: entry 28.
-- [ ] Interactive 120x40 and 80x24: a permission prompt's choice wider than its column (the rule input, a folder longer than the 113-cell label column, the Bash prompt at 80x24).
+- [x] Interactive 120x40 and 80x24: a permission prompt's choice wider than its column (the rule input, a folder longer than the 113-cell label column, the Bash prompt at 80x24): entry 29.
 - [ ] Interactive 120x40 and 80x24: C09's webfetch-read-ask-prompt-120x40 Read prompts beyond its rootLength measurements (roots longer than 93 characters, 80x24, a Read with offset or limit), with ticket 09's queued P21 item.
 
 ### Wave 10 probe conditions
@@ -587,6 +587,26 @@ The wave 9 interactive conditions apply, with these changes:
       - approval gives the footer "⏵⏵ bypass permissions on", and "Exited Plan Mode" gains a paragraph on working through Bash.
     - Negative path: the workspace stays empty in every case, and no request carries `safeguards`.
     - ADR 0041 keeps the two-choice ask, measured with auto mode available, as the contract "until a measurement says otherwise". The plan-mode asks above are such a measurement, raised for the owner below.
+29. **Choices wider than their column.** [prompt-choice-wrap-120x40-80x24](../../../fixtures/authorization/prompt-choice-wrap-120x40-80x24.json), evidence `8d7cab73-3d44-40c8-92a8-2596c3518756`.
+    - Invocation: interactive, `--permission-mode default`, a mock Bash `tool_use`; Down, Down, Down and Enter (No).
+      - The rule choice for a command `{w1} {w2} --probe` (rule `{w1} {w2} *`): rules of 83, 84, 85 and 100 characters at 120x40, and 44 and 100 at 80x24.
+      - The folder choice for `mkdir -p {d}/marker` at 120x40, with a probe root of 30 characters: folders of 114, 160 and 161 characters.
+      - `mkdir marker` at 80x24 with probe roots of 30, 36 and 44 characters, so workspaces of 33, 39 and 47.
+    - Labels wrap at words within the label column, from six cells in to one cell before the edge (113 cells at 120 columns, 73 at 80). A rule of 83 characters keeps one row at 120; 84 puts `*` on a second row, six cells in.
+    - The rule input, focused, is laid out from column 36 to the screen's edge (84 cells at 120, 44 at 80), with an inverse cursor cell after the text:
+      - rule 83: one row, the cursor cell in column 119;
+      - rule 85: `*` on a second row starting in column 36, the cursor cell after it;
+      - rule 100 at 120: wrapped at the space, the second row starting in column 36;
+      - rule 100 at 80: words longer than the column broken at its edge, three rows, the cursor cell in row 3, column 48.
+    - A rule that exactly fills the input column (84 at 120, 44 at 80) stays on one row when focused, with `…` in its last cell and no cursor cell. The prompt is then one row shorter while the choice has focus.
+    - Folder choice: a folder longer than the column starts on the label's first row and is broken at column 118, continuing six cells in before " from this project" (114 and 160 characters). At 161 characters the folder choice is gone, and choice 2 is the rule input `mkdir *`. This matches `chunk-kjvk014p.js`'s 160-cell cap.
+    - Bash prompt at 80x24:
+      - choice 2 reads "… access to {ws} from" / "this project" for a workspace of 33, "… {ws}" / "from this project" for 39, and "… access to" / "{ws} from this project" for 47;
+      - choice 3 (75 cells) fits on one row;
+      - the blank rows around the command block are dropped;
+      - arrow keys and hints are those at 120x40.
+    - Negative path: No runs nothing and sends nothing. Esc in the 80x24 cases sends the STOP rejection with the next prompt. No settings file is written.
+    - Hygiene: run 1 of w10-e5-bash80-L36 listed the probe's own proxy logger among leftover processes. A comparator bash.exe had reused the PID of the logger's long-dead parent. No comparator process was left.
 
 ### Wave 10 decisions raised
 
