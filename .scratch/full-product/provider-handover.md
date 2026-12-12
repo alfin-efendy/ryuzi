@@ -226,7 +226,7 @@ The waves keep changing code that provider work also touches. To keep merges sma
 - **Also shared:** `src/main.rs`, `src/adapters/input/print.rs` and `src/adapters/input/tui/conversation.rs`. Both sides change them, so keep changes there small.
 - **The port:** tell the orchestrator before you change `trait Provider`, `Request` or `Delta`. Every wave ticket that sends a Turn depends on them.
 
-Branch from `main`, and merge `main` into your branch after each wave. When a piece is ready, either merge it into local `main` yourself or name the branch, and the orchestrator merges it with the usual checks.
+Work in a worktree of your own, outside the main working folder. The waves' Decide and Integrate phases edit, test and commit in the main folder, and a branch switch or an edit there breaks them. Branch from `main`, and merge `main` into your branch after each wave. When a piece is ready, name the branch: the orchestrator merges it at the next wave boundary with the usual checks, so that the wave's regression lanes cover the combined code. Merge into local `main` yourself only when no wave is running.
 
 ## Decisions waiting for you
 

@@ -65,10 +65,11 @@ Managed settings and signed-in comparator states stay blocked until the orchestr
 - D58: [ADR 0046](../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit. A PreToolUse hook's typed `permissionDecision` acts as the comparator's does; a hook's exit status or plain output never approves an Action.
 - The owner review of P13's second writer: [ADR 0010](../docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md)'s owner edit. A second writer is refused, not made to wait (deliberate difference).
 - The owner review of P16's `builtOn` label: "(owner direction)" is dropped, and the six P16 clearances state their base after P20's and P21's integration at `0337d40`.
+- D54, ruled by the owner in person on 2026-12-12: [ADR 0052](../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md). In print mode an untrusted Workspace's project and local hooks do not run and its `.mcp.json` servers do not start, each with a stderr notice that names the trust remedy; the user's own hooks and servers run. A deliberate difference that extends ADR 0006 and reverses one bullet of ADR 0037.
 
 **Provider work.** At the owner's request of 2026-12-12, the owner does the provider work by hand: [P06](../.scratch/multi-provider-chat/issues/01-offline-provider-routing.md) and P07–P12 (tickets 21–26 of the [local tracker](../docs/agents/issue-tracker.md)). The [handover](../.scratch/full-product/provider-handover.md) gives the state of that work, a code map, the contracts and the files each side changes. Until the owner says otherwise, the waves schedule no node for those tickets, and decisions D45, D46 and D49–D52 below are ruled with that work.
 
-**Open decisions.** D1–D44 are settled by ADRs 0003–0028 and 0030–0046, ADR 0029 rules when a ticket may be cleared, and ADR 0047 answers the owner question on `fuzzy.rs`. D47, D48, D53 and D55–D58 and the two owner reviews are settled (Wave 9 decisions above). These are open:
+**Open decisions.** D1–D44 are settled by ADRs 0003–0028 and 0030–0046, ADR 0029 rules when a ticket may be cleared, and ADR 0047 answers the owner question on `fuzzy.rs`. D47, D48 and D53–D58 and the two owner reviews are settled (Wave 9 decisions above). These are open:
 
 - D45: the bare-logout cases ADR 0035 leaves open, the several-connected list's wording, an unreadable saved key, and the glossary's 'Active provider' ([wave 9 report](../.scratch/full-product/waves/w9.md#decisions); tickets 21 and 23).
 - D46: where effort levels, labels and defaults come from, per-Provider effort storage, a session-only choice's scope, and Ultracode (wave 9 report; ticket 21).
@@ -76,10 +77,6 @@ Managed settings and signed-in comparator states stay blocked until the orchestr
 - D50: P10's own choices where nothing was measured (wave 9 report; ticket 24).
 - D51: P09's readings: `reasoning_effort` `none`, bare IDs, finish reasons and `OPENAI_BASE_URL` (wave 9 report; ticket 23).
 - D52: P06's readings: ADR 0018's row-9 sentence, ADR 0031's and 0019's citation, ADR 0036's error placement and 'serves', check 5, `P06-login-rule.json`'s 'unless' (wave 9 report; multi-provider-chat ticket 01).
-- D54: an untrusted project's hooks and `.mcp.json` servers in print mode (wave 9 report; ticket 09), with the owner in person.
-  - [ADR 0037](../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md) already rules the `.mcp.json` half: in print mode a project server starts in an untrusted Workspace as in a trusted one. The owner has been asked whether that bullet stands, together with the hooks half.
-  - Until the owner answers, nothing delivers an untrusted Workspace's project or local hooks, or its `.mcp.json` servers, in print mode. A hook runner or MCP client delivered before then runs them only where the Workspace is trusted, and its clearance lists the untrusted print case as not delivered, pending D54 (tickets 42, 44 and 45).
-  - Ticket 10 queues the measurement: in an untrusted print run, whether a project PreToolUse hook's `permissionDecision: allow` runs a call that has no allow rule, and whether a hook's other outputs take effect.
 - D59: `AI_AGENT` and `MCP_OAUTH_CALLBACK_PORT`, which are outside ADR 0004's prefixes, for one ruling that covers the hook, server and helper environments together ([ADR 0050](../docs/adr/0050-speak-mcp-over-http-under-ryuzis-identity-and-protect-its-sign-in-state.md)'s Consequences; the fixtures of tickets 10 and 11).
 
 An entry that depends on an open decision stays blocked or unverified and names it.
