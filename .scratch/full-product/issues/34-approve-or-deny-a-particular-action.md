@@ -29,6 +29,13 @@ Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts f
   - The dialog is [the plan dialog without auto mode](../../../fixtures/authorization/plan-dialog-no-auto-120x40.json): `1. Yes, auto-accept edits`, `2. Yes, manually approve edits`, `3. Tell Ryuzi what to change`, Shift+Tab into acceptEdits, and its first focus and footers. Nothing is drawn where the comparator shows `auto mode disabled by settings`.
   - The plan file names keep [the measured shape](../../../fixtures/authorization/plan-ctrlg-and-names-120x40.json), with words from Ryuzi's own project-owned lists.
   - The points that the owner edit leaves unruled wait for C08's items in [ticket 08](08-characterize-action-authorization.md).
+- [ ] Queued by [P27](41-inspect-and-change-the-effective-action-policy.md) on 2026-12-13 (wave 10 fix round; parity evidence `aee0dd99-94c1-454d-9b45-46b9230430c2`, which checked `c281ae5`, cases ad-default2 and ad-session). The Write and Edit prompts' layout in the default mode. The comparator reproduces [add-dir-120x40-and-print](../../../fixtures/settings/add-dir-120x40-and-print.json)'s manualModeWritePrompt exactly, and Ryuzi differs in four ways:
+  - Ryuzi draws '● Running 1 call…' over the prompt, where the comparator draws the call's 'Write(~\extraA\note.txt)' row.
+  - It names the file ' note.txt', where the comparator names it by its path from the workspace, ' ..\extraA\note.txt'.
+  - It asks ' Do you want to make this edit to note.txt?', where the comparator asks ' Do you want to create note.txt?' for a new file.
+  - It has no ' (shift+tab)' after choice 2 and no ' · Tab to amend' in the footer.
+
+  The Edit prompt in ad-session has the same row, path and footer differences. This item contradicts [P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json)'s note that the Write prompt was never measured interactively. [P27-add-dir.json](../clearances/P27-add-dir.json) records it as `unverified.writePrompt`.
 
 Contract tracks: [C05](05-characterize-turn-streaming-and-interruption.md), [C08](08-characterize-action-authorization.md), [C09](09-characterize-settings-and-policy.md). A track being open or partially measured is not clearance for this slice.
 

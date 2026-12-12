@@ -1401,6 +1401,40 @@ fn a_folder_removed_before_the_first_request_leaves_the_environment() {
     assert_eq!(requests[0].messages, [user("Hi")]);
 }
 
+/// A folder the Workspace tab removes after the Session's first request, before the environment
+/// update that announces it is sent, is withdrawn from the next request. What the comparator
+/// sends then is not measured.
+#[test]
+fn a_folder_removed_before_its_update_is_sent_is_withdrawn() {
+    let mut boot = Boot::default();
+    let none = (Launch::default(), Vec::new());
+    let turns = vec![text("One."), text("Two.")];
+    let (mut shell, record, _) = panel_shell(&mut boot, turns, none, extra_files(), None);
+    shell.prompt("Hi");
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    shell.enter("/permissions");
+    for _ in 0..3 {
+        shell.key(Key::Right);
+    }
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.key(Key::Esc);
+    assert_eq!(shell.conversation.places().unwrap().working.len(), 1);
+    shell.prompt("Again");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[1].messages,
+        [user("Hi"), assistant("One."), user("Again")]
+    );
+}
+
 /// dialog-no and the declined trust question: choice 3, Esc at the dialog and No at the trust
 /// question each leave 'Did not add …' and add nothing.
 #[test]
