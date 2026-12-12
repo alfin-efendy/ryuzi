@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 use super::{print, selection};
 use crate::adapters::output::temporary;
 use crate::application::chat::{Access, Source};
+use crate::domain::permission::{Launch, Mode, Rule};
 
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
 const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
@@ -33,6 +34,8 @@ pub enum Invocation {
     Interactive {
         slash_commands: bool,
         model: Option<String>,
+        /// `--permission-mode`.
+        permissions: Launch,
     },
     /// One prompt, answered on stdout without a session.
     Print(PrintOptions),
@@ -82,6 +85,35 @@ pub struct PrintOptions {
     /// Whether the prompts are user records on stdin (`--input-format stream-json`).
     pub records: bool,
     pub verbose: bool,
+    /// `--dangerously-skip-permissions`, `--permission-mode`, `--allowedTools` and
+    /// `--disallowedTools`.
+    pub permissions: Launch,
+}
+
+/// The `--permission-mode` choices help and the parser error list (ADR 0025: no `auto`).
+/// `default` is accepted as well, as the comparator accepts it.
+const PERMISSION_MODES: &[&str] = &[
+    "acceptEdits",
+    "bypassPermissions",
+    "manual",
+    "dontAsk",
+    "plan",
+];
+const PERMISSION_MODE: &str = "--permission-mode <mode>";
+const ALLOWED_TOOLS: &str = "--allowedTools, --allowed-tools <tools...>";
+const DISALLOWED_TOOLS: &str = "--disallowedTools, --disallowed-tools <tools...>";
+
+/// The mode a `--permission-mode` value names, or the parser error for it.
+fn permission_mode(value: &str) -> Result<Mode, UsageError> {
+    match value {
+        "auto" => None,
+        value => Mode::parse(value),
+    }
+    .ok_or_else(|| UsageError::InvalidChoice {
+        option: PERMISSION_MODE,
+        value: value.to_owned(),
+        choices: PERMISSION_MODES,
+    })
 }
 
 /// How the reply reaches stdout.
@@ -154,15 +186,34 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some([]) => Ok(Invocation::Interactive {
             slash_commands: true,
             model: None,
+            permissions: Launch::default(),
         }),
         Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
             slash_commands: false,
             model: None,
+            permissions: Launch::default(),
         }),
+        // The shell starts in the default mode only. Plan mode's start is characterized
+        // (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its two-choice prompt,
+        // plan file and dialog are not delivered, so it is refused until they are; a start in
+        // acceptEdits, dontAsk or bypassPermissions has no fixture
+        // (prompt-digits-and-mode-cycle-120x40.json covers only the default start).
+        Some(["--permission-mode", mode]) => match permission_mode(mode)? {
+            Mode::Default => Ok(Invocation::Interactive {
+                slash_commands: true,
+                model: None,
+                permissions: Launch {
+                    mode: Some(Mode::Default),
+                    ..Launch::default()
+                },
+            }),
+            _ => Ok(Invocation::Unsupported),
+        },
         Some(["--model", model]) if !model.is_empty() && !model.starts_with('-') => {
             Ok(Invocation::Interactive {
                 slash_commands: true,
                 model: Some(model.to_string()),
+                permissions: Launch::default(),
             })
         }
         Some(["--version" | "-v" | "-V"]) => version(false),
@@ -249,7 +300,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let (mut flags, mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![], vec![]);
     let mut models = vec![];
     let mut verbose = false;
-    let mut words = args.iter().copied();
+    let mut permissions = Launch::default();
+    let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
             "-p" | "--print" => {
@@ -258,6 +310,39 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--verbose" => {
                 verbose = true;
+                continue;
+            }
+            "--dangerously-skip-permissions" => {
+                permissions.skip = true;
+                continue;
+            }
+            "--permission-mode" => {
+                let value = words
+                    .next()
+                    .ok_or(UsageError::MissingValue(PERMISSION_MODE))?;
+                permissions.mode = Some(permission_mode(value)?);
+                continue;
+            }
+            // A variadic option: every following word that is not an option is a value.
+            "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools" => {
+                let allow = matches!(word, "--allowedTools" | "--allowed-tools");
+                let mut values = vec![];
+                while let Some(value) = words.next_if(|value| !value.starts_with('-')) {
+                    values.push(value);
+                }
+                if values.is_empty() {
+                    let signature = if allow {
+                        ALLOWED_TOOLS
+                    } else {
+                        DISALLOWED_TOOLS
+                    };
+                    return Err(UsageError::MissingValue(signature));
+                }
+                let rules = values.iter().flat_map(|value| Rule::list(value));
+                match allow {
+                    true => permissions.allow.extend(rules),
+                    false => permissions.deny.extend(rules),
+                }
                 continue;
             }
             "--model" => {
@@ -317,7 +402,9 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         _ => return Ok(Invocation::Unsupported),
     };
     let stream_json = OutputFormat::StreamJson;
-    let (output, records) = match (args, output, input, long) {
+    // The stream-json lists are matched without the permission options.
+    let listed = without_permission_options(args);
+    let (output, records) = match (listed.as_slice(), output, input, long) {
         (["-p", "--output-format", "stream-json"], ..) => (stream_json, false),
         (["-p", "--output-format", "stream-json", "--verbose"], ..) => (stream_json, false),
         (["-p", _, "--output-format", "stream-json", "--verbose"], ..) if prompt.is_some() => {
@@ -345,7 +432,27 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         output,
         records,
         verbose,
+        permissions,
     }))
+}
+
+/// `args` without the permission options and their values.
+fn without_permission_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let mut kept = vec![];
+    let mut words = args.iter().copied().peekable();
+    while let Some(word) = words.next() {
+        match word {
+            "--dangerously-skip-permissions" => {}
+            "--permission-mode" => {
+                words.next();
+            }
+            "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools" => {
+                while words.next_if(|value| !value.starts_with('-')).is_some() {}
+            }
+            word => kept.push(word),
+        }
+    }
+    kept
 }
 
 /// Rejects an option value outside the option's choices. A valid one, or one that looks like an

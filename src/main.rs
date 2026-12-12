@@ -13,12 +13,15 @@ use adapters::output::anthropic::Anthropic;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::profile::{self, GlobalState};
+use adapters::output::tools::Local;
 use adapters::output::{git_ignore, process, repository, settings, temporary};
 use application::chat::{BareLogout, Chat, Credential, LogoutError, Provider};
 use application::model::ModelSources;
 use application::retry::Interrupt;
+use application::tools::Actions;
 use application::workspace::{Opening, Profile};
 use domain::model::ModelRef;
+use domain::permission::{Launch, Places, Policy, Source, SourceSettings};
 use domain::workspace::{ProjectValues, TrustRoot};
 
 fn main() -> ExitCode {
@@ -29,6 +32,7 @@ fn main() -> ExitCode {
         Ok(Invocation::Interactive {
             slash_commands,
             model,
+            permissions,
         }) => match open_workspace() {
             Some(opening) => {
                 // The shell has the build's Providers even without a key, as the comparator
@@ -47,7 +51,7 @@ fn main() -> ExitCode {
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
-                tui::run(opening, slash_commands, chat, models, key)
+                tui::run(opening, slash_commands, chat, models, key, permissions)
             }
             None => cli::unsupported(),
         },
@@ -90,7 +94,11 @@ fn main() -> ExitCode {
                     _ => false,
                 }
             };
+            // The Actions every prompt's request offers the tools of; the OpenAI adapter does not
+            // send tools yet.
+            let actions = print_actions(&options.permissions);
             let mut chat = headless_chat(anthropic, openai);
+            chat.offer(actions.offered());
             let configured = match sources.pick() {
                 None => Err(print::Unconfigured::NoModel),
                 Some((selected, _)) => match chat.choose_headless(&selected) {
@@ -130,7 +138,7 @@ fn main() -> ExitCode {
                     }
                 },
             };
-            print::run(options, &notices, configured)
+            print::run(options, &notices, configured, actions)
         }
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
@@ -270,6 +278,26 @@ fn headless_chat(anthropic: Arc<Anthropic>, openai: Arc<OpenAi>) -> Chat {
     let mut chat = Chat::new(providers, Box::new(store));
     let _ = chat.login_all();
     chat
+}
+
+/// Print mode's Actions in the current directory: the command line's permissions over the user,
+/// project and local settings files, an untrusted workspace's project allow rules dropped, judged
+/// against the workspace and the home directory, with Git Bash and the local files. A console
+/// interrupt stops a running command (fixtures/print/interrupt-during-tool-call.json).
+fn print_actions(launch: &Launch) -> Actions<Local> {
+    let workspace = env::current_dir().unwrap_or_default();
+    let trusted = print_trust(&workspace).1;
+    let sources = settings::permission_settings(&workspace);
+    let sources: Vec<(Source, &SourceSettings)> = sources
+        .iter()
+        .map(|(source, settings)| (*source, settings))
+        .collect();
+    let places = Places {
+        working: vec![workspace],
+        home: profile::home_dir(),
+    };
+    let effects = Local::new(|name| env::var(name).ok(), true);
+    Actions::new(Policy::new(launch, &sources, trusted), places, effects)
 }
 
 /// Whether a trust record trusts the current directory, as a launch decides it.

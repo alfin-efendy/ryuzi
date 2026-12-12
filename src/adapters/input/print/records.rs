@@ -14,28 +14,35 @@ use super::{
     cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_usage,
     ms, object, string, subagent_stats, uuid_v4, Failure, Turn, INTERRUPTED,
 };
+use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::process;
 use crate::application::retry::Retrying;
+use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects, Report, Step};
+use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
-use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, Reply, TurnError, Usage};
+use crate::domain::permission::{Grant, Mode, Source};
+use crate::domain::session::Message;
+use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
 
-/// One run's records: its session, the Model ID as sent and its Provider, and the results written
-/// so far with their usage.
+/// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
+/// and the results written so far with their usage.
 pub struct Records {
     session: String,
     model: String,
     provider: String,
+    mode: Mode,
     cwd: String,
     results: usize,
     total: Usage,
 }
 
 impl Records {
-    pub fn new(model: ModelRef) -> Records {
+    pub fn new(model: ModelRef, mode: Mode) -> Records {
         Records {
             session: uuid_v4(),
             model: model.id,
             provider: model.provider,
+            mode,
             cwd: env::current_dir()
                 .map(|cwd| cwd.display().to_string())
                 .unwrap_or_default(),
@@ -44,21 +51,27 @@ impl Records {
         }
     }
 
-    /// Writes system/init. Where the comparator reports its built-in inventories, vendor features
-    /// or paths Ryuzi has no equivalent of, Ryuzi reports empty lists, its own state and ADR
-    /// 0020's zero values (.scratch/full-product/clearances/P08.json).
-    pub fn init(&self) {
+    /// Writes system/init, with the names of the tools `actions` offers and the permission mode.
+    /// Where the comparator reports its other built-in inventories, vendor features or paths
+    /// Ryuzi has no equivalent of, Ryuzi reports empty lists, its own state and ADR 0020's zero
+    /// values (.scratch/full-product/clearances/P08.json).
+    pub fn init<E: Effects>(&self, actions: &Actions<E>) {
         let empty = || "[]".to_owned();
         let (yes, no) = (|| "true".to_owned(), || "false".to_owned());
+        let tools: Vec<String> = actions
+            .offered()
+            .iter()
+            .map(|tool| string(tool.name))
+            .collect();
         write(&object(&[
             ("type", string("system")),
             ("subtype", string("init")),
             ("cwd", string(&self.cwd)),
             ("session_id", string(&self.session)),
-            ("tools", empty()),
+            ("tools", format!("[{}]", tools.join(","))),
             ("mcp_servers", empty()),
             ("model", string(&self.model)),
-            ("permissionMode", string("default")),
+            ("permissionMode", string(self.mode.name())),
             ("slash_commands", empty()),
             ("terminal_slash_commands", empty()),
             ("apiKeySource", string("ANTHROPIC_API_KEY")),
@@ -88,33 +101,58 @@ impl Records {
         ]));
     }
 
-    /// Sends the Turn's request with `send` and writes the Turn's records as its events arrive: a
-    /// thinking estimate as thinking streams, a block's assistant record as it completes, then the
-    /// Turn's result. A dropped connection writes the comparator's synthetic assistant record and
-    /// an error result; the run then fails, as it does after any other failure.
-    pub fn turn(
+    /// Runs a Turn from `messages` with `send` and `actions` and writes its records as its events
+    /// arrive: a retry notice before each wait, a thinking estimate as thinking streams, a block's
+    /// assistant record as it completes, a user record for each tool call's result, the
+    /// interruption after an interrupted call, then the Turn's result. A dropped connection writes
+    /// the comparator's synthetic assistant record and an error result; the run then fails, as it
+    /// does after any other failure.
+    pub fn turn<E: Effects>(
         &mut self,
-        send: impl FnOnce(&mut dyn FnMut(Event)) -> Result<Reply, TurnError>,
+        send: &mut super::Send<'_>,
+        actions: &mut Actions<E>,
+        messages: &[Message],
         started: Instant,
-    ) -> Result<Reply, ExitCode> {
+    ) -> Result<tools::Turn, ExitCode> {
         let mut thinking = 0.0;
-        let outcome = send(&mut |event| match event {
-            Event::Block(part) => self.part(&part),
-            Event::FollowUp(text) => self.follow_up(text),
-            Event::Retry(retrying) => self.api_retry(&retrying),
-            event => {
-                let (estimate, count) = estimate(thinking, &event);
-                thinking = estimate;
-                if let Some(count) = count {
-                    self.thinking_tokens(count);
+        let outcome = run_turn(
+            actions,
+            messages,
+            &mut |wire| {
+                send(wire, &mut |event| match event {
+                    Event::Block(part) => self.part(&part),
+                    Event::FollowUp(text) => self.follow_up(text),
+                    Event::Retry(retrying) => self.api_retry(&retrying),
+                    event => {
+                        let (estimate, count) = estimate(thinking, &event);
+                        thinking = estimate;
+                        if let Some(count) = count {
+                            self.thinking_tokens(count);
+                        }
+                    }
+                })
+            },
+            &mut |_, _| Answer::Unanswerable,
+            &mut |step| {
+                if let Step::Answered(call, result, report) = step {
+                    self.tool_result(call, result, report)
                 }
-            }
-        });
-        let (usage, ended) = match &outcome {
-            Ok(reply) => (&reply.usage, Ok(reply)),
-            Err(TurnError::Dropped { usage, gateway }) => {
-                (usage.as_ref(), Err(connection_dropped(gateway)))
-            }
+            },
+            &Cancel::default(),
+        );
+        let (usage, ended, denied, stopped) = match &outcome {
+            Ok(turn) => (
+                turn.reply.usage.clone(),
+                Ok(&turn.reply),
+                turn.denials.as_slice(),
+                turn.stopped,
+            ),
+            Err(TurnError::Dropped { usage, gateway }) => (
+                (**usage).clone(),
+                Err(connection_dropped(gateway)),
+                &[][..],
+                false,
+            ),
             Err(error) if is_unanswered(error) => return Err(self.failed(error, started)),
             Err(TurnError::Interrupted) => return Err(self.interrupted(started)),
             Err(error) => return Err(fail(error)),
@@ -123,26 +161,101 @@ impl Records {
         if let Err(error) = &outcome {
             self.synthetic(error);
         }
+        if stopped {
+            self.interruption(tools::INTERRUPTED);
+        }
         let turn = Turn {
             session: &self.session,
             model: &self.model,
             provider: &self.provider,
-            usage,
+            usage: &usage,
             total: &self.total,
             index: self.results,
             started,
+            denials: denied,
         };
-        let mut members = turn.result(ended.as_ref().map(|reply| *reply).map_err(String::as_str));
+        let mut members = turn.result(
+            ended.as_ref().map(|reply| *reply).map_err(String::as_str),
+            stopped,
+        );
         members.extend([
             (
                 "model_usage_since_last_result",
-                model_usage(&self.model, &self.provider, usage),
+                model_usage(&self.model, &self.provider, &usage),
             ),
             ("written_at", string(&now())),
         ]);
         write(&object(&members));
         self.results += 1;
         outcome.map_err(|_| ExitCode::FAILURE)
+    }
+    /// Writes the user record of a tool call's result: the tool_result as the next request
+    /// carries it, then what the tool reported and why it ran or did not
+    /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
+    /// interrupt-during-tool-call.json).
+    fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report) {
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{}]", tool_result_json(result))),
+        ]);
+        let entry = |member: (&'static str, String)| {
+            format!("[{}]", object(&[("id", string(&call.id)), member]))
+        };
+        let (used, meta) = match report {
+            Report::Ran { grant, shell } => {
+                let used = match shell {
+                    Some(run) => object(&[
+                        ("stdout", string(run.stdout.trim_end_matches(['\n', '\r']))),
+                        ("stderr", string(run.stderr.trim_end_matches(['\n', '\r']))),
+                        ("interrupted", run.interrupted.to_string()),
+                        ("isImage", "false".to_owned()),
+                        ("noOutputExpected", "false".to_owned()),
+                    ]),
+                    None => string(&result.content),
+                };
+                (used, entry(("permission_decision", decision(*grant))))
+            }
+            Report::Rejected => (
+                string("User rejected tool use"),
+                entry(("non_execution_kind", string("user-rejected"))),
+            ),
+            Report::Denied => (
+                string(&format!("Error: {}", result.content)),
+                entry(("non_execution_kind", string("permission-denied"))),
+            ),
+            Report::Refused => (
+                string(&format!("Error: {}", result.content)),
+                entry(("non_execution_kind", string("tool-error"))),
+            ),
+        };
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+            ("tool_use_result", used),
+            ("tool_result_meta", meta),
+        ]));
+    }
+
+    /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
+    /// before any reply content.
+    fn interruption(&self, text: &str) {
+        let content = object(&[("type", string("text")), ("text", string(text))]);
+        let message = object(&[
+            ("role", string("user")),
+            ("content", format!("[{content}]")),
+        ]);
+        write(&object(&[
+            ("type", string("user")),
+            ("message", message),
+            ("parent_tool_use_id", "null".to_owned()),
+            ("session_id", string(&self.session)),
+            ("uuid", string(&uuid_v4())),
+            ("timestamp", string(&now())),
+        ]));
     }
 
     /// Writes system/thinking_tokens with the thinking block's estimate so far and its change.
@@ -200,6 +313,15 @@ impl Records {
                     ("thinking_duration_ms", duration.as_millis().to_string()),
                     ("thinking_display", string("updates")),
                 ],
+            ),
+            Block::ToolUse(call) => (
+                object(&[
+                    ("type", string("tool_use")),
+                    ("id", string(&call.id)),
+                    ("name", string(&call.name)),
+                    ("input", Value::Object(call.input.clone()).to_string()),
+                ]),
+                vec![],
             ),
         };
         let usage = &part.usage;
@@ -295,19 +417,7 @@ impl Records {
     /// fixtures/print/interrupt-before-first-event.json and interrupt-during-retry-wait.json; the
     /// run succeeds.
     fn interrupted(&mut self, started: Instant) -> ExitCode {
-        let content = object(&[("type", string("text")), ("text", string(INTERRUPTED))]);
-        let message = object(&[
-            ("role", string("user")),
-            ("content", format!("[{content}]")),
-        ]);
-        write(&object(&[
-            ("type", string("user")),
-            ("message", message),
-            ("parent_tool_use_id", "null".to_owned()),
-            ("session_id", string(&self.session)),
-            ("uuid", string(&uuid_v4())),
-            ("timestamp", string(&now())),
-        ]));
+        self.interruption(INTERRUPTED);
         let zero = || "0".to_owned();
         let diagnostic = "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null";
         write(&object(&[
@@ -406,6 +516,23 @@ impl Records {
         }
         write(&object(&members));
     }
+}
+
+/// The permission decision of a call that ran: an allow rule from a settings file is the user's
+/// lasting decision, as the comparator reports one from the user file
+/// (fixtures/print/stream-json-thinking-and-tool.json); a rule from the command line or the
+/// Session is temporary; the mode or the workspace is the configuration's.
+fn decision(grant: Grant) -> String {
+    let (source, reason) = match grant {
+        Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
+        Grant::Rule(Source::CliArg | Source::Session) => ("user_temporary", "rule"),
+        Grant::Mode | Grant::Workspace => ("config", "mode"),
+    };
+    object(&[
+        ("decision", string("accept")),
+        ("source", string(source)),
+        ("reason_type", string(reason)),
+    ])
 }
 
 /// A thinking estimate system/thinking_tokens reports: the block's tokens so far, and how many

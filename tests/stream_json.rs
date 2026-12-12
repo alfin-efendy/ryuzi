@@ -97,13 +97,14 @@ impl Run {
 }
 
 /// The packaged binary in `dirs` with `argv`, a dummy key and `ANTHROPIC_MODEL`, its profile in
-/// the config directory.
+/// the config directory, behind the git egress guard, as its Bash tool may find git.
 fn command(dirs: &FreshDirs, argv: &[&str]) -> Command {
     let mut command = dirs.command(argv);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
-        .env("ANTHROPIC_MODEL", MODEL);
+        .env("ANTHROPIC_MODEL", MODEL)
+        .envs(dirs.git_guard());
     command
 }
 
@@ -247,8 +248,13 @@ fn assert_like(
                 "{packageVersion}" => {
                     assert_eq!(actual.str(), env!("CARGO_PKG_VERSION"), "{path}")
                 }
-                // Print mode offers no tools, commands, agents, skills, plugins or capabilities
-                // yet.
+                // Print mode offers the tools Ryuzi runs (P20, ADR 0025), and no commands,
+                // agents, skills, plugins or capabilities yet.
+                "{builtInInventory}" if path == "tools" => {
+                    let tools =
+                        ["Bash", "Edit", "Read", "Write"].map(|name| Json::String(name.to_owned()));
+                    assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
+                }
                 "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),
                 other => panic!("{path}: no rule for {other}"),
             }
@@ -315,12 +321,20 @@ fn is_iso_time(text: &str) -> bool {
         && text.ends_with('Z')
 }
 
-/// The request's body: the Model ID unchanged, then the messages, the output limit, thinking off
-/// and a stream, in that order; `texts` are the messages' roles and texts.
+/// The request's body: the Model ID unchanged, then the messages, the tools offered (P20), the
+/// output limit, thinking off and a stream, in that order; `texts` are the messages' roles and
+/// texts.
 fn assert_body(body: &Json, texts: &[(&str, &str)]) {
     assert_eq!(
         names(body),
-        ["model", "messages", "max_tokens", "thinking", "stream"]
+        [
+            "model",
+            "messages",
+            "tools",
+            "max_tokens",
+            "thinking",
+            "stream"
+        ]
     );
     assert_eq!(body["model"].str(), MODEL);
     assert_eq!(body["thinking"]["type"].str(), "disabled");

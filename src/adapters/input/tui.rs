@@ -19,6 +19,7 @@ mod wrap;
 use std::io::{self, Stdout};
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ratatui::backend::CrosstermBackend;
@@ -28,18 +29,21 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, history, process, profile, settings, temporary,
+    agents, commands, credentials, files, git_ignore, history, process, profile, settings,
+    temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
+use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
 use crate::domain::command::Catalog;
 use crate::domain::mention;
+use crate::domain::permission::{self, Places, Policy, Rule};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
-use conversation::{Conversation, Pin, Save};
+use conversation::{Conversation, Pin, Save, SaveRule, SharedActions};
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
@@ -79,6 +83,7 @@ pub fn run<P: Profile>(
     chat: Chat,
     models: Models,
     key: Option<EnvironmentKey>,
+    permissions: permission::Launch,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -88,6 +93,7 @@ pub fn run<P: Profile>(
         chat,
         models,
         key,
+        permissions,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -194,6 +200,59 @@ struct Launched {
     chat: Chat,
     models: Models,
     key: Option<EnvironmentKey>,
+    permissions: permission::Launch,
+}
+
+/// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
+/// the open (trusted) Workspace, judged against it and the home directory, with Git Bash and the
+/// local files. The shell starts in the default mode, whatever a `defaultMode` setting says, as
+/// `cli` refuses another mode on the command line: plan mode's start is characterized
+/// (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its prompt, plan file and dialog
+/// are not delivered, and a start in acceptEdits, dontAsk or bypassPermissions has no fixture.
+fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
+    let sources = settings::permission_settings(workspace);
+    let sources: Vec<_> = sources
+        .iter()
+        .map(|(source, settings)| (*source, settings))
+        .collect();
+    let places = Places {
+        working: vec![workspace.to_path_buf()],
+        home: profile::home_dir(),
+    };
+    let effects: Box<dyn Effects + Send> =
+        Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
+    let mut policy = Policy::new(launch, &sources, true);
+    policy.mode = permission::Mode::Default;
+    Arc::new(Mutex::new(Actions::new(policy, places, effects)))
+}
+
+/// Saves a prompt's lasting rule in `workspace`'s local settings file and lists that file in the
+/// global git ignore file, as the comparator does for its own
+/// (fixtures/authorization/bash-repeat-approval-120x40.json).
+fn rule_saver(workspace: &Path) -> SaveRule {
+    let workspace = workspace.to_path_buf();
+    Box::new(move |rule: &Rule| {
+        if settings::add_local_allow_rule(&workspace, &rule.text()).is_ok() {
+            let _ = git_ignore::ignore_local_settings();
+        }
+    })
+}
+
+/// What the shell does once, when the first prompt is submitted.
+type Housekeeping = Box<dyn FnOnce()>;
+
+/// The comparator's housekeeping at the first prompt: when `workspace`'s local settings file
+/// loads, that file is listed in the global git ignore file, as print mode lists it before its
+/// request (fixtures/settings/local-settings-git-ignore-write.json, interactive: never while the
+/// composer waits; permission-ask-rules-prompt-120x40.json, expected.files). The shell opens only
+/// a trusted Workspace.
+fn housekeeping(workspace: &Path) -> Housekeeping {
+    let workspace = workspace.to_path_buf();
+    Box::new(move || {
+        if settings::local_settings_load(&workspace) {
+            let _ = git_ignore::ignore_local_settings();
+        }
+    })
 }
 
 fn session<P: Profile>(
@@ -261,7 +320,11 @@ fn session<P: Profile>(
     let mut shell = Shell {
         shown,
         composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
-        conversation: conversation(chat, launch.models, &workspace, save),
+        conversation: conversation(chat, launch.models, &workspace, save).with_actions(
+            shell_actions(&workspace, &launch.permissions),
+            rule_saver(&workspace),
+        ),
+        housekeeping: Some(housekeeping(&workspace)),
         workspace,
         session: history::new_session_id(),
         transcript: failures
@@ -573,6 +636,8 @@ struct Shell<'a> {
     session: String,
     composer: Composer,
     conversation: Conversation,
+    /// Run at the first submitted prompt, then gone.
+    housekeeping: Option<Housekeeping>,
     /// The notices and command results shown above the composer.
     transcript: Vec<Entry>,
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
@@ -610,6 +675,7 @@ struct Shown {
     startup: Option<String>,
     spinner: Option<String>,
     panel: Option<Vec<String>>,
+    panel_cursor: Option<(usize, usize)>,
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
@@ -651,6 +717,9 @@ impl Shell<'_> {
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Submit(prompt) => {
                     self.scroll = 0;
+                    if let Some(housekeeping) = self.housekeeping.take() {
+                        housekeeping();
+                    }
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
                 Effect::Login { provider, line } => {
@@ -696,7 +765,8 @@ impl Shell<'_> {
         let mut drawing = self.open(console, renderer, None)?;
         loop {
             // Keys read in one batch, such as text typed in one write, are drawn once, after the
-            // last: the menu a '/' would open is not drawn for a whole command line.
+            // last: the menu a '/' would open is not drawn for a whole command line, and a
+            // permission prompt the Turn opens during the batch takes none of its keys.
             if !console.queued() {
                 self.draw(&mut drawing)?;
             }
@@ -853,6 +923,7 @@ impl Shell<'_> {
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
             panel: self.conversation.panel(width),
+            panel_cursor: self.conversation.panel_cursor(width),
             detailed: self.conversation.detailed(),
             scroll: self.scroll,
             group: self.conversation.group(Instant::now(), width),
@@ -869,6 +940,7 @@ impl Shell<'_> {
             startup: shown.startup.clone(),
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
+            panel_cursor: shown.panel_cursor,
             detailed: shown.detailed,
             scroll: shown.scroll,
             group: shown.group.clone(),
@@ -884,11 +956,14 @@ impl Shell<'_> {
             .then_some("  esc to interrupt")
     }
 
-    /// Draws the composer when anything it shows changed.
+    /// Draws the composer when anything it shows changed. The screen then shows any open panel,
+    /// which takes keys from then on: a permission prompt opened by the Turn's events, which the
+    /// loop takes just before the key it read, never takes a key read before it was drawn.
     fn draw(&mut self, drawing: &mut Drawing) -> io::Result<()> {
         let (width, height) = size()?;
         let (shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
+            self.conversation.drawn();
             return Ok(());
         }
         match &mut drawing.screen {
@@ -912,6 +987,7 @@ impl Shell<'_> {
             }
         }
         drawing.shown = Some(shown);
+        self.conversation.drawn();
         Ok(())
     }
 }

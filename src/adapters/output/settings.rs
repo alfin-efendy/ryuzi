@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use super::profile;
+use crate::domain::permission::{Mode, Rule, Source, SourceSettings};
 use crate::domain::renderer::Renderer;
 use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
 
@@ -64,6 +65,34 @@ pub fn set_user_model(model: &str) -> io::Result<()> {
 fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
     change(file, |settings| {
         settings.insert("model".into(), model.into());
+        true
+    })
+}
+
+/// Adds `rule` to the allow rules of `workspace`'s local settings file,
+/// `.ryuzi/settings.local.json` (ADR 0005), keeping every other key in its place, as a prompt's
+/// "don't ask again" choice saves it (fixtures/authorization/bash-repeat-approval-120x40.json:
+/// `{"permissions": {"allow": ["Bash(ping *)"]}}`, two-space indents and a final LF). A rule
+/// already there is not added again.
+pub fn add_local_allow_rule(workspace: &Path, rule: &str) -> io::Result<()> {
+    let file = workspace.join(".ryuzi").join("settings.local.json");
+    change(&file, |settings| {
+        let permissions = settings
+            .entry("permissions")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Some(permissions) = permissions.as_object_mut() else {
+            return false;
+        };
+        let allow = permissions
+            .entry("allow")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        let Some(allow) = allow.as_array_mut() else {
+            return false;
+        };
+        if allow.iter().any(|known| known.as_str() == Some(rule)) {
+            return false;
+        }
+        allow.push(rule.into());
         true
     })
 }
@@ -150,6 +179,66 @@ pub fn model_settings(workspace: &Path) -> [Option<String>; 3] {
 
 fn model(settings: &Value) -> Option<String> {
     Some(settings.get("model")?.as_str()?.to_owned())
+}
+
+/// The permission settings of the user, project and local files of `workspace`, in that order,
+/// each with its source (ADR 0004, ADR 0005). A missing or unreadable file, or one that is not a
+/// JSON object, sets nothing. A file whose `permissions.defaultMode` or
+/// `permissions.disableBypassPermissionsMode` is invalid is skipped, as the comparator skips a
+/// file with a schema error (fixtures/settings/permission-default-mode-print.json and
+/// disable-bypass-permissions-mode-print.json).
+pub fn permission_settings(workspace: &Path) -> Vec<(Source, SourceSettings)> {
+    let project = workspace.join(".ryuzi");
+    let files = [
+        (Source::User, user_settings_file()),
+        (Source::Project, Some(project.join("settings.json"))),
+        (Source::Local, Some(project.join("settings.local.json"))),
+    ];
+    files
+        .into_iter()
+        .filter_map(|(source, file)| {
+            let settings = serde_json::from_slice::<Value>(&fs::read(file?).ok()?).ok()?;
+            Some((source, permissions(&settings)?))
+        })
+        .collect()
+}
+
+/// A settings object's permission settings; `None` when one of them is invalid.
+fn permissions(settings: &Value) -> Option<SourceSettings> {
+    let Some(permissions) = settings.get("permissions") else {
+        return Some(SourceSettings::default());
+    };
+    let rules = |list: &str| -> Vec<Rule> {
+        permissions
+            .get(list)
+            .and_then(Value::as_array)
+            .map(|rules| {
+                rules
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter_map(Rule::parse)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let default_mode = match permissions.get("defaultMode") {
+        None => None,
+        Some(Value::String(mode)) if mode == "auto" => Some(None),
+        Some(Value::String(mode)) => Some(Some(Mode::parse(mode)?)),
+        Some(_) => return None,
+    };
+    let disable_bypass = match permissions.get("disableBypassPermissionsMode") {
+        None => false,
+        Some(Value::String(value)) if value == "disable" => true,
+        Some(_) => return None,
+    };
+    Some(SourceSettings {
+        allow: rules("allow"),
+        deny: rules("deny"),
+        ask: rules("ask"),
+        default_mode,
+        disable_bypass,
+    })
 }
 
 /// Whether the local settings file of `workspace` loads: it parses as a JSON object whose
@@ -277,6 +366,50 @@ mod tests {
         assert!(read("{}"));
         assert!(!read(r#"{"model": 4}"#));
         assert!(!read(r#"["model"]"#));
+    }
+
+    #[test]
+    fn permission_settings_read_rules_modes_and_skip_an_invalid_file() {
+        let read = |text: &str| permissions(&serde_json::from_str(text).unwrap());
+        let settings = read(
+            r#"{"permissions": {"allow": ["Bash(mkdir *)", 4], "deny": ["Edit"], "ask": ["Read(x)"], "defaultMode": "manual", "disableBypassPermissionsMode": "disable"}}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.allow, [Rule::parse("Bash(mkdir *)").unwrap()]);
+        assert_eq!(settings.deny, [Rule::parse("Edit").unwrap()]);
+        assert_eq!(settings.ask, [Rule::parse("Read(x)").unwrap()]);
+        assert_eq!(settings.default_mode, Some(Some(Mode::Default)));
+        assert!(settings.disable_bypass);
+        assert_eq!(
+            read(r#"{"permissions": {"defaultMode": "auto"}}"#)
+                .unwrap()
+                .default_mode,
+            Some(None)
+        );
+        assert_eq!(read(r#"{"permissions": {"defaultMode": "yolo"}}"#), None);
+        assert_eq!(
+            read(r#"{"permissions": {"disableBypassPermissionsMode": true}}"#),
+            None
+        );
+        assert_eq!(read(r#"{"model": "m"}"#), Some(SourceSettings::default()));
+    }
+
+    #[test]
+    fn a_saved_rule_joins_the_local_allow_rules_once() {
+        let scratch = profile::tests::Scratch::new("local-rule");
+        let file = scratch.0.join(".ryuzi").join("settings.local.json");
+        add_local_allow_rule(&scratch.0, "Bash(ping *)").unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ping *)\"\n    ]\n  }\n}\n"
+        );
+        add_local_allow_rule(&scratch.0, "Bash(ping *)").unwrap();
+        add_local_allow_rule(&scratch.0, "Bash(git *)").unwrap();
+        let settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            settings["permissions"]["allow"],
+            serde_json::json!(["Bash(ping *)", "Bash(git *)"])
+        );
     }
 
     #[test]

@@ -7,6 +7,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::retry::{Interrupt, Retrying};
+use super::tools::ToolSpec;
+use crate::domain::action::ToolUse;
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, Reply, TurnError};
@@ -45,11 +47,12 @@ pub struct Catalog {
     pub default: Option<String>,
 }
 
-/// One request: the Model ID, unchanged, and the messages it carries.
+/// One request: the Model ID, unchanged, the messages it carries and the tools it offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub model: String,
     pub messages: Vec<Message>,
+    pub tools: Vec<ToolSpec>,
 }
 
 /// A part of a streamed reply.
@@ -67,6 +70,12 @@ pub enum Delta {
     Retry(Retrying),
     /// The wait is over and the request is being sent again.
     Resent,
+    /// A tool use block of the named tool started.
+    ToolStart(String),
+    /// A part of the tool use's input JSON.
+    ToolInput(String),
+    /// The tool use block is complete.
+    ToolUse(ToolUse),
 }
 
 /// A secret that gives access to a Provider. Only API keys exist so far.
@@ -216,38 +225,44 @@ impl Outgoing {
         self.provider.id()
     }
 
-    /// Sends the request and reports the reply's parts as they arrive, as the shell draws them;
-    /// `interrupt` ends it.
+    /// The messages the request carries: the history and the prompt.
+    pub fn messages(&self) -> &[Message] {
+        &self.request.messages
+    }
+
+    /// Sends the request, reports the reply's parts as they arrive, as the shell draws them, and
+    /// returns the reply; `interrupt` ends it.
     pub fn run(
         &self,
         delta: &mut dyn FnMut(Delta),
-        interrupt: &Interrupt,
-    ) -> Result<(), TurnError> {
-        self.provider
-            .stream(
-                &self.request,
-                &self.credential,
-                delta,
-                &mut |_| {},
-                interrupt,
-            )
-            .map(|_| ())
-    }
-
-    /// Sends the request, reports the stream's events as they arrive, and returns the complete
-    /// reply, as print mode writes it; `interrupt` ends it.
-    pub fn reply(
-        &self,
-        event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         self.provider.stream(
             &self.request,
             &self.credential,
+            delta,
             &mut |_| {},
-            event,
             interrupt,
         )
+    }
+
+    /// Sends `messages` in place of the request's, to the same recipient and Model with the same
+    /// tools: a request of the same Turn, such as one carrying tool results, which the Turn's
+    /// dispatch check already covers. Reports the reply's parts to `delta` and the stream's events
+    /// to `event` as they arrive, and returns the reply; `interrupt` ends it.
+    pub fn continue_with(
+        &self,
+        messages: &[Message],
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let request = Request {
+            messages: messages.to_vec(),
+            ..self.request.clone()
+        };
+        self.provider
+            .stream(&request, &self.credential, delta, event, interrupt)
     }
 }
 
@@ -270,6 +285,8 @@ pub struct Chat {
     environment: Vec<(String, String, Credential)>,
     access: Vec<(String, Catalog)>,
     session: Session,
+    /// The tools a submitted prompt's request offers.
+    tools: Vec<ToolSpec>,
 }
 
 impl Chat {
@@ -280,7 +297,13 @@ impl Chat {
             environment: Vec::new(),
             access: Vec::new(),
             session: Session::default(),
+            tools: Vec::new(),
         }
+    }
+
+    /// Offers `tools` with every submitted prompt from now on.
+    pub fn offer(&mut self, tools: Vec<ToolSpec>) {
+        self.tools = tools;
     }
 
     /// Uses `credential`, from the environment variable `variable`, for `provider` in this
@@ -578,6 +601,7 @@ impl Chat {
             request: Request {
                 model: model.id,
                 messages,
+                tools: self.tools.clone(),
             },
         })
     }
@@ -600,6 +624,7 @@ impl Chat {
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
+                tools: Vec::new(),
             },
         })
     }
@@ -632,6 +657,12 @@ impl Chat {
     /// The running Turn's reply completed as `reply`.
     pub fn finish(&mut self, reply: &str) {
         self.session.complete(reply);
+    }
+
+    /// The running Turn completed, adding `messages` after its prompt: its replies' blocks and
+    /// the results that answered their tool uses.
+    pub fn finish_with(&mut self, messages: Vec<Message>) {
+        self.session.complete_with(messages);
     }
 
     /// The running Turn ended without a reply.

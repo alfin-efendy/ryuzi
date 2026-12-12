@@ -67,6 +67,7 @@ Observe a partial Turn, interrupt it, then submit another.
   - Esc with the command menu open during a Turn;
   - the result's `time_to_request_ms` and `duration_api_ms` after retries, in json and stream-json output (`29ff2c87` `runs/J`: the comparator's time_to_request_ms 80-177 ms, the time to the first request, and duration_api_ms spanning all attempts; every fixture normalizes both as {ms});
   - now observed in `29ff2c87`, for points queued above: json output's Ctrl+C before the first event (`runs/I/before-first-json`: the result/error_during_execution object, terminal_reason aborted_streaming, num_turns 2, and LF, exit 0), json output after the retries (`runs/J`), Esc with a draft during a retry wait (`tui/T3/esc-draft-wait`: the prompt kept with '∷ Interrupted · What should Claude do instead?', the draft kept, 4 requests) and text output's Ctrl+C in the second retry wait (`runs/I/retry-wait-text`).
+- [ ] Queued by [P20](34-approve-or-deny-a-particular-action.md) on 2026-12-10 (wave 9, second fix round), from P20's parity check `2b311321-c5e5-4c21-9d79-70f980665caf` (its P08 interactive regression): the model of the comparator's session-title request. In both fresh runs of seven P08 cases at 06:20 and 08:28 on 2026-12-10 the title request went to `claude-opus-5-5`; in every other run, on 2026-12-09 and on 2026-12-10 at 01:24, 02:07 and 07:07 to 08:27, it went to `claude-haiku-5-5`. Measure what decides it, with repeated runs of one interactive case.
 
 ### Probe conditions
 

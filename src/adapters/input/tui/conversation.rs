@@ -5,7 +5,8 @@
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
 //! Ryuzi's own.
 
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,9 +19,19 @@ use crate::application::chat::{
     BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
 use crate::application::retry::{Interrupt, Retrying};
+use crate::application::tools::{
+    self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, INTERRUPTED,
+};
+use crate::domain::action::{Content, ToolUse};
 use crate::domain::model::ModelRef;
-use crate::domain::session::{Choice, Consent, Denied, Login};
-use crate::domain::turn::{is_blank, Answer, Connection, TurnError};
+use crate::domain::permission::Rule;
+use crate::domain::session::{Choice, Consent, Denied, Login, Message};
+use crate::domain::turn::{self, is_blank, Connection, TurnError};
+
+/// The Actions a Session's Turns run, shared with the thread that runs a Turn.
+pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
+/// Saves a rule a prompt's second choice allows from now on, in the workspace's local settings.
+pub type SaveRule = Box<dyn FnMut(&Rule)>;
 
 /// The spinner's frames, played forward then back as the comparator plays its own on terminals
 /// other than Ghostty (static reading of its bundle; the frame is normalized in
@@ -71,6 +82,9 @@ pub struct Conversation {
     detailed: bool,
     /// The composer's placeholder after the last Turn failed, until the next prompt.
     placeholder: Option<&'static str>,
+    /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
+    /// offers no tools.
+    actions: Option<(SharedActions, SaveRule)>,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -82,12 +96,19 @@ struct Running {
     prompt: String,
     /// The wait before the request is sent again, while it lasts (ADR 0040).
     wait: Option<Wait>,
+    /// Ends a running tool call (Esc).
+    cancel: Cancel,
+    /// The tool call being shown.
+    call: Option<Call>,
     started: Instant,
     /// Characters of reply text received.
     received: usize,
     /// The text of the block being received, and of the reply's visible blocks.
     block: String,
     reply: String,
+    /// The permission prompt of a call that asked while a panel the user opened during the Turn
+    /// was open; it opens once that panel closes.
+    waiting: Option<Prompt>,
     /// The reply's thinking, until the text block after it stops.
     thinking: Option<Thinking>,
     /// When the block after a thinking block started, and how long the thinking took to then.
@@ -183,7 +204,7 @@ fn error_label(error: &TurnError) -> String {
 /// `x-should-retry: false`, which the comparator takes as an account limit to wait out
 /// (fixtures/terminal/x-should-retry-120x40.json and rate-limit-unified-429-120x40.json). Not after
 /// a 400 (fixtures/terminal/error-400-120x40.json) or any other status.
-fn resend_may_cure(answer: &Answer) -> bool {
+fn resend_may_cure(answer: &turn::Answer) -> bool {
     match answer.status {
         429 => answer.should_retry.as_deref() != Some("false"),
         status => status >= 500,
@@ -248,6 +269,63 @@ impl Running {
         }
     }
 
+    /// Shows `call` in its group at `phase`: its command and description, from its block or
+    /// from the call itself.
+    fn show(&mut self, call: &ToolUse, phase: Phase, now: Instant) {
+        let shown = self.call.get_or_insert_with(|| Call {
+            tool: call.name.clone(),
+            command: None,
+            description: None,
+            phase,
+            started: now,
+        });
+        shown.tool.clone_from(&call.name);
+        shown.command = call.text("command").map(str::to_owned);
+        shown.description = call.text("description").map(str::to_owned);
+        shown.phase = phase;
+    }
+
+    /// The call ended as `report`: one that ran stays until the reply after it ends; one the
+    /// user refused leaves 'Did not run 1 call', one interrupted while running 'No result
+    /// recorded for 1 call', each with its target and the interruption
+    /// (fixtures/authorization/bash-prompt-deny-120x40.json,
+    /// fixtures/terminal/esc-during-tool-call-120x40.json).
+    fn answered(&mut self, report: &Report, transcript: &mut Vec<Entry>) {
+        let Some(call) = &mut self.call else {
+            return;
+        };
+        match report {
+            Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Rejected => {
+                let head = match call.phase {
+                    Phase::Running => "No result recorded for 1 call",
+                    _ => "Did not run 1 call",
+                };
+                transcript.push(Entry::Rows(call.stopped(head)));
+                self.call = None;
+            }
+            Report::Denied | Report::Refused => {
+                let mut rows = vec!["  Did not run 1 call".to_owned()];
+                rows.extend(call.target().map(|target| format!("  ⎿ \u{a0}{target}")));
+                transcript.push(Entry::Rows(rows));
+                self.call = None;
+            }
+        }
+    }
+
+    /// A call that ran collapses to one row naming what ran, once the reply after it ends
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json: 'Ran 1 shell command').
+    fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
+        if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
+            let row = match call.tool.as_str() {
+                "Bash" => "  Ran 1 shell command".to_owned(),
+                "Read" => "  Read 1 file".to_owned(),
+                _ => format!("  Ran 1 {}", noun(&call.tool)),
+            };
+            transcript.push(Entry::Row(row));
+        }
+    }
+
     /// A thinking group that stopped collapses to one row without its text.
     fn collapse(&mut self, transcript: &mut Vec<Entry>) {
         if let Some(Thinking {
@@ -259,13 +337,170 @@ impl Running {
     }
 }
 
+/// The running Turn's tool call: its tool, command and description once its block stopped,
+/// how far it got, and when it started, which its row's blinking counts from.
+struct Call {
+    tool: String,
+    command: Option<String>,
+    description: Option<String>,
+    phase: Phase,
+    started: Instant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// Its block is streaming.
+    Streaming,
+    /// Its block stopped; the message has not.
+    Stopped,
+    /// The prompt asks about it.
+    Asking,
+    Running,
+    /// It ran; it collapses once the reply after it ends.
+    Ran,
+}
+
+impl Call {
+    /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
+    /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
+    fn rows(&self, now: Instant) -> Vec<String> {
+        let shown = now.saturating_duration_since(self.started);
+        let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
+            0 => "● ",
+            _ => "  ",
+        };
+        let title = match (self.phase, &self.description) {
+            (Phase::Asking | Phase::Running | Phase::Ran, Some(description)) => gerund(description),
+            _ => format!("Running 1 {}…", noun(&self.tool)),
+        };
+        let mut rows = vec![format!("{blink}{title}")];
+        if self.phase != Phase::Streaming {
+            rows.extend(self.target().map(|target| format!("  ⎿  {target}")));
+        }
+        rows
+    }
+
+    /// What the call acts on, as its rows show it: a command after `$`.
+    fn target(&self) -> Option<String> {
+        self.command.as_ref().map(|command| format!("$ {command}"))
+    }
+
+    /// The rows a call that did not end in a result leaves: `head`, its target and the
+    /// interruption, the space after each ⎿ a no-break space as committed rows have it.
+    fn stopped(&self, head: &str) -> Vec<String> {
+        let mut rows = vec![format!("  {head}")];
+        rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
+        rows.push("  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?".to_owned());
+        rows
+    }
+}
+
+/// What a tool's group row counts: shell commands for Bash, calls otherwise.
+fn noun(tool: &str) -> &'static str {
+    match tool {
+        "Bash" => "shell command",
+        _ => "call",
+    }
+}
+
+/// A description's first word in its -ing form, as the comparator's group row shows a running
+/// call ('Create a marker directory' as 'Creating a marker directory', 'Print a marker' as
+/// 'Printing a marker', 'Ping the loopback address …' as 'Pinging …'): a final silent e is
+/// dropped and a final consonant after a single vowel of a short word is doubled. Verbs beyond
+/// these measured ones follow the same English rules.
+pub(super) fn gerund(description: &str) -> String {
+    let (word, rest) = description
+        .split_once(' ')
+        .map_or((description, ""), |(word, rest)| (word, rest));
+    let original: Vec<char> = word.chars().collect();
+    let lower: Vec<char> = word.to_lowercase().chars().collect();
+    let vowel = |c: char| "aeiou".contains(c);
+    let vowels = lower.iter().filter(|c| vowel(**c)).count();
+    let keep = |count: usize| original[..count].iter().collect::<String>();
+    let stem = match lower.as_slice() {
+        [.., 'i', 'e'] if original.len() == lower.len() => format!("{}y", keep(lower.len() - 2)),
+        [.., a, 'e'] if !matches!(a, 'e' | 'o' | 'y') && lower.len() > 2 => {
+            keep(original.len() - 1)
+        }
+        [.., a, b, c]
+            if vowels == 1 && !vowel(*a) && vowel(*b) && !vowel(*c) && !"wxy".contains(*c) =>
+        {
+            format!("{word}{}", original[original.len() - 1])
+        }
+        _ => word.to_owned(),
+    };
+    match rest {
+        "" => format!("{stem}ing"),
+        rest => format!("{stem}ing {rest}"),
+    }
+}
+
 enum Event {
     Delta(Delta),
-    End(Result<(), TurnError>),
+    /// A call needs approval; the answer goes back on the sender.
+    Ask(ToolUse, Question, Sender<Answer>),
+    /// The call is about to run.
+    Running,
+    /// The call ran or was refused.
+    Answered(Report),
+    /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
+    End(Result<Option<tools::Turn>, TurnError>),
+}
+
+/// The permission prompt: the call, what it is asked with, the focused choice, how many Downs
+/// past the last choice have not been undone by an Up yet, whether a frame has shown it, and where
+/// the answer goes.
+struct Prompt {
+    call: ToolUse,
+    question: Question,
+    focus: usize,
+    past: usize,
+    drawn: bool,
+    reply: Sender<Answer>,
+}
+
+impl Prompt {
+    /// The choices: Yes, the second choice its offer gives, and No. Ryuzi has no auto-mode choice
+    /// (ADR 0025). The second choice names the rule it saves, the directory it adds (the
+    /// command's path, or the folder that holds a path not made yet), or the switch to
+    /// acceptEdits (fixtures/authorization/bash-repeat-approval-120x40.json,
+    /// prompt-digits-and-mode-cycle-120x40.json).
+    fn choices(&self) -> Vec<(String, Answer)> {
+        let second = match &self.question.offer {
+            Offer::Directory(dir) => Some(format!(
+                "Yes, and always allow access to {} from this project",
+                dir.display()
+            )),
+            Offer::Rule(rule) => Some(format!(
+                "Yes, and don\u{2019}t ask again for: {}",
+                rule.content.as_deref().unwrap_or_default()
+            )),
+            Offer::AcceptEdits => Some(
+                "Yes, and switch to accept edits (auto-approve file edits and common file \
+                 commands) for this session"
+                    .to_owned(),
+            ),
+            Offer::Nothing => None,
+        };
+        let mut choices = vec![("Yes".to_owned(), Answer::Yes)];
+        choices.extend(second.map(|label| (label, Answer::Always)));
+        choices.push(("No".to_owned(), Answer::No));
+        choices
+    }
+
+    /// Whether the focused choice is the rule's: the comparator's is an input holding the rule's
+    /// words, whose cursor cell it draws after them while it has focus (P20 differential, evidence
+    /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
+    /// not offered yet.
+    fn rule_focused(&self) -> bool {
+        self.focus == 1 && matches!(self.question.offer, Offer::Rule(_))
+    }
 }
 
 /// What stands in the composer's place.
 enum Panel {
+    /// The permission prompt of a call that needs approval.
+    Permission(Prompt),
     Switch(Switch),
     /// Bare `/login`: the build's Providers, with the focused one.
     Providers {
@@ -302,7 +537,18 @@ impl Conversation {
             save,
             detailed: false,
             placeholder: None,
+            actions: None,
         }
+    }
+
+    /// Runs Turns with `actions`, whose tools each prompt's request offers, and saves a
+    /// prompt's lasting rule with `save_rule`.
+    pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
+        if let Ok(shared) = actions.lock() {
+            self.chat.offer(shared.offered());
+        }
+        self.actions = Some((actions, save_rule));
+        self
     }
 
     /// Adds the notice under the header that the Session's Model came from `file`.
@@ -348,10 +594,48 @@ impl Conversation {
         self.panel.is_some() || self.detailed
     }
 
+    /// A frame showing the open panel is on the screen: a permission prompt takes keys from now
+    /// on.
+    pub fn drawn(&mut self) {
+        if let Some(Panel::Permission(prompt)) = &mut self.panel {
+            prompt.drawn = true;
+        }
+    }
+
     /// Whether the conversation takes a key before the composer: every key while a panel is open
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
     pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
         match &mut self.panel {
+            // A permission prompt opens when the Turn asks, not when a key opens it, so a key read
+            // before a frame showed it was meant for what the screen showed then: it is dropped,
+            // and never answers a prompt the user has not seen.
+            Some(Panel::Permission(prompt)) if !prompt.drawn => {}
+            // Up from the first choice wraps to the last; Down on the last stays there, and each
+            // Down past it must be undone by an Up before Up moves again. Enter or a choice's
+            // digit picks it at once; Esc is No
+            // (fixtures/authorization/bash-prompt-deny-120x40.json,
+            // prompt-digits-and-mode-cycle-120x40.json).
+            Some(Panel::Permission(prompt)) => {
+                let count = prompt.choices().len();
+                match key {
+                    Key::Up if prompt.past > 0 => prompt.past -= 1,
+                    Key::Up => prompt.focus = (prompt.focus + count - 1) % count,
+                    Key::Down if prompt.focus + 1 == count => prompt.past += 1,
+                    Key::Down => prompt.focus += 1,
+                    Key::Enter => {
+                        let focus = prompt.focus;
+                        self.answer(focus);
+                    }
+                    Key::Char(digit @ '1'..='9') => {
+                        let chosen = digit as usize - '1' as usize;
+                        if chosen < count {
+                            self.answer(chosen);
+                        }
+                    }
+                    Key::Esc => self.answer(count - 1),
+                    _ => {}
+                }
+            }
             Some(Panel::Switch(switch)) => match key {
                 Key::Up | Key::Down => switch.focus = 1 - switch.focus,
                 Key::Enter if switch.focus == 0 => self.accept(transcript),
@@ -395,16 +679,56 @@ impl Conversation {
                 _ => {}
             },
             None => {
+                // Esc while a call runs ends its process tree at once
+                // (fixtures/terminal/esc-during-tool-call-120x40.json).
+                let running = self.running.as_ref();
+                let call = running.and_then(|running| running.call.as_ref());
+                if key == Key::Esc && call.is_some_and(|call| call.phase == Phase::Running) {
+                    if let Some(running) = running {
+                        running.cancel.cancel();
+                    }
+                    return true;
+                }
                 return match key {
                     Key::CtrlO => {
                         self.detailed = !self.detailed;
                         true
                     }
                     _ => self.detailed,
-                }
+                };
             }
         }
         true
+    }
+
+    /// Answers the open permission prompt with its choice at `index`; a choice that saves a rule
+    /// saves it first.
+    fn answer(&mut self, index: usize) {
+        let Some(Panel::Permission(prompt)) = self.panel.take() else {
+            return;
+        };
+        let choices = prompt.choices();
+        let Some((_, answer)) = choices.get(index) else {
+            self.panel = Some(Panel::Permission(prompt));
+            return;
+        };
+        if *answer == Answer::Always {
+            if let (Offer::Rule(rule), Some((_, save))) =
+                (&prompt.question.offer, &mut self.actions)
+            {
+                save(rule);
+            }
+        }
+        if let Some(call) = self
+            .running
+            .as_mut()
+            .and_then(|running| running.call.as_mut())
+        {
+            if *answer != Answer::No {
+                call.phase = Phase::Running;
+            }
+        }
+        let _ = prompt.reply.send(*answer);
     }
 
     /// A paste while a panel is open: the key panel takes it, without its line breaks; the
@@ -609,7 +933,8 @@ impl Conversation {
         self.placeholder = None;
         let result = match (self.chat.submit(&prompt), &self.launch_error) {
             (Ok(outgoing), _) => {
-                self.running = Some(start(outgoing, prompt.clone(), now));
+                let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+                self.running = Some(start(outgoing, prompt.clone(), actions, now));
                 Vec::new()
             }
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
@@ -653,11 +978,15 @@ impl Conversation {
     /// Takes the events the running Turn's thread sent: a text block's end adds the reply, unless
     /// it holds only whitespace, and the Turn's end adds the completion row. A reply with no
     /// visible output draws nothing while its follow-up runs (ADR 0039,
-    /// fixtures/terminal/no-content-block-120x40.json).
+    /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
+    /// panel opens once no panel is open.
     pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) {
         let Some(running) = &mut self.running else {
             return;
         };
+        if self.panel.is_none() {
+            self.panel = running.waiting.take().map(Panel::Permission);
+        }
         let ended = loop {
             match running.events.try_recv() {
                 Ok(Event::Delta(Delta::BlockStart { thinking: true })) => {
@@ -687,12 +1016,51 @@ impl Conversation {
                     Some(thinking) if thinking.stopped.is_none() => {
                         thinking.stopped = Some(now.saturating_duration_since(running.started));
                     }
-                    _ => running.end_block(transcript),
+                    _ => {
+                        running.collapse_call(transcript);
+                        running.end_block(transcript);
+                    }
                 },
                 Ok(Event::Delta(Delta::Retry(retrying))) => {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
                 Ok(Event::Delta(Delta::Resent)) => running.wait = None,
+                Ok(Event::Delta(Delta::ToolStart(tool))) => {
+                    running.call = Some(Call {
+                        tool,
+                        command: None,
+                        description: None,
+                        phase: Phase::Streaming,
+                        started: now,
+                    });
+                }
+                Ok(Event::Delta(Delta::ToolInput(text))) => {
+                    running.received += text.chars().count();
+                }
+                Ok(Event::Delta(Delta::ToolUse(call))) => running.show(&call, Phase::Stopped, now),
+                Ok(Event::Ask(call, question, reply)) => {
+                    running.show(&call, Phase::Asking, now);
+                    let prompt = Prompt {
+                        call,
+                        question,
+                        focus: 0,
+                        past: 0,
+                        drawn: false,
+                        reply,
+                    };
+                    // A panel the user opened during the Turn, such as /login's, keeps what was
+                    // typed into it and the keys meant for it; the prompt waits for it to close.
+                    match self.panel.is_some() {
+                        true => running.waiting = Some(prompt),
+                        false => self.panel = Some(Panel::Permission(prompt)),
+                    }
+                }
+                Ok(Event::Running) => {
+                    if let Some(call) = &mut running.call {
+                        call.phase = Phase::Running;
+                    }
+                }
+                Ok(Event::Answered(report)) => running.answered(&report, transcript),
                 Ok(Event::End(result)) => break result,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -700,20 +1068,48 @@ impl Conversation {
                 }
             }
         };
-        if ended.is_ok() {
+        // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
+        let stopped = matches!(&ended, Ok(Some(turn)) if turn.stopped);
+        if ended.is_ok() && !stopped {
+            running.collapse_call(transcript);
             running.end_block(transcript);
         }
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
+        let worked = || {
+            Entry::Row(format!(
+                "✻ Worked for {} · done {}",
+                duration(elapsed),
+                process::clock()
+            ))
+        };
         match ended {
-            Ok(()) => {
+            // The interruption follows the rejection in the history, and the next prompt joins
+            // them (fixtures/terminal/esc-during-tool-call-120x40.json).
+            Ok(Some(turn)) if turn.stopped => {
+                let mut messages = turn.messages;
+                let results = messages.iter_mut().rev().find_map(|message| match message {
+                    Message::UserBlocks(blocks) => Some(blocks),
+                    _ => None,
+                });
+                if let Some(blocks) = results {
+                    blocks.push(Content::Text(format!("{INTERRUPTED}\n")));
+                }
+                self.chat.finish_with(messages);
+            }
+            Ok(Some(turn))
+                if turn
+                    .messages
+                    .iter()
+                    .any(|m| matches!(m, Message::UserBlocks(_))) =>
+            {
+                self.chat.finish_with(turn.messages);
+                transcript.push(worked());
+            }
+            Ok(_) => {
                 self.chat.finish(&reply);
-                transcript.push(Entry::Row(format!(
-                    "✻ Worked for {} · done {}",
-                    duration(elapsed),
-                    process::clock()
-                )));
+                transcript.push(worked());
             }
             // After its retries, a key the Provider refused is a result row under the prompt,
             // and the composer says to fix it (fixtures/terminal/error-401-120x40.json).
@@ -828,7 +1224,9 @@ impl Conversation {
     /// 84d6d299-1239-40a5-8921-59d29076ec92, think120).
     pub fn group(&self, now: Instant, width: usize) -> Option<Vec<String>> {
         let running = self.running.as_ref()?;
-        let thinking = running.thinking.as_ref()?;
+        let Some(thinking) = running.thinking.as_ref() else {
+            return running.call.as_ref().map(|call| call.rows(now));
+        };
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
         let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
@@ -851,10 +1249,26 @@ impl Conversation {
     /// The open panel's rows on a screen `width` columns wide, from the overline down.
     pub fn panel(&self, width: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
+            Panel::Permission(prompt) => Some(permission_rows(prompt, width)),
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
             Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
         }
+    }
+
+    /// The cursor cell the open panel draws on a screen `width` columns wide, as its row from the
+    /// panel's first and its column: after the rule's words while the permission prompt's rule
+    /// choice has focus.
+    pub fn panel_cursor(&self, width: usize) -> Option<(usize, usize)> {
+        let Some(Panel::Permission(prompt)) = self.panel.as_ref() else {
+            return None;
+        };
+        if !prompt.rule_focused() {
+            return None;
+        }
+        let rows = permission_rows(prompt, width);
+        let row = rows.iter().position(|row| row.starts_with(" ❯ 2. "))?;
+        Some((row, wrap::cells(&rows[row])))
     }
 
     /// The login menu in the pattern of the comparator's login-method menu
@@ -877,6 +1291,64 @@ impl Conversation {
         rows.extend([String::new(), "  Esc to cancel".into()]);
         rows
     }
+}
+
+/// The permission prompt's rows, in the comparator's layout
+/// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
+/// rule, the tool's title and the call's description, the command between dashed rules, the
+/// question, the numbered choices with the focused one marked, and the key hint. Ryuzi has no
+/// auto-mode choice, so No is choice 3 (ADR 0025), and no amend input yet, so the hint names Esc
+/// only. A file change asks to make the edit to its file; its preview is P22's. Two blank rows
+/// come first: the comparator's transcript keeps one blank row above its prompt's rule and scrolls
+/// up when it would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
+/// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
+/// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
+fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
+    let call = &prompt.call;
+    let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
+    let name = |path: &str| {
+        std::path::Path::new(path)
+            .file_name()
+            .map_or(path.to_owned(), |name| name.to_string_lossy().into_owned())
+    };
+    let mut rows = vec![String::new(), String::new(), "─".repeat(width)];
+    let question = match call.name.as_str() {
+        "Bash" => {
+            rows.push(" Bash command".to_owned());
+            rows.extend(
+                call.text("description")
+                    .map(|description| format!(" {description}")),
+            );
+            rows.extend([
+                String::new(),
+                "╌".repeat(width),
+                format!(" {}", text("command")),
+                "╌".repeat(width),
+            ]);
+            "Do you want to proceed?".to_owned()
+        }
+        "Write" | "Edit" => {
+            let file = name(&text("file_path"));
+            let title = match call.name.as_str() {
+                "Write" => " Create file",
+                _ => " Edit file",
+            };
+            rows.extend([title.to_owned(), format!(" {file}")]);
+            format!("Do you want to make this edit to {file}?")
+        }
+        tool => {
+            rows.push(format!(" {tool}"));
+            rows.extend(call.text("file_path").map(|path| format!(" {path}")));
+            "Do you want to proceed?".to_owned()
+        }
+    };
+    rows.extend([String::new(), format!(" {question}")]);
+    for (index, (label, _)) in prompt.choices().iter().enumerate() {
+        let marker = if index == prompt.focus { '❯' } else { ' ' };
+        rows.push(format!(" {marker} {}. {label}", index + 1));
+    }
+    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows
 }
 
 /// The key panel: Ryuzi's own, in the pattern of the login menu, with one bullet for each
@@ -970,30 +1442,69 @@ pub fn duration(elapsed: Duration) -> String {
     }
 }
 
-/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls.
-fn start(outgoing: Outgoing, prompt: String, now: Instant) -> Running {
+/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. With the
+/// shell's `actions`, the thread runs the Turn's tool loop: it asks the shell about each call that
+/// needs approval and waits for the answer, and reports each call as it runs and ends.
+fn start(
+    outgoing: Outgoing,
+    prompt: String,
+    actions: Option<SharedActions>,
+    now: Instant,
+) -> Running {
     let (send, events) = mpsc::channel();
     let interrupt = Interrupt::default();
-    let stop = interrupt.clone();
+    let ended = interrupt.clone();
+    let cancel = Cancel::default();
+    let stop = cancel.clone();
     thread::spawn(move || {
         let parts = send.clone();
-        let result = outgoing.run(
-            &mut |delta| {
-                let _ = parts.send(Event::Delta(delta));
-            },
-            &stop,
-        );
-        let _ = send.send(Event::End(result));
+        let mut delta = |delta| {
+            let _ = parts.send(Event::Delta(delta));
+        };
+        let outcome = match actions {
+            None => outgoing.run(&mut delta, &ended).map(|_| None),
+            Some(actions) => {
+                let mut actions = actions
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let messages = outgoing.messages().to_vec();
+                let (asks, steps) = (send.clone(), send.clone());
+                run_turn(
+                    &mut actions,
+                    &messages,
+                    &mut |wire| outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended),
+                    &mut |call, question| {
+                        let (reply, answer) = mpsc::channel();
+                        match asks.send(Event::Ask(call.clone(), question.clone(), reply)) {
+                            Ok(()) => answer.recv().unwrap_or(Answer::No),
+                            Err(_) => Answer::No,
+                        }
+                    },
+                    &mut |step| {
+                        let _ = steps.send(match step {
+                            Step::Running => Event::Running,
+                            Step::Answered(_, _, report) => Event::Answered(report.clone()),
+                        });
+                    },
+                    &stop,
+                )
+                .map(Some)
+            }
+        };
+        let _ = send.send(Event::End(outcome));
     });
     Running {
         events,
         interrupt,
         prompt,
         wait: None,
+        cancel,
+        call: None,
         started: now,
         received: 0,
         block: String::new(),
         reply: String::new(),
+        waiting: None,
         thinking: None,
         thought: None,
     }

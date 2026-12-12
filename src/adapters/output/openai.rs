@@ -13,6 +13,7 @@ use super::http::{self, Endpoint};
 use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::Interrupt;
+use crate::domain::action::Content;
 use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Event, Reply, Timeline, TurnError, Usage};
 
@@ -172,14 +173,27 @@ fn failed(reason: String) -> TurnError {
 }
 
 /// The request: the Model ID unchanged, each message's text as its content, thinking off, and a
-/// streamed reply with its usage.
+/// streamed reply with its usage. This adapter offers no tools yet: of the content blocks of a
+/// Turn answered by another Provider, only the text is sent.
 fn request_body(model: &str, messages: &[Message]) -> String {
+    let text_of = |content: &[Content]| -> String {
+        content
+            .iter()
+            .filter_map(|block| match block {
+                Content::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    };
     let messages: Vec<Value> = messages
         .iter()
         .map(|message| {
             let (role, text) = match message {
-                Message::User(text) => ("user", text),
-                Message::Assistant(text) => ("assistant", text),
+                Message::User(text) => ("user", text.clone()),
+                Message::Assistant(text) => ("assistant", text.clone()),
+                Message::AssistantBlocks(content) => ("assistant", text_of(content)),
+                Message::UserBlocks(content) => ("user", text_of(content)),
+                Message::System(text) => ("system", text.clone()),
             };
             serde_json::json!({"role": role, "content": text})
         })
@@ -313,6 +327,7 @@ impl Stream {
         };
         Ok(Reply {
             model: model.to_owned(),
+            content: vec![Content::Text(self.text.clone())],
             text: self.text,
             stop_reason: self.stop_reason,
             usage: self.usage,
@@ -571,6 +586,7 @@ mod tests {
             let request = Request {
                 model: "m".into(),
                 messages: vec![Message::User("hi".into())],
+                tools: vec![],
             };
             assert_eq!(
                 openai
