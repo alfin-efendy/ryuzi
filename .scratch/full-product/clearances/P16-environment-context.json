@@ -1,0 +1,30 @@
+{
+  "ticket": "P16",
+  "entry": "Environment context: environment-git-add-dir-print (git status, platform, --add-dir) and workspace-isolation-print (a probe root with no ancestors, a repository subfolder).",
+  "seam": "S1 (the packaged binary with piped streams), S3 (the request at tools/mock-provider) and S4 (the repository and workspace left unchanged)",
+  "conditions": "After the first prompt's message comes one system-role environment message whose text, in Ryuzi's own wording (ADR 0025), holds the lines ' - Primary working directory: {cwd}', ' - Is a git repository: true|false' (a folder at or above the working directory holds .git), and with --add-dir ' - Additional working directories:' then '  - {dir}' for each added directory, then the platform (' - Platform: win32' on Windows). In a repository with git on PATH, the first prompt's message carries a git context reminder after the instructions reminder and before the attribution reminder, with the current branch (git branch --show-current), the main branch (origin's HEAD branch, else 'main'), the git user (git config user.name; the line is left out without one), the short status (git status --short, or '(clean)'; cut at 2000 characters with Ryuzi's note) and the recent commits (git log --oneline -n 5); outside a repository the block is absent. --add-dir takes one or more directories and adds them to the working directories that actions are judged against; an added directory's AGENTS.md, .ryuzi/AGENTS.md, rules and AGENTS.local.md are read as project or local sources after the working directory's only when RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD is true (ADR 0026), and its CLAUDE.md never. Two workspaces that share one profile, one after the other or at the same time, each send only their own instruction files and working directory, and the walk continues above a repository root.",
+  "evidence": {
+    "F07": [
+      "fixtures/context/environment-git-add-dir-print.json", "evidence 5ea4eda3-ec98-4a8a-a974-6ab334f578d7",
+      "fixtures/context/workspace-isolation-print.json", "evidence 4398bf6d-cb31-4d17-b0ad-8e10c8822323",
+      "fixtures/discovery/mention-submit-git-changes-120x40.json (the git status reminder's fields and its place after a Read result)",
+      "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+      "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md"
+    ]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9; P20's integration is pending with the owner",
+  "testName": "the_environment_names_the_repository_and_added_directories; each_workspace_sends_only_its_own_context",
+  "read": ["fixtures/context/environment-git-add-dir-print.json", "fixtures/context/workspace-isolation-print.json"],
+  "tests": ["tests/context.rs"],
+  "source": ["src/main.rs", "src/domain.rs", "src/domain/context.rs", "src/domain/instructions.rs", "src/domain/session.rs", "src/application/chat.rs", "src/application/tools.rs", "src/adapters/output.rs", "src/adapters/output/anthropic.rs", "src/adapters/output/instructions.rs", "src/adapters/output/git.rs", "src/adapters/output/files.rs", "src/adapters/output/profile.rs", "src/adapters/input/cli.rs", "src/adapters/input/print.rs", "src/adapters/input/print/records.rs"],
+  "runConditions": "the git cases put Git for Windows' cmd folder on PATH under the git egress guard (GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND naming a logging stub that exits 255); the stub must log nothing.",
+  "narrowed": {
+    "profileLayout": "the comparator's projects/{projectKey}/ folders, its auto-memory folder under the repository root's key and its session files are its own storage (workspace-isolation-print's undecided item); Ryuzi writes no session file until P13, so only the isolation of the requests is compared.",
+    "unmeasured": "a repository with a remote (the main branch then), a detached HEAD, a dirty index, git absent from PATH inside a repository (Ryuzi then says 'Is a git repository: true' by its folder check and sends no git context), several --add-dir values, interactive mode, a worktree and a nested repository are not measured, unverified."
+  },
+  "differential": "evidence c7f8f577-d5de-46a9-a247-4b02fa079132 checked e11fdfa: cases f-git, f-add-dir, f-add-dir-var and g-repo-sub match: the git context block's place and field values (branch, main branch, user, short status, recent commits with the hash normalized), the environment lines with the added directory, the added directory's instruction file only with the variable, and the walk above a repository root. The two-workspace isolation runs are covered by each_workspace_sends_only_its_own_context only (not re-run on the comparator).",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

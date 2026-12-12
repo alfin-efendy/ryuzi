@@ -21,6 +21,7 @@ use crate::application::chat::{Chat, Outgoing};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::tools::{self, run_turn, Actions, Answer, Cancel, Effects};
 use crate::domain::action::ToolUse;
+use crate::domain::context::{Attachment, Context};
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
@@ -39,6 +40,9 @@ const EXECUTION_ERROR: &str = "Execution error";
 const INTERRUPTED: &str = "[Request interrupted by user]";
 /// ADR 0020's line for print mode without a configured Model.
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
+
+/// Reads the files a prompt's mentions attach, with the notices for those too large to attach.
+pub type Attach<'a> = dyn Fn(&str) -> (Vec<Attachment>, Vec<String>) + 'a;
 
 /// Why print mode has no Model to send a prompt to.
 pub enum Unconfigured {
@@ -74,17 +78,24 @@ impl<P: FnOnce()> Configured<P> {
         Ok(outgoing)
     }
 
-    /// Runs the checked request's Turn with `turn`, which is given the request's messages and the
-    /// function that sends each request of the Turn with the messages it carries, reporting the
-    /// stream's events; and records how the Turn ended: the messages it added join the Session's
-    /// history, or the prompt is dropped.
+    /// Runs the checked request's Turn with `turn`, which is given the request's messages, with
+    /// the files `attached` by the prompt's mentions just before the prompt, and the function that
+    /// sends each request of the Turn with the messages it carries, reporting the stream's events;
+    /// and records how the Turn ended: the messages it added join the Session's history, or the
+    /// prompt is dropped.
     fn send<R>(
         &mut self,
         outgoing: Outgoing,
+        attached: Vec<Attachment>,
         turn: impl FnOnce(&[Message], &mut Send<'_>) -> Result<tools::Turn, R>,
     ) -> Result<tools::Turn, R> {
         let interrupt = &self.interrupt;
-        let outcome = turn(outgoing.messages(), &mut |messages, event| {
+        let mut messages = outgoing.messages().to_vec();
+        if !attached.is_empty() {
+            let prompt = messages.len().saturating_sub(1);
+            messages.insert(prompt, Message::Attached(attached));
+        }
+        let outcome = turn(&messages, &mut |messages, event| {
             outgoing.continue_with(messages, &mut |_| {}, event, interrupt)
         });
         match &outcome {
@@ -99,20 +110,24 @@ impl<P: FnOnce()> Configured<P> {
 type Send<'a> = dyn FnMut(&[Message], &mut dyn FnMut(Event)) -> Result<Reply, TurnError> + 'a;
 
 /// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
-/// chat's use cases with the `configured` Model, after writing `notices` to stderr, running the
-/// tool calls of its replies with `actions`. The input errors, then the stream-json output check,
-/// then a missing or refused Model, are reported before anything is sent and leave nothing behind.
-/// A prompt the dispatch check refuses sends nothing. With stream-json input the prompts are the
-/// user records on stdin instead.
+/// chat's use cases with the `configured` Model and the Session's `context`, after writing
+/// `notices` to stderr, running the tool calls of its replies with `actions`. The files the
+/// prompt's mentions name are attached before it as `attach` reads them, and the notices for those
+/// too large open the environment message (fixtures/context/file-mentions-print.json). The input
+/// errors, then the stream-json output check, then a missing or refused Model, are reported before
+/// anything is sent and leave nothing behind. A prompt the dispatch check refuses sends nothing.
+/// With stream-json input the prompts are the user records on stdin instead.
 pub fn run<P: FnOnce(), E: Effects>(
     options: PrintOptions,
     notices: &[String],
     configured: Result<Configured<P>, Unconfigured>,
     mut actions: Actions<E>,
+    context: Context,
+    attach: &Attach<'_>,
 ) -> ExitCode {
     let started = Instant::now();
     if options.records {
-        return answer_records(notices, configured, actions, started);
+        return answer_records(notices, configured, actions, &context, started);
     }
     let prompt = read_input(options.prompt.as_deref());
     if let Some(message) = input_error(&prompt) {
@@ -126,6 +141,8 @@ pub fn run<P: FnOnce(), E: Effects>(
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
+    let (attached, oversized) = attach(&prompt);
+    run.chat.set_context(context.with_notices(&oversized));
     let outgoing = match run.submit(&prompt) {
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
@@ -133,7 +150,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     if options.output == OutputFormat::StreamJson {
         let mut records = Records::new(run.model.clone(), actions.mode());
         records.init(&actions);
-        return match run.send(outgoing, |messages, send| {
+        return match run.send(outgoing, attached, |messages, send| {
             records.turn(send, &mut actions, messages, started)
         }) {
             Ok(_) => ExitCode::SUCCESS,
@@ -146,7 +163,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         io::stdout().is_terminal(),
     );
     let mut notices = Notices::new(started);
-    let outcome = run.send(outgoing, |messages, send| {
+    let outcome = run.send(outgoing, attached, |messages, send| {
         run_turn(
             &mut actions,
             messages,
@@ -378,6 +395,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
     notices: &[String],
     configured: Result<Configured<P>, Unconfigured>,
     mut actions: Actions<E>,
+    context: &Context,
     started: Instant,
 ) -> ExitCode {
     let prompts = match records::read_prompts(&read_stdin()) {
@@ -395,6 +413,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
+    run.chat.set_context(context.clone());
     let mut records = Records::new(run.model.clone(), actions.mode());
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
@@ -403,7 +422,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
         records.init(&actions);
-        if let Err(code) = run.send(outgoing, |messages, send| {
+        if let Err(code) = run.send(outgoing, Vec::new(), |messages, send| {
             records.turn(send, &mut actions, messages, started)
         }) {
             return code;

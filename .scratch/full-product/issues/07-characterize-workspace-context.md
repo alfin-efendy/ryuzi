@@ -56,6 +56,9 @@ Wave 8 assignments, measured as entries 13 to 20 (see [Wave 8 entries](#wave-8-e
 - [x] Print, piped, mock `Grep` `tool_use`: the output modes, glob and type filters, no match and an invalid pattern (P21): entry 19.
 - [x] Print, piped, mock `Glob` `tool_use`: the result order, no match, a pattern that reaches outside the workspace and a result count past the cap (P21): entry 20.
 - [ ] Queued by the owner rulings of 2026-12-09 ([ADR 0043](../../../docs/adr/0043-approve-external-imports-as-the-comparator-does.md), D41): interactive, conhost 120x40, mock: the external-imports dialog. When it appears, its rows, choices and keys, and what each choice writes to the project's entry in `.claude.json` (`hasClaudeMdExternalIncludesApproved`, `hasClaudeMdExternalIncludesWarningShown`) and sends in the next request.
+- [ ] Raised by P16 (wave 9): print, piped, mock: an instruction file together with an `@` mention. P16's differential, evidence `c7f8f577-d5de-46a9-a247-4b02fa079132` (case h-mention-with-instructions, one run per side, checked commit e11fdfa), saw the prompt's message carry the Read result, then the instructions reminder, the attribution reminder and the prompt; fixture it, with a git repository as well.
+- [ ] Raised by P16 (wave 9): print, piped, mock: a child folder's `CLAUDE.md` after Edit, Write, Grep and Glob in that folder and after a second Read there, and its `.claude/CLAUDE.md`, `CLAUDE.local.md` and rules; P16 attaches only the child's `AGENTS.md` after a Read, once.
+- [ ] Raised by P16 (wave 9): print, piped, mock: `--system-prompt-file` naming a directory or an unreadable file, an empty value, a relative path, CRLF and a BOM; and several `@` mentions in one prompt, a mention in a stream-json record, a binary file with a text extension, a file just under 262144 bytes and one over the 25000-token limit.
 
 Raised by [P21](35-read-or-search-permitted-files.md) (wave 9), open:
 

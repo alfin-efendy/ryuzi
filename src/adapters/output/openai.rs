@@ -194,6 +194,15 @@ fn request_body(model: &str, messages: &[Message]) -> String {
                 Message::AssistantBlocks(content) => ("assistant", text_of(content)),
                 Message::UserBlocks(content) => ("user", text_of(content)),
                 Message::System(text) => ("system", text.clone()),
+                // A mention's files, as the Read results the Anthropic adapter sends.
+                Message::Attached(files) => (
+                    "user",
+                    files
+                        .iter()
+                        .map(|file| file.result())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
             };
             serde_json::json!({"role": role, "content": text})
         })
@@ -587,6 +596,7 @@ mod tests {
                 model: "m".into(),
                 messages: vec![Message::User("hi".into())],
                 tools: vec![],
+                context: Default::default(),
             };
             assert_eq!(
                 openai

@@ -308,11 +308,13 @@ fn the_scenario_routes_three_prompts_through_the_terminal() {
             Request {
                 model: "anthropic-default".into(),
                 tools: vec![],
+                context: Default::default(),
                 messages: vec![user("First prompt.")],
             },
             Request {
                 model: "anthropic-default".into(),
                 tools: vec![],
+                context: Default::default(),
                 messages: vec![
                     user("First prompt."),
                     assistant("Anthropic reply 1."),
@@ -326,6 +328,7 @@ fn the_scenario_routes_three_prompts_through_the_terminal() {
         [Request {
             model: "openai-default".into(),
             tools: vec![],
+            context: Default::default(),
             messages: vec![
                 user("First prompt."),
                 assistant("Anthropic reply 1."),
@@ -502,6 +505,7 @@ fn a_switch_while_the_first_reply_streams_waits_for_its_end_and_then_asks_for_co
         [Request {
             model: "openai-default".into(),
             tools: vec![],
+            context: Default::default(),
             messages: vec![
                 user("First prompt."),
                 assistant("Hi."),
@@ -566,6 +570,7 @@ fn a_switch_while_a_later_reply_streams_waits_and_then_counts_that_exchange() {
         [Request {
             model: "openai-default".into(),
             tools: vec![],
+            context: Default::default(),
             messages: vec![
                 user("First prompt."),
                 assistant("Hi."),

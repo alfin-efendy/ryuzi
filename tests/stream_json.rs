@@ -321,15 +321,16 @@ fn is_iso_time(text: &str) -> bool {
         && text.ends_with('Z')
 }
 
-/// The request's body: the Model ID unchanged, then the messages, the tools offered (P20), the
-/// output limit, thinking off and a stream, in that order; `texts` are the messages' roles and
-/// texts.
+/// The request's body: the Model ID unchanged, then the messages, the system field (P16), the
+/// tools offered (P20), the output limit, thinking off and a stream, in that order; `texts` are
+/// the conversation's roles and first texts, without Ryuzi's context.
 fn assert_body(body: &Json, texts: &[(&str, &str)]) {
     assert_eq!(
         names(body),
         [
             "model",
             "messages",
+            "system",
             "tools",
             "max_tokens",
             "thinking",
@@ -339,17 +340,41 @@ fn assert_body(body: &Json, texts: &[(&str, &str)]) {
     assert_eq!(body["model"].str(), MODEL);
     assert_eq!(body["thinking"]["type"].str(), "disabled");
     assert!(body["stream"].bool());
-    let messages: Vec<(&str, &str)> = body["messages"]
-        .array()
-        .iter()
-        .map(|message| {
-            (
-                message["role"].str(),
-                message["content"].array()[0]["text"].str(),
-            )
-        })
+    let messages: Vec<(&str, &str)> = conversation(body)
+        .into_iter()
+        .map(|(role, texts)| (role, texts[0]))
         .collect();
     assert_eq!(messages, texts);
+}
+
+/// How Ryuzi's attribution reminder starts: the context block that opens the first prompt's
+/// message in a workspace without instruction files or a repository (P16, ADR 0044).
+const ATTRIBUTION: &str = "<system-reminder>\nCommit and pull request attribution:";
+
+/// The request's messages without Ryuzi's context (fixtures/context/prompt-sources-print.json):
+/// each message's role and text blocks, the environment message and the attribution reminder
+/// left out.
+fn conversation(body: &Json) -> Vec<(&str, Vec<&str>)> {
+    body["messages"]
+        .array()
+        .iter()
+        .filter_map(|message| {
+            let texts: Vec<&str> = match &message["content"] {
+                Json::String(text) => vec![text.as_str()],
+                content => content
+                    .array()
+                    .iter()
+                    .map(|block| block["text"].str())
+                    .filter(|text| !text.starts_with(ATTRIBUTION))
+                    .collect(),
+            };
+            let environment = message["role"].str() == "system"
+                && texts
+                    .first()
+                    .is_some_and(|text| text.starts_with("# Environment"));
+            (!environment).then(|| (message["role"].str(), texts))
+        })
+        .collect()
 }
 
 /// `-p "Say hello." --output-format stream-json --verbose`
@@ -891,15 +916,10 @@ fn a_reply_with_no_visible_output_is_followed_up_once() {
                 .filter(|block| !matches!(block, Json::String(_)))
                 .map(|block| block["text"].str())
                 .collect();
-            let messages = body["messages"].array();
+            let messages = conversation(body);
             assert_eq!(messages.len(), 1, "{name}: {body:?}");
-            assert_eq!(messages[0]["role"].str(), "user", "{name}");
-            let sent: Vec<&str> = messages[0]["content"]
-                .array()
-                .iter()
-                .map(|block| block["text"].str())
-                .collect();
-            assert_eq!(sent, wanted, "{name}");
+            assert_eq!(messages[0].0, "user", "{name}");
+            assert_eq!(messages[0].1, wanted, "{name}");
         }
         run.assert_entries();
     }

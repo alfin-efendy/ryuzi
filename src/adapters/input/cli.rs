@@ -86,8 +86,20 @@ pub struct PrintOptions {
     pub records: bool,
     pub verbose: bool,
     /// `--dangerously-skip-permissions`, `--permission-mode`, `--allowedTools` and
-    /// `--disallowedTools`.
+    /// `--disallowedTools`, and the `--add-dir` directories, as given.
     pub permissions: Launch,
+    /// The system prompt options, their files not read yet.
+    pub system: SystemPrompt,
+}
+
+/// What the system prompt options give (fixtures/context/system-prompt-options-print.json): the
+/// replacing text and file, and the appended text and file, each as given.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SystemPrompt {
+    pub replace: Option<String>,
+    pub replace_file: Option<String>,
+    pub append: Option<String>,
+    pub append_file: Option<String>,
 }
 
 /// The `--permission-mode` choices help and the parser error list (ADR 0025: no `auto`).
@@ -103,6 +115,10 @@ const PERMISSION_MODE: &str = "--permission-mode <mode>";
 const ALLOWED_TOOLS: &str = "--allowedTools, --allowed-tools <tools...>";
 const DISALLOWED_TOOLS: &str = "--disallowedTools, --disallowed-tools <tools...>";
 const ADD_DIR: &str = "--add-dir <directories...>";
+const SYSTEM_PROMPT: &str = "--system-prompt <prompt>";
+const SYSTEM_PROMPT_FILE: &str = "--system-prompt-file <file>";
+const APPEND_SYSTEM_PROMPT: &str = "--append-system-prompt <prompt>";
+const APPEND_SYSTEM_PROMPT_FILE: &str = "--append-system-prompt-file <file>";
 
 /// The mode a `--permission-mode` value names, or the parser error for it.
 fn permission_mode(value: &str) -> Result<Mode, UsageError> {
@@ -305,6 +321,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut models = vec![];
     let mut verbose = false;
     let mut permissions = Launch::default();
+    let mut system = SystemPrompt::default();
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
@@ -351,6 +368,21 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     true => permissions.allow.extend(rules),
                     false => permissions.deny.extend(rules),
                 }
+                continue;
+            }
+            // The system prompt options: each takes one value; the last one given counts.
+            "--system-prompt"
+            | "--system-prompt-file"
+            | "--append-system-prompt"
+            | "--append-system-prompt-file" => {
+                let (slot, signature) = match word {
+                    "--system-prompt" => (&mut system.replace, SYSTEM_PROMPT),
+                    "--system-prompt-file" => (&mut system.replace_file, SYSTEM_PROMPT_FILE),
+                    "--append-system-prompt" => (&mut system.append, APPEND_SYSTEM_PROMPT),
+                    _ => (&mut system.append_file, APPEND_SYSTEM_PROMPT_FILE),
+                };
+                let value = words.next().ok_or(UsageError::MissingValue(signature))?;
+                *slot = Some(value.to_owned());
                 continue;
             }
             "--model" => {
@@ -410,8 +442,9 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         _ => return Ok(Invocation::Unsupported),
     };
     let stream_json = OutputFormat::StreamJson;
-    // The stream-json lists are matched without the permission options.
-    let listed = without_permission_options(args);
+    // The stream-json lists are matched without the permission, system prompt and directory
+    // options.
+    let listed = without_launch_options(args);
     let (output, records) = match (listed.as_slice(), output, input, long) {
         (["-p", "--output-format", "stream-json"], ..) => (stream_json, false),
         (["-p", "--output-format", "stream-json", "--verbose"], ..) => (stream_json, false),
@@ -441,17 +474,23 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         records,
         verbose,
         permissions,
+        system,
     }))
 }
 
-/// `args` without the permission options and their values.
-fn without_permission_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
+/// `args` without the permission, system prompt and `--add-dir` options and their values, which
+/// do not change which output a list asks for.
+fn without_launch_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
     let mut kept = vec![];
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         match word {
             "--dangerously-skip-permissions" => {}
-            "--permission-mode" => {
+            "--permission-mode"
+            | "--system-prompt"
+            | "--system-prompt-file"
+            | "--append-system-prompt"
+            | "--append-system-prompt-file" => {
                 words.next();
             }
             "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools"

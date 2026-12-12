@@ -14,12 +14,13 @@ use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
-use adapters::output::{git_ignore, process, repository, settings, temporary};
+use adapters::output::{files, git_ignore, instructions, process, repository, settings, temporary};
 use application::chat::{BareLogout, Chat, Credential, LogoutError, Provider};
 use application::model::ModelSources;
 use application::retry::Interrupt;
 use application::tools::Actions;
 use application::workspace::{Opening, Profile};
+use domain::context::SystemOptions;
 use domain::model::ModelRef;
 use domain::permission::{Launch, Places, Policy, Source, SourceSettings};
 use domain::workspace::{ProjectValues, TrustRoot};
@@ -56,6 +57,19 @@ fn main() -> ExitCode {
             None => cli::unsupported(),
         },
         Ok(Invocation::Print(mut options)) => {
+            // The system prompt options' files are read before anything else (fixtures/context/
+            // system-prompt-options-print.json: a missing one ends the run with nothing left).
+            let system = match system_options(&options.system) {
+                Ok(system) => system,
+                Err(message) => return cli::refuse(&message, 1),
+            };
+            let workspace = env::current_dir().unwrap_or_default();
+            let added: Vec<PathBuf> = options
+                .permissions
+                .directories
+                .iter()
+                .map(|dir| instructions::normalize(&workspace.join(dir)))
+                .collect();
             let (project_env, notices) = print_settings();
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
@@ -94,9 +108,14 @@ fn main() -> ExitCode {
                     _ => false,
                 }
             };
-            // The Actions every prompt's request offers the tools of; the OpenAI adapter does not
-            // send tools yet.
-            let actions = print_actions(&options.permissions);
+            // The Actions every prompt's request offers the tools of, and the Session's context;
+            // the OpenAI adapter sends neither yet.
+            let mut actions = print_actions(&options.permissions);
+            let (context, attachments) =
+                instructions::session("print", &workspace, &system, &added);
+            if let Some(attachments) = attachments {
+                actions.attach_with(Box::new(attachments));
+            }
             let mut chat = headless_chat(anthropic, openai);
             chat.offer(actions.offered());
             let configured = match sources.pick() {
@@ -138,7 +157,9 @@ fn main() -> ExitCode {
                     }
                 },
             };
-            print::run(options, &notices, configured, actions)
+            print::run(options, &notices, configured, actions, context, &|prompt| {
+                files::attachments(prompt, &workspace)
+            })
         }
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
@@ -208,6 +229,33 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The system prompt options with their files read: a file's text as it is, joined to the text
+/// option as the comparator joins them (fixtures/context/system-prompt-options-print.json). A
+/// missing file gives the measured line, with the path as given.
+fn system_options(system: &cli::SystemPrompt) -> Result<SystemOptions, String> {
+    let read = |path: &Option<String>, what: &str| -> Result<Option<String>, String> {
+        let Some(path) = path else {
+            return Ok(None);
+        };
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(format!("Error: {what} file not found: {path}"))
+            }
+            Err(error) => Err(format!(
+                "Error reading {} file: {error}",
+                what.to_lowercase()
+            )),
+        }
+    };
+    Ok(SystemOptions::from_parts(
+        system.replace.clone(),
+        read(&system.replace_file, "System prompt")?,
+        system.append.clone(),
+        read(&system.append_file, "Append system prompt")?,
+    ))
 }
 
 /// The key `credential` the environment variable `variable` gives `provider`, when it is set and

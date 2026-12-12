@@ -16,6 +16,7 @@ use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::{self, Interrupt, Streaming};
 use crate::application::tools::{kept, ToolSpec};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
+use crate::domain::context::Context;
 use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Connection, Event, Limit, Part, Reply, Timeline, TurnError, Usage,
@@ -401,17 +402,20 @@ impl Provider for Anthropic {
             model: &request.model,
             messages: &request.messages,
             tools: &request.tools,
+            context: &request.context,
         };
         self.send(&outbound, credential.secret(), delta, event, interrupt)
     }
 }
 
-/// One request's content: the Model ID, unchanged, the messages and the tools offered.
+/// One request's content: the Model ID, unchanged, the messages, the tools offered and the
+/// context around the messages.
 #[derive(Clone, Copy)]
 struct Outbound<'a> {
     model: &'a str,
     messages: &'a [Message],
     tools: &'a [ToolSpec],
+    context: &'a Context,
 }
 
 fn failed(reason: String) -> TurnError {
@@ -484,60 +488,144 @@ fn line_break(value: &str) -> Option<String> {
     ))
 }
 
-/// The request: the Model ID unchanged, the messages, the tools offered with their input schemas
-/// when there are any, thinking off and a streamed reply, or with `Streaming::Off` the same
-/// request with `stream` false. A text message is its one text block, and messages of the same
-/// role in a row join into one, as a user's prompt after an interrupted tool call joins the
-/// rejection (fixtures/terminal/esc-during-tool-call-120x40.json). A follow-up's prompt gains a LF
-/// and its text follows as a system reminder in the same message
-/// (fixtures/print/no-content-block-follow-up.json). The last block of the last message carries
-/// the comparator's one message cache marker, `cache_control` ephemeral, as its last member: a
-/// tool_result or a prompt that ends the request carries it (fixtures/context/
-/// read-tool-results-print.json, fixtures/print/stream-json-input-batching.json), and a block it
-/// ended in an earlier request no longer does (ancestor-local-user-print.json). The comparator's
-/// environment message, which Ryuzi does not send, follows the first prompt and takes the marker
-/// while nothing else does, so a request of the first prompt alone carries none on its blocks.
+/// A message's content on the wire: a string, as the environment message and a mention's Read
+/// call are, or content blocks.
+enum Wire {
+    Text(String),
+    Blocks(Vec<Value>),
+}
+
+/// The request: the Model ID unchanged, the messages, the system field, the tools offered with
+/// their input schemas when there are any, thinking off and a streamed reply, or with
+/// `Streaming::Off` the same request with `stream` false. A text message is its one text block,
+/// and block messages of the same role in a row join into one, as a user's prompt after an
+/// interrupted tool call joins the rejection (fixtures/terminal/esc-during-tool-call-120x40.json).
+/// A follow-up's prompt gains a LF and its text follows as a system reminder in the same message
+/// (fixtures/print/no-content-block-follow-up.json).
+///
+/// The context goes where the comparator puts it (fixtures/context/*-print.json, ADR 0044): its
+/// reminders open the first prompt's message, before the prompt and after any mention's Read
+/// result; its environment message follows that message; and its system blocks form the system
+/// field after the messages. The last block of the last message carries the comparator's one
+/// message cache marker, `cache_control` ephemeral, as its last member: a tool_result or a prompt
+/// that ends the request carries it (fixtures/context/read-tool-results-print.json,
+/// fixtures/print/stream-json-input-batching.json), and a block it ended in an earlier request no
+/// longer does (ancestor-local-user-print.json); a string message is sent as a string unless it
+/// is last, when it becomes one text block carrying it (prompt-sources-print.json). Without an
+/// environment message, which takes the marker after the first prompt, a request of one message
+/// carries none on its blocks.
 fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Streaming) -> String {
     let messages = request.messages;
+    let context = request.context;
     let last = messages.len().saturating_sub(1);
+    let first_prompt = messages
+        .iter()
+        .position(|message| matches!(message, Message::User(_)));
     let text = |text: &str| json!({"type": "text", "text": text});
-    let mut wire: Vec<(&str, Vec<Value>)> = Vec::new();
+    let mut wire: Vec<(&str, Wire)> = Vec::new();
+    let mut environment_after = None;
     for (at, message) in messages.iter().enumerate() {
-        let (role, blocks) = match message {
-            Message::User(prompt) => (
-                "user",
+        let parts: Vec<(&str, Wire)> = match message {
+            Message::User(prompt) => {
+                let mut blocks: Vec<Value> = match Some(at) == first_prompt {
+                    true => context
+                        .reminders
+                        .iter()
+                        .map(|text| json!({"type": "text", "text": text}))
+                        .collect(),
+                    false => Vec::new(),
+                };
                 match follow_up.filter(|_| at == last) {
                     Some(follow_up) => {
-                        vec![text(&format!("{prompt}\n")), text(&reminder(follow_up))]
+                        blocks.push(text(&format!("{prompt}\n")));
+                        blocks.push(text(&reminder(follow_up)));
                     }
-                    None => vec![text(prompt)],
-                },
-            ),
-            Message::Assistant(reply) => ("assistant", vec![text(reply)]),
-            Message::AssistantBlocks(content) => ("assistant", content.iter().map(block).collect()),
-            Message::UserBlocks(content) => ("user", content.iter().map(block).collect()),
+                    None => blocks.push(text(prompt)),
+                }
+                vec![("user", Wire::Blocks(blocks))]
+            }
+            Message::Assistant(reply) => vec![("assistant", Wire::Blocks(vec![text(reply)]))],
+            Message::AssistantBlocks(content) => {
+                vec![(
+                    "assistant",
+                    Wire::Blocks(content.iter().map(block).collect()),
+                )]
+            }
+            Message::UserBlocks(content) => {
+                vec![("user", Wire::Blocks(content.iter().map(block).collect()))]
+            }
             // A system message keeps its place in the history, as the comparator sends the
             // working directories an answer added (fixtures/authorization/
             // bash-repeat-approval-120x40.json, the path case).
-            Message::System(update) => ("system", vec![text(update)]),
+            Message::System(update) => vec![("system", Wire::Text(update.clone()))],
+            // A mention's files, as if the Model had called Read: each call in a message of its
+            // own, then the results, which join the prompt's message
+            // (fixtures/context/file-mentions-print.json).
+            Message::Attached(files) => {
+                let mut parts: Vec<(&str, Wire)> = files
+                    .iter()
+                    .map(|file| ("user", Wire::Text(file.call())))
+                    .collect();
+                let results = files.iter().map(|file| text(&file.result())).collect();
+                parts.push(("user", Wire::Blocks(results)));
+                parts
+            }
         };
-        match wire.last_mut() {
-            Some((previous, joined)) if *previous == role => joined.extend(blocks),
-            _ => wire.push((role, blocks)),
+        for (role, content) in parts {
+            match (wire.last_mut(), content) {
+                (Some((previous, Wire::Blocks(joined))), Wire::Blocks(blocks))
+                    if *previous == role =>
+                {
+                    joined.extend(blocks)
+                }
+                (_, content) => wire.push((role, content)),
+            }
+        }
+        if Some(at) == first_prompt {
+            environment_after = Some(wire.len());
         }
     }
-    let marked = wire.len() > 1;
-    if let Some(Value::Object(block)) = wire
-        .last_mut()
-        .filter(|_| marked)
-        .and_then(|(_, blocks)| blocks.last_mut())
-    {
-        block.insert("cache_control".to_owned(), json!({"type": "ephemeral"}));
+    if let (Some(at), Some(environment)) = (environment_after, &context.environment) {
+        wire.insert(at, ("system", Wire::Text(environment.clone())));
     }
+    let breakpoint = || json!({"type": "ephemeral"});
+    let count = wire.len();
+    let marked = count > 1;
     let messages: Vec<Value> = wire
         .into_iter()
-        .map(|(role, content)| json!({"role": role, "content": content}))
+        .enumerate()
+        .map(|(at, (role, content))| {
+            let content = match (content, marked && at + 1 == count) {
+                (Wire::Text(text), false) => Value::from(text),
+                (Wire::Text(text), true) => {
+                    json!([{"type": "text", "text": text, "cache_control": breakpoint()}])
+                }
+                (Wire::Blocks(blocks), false) => Value::from(blocks),
+                (Wire::Blocks(mut blocks), true) => {
+                    if let Some(Value::Object(last)) = blocks.last_mut() {
+                        last.insert("cache_control".to_owned(), breakpoint());
+                    }
+                    Value::from(blocks)
+                }
+            };
+            json!({"role": role, "content": content})
+        })
         .collect();
+    let system = match context.system.as_slice() {
+        [] => String::new(),
+        blocks => {
+            let blocks: Vec<Value> = blocks
+                .iter()
+                .map(|block| match block.cached {
+                    true => {
+                        json!({"type": "text", "text": block.text, "cache_control": breakpoint()})
+                    }
+                    false => json!({"type": "text", "text": block.text}),
+                })
+                .collect();
+            format!(r#","system":{}"#, Value::from(blocks))
+        }
+    };
     let tools = match request.tools {
         [] => String::new(),
         tools => {
@@ -552,7 +640,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
         }
     };
     format!(
-        r#"{{"model":{},"messages":{}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
+        r#"{{"model":{},"messages":{}{system}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
         Value::from(request.model),
         Value::from(messages),
         streaming == Streaming::On
@@ -1020,11 +1108,19 @@ mod tests {
 
     use super::*;
 
+    /// No context, as a request without a workspace has.
+    static NONE: Context = Context {
+        system: Vec::new(),
+        reminders: Vec::new(),
+        environment: None,
+    };
+
     fn outbound<'a>(model: &'a str, messages: &'a [Message]) -> Outbound<'a> {
         Outbound {
             model,
             messages,
             tools: &[],
+            context: &NONE,
         }
     }
 
@@ -1052,6 +1148,7 @@ mod tests {
             model: "m",
             messages: &messages,
             tools,
+            context: &NONE,
         };
         let body = request_body(&request, None, Streaming::On);
         let names: Vec<String> = serde_json::from_str::<Map<String, Value>>(&body)
@@ -1384,6 +1481,93 @@ mod tests {
                     "cache_control": {"type": "ephemeral"}
                 }
             ])
+        );
+    }
+
+    /// The context goes where the comparator puts it (fixtures/context/*-print.json, ADR 0044):
+    /// the system field after the messages, the reminders before the first prompt and after a
+    /// mention's Read result, the environment message after the first prompt's message as a
+    /// string, and the cache breakpoint on the last block of the last message.
+    #[test]
+    fn the_context_goes_where_the_comparator_puts_it() {
+        use crate::domain::context::{Attachment, SystemBlock};
+        let context = Context {
+            system: vec![
+                SystemBlock {
+                    text: "client".into(),
+                    cached: false,
+                },
+                SystemBlock {
+                    text: "identity".into(),
+                    cached: true,
+                },
+            ],
+            reminders: vec!["r1".into(), "r2".into()],
+            environment: Some("env".into()),
+        };
+        let attached = Attachment {
+            path: std::path::PathBuf::from(r"D:\w\a.txt"),
+            numbered: "1\ta".into(),
+        };
+        let messages = [
+            Message::Attached(vec![attached.clone()]),
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Three.".into()),
+        ];
+        let request = Outbound {
+            model: "m",
+            messages: &messages,
+            tools: &[],
+            context: &context,
+        };
+        let body = request_body(&request, None, Streaming::On);
+        let names: Vec<String> = serde_json::from_str::<Map<String, Value>>(&body)
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "model",
+                "messages",
+                "system",
+                "max_tokens",
+                "thinking",
+                "stream"
+            ]
+        );
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            body["system"],
+            serde_json::json!([
+                {"type": "text", "text": "client"},
+                {"type": "text", "text": "identity", "cache_control": {"type": "ephemeral"}}
+            ])
+        );
+        let text = |text: &str| serde_json::json!({"type": "text", "text": text});
+        assert_eq!(
+            body["messages"],
+            serde_json::json!([
+                {"role": "user", "content": attached.call()},
+                {"role": "user", "content": [text(&attached.result()), text("r1"), text("r2"), text("One.")]},
+                {"role": "system", "content": "env"},
+                {"role": "assistant", "content": [text("Two.")]},
+                {"role": "user", "content": [{"type": "text", "text": "Three.", "cache_control": {"type": "ephemeral"}}]},
+            ])
+        );
+        // A string message that is last becomes one text block carrying the breakpoint.
+        let messages = [Message::User("One.".into())];
+        let request = Outbound {
+            messages: &messages,
+            ..request
+        };
+        let body: Value =
+            serde_json::from_str(&request_body(&request, None, Streaming::On)).unwrap();
+        assert_eq!(
+            body["messages"][1]["content"],
+            serde_json::json!([{"type": "text", "text": "env", "cache_control": {"type": "ephemeral"}}])
         );
     }
 
@@ -1789,6 +1973,7 @@ mod tests {
             model: "m".into(),
             messages: vec![Message::User("hi".into())],
             tools: vec![],
+            context: Default::default(),
         };
         assert!(matches!(
             refused.stream(
@@ -1854,6 +2039,7 @@ mod tests {
                 model: "m".into(),
                 messages: vec![Message::User("hi".into())],
                 tools: vec![],
+                context: Default::default(),
             };
             let key = Credential::api_key("k");
             assert_eq!(
