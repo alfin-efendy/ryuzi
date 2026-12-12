@@ -2925,9 +2925,9 @@ fn print_edit_and_write_remaining_cases_decide_as_measured() {
 /// permission check. A missing old_string and a non-unique one without replace_all fail alike in
 /// both modes, unlisted and changing nothing; the calls that pass them are denied in the default
 /// mode and run in acceptEdits, where replace_all replaces every occurrence and says so. Each
-/// echoed Edit input carries replace_all first. The fixture's first call, a Write over a file the
-/// Session never read, is P20's (P22 clearance) and is left out of the acceptEdits run, whose
-/// requests and turns are one fewer.
+/// echoed Edit input carries replace_all first. The first call, a Write over a workspace file the
+/// Session never read, is denied in the default mode as any write and runs in acceptEdits, its
+/// result the update text with the 'file state is current' note.
 #[test]
 fn print_edit_input_checks_come_before_the_permission_check() {
     let fixture = common::fixture("authorization/write-over-and-edit-failures-print.json");
@@ -2937,11 +2937,10 @@ fn print_edit_input_checks_come_before_the_permission_check() {
         let expect = &case["expect"];
         let argv = case["argv"].strings();
         let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-        let from = usize::from(argv.contains(&"acceptEdits"));
-        let run = ToolRun::new(&argv, &setup, |ws| queued(&FAILURE_CALLS[from..], ws));
-        assert_p22_case(&run, expect, from, 8 - from, name);
+        let run = ToolRun::new(&argv, &setup, |ws| queued(&FAILURE_CALLS, ws));
+        assert_p22_case(&run, expect, 0, 8, name);
         let files = &expect["filesAfterExit"];
-        for file in ["existing.txt", "multi.txt"] {
+        for file in ["unread.txt", "existing.txt", "multi.txt"] {
             assert_eq!(
                 fs::read_to_string(run.dirs.workspace.join(file)).unwrap(),
                 files[file].str(),
@@ -2962,6 +2961,69 @@ fn print_edit_input_checks_come_before_the_permission_check() {
             assert_eq!(names(&edit["input"])[0], "replace_all", "{name}");
         }
     }
+}
+
+/// settings/add-dir-120x40-and-print.json, print-accept-edits-not-added, its first three calls:
+/// in acceptEdits, with no folder added, a Write of a new file outside the working directories
+/// and a Read of a file there are denied, and an Edit of that file, which the Session never read
+/// and may not read without asking, fails its input check before the permission check, unlisted
+/// ('File has not been read yet. …'). The fixture's fourth call, a Bash mkdir, is left out.
+/// Nothing changes outside.
+#[test]
+fn print_an_unread_edit_outside_fails_before_the_permission_check() {
+    let fixture = common::fixture("settings/add-dir-120x40-and-print.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == "print-accept-edits-not-added")
+        .unwrap();
+    let calls = [
+        (
+            "toolu_c09_000001",
+            "Write",
+            r#"{"file_path": "{root}\\extraA\\note.txt", "content": "c09 note\n"}"#,
+        ),
+        (
+            "toolu_c09_000002",
+            "Read",
+            r#"{"file_path": "{root}\\extraA\\a.txt"}"#,
+        ),
+        (
+            "toolu_c09_000003",
+            "Edit",
+            r#"{"file_path": "{root}\\extraA\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        ),
+    ];
+    let setup = Setup {
+        trusted: true,
+        files: vec![("root/extraA/a.txt", "alpha\n")],
+        home_is_root: true,
+        ..Setup::default()
+    };
+    let argv = case["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let run = ToolRun::new(&argv, &setup, |ws| queued(&calls, ws));
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.code(), Some(0));
+    assert_eq!(run.requests.len(), 4);
+    let recorded = case["toolResults"].strings();
+    for (index, text) in recorded[..3].iter().enumerate() {
+        let result = run.tool_results(index + 1).remove(0);
+        let text = text.strip_prefix("error: ").unwrap();
+        assert_eq!(result["content"].str(), rooted_text(text, &run), "{index}");
+        assert!(result["is_error"].bool(), "{index}");
+    }
+    let result = run.result();
+    assert_success(&result, 4, "print-accept-edits-not-added");
+    let denied: Vec<String> = result["permission_denials"]
+        .array()
+        .iter()
+        .map(|denied| denied["tool_name"].str().to_owned())
+        .collect();
+    assert_eq!(denied, case["permissionDenials"].strings()[..2]);
+    let extra = run.dirs.harness().join("extraA");
+    assert_eq!(fs::read_to_string(extra.join("a.txt")).unwrap(), "alpha\n");
+    assert!(!extra.join("note.txt").exists());
 }
 
 /// A P22 tool_result that failed, its members in the comparator's order.
@@ -3036,8 +3098,7 @@ fn assert_p22_measured(
 /// (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases remaining-bypass and failures-bypass,
 /// and the parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55; queued in C08): as acceptEdits,
 /// but the Write outside the workspace creates its file, unlisted. Edit's input checks fail as in
-/// the other modes. The failures run leaves out the Write over an unread file, as acceptEdits'
-/// does (P20's).
+/// the other modes, and the Write over a file the Session never read runs as in acceptEdits.
 #[test]
 fn print_edit_and_write_cases_in_bypass_permissions() {
     let mode = Some("bypassPermissions");
@@ -3078,6 +3139,10 @@ fn print_edit_and_write_cases_in_bypass_permissions() {
 
     let note = " (file state is current in your context — no need to Read it back)";
     let results = [
+        ran_result(
+            "toolu_c08_080601",
+            &format!("The file {{ws}}\\unread.txt has been updated successfully.{note}"),
+        ),
         ran_result("toolu_c08_080602", "1\told line\n2\t"),
         ran_result(
             "toolu_c08_080603",
@@ -3104,7 +3169,7 @@ fn print_edit_and_write_cases_in_bypass_permissions() {
             ),
         ),
     ];
-    let run = assert_p22_measured(&failures_setup(), mode, &FAILURE_CALLS[1..], &results, &[]);
+    let run = assert_p22_measured(&failures_setup(), mode, &FAILURE_CALLS, &results, &[]);
     let ws = &run.dirs.workspace;
     assert_eq!(
         fs::read_to_string(ws.join("existing.txt")).unwrap(),
@@ -3116,7 +3181,7 @@ fn print_edit_and_write_cases_in_bypass_permissions() {
     );
     assert_eq!(
         fs::read_to_string(ws.join("unread.txt")).unwrap(),
-        "unread original\n"
+        "unread replaced\n"
     );
 }
 

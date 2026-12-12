@@ -4626,10 +4626,13 @@ fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
 
 /// Delivery of P22: a preview that went stale while its prompt was open, measured on the
 /// comparator at 120x40 (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2). The file changed on
-/// disk after the Overwrite or Edit prompt showed its diff, then Yes. A Write writes nothing and
-/// the model is told to read the file again. An Edit is made again on what the file holds now:
-/// with its old_string gone it writes nothing either, and with it still there the edit is made
-/// on the changed file, noting the other changes when the Session had read the file.
+/// disk after the Overwrite or Edit prompt showed its diff, then Yes. A Write of a file the
+/// Session read writes nothing and the model is told to read the file again; a file made while
+/// a Create prompt was open, never read, is written over, its rows the diff against what it held
+/// (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55, case stale-write-new). An Edit is made again
+/// on what the file holds now: with its old_string gone it writes nothing either, and with it
+/// still there the edit is made on the changed file, noting the other changes when the Session
+/// had read the file.
 #[test]
 fn a_stale_preview_is_applied_only_where_it_still_applies() {
     let stale = "File content has changed since it was last read. This commonly happens when a \
@@ -4647,7 +4650,14 @@ fn a_stale_preview_is_applied_only_where_it_still_applies() {
         "      1 +edited line",
         "      2  added meanwhile",
     ];
+    let written_over = r"The file D:\p\ws\fresh.txt has been updated successfully. (file state is current in your context — no need to Read it back)";
+    let written_over_rows = [
+        "  ⎿ \u{a0}Added 1 line, removed 1 line",
+        "      1 -made meanwhile",
+        "      1 +new line",
+    ];
     let existing = r"D:\p\ws\existing.txt";
+    let fresh = r"D:\p\ws\fresh.txt";
     let unread = r"D:\p\ws\unread.txt";
     let read = |path| read_call("toolu_p22_000000", path);
     let edit = || {
@@ -4673,6 +4683,15 @@ fn a_stale_preview_is_applied_only_where_it_still_applies() {
             gone,
             (false, stale.to_owned()),
             &stale_rows[..],
+        ),
+        (
+            "stale-write-new",
+            vec![write_call("toolu_p22_000001", fresh, "new line\n")],
+            fresh,
+            "made meanwhile\n",
+            "new line\n",
+            (true, written_over.to_owned()),
+            &written_over_rows[..],
         ),
         (
             "stale-edit",
@@ -4741,6 +4760,8 @@ fn a_stale_preview_is_applied_only_where_it_still_applies() {
         let screen = shell.screen();
         let header = if path == existing {
             "● Write(existing.txt)"
+        } else if path == fresh {
+            "● Write(fresh.txt)"
         } else {
             "● Update(unread.txt)"
         };
