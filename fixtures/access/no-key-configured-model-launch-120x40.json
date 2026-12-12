@@ -134,7 +134,7 @@
   },
   "negativePath": "Case 'https base URL with a key': with a credential the row 35 notice is absent, and an https base URL that nothing serves is not contacted before a prompt. A submitted prompt without a key is refused locally (no-key-prompt-refusal-120x40.json).",
   "staticOnly": "The bundle draws the row 35 text in its error color as 'Not logged in · run /login' unless a remote session, an unusable ANTHROPIC_PROFILE or another login-state message applies; under NO_COLOR no style was recorded on it.",
-  "multiProvider": "ADR 0001 and ADR 0036: Ryuzi resolves a launch-configured Model among its Providers and keeps it when the Provider has no access yet, and shows the ID where the comparator shows its catalog label 'Haiku 4.5'. The billing label and the login hint name the comparator's single account; Ryuzi's wording for a Provider without access is its own (ADR 0014).",
+  "multiProvider": "ADR 0036: the shell opens with a launch-configured Model whose Provider has no access, as here, and a bare ID resolves among Ryuzi's Providers. Under ADR 0001 Ryuzi has no built-in catalog, so the label 'Haiku 4.5' is the comparator's. The billing label and the row 35 login notice name the comparator's single account; they are recorded here as reference behavior, and this fixture does not decide Ryuzi's wording for them.",
   "identity": {
     "substitute": ["{productName}", "{version}", "{logo}"],
     "undecided": {

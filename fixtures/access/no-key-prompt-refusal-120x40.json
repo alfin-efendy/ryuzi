@@ -125,7 +125,7 @@
   },
   "negativePath": "With an approved key the same prompt is sent and answered (model-picker-populated-120x40.json); with a key that was declined the refusal adds a second row about the unused key (api-key-approval-relaunch-120x40.json).",
   "staticOnly": "The placeholder comes from the bundle's table of follow-up hints by error class: 'Once fixed, resend your message' for setup errors (this one), a missing model and a full context; 'Resend your message to try again' for transient errors; none for blocked requests.",
-  "multiProvider": "ADR 0010 part 2 and ADR 0036: a prompt to a configured Model whose Provider has no access is refused before dispatch and nothing is sent; Ryuzi's journal record of that prompt is M3's. The comparator records the refused prompt and a synthetic error reply in its session file, and the next request blob it records carries the refused prompt with the new one.",
+  "multiProvider": "ADR 0036: in the shell a prompt to a Model Ryuzi cannot use is refused locally and sends nothing, and the measured single-Provider case keeps the text 'Not logged in · Please run /login'. ADR 0010 part 2 keeps a first prompt rejected before transport in history as a failed Turn, with no request and no reroute. The comparator records the refused prompt and a synthetic error reply in its session file, and the next request blob it records carries the refused prompt with the new one.",
   "identity": {
     "substitute": ["{productName}", "{version}", "{logo}", "{assistantName}", "{command}"],
     "undecided": {
