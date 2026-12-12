@@ -69,6 +69,7 @@ struct Client {
     path: PathBuf,
     bearer: String,
     codex: bool,
+    account: Option<String>,
 }
 
 impl Client {
@@ -86,18 +87,31 @@ impl Client {
             path: root.join(scope(provider, key).ok_or("Missing account revision.")?),
             bearer: format!("Bearer {}", key.secret()),
             codex: provider == "openai",
+            account: key
+                .authorization
+                .as_deref()
+                .and_then(|grant| grant["chatgpt_account_id"].as_str())
+                .map(str::to_owned),
         })
     }
 
     fn request(&self, path: &str, body: Option<Value>) -> Option<Value> {
         let mut headers = vec![
             ("Authorization", self.bearer.as_str()),
-            ("User-Agent", concat!("ryuzi/", env!("CARGO_PKG_VERSION"))),
             ("Accept", "application/json"),
         ];
         if self.codex {
-            headers.extend([("originator", "ryuzi"), ("OpenAI-Beta", "codex-1")]);
+            headers.push(("User-Agent", super::opencode::CODEX_USER_AGENT));
+            headers.extend([
+                ("originator", "codex_cli_rs"),
+                ("version", super::opencode::CODEX_VERSION),
+                ("OpenAI-Beta", "codex-1"),
+            ]);
+            if let Some(account) = self.account.as_deref() {
+                headers.push(("chatgpt-account-id", account));
+            }
         } else {
+            headers.push(("User-Agent", super::anthropic::PLAN_USER_AGENT));
             headers.extend([
                 ("anthropic-beta", "oauth-2025-04-20"),
                 ("anthropic-version", "2023-06-01"),

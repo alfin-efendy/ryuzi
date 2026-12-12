@@ -724,7 +724,6 @@ pub fn recipient(
         "anthropic" => {
             var("ANTHROPIC_BASE_URL").unwrap_or_else(|| "https://api.anthropic.com".into())
         }
-        "openai" if key.authorization.is_some() => "chatgpt".into(),
         "openai" => var("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com/v1".into()),
         "opencode-free" => "zen".into(),
         _ => return None,

@@ -19,6 +19,11 @@ fn fake(provider: &str, replies: Vec<Value>) -> (Client, thread::JoinHandle<Vec<
     let mut client = Client::new(provider, &key(), root).unwrap();
     client.endpoint =
         Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let user_agent = if provider == "openai" {
+        "codex_cli_rs/0.167.1"
+    } else {
+        "claude-cli/2.1.337 (external, sdk-cli)"
+    };
     let server = thread::spawn(move || {
         let mut calls = Vec::new();
         for body in replies {
@@ -38,7 +43,7 @@ fn fake(provider: &str, replies: Vec<Value>) -> (Client, thread::JoinHandle<Vec<
                 .unwrap_or(0);
             input.take(len).read_to_string(&mut request).unwrap();
             assert!(request.contains("Authorization: Bearer synthetic-access"));
-            assert!(request.contains("User-Agent: ryuzi/"));
+            assert!(request.contains(&format!("User-Agent: {user_agent}")));
             calls.push(request);
             if !body.is_null() {
                 let status = body["_status"].as_u64().unwrap_or(200);

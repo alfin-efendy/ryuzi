@@ -194,9 +194,12 @@ fn zen_streams_parallel_calls_and_sends_results_with_their_call_ids() {
 }
 
 #[test]
-fn registered_codex_stream_uses_native_tools_and_ryuzi_identity() {
+fn registered_codex_stream_uses_native_tools_and_codex_identity() {
     let mut key = Credential::api_key("synthetic-plan");
     key.account_id = Some("local-only".into());
+    key.authorization = Some(std::sync::Arc::new(
+        serde_json::json!({"chatgpt_account_id": "acct-9"}),
+    ));
     let access = Access::Codex(&key, Some("medium"));
     let (endpoint, worker) = mock(vec![sse(&[final_text("OK")])]);
     let endpoint = Endpoint::parse(&format!(
@@ -224,7 +227,10 @@ fn registered_codex_stream_uses_native_tools_and_ryuzi_identity() {
     assert!(req
         .head
         .contains("Authorization: Bearer synthetic-plan\r\n"));
-    assert!(req.head.contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+    assert!(req.head.contains("User-Agent: codex_cli_rs/0.167.1\r\n"));
+    assert!(req.head.contains("originator: codex_cli_rs\r\n"));
+    assert!(req.head.contains("chatgpt-account-id: acct-9\r\n"));
+    assert!(req.head.contains("session_id: "));
     assert!(!req.head.contains("local-only"));
     assert_eq!(req.json["tools"][0]["name"], "Read");
     assert_eq!(req.json["input"][0]["role"], "user");
@@ -232,67 +238,6 @@ fn registered_codex_stream_uses_native_tools_and_ryuzi_identity() {
     assert_eq!(req.json["instructions"], "Local instructions.");
     assert_eq!(req.json["store"], false);
     assert_eq!(req.json["stream"], true);
-}
-
-#[test]
-fn chatgpt_uses_preview_payload_and_its_own_bearer_token() {
-    let credential = Credential::api_key(TOKEN);
-    let access = Access::ChatGpt(&credential, Some("high"));
-    assert_eq!(access.base_url(), "https://api.openai.com/v1");
-    let (endpoint, worker) = mock(vec![sse(&[final_text("OK")])]);
-    let mut request = request();
-    request
-        .messages
-        .insert(0, Message::System("An earlier instruction.".into()));
-    let reply = send_to(
-        Target {
-            endpoint: &endpoint,
-            access,
-        },
-        &request,
-        &mut |_| {},
-        &mut |_| {},
-        &Interrupt::default(),
-    )
-    .unwrap();
-    assert_eq!(reply.text, "OK");
-    let record = &worker.join().unwrap()[0];
-    assert!(record.head.starts_with("POST /v1/responses HTTP/1.1\r\n"));
-    assert!(record
-        .head
-        .contains(&format!("Authorization: Bearer {TOKEN}\r\n")));
-    assert!(record.head.contains("Accept: text/event-stream\r\n"));
-    assert_eq!(record.json["store"], false);
-    assert_eq!(record.json["stream"], true);
-    assert_eq!(record.json["instructions"], "Local instructions.");
-    assert_eq!(record.json["reasoning"]["effort"], "high");
-    let input = record.json["input"].as_array().unwrap();
-    assert_eq!(input[0]["type"], "additional_tools");
-    assert_eq!(input[0]["role"], "developer");
-    assert_eq!(input[0]["tools"][0]["name"], "Read");
-    assert!(input.iter().all(|item| item["role"] != "system"));
-    assert!(input
-        .iter()
-        .any(|item| item["role"] == "developer" && item["content"] == "Environment facts."));
-    let keys: Vec<_> = record
-        .json
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(
-        keys,
-        [
-            "model",
-            "stream",
-            "store",
-            "reasoning",
-            "instructions",
-            "input"
-        ]
-    );
-    assert!(!record.json.to_string().contains(TOKEN));
 }
 
 #[test]
@@ -337,7 +282,7 @@ fn a_malformed_tool_call_prevents_publication_of_the_entire_batch() {
 }
 
 #[test]
-fn explicit_service_refusals_and_chatgpt_authentication_failures_stop() {
+fn explicit_service_refusals_and_codex_authentication_failures_stop() {
     let (endpoint, worker) = mock(vec![
         (
             "429 Too Many Requests",
@@ -350,10 +295,7 @@ fn explicit_service_refusals_and_chatgpt_authentication_failures_stop() {
     ]);
     let request = request();
     let credential = Credential::api_key(TOKEN);
-    for (access, status) in [
-        (Access::Zen, 429),
-        (Access::ChatGpt(&credential, None), 401),
-    ] {
+    for (access, status) in [(Access::Zen, 429), (Access::Codex(&credential, None), 401)] {
         let result = send_to(
             Target {
                 endpoint: &endpoint,
@@ -437,28 +379,33 @@ fn cancellation_during_text_stops_the_turn() {
 }
 
 #[test]
-fn the_public_chatgpt_entry_rejects_header_injection_before_dispatch() {
-    let result = super::super::responses(
+fn the_codex_entry_rejects_header_injection_before_dispatch() {
+    let (endpoint, worker) = mock(vec![]);
+    let bad = Credential::api_key("token\r\nInjected: value");
+    let result = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&bad, None),
+        },
         &request(),
-        &Credential::api_key("token\r\nInjected: value"),
-        None,
         &mut |_| {},
         &mut |_| {},
         &Interrupt::default(),
     );
     assert!(
-        matches!(result, Err(TurnError::Invalid(message)) if message == "Invalid ChatGPT access token.")
+        matches!(result, Err(TurnError::Invalid(message)) if message == "Invalid Codex access token.")
     );
+    assert!(worker.join().unwrap().is_empty());
 }
 
 #[test]
-fn a_chatgpt_incomplete_event_is_not_success() {
+fn a_codex_incomplete_event_is_not_success() {
     let request = request();
     let mut stream = Stream::new(
         Instant::now(),
         &request,
         None,
-        Access::ChatGpt(&Credential::api_key(TOKEN), None),
+        Access::Codex(&Credential::api_key(TOKEN), None),
     );
     let mut sinks = Sinks {
         delta: &mut |_| {},

@@ -311,15 +311,10 @@ impl Provider for OpenAi {
             );
         }
         if credential.authorization.is_some() {
-            let key = store.chatgpt_key(credential).map_err(TurnError::Invalid)?;
-            return super::opencode::responses(
-                request,
-                &key,
-                effort.as_deref(),
-                delta,
-                event,
-                interrupt,
-            );
+            return Err(TurnError::Invalid(
+                "This account was signed in with the removed ChatGPT sign-in. Sign in again with the Codex subscription method."
+                    .into(),
+            ));
         }
         store
             .validate(Self::PROVIDER, credential)

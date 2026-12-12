@@ -7,7 +7,6 @@
 pub mod agents;
 pub mod anthropic;
 pub mod catalog;
-pub mod chatgpt;
 pub mod commands;
 pub mod credentials;
 pub mod enrollment;
@@ -19,6 +18,7 @@ pub mod history;
 mod http;
 pub mod instructions;
 pub mod journal;
+pub mod loopback;
 pub mod openai;
 pub mod opencode;
 pub mod plan;

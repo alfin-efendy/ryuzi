@@ -2,8 +2,8 @@
 //! Registration metadata belongs to the build. A Workspace cannot choose a client,
 //! expand scopes, redirect callbacks, or change the destination of a token.
 use super::{
-    chatgpt,
     http::{self, Endpoint},
+    loopback,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use ring::digest;
@@ -25,42 +25,45 @@ struct Registration<'a> {
     issuer: &'a str,
     path: &'a str,
     port: u16,
+    callback: &'a str,
 }
 
+// Public first-party subscription registrations (ADR 0017 amendment of
+// 2026-12-12). They are fixed in the build: no environment variable, nothing
+// in a Workspace, chooses a client, scope, or callback.
+const CLAUDE_CLIENT: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
+const CLAUDE_SCOPES: &str = "org:create_api_key user:profile user:inference";
+const CODEX_CLIENT: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
+const CODEX_SCOPES: &str = "openid profile email offline_access";
+
 fn registration(provider: &str) -> Result<Registration<'_>, String> {
-    let (id, scope, authorize, issuer, path, port) = match provider {
+    let (id, scope, authorize, issuer, path, port, callback) = match provider {
         "anthropic" => (
-            option_env!("RYUZI_CLAUDE_CLIENT_ID"),
-            option_env!("RYUZI_CLAUDE_SCOPES"),
+            CLAUDE_CLIENT,
+            CLAUDE_SCOPES,
             "https://claude.ai/oauth/authorize",
             "https://api.anthropic.com",
             "/v1/oauth/token",
             0,
+            "callback",
         ),
         "openai" => (
-            option_env!("RYUZI_CODEX_CLIENT_ID"),
-            option_env!("RYUZI_CODEX_SCOPES"),
+            CODEX_CLIENT,
+            CODEX_SCOPES,
             "https://auth.openai.com/oauth/authorize",
             "https://auth.openai.com",
             "/oauth/token",
             1455,
+            "auth/callback",
         ),
         _ => return Err("Unknown subscription provider.".into()),
     };
-    let name = if provider == "anthropic" {
-        "Claude"
-    } else {
-        "Codex"
-    };
-    let missing = || {
-        format!("{name} subscription OAuth is unavailable. This build has no Ryuzi {name} client registration.")
-    };
-    let client = id
+    let client = Some(id)
         .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
-        .ok_or_else(missing)?;
-    let scopes = scope
+        .ok_or_else(|| INVALID.to_owned())?;
+    let scopes = Some(scope)
         .filter(|s| !s.trim().is_empty() && s.bytes().all(|b| b == b' ' || b.is_ascii_graphic()))
-        .ok_or_else(missing)?;
+        .ok_or_else(|| INVALID.to_owned())?;
     Ok(Registration {
         provider,
         client,
@@ -69,6 +72,7 @@ fn registration(provider: &str) -> Result<Registration<'_>, String> {
         issuer,
         path,
         port,
+        callback,
     })
 }
 
@@ -79,15 +83,47 @@ fn field<'a>(data: &'a Value, name: &str) -> Result<&'a str, String> {
         .ok_or_else(|| INVALID.into())
 }
 
+/// The ChatGPT account and plan an OpenAI id_token names, wherever it puts them.
+fn codex_claims(data: &Value) -> (Option<String>, Option<String>) {
+    let Some(payload) = data["id_token"].as_str().and_then(|t| t.split('.').nth(1)) else {
+        return (None, None);
+    };
+    let Ok(bytes) = B64.decode(payload) else {
+        return (None, None);
+    };
+    let Ok(claims) = serde_json::from_slice::<Value>(&bytes) else {
+        return (None, None);
+    };
+    let auth = claims.get("https://api.openai.com/auth");
+    let pick = |top: &str, ns: &str| {
+        claims[top]
+            .as_str()
+            .or_else(|| auth.and_then(|value| value[ns].as_str()))
+            .map(str::to_owned)
+    };
+    (
+        pick("chatgpt_account_id", "chatgpt_account_id"),
+        pick("plan", "chatgpt_plan_type"),
+    )
+}
+
 impl Registration<'_> {
     fn check(&self, data: &Value) -> Result<(), String> {
         let scopes = data["scope"].as_str().ok_or(INVALID)?;
+        // The server need not grant every scope asked for (a subscription
+        // account may not receive org:create_api_key); inference needs its
+        // scope, and Codex refresh needs the full requested set.
+        let required: Vec<&str> = if self.provider == "anthropic" {
+            vec!["user:inference"]
+        } else {
+            self.scopes.split_ascii_whitespace().collect()
+        };
         if data["plan_provider"] != self.provider
             || data["client_id"] != self.client
-            || !self.scopes.split_ascii_whitespace().all(|required| {
+            || !required.iter().all(|required| {
                 scopes
                     .split_ascii_whitespace()
-                    .any(|scope| scope == required)
+                    .any(|scope| scope == *required)
             })
         {
             return Err(INVALID.into());
@@ -123,21 +159,43 @@ impl Registration<'_> {
         } else {
             field(data, "refresh_token")?
         };
-        let grant = json!({"client_id":self.client,"plan_provider":self.provider,"scope":scopes,"expires_at":expiry,
+        let mut grant = json!({"client_id":self.client,"plan_provider":self.provider,"scope":scopes,"expires_at":expiry,
             "access_token":field(data,"access_token")?,"refresh_token":refresh});
+        if self.provider == "openai" {
+            // The Codex backend binds requests to a ChatGPT account; the id_token
+            // names it (unverified decode, as legacy Ryuzi and 9router do). A
+            // refresh that omits it keeps the saved account.
+            let (account, plan) = codex_claims(data);
+            let account = account.or_else(|| {
+                previous.and_then(|v| v["chatgpt_account_id"].as_str().map(str::to_owned))
+            });
+            let plan =
+                plan.or_else(|| previous.and_then(|v| v["plan"].as_str().map(str::to_owned)));
+            if let Some(account) = account {
+                grant["chatgpt_account_id"] = json!(account);
+            }
+            if let Some(plan) = plan {
+                grant["plan"] = json!(plan);
+            }
+        }
         self.check(&grant)?;
         Ok(grant)
     }
     fn exchange(&self, fields: &[(&str, &str)], previous: Option<&Value>) -> Result<Value, String> {
         let endpoint = Endpoint::parse(self.issuer).ok_or(INVALID)?;
-        let (kind, body) = if self.provider == "anthropic" {
+        // Anthropic takes JSON for both grants. Codex takes form for the code
+        // exchange and JSON for refresh, as legacy Ryuzi and 9router send them.
+        let refresh = fields
+            .iter()
+            .any(|(k, v)| *k == "grant_type" && *v == "refresh_token");
+        let (kind, body) = if self.provider == "anthropic" || refresh {
             let obj: serde_json::Map<String, Value> = fields
                 .iter()
                 .map(|(k, v)| (k.to_string(), json!(v)))
                 .collect();
             ("application/json", Value::Object(obj).to_string())
         } else {
-            ("application/x-www-form-urlencoded", chatgpt::form(fields))
+            ("application/x-www-form-urlencoded", loopback::form(fields))
         };
         let resp = http::post(
             &endpoint,
@@ -158,7 +216,29 @@ impl Registration<'_> {
             ));
         }
         let data = serde_json::from_reader(resp.body().take(1024 * 1024)).map_err(|_| INVALID)?;
-        self.grant(&data, previous)
+        match self.grant(&data, previous) {
+            Ok(grant) => Ok(grant),
+            Err(error) => {
+                // Non-secret shape of the rejected grant, so a failed sign-in
+                // can be told apart from a refused one. Tokens never appear.
+                let keys = data
+                    .as_object()
+                    .map(|object| object.keys().cloned().collect::<Vec<_>>().join(","))
+                    .unwrap_or_default();
+                let scope = data["scope"]
+                    .as_str()
+                    .map(|scope| scope.chars().take(300).collect::<String>())
+                    .unwrap_or_else(|| "<absent or non-string>".into());
+                eprintln!(
+                    "Subscription grant rejected: keys=[{keys}] scope={scope} token_type={:?} expires_in={:?} access={} refresh={}",
+                    data["token_type"].as_str(),
+                    data["expires_in"],
+                    data["access_token"].as_str().is_some_and(|t| !t.is_empty()),
+                    data["refresh_token"].as_str().is_some_and(|t| !t.is_empty()),
+                );
+                Err(error)
+            }
+        }
     }
 }
 pub fn available(provider: &str) -> bool {
@@ -187,23 +267,39 @@ pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<
     let listener = TcpListener::bind(("127.0.0.1", cfg.port))
         .map_err(|_| "Cannot start the subscription callback. Check the local port.")?;
     listener.set_nonblocking(true).map_err(|_| INVALID)?;
+    let host = if provider == "anthropic" {
+        "localhost"
+    } else {
+        "127.0.0.1"
+    };
     let redirect = format!(
-        "http://{}/auth/callback",
-        listener.local_addr().map_err(|_| INVALID)?
+        "http://{host}:{}/{}",
+        listener.local_addr().map_err(|_| INVALID)?.port(),
+        cfg.callback
     );
-    let state = chatgpt::random()?;
-    let verifier = chatgpt::random()?;
+    let state = loopback::random()?;
+    let verifier = loopback::random()?;
     let challenge = B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes()));
-    let query = chatgpt::form(&[
+    let mut authorize = vec![
         ("client_id", cfg.client),
         ("scope", cfg.scopes),
         ("response_type", "code"),
-        ("redirect_uri", &redirect),
-        ("state", &state),
-        ("code_challenge", &challenge),
+        ("redirect_uri", redirect.as_str()),
+        ("state", state.as_str()),
+        ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
-    ])
-    .replace('+', "%20");
+    ];
+    if provider == "anthropic" {
+        // Asks Anthropic to show the code on its page, for manual entry.
+        authorize.push(("code", "true"));
+    } else {
+        authorize.extend([
+            ("id_token_add_organizations", "true"),
+            ("codex_cli_simplified_flow", "true"),
+            ("originator", "codex_cli_rs"),
+        ]);
+    }
+    let query = loopback::form(&authorize).replace('+', "%20");
     let url = format!("{}?{query}", cfg.authorize);
     if manual {
         println!("{url}");
@@ -211,9 +307,9 @@ pub fn login(provider: &str, manual: bool, cancel: &dyn Fn() -> bool) -> Result<
             .flush()
             .map_err(|_| "Cannot display sign-in URL.")?;
     } else {
-        chatgpt::browser(&url)?;
+        loopback::browser(&url)?;
     }
-    let (code, _) = chatgpt::listen(listener, &state, cfg.client, cancel)?;
+    let (code, _) = loopback::listen(listener, &state, cfg.client, cancel)?;
     if cancel() {
         return Err("Sign-in cancelled.".into());
     }
@@ -238,13 +334,14 @@ mod tests {
         let cfg = Registration {
             provider: "anthropic",
             client: "test-ryuzi",
-            scopes: "profile messages",
+            scopes: "user:inference profile",
             authorize: "",
             issuer: "",
             path: "",
             port: 0,
+            callback: "callback",
         };
-        let mut reply = json!({"access_token":"dummy","refresh_token":"dummy-refresh","expires_in":1000,"token_type":"Bearer","scope":"profile messages"});
+        let mut reply = json!({"access_token":"dummy","refresh_token":"dummy-refresh","expires_in":1000,"token_type":"Bearer","scope":"user:inference profile"});
         let grant = cfg.grant(&reply, None).unwrap();
         reply["scope"] = json!("profile");
         assert!(cfg.grant(&reply, None).is_err());
@@ -258,5 +355,47 @@ mod tests {
         }
         .check(&rotated)
         .is_err());
+    }
+
+    #[test]
+    fn public_subscription_registrations_are_the_first_party_clients() {
+        let claude = registration("anthropic").unwrap();
+        assert_eq!(claude.client, CLAUDE_CLIENT);
+        assert_eq!(
+            claude.scopes,
+            "org:create_api_key user:profile user:inference"
+        );
+        assert_eq!(claude.port, 0);
+        assert_eq!(claude.callback, "callback");
+        let codex = registration("openai").unwrap();
+        assert_eq!(codex.client, CODEX_CLIENT);
+        assert_eq!(codex.scopes, "openid profile email offline_access");
+        assert_eq!(codex.port, 1455);
+        assert_eq!(codex.callback, "auth/callback");
+        assert!(available("anthropic") && available("openai"));
+    }
+
+    #[test]
+    fn codex_grant_keeps_the_account_the_id_token_names() {
+        let payload = B64.encode(br#"{"https://api.openai.com/auth":{"chatgpt_account_id":"acct-1","chatgpt_plan_type":"plus"}}"#);
+        let cfg = registration("openai").unwrap();
+        let grant = cfg
+            .grant(
+                &json!({"access_token":"a","refresh_token":"r","expires_in":1000,"token_type":"Bearer",
+                    "scope":"openid profile email offline_access","id_token":format!("x.{payload}.y")}),
+                None,
+            )
+            .unwrap();
+        assert_eq!(grant["chatgpt_account_id"], "acct-1");
+        assert_eq!(grant["plan"], "plus");
+        // A refresh that omits the id_token keeps the saved account.
+        let renewed = cfg
+            .grant(
+                &json!({"access_token":"a2","expires_in":1000,"token_type":"Bearer"}),
+                Some(&grant),
+            )
+            .unwrap();
+        assert_eq!(renewed["chatgpt_account_id"], "acct-1");
+        assert_eq!(renewed["refresh_token"], "r");
     }
 }

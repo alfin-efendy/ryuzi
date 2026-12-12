@@ -77,7 +77,7 @@ impl<'a> Stream<'a> {
             first_text: None,
             requested_model: &request.model,
             gateway: access.gateway(),
-            require_completion: !matches!(access, Access::Zen),
+            require_completion: matches!(access, Access::Codex(..)),
             tools: &request.tools,
             model: request.model.clone(),
             response_id: String::new(),
@@ -104,7 +104,7 @@ impl<'a> Stream<'a> {
                 return self.complete(&json["response"], "end_turn", sinks)
             }
             Some("response.incomplete") if self.require_completion => {
-                return Err(failed("ChatGPT response was incomplete."))
+                return Err(failed("Codex response was incomplete."))
             }
             Some("response.incomplete") => {
                 return self.complete(
@@ -169,7 +169,7 @@ impl<'a> Stream<'a> {
         match response["status"].as_str() {
             Some("completed") => self.complete(response, "end_turn", sinks).map(|_| ()),
             Some("incomplete") if self.require_completion => {
-                Err(failed("ChatGPT response was incomplete."))
+                Err(failed("Codex response was incomplete."))
             }
             Some("incomplete") => self
                 .complete(response, incomplete_reason(response), sinks)

@@ -803,7 +803,7 @@ pub fn auth_status(access: &[Access], config: Option<&Path>, text: bool) -> (Str
                     lines.push_str(&format!("{}: subscription (OAuth)\n", access.name))
                 }
                 (Ok(Some(Source::OAuth(..))), _) => {
-                    lines.push_str("OpenAI: ChatGPT plan (OAuth)\n")
+                    lines.push_str(&format!("{}: subscription (OAuth)\n", access.name))
                 }
                 (_, Some(source)) => {
                     lines.push_str(&format!("{} API key: {source}\n", access.name))

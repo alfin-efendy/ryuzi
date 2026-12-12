@@ -226,7 +226,7 @@ pub fn report(provider: &str, label: &str, key: &Credential) -> String {
         ));
     }
     if key.authorization.is_some() {
-        text.push_str("ChatGPT plan quota and reset credits are separate. Review usage at https://chatgpt.com/settings/usage\n");
+        text.push_str("Subscription quota and reset credits are separate. Review usage at https://chatgpt.com/settings/usage\n");
     }
     text
 }

@@ -6,66 +6,6 @@ use std::io::Write;
 use std::process::Stdio;
 
 #[test]
-fn manual_login_opens_only_a_loopback_callback_and_respects_denial() {
-    use std::io::{BufRead, BufReader, Read};
-    use std::net::TcpStream;
-    use std::time::Duration;
-    let dirs = FreshDirs::new();
-    let mut child = dirs
-        .command(&[
-            "auth",
-            "login",
-            "openai",
-            "--method",
-            "oauth",
-            "--account",
-            "trial",
-            "--no-browser",
-        ])
-        .env("RYUZI_CONFIG_DIR", dirs.dir("config").join("fresh"))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    let query = line
-        .trim()
-        .strip_prefix("https://auth.openai.com/api/accounts/authorize?")
-        .expect("expected a manual sign-in URL");
-    let fields: std::collections::HashMap<_, _> =
-        form_urlencoded::parse(query.as_bytes()).collect();
-    assert_eq!(fields["agent_name_hint"], "Ryuzi");
-    assert_eq!(fields["code_challenge_method"], "S256");
-    assert!(!fields.contains_key("code_verifier"));
-    let addr = fields["redirect_uri"]
-        .strip_prefix("http://")
-        .unwrap()
-        .strip_suffix("/auth/callback")
-        .unwrap();
-    assert!(addr.starts_with("127.0.0.1:"));
-    let mut stream = TcpStream::connect(addr).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    write!(
-        stream,
-        "GET /auth/callback?state={}&error=access_denied HTTP/1.1\r\nHost: {addr}\r\n\r\n",
-        fields["state"]
-    )
-    .unwrap();
-    let mut reply = String::new();
-    stream.read_to_string(&mut reply).unwrap();
-    assert!(reply.starts_with("HTTP/1.1 400"));
-    let out = child.wait_with_output().unwrap();
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("cancelled or refused"));
-    assert!(!dirs.dir("config").join("fresh/credentials.json").exists());
-}
-
-#[test]
 fn account_precedence_and_combo_identity_survive_relaunch() {
     let dirs = FreshDirs::new();
     let mock = MockProvider::start(dirs.harness(), "accepted");
@@ -393,26 +333,30 @@ fn bare_logout_cannot_disconnect_an_unrelated_account_for_a_public_or_combo_mode
 }
 
 #[test]
-fn unregistered_subscriptions_do_not_fall_back_to_keys_or_spend_reset_credits() {
+fn subscription_login_opens_first_party_oauth_and_respects_denial() {
+    use std::io::{BufRead, BufReader, Read};
+    use std::net::TcpStream;
+    use std::time::Duration;
     let dirs = FreshDirs::new();
     let profile = dirs.dir("config");
     let mock = MockProvider::start(dirs.harness(), "unused");
-    for (provider, method, registered) in [
+    for (provider, method, prefix, client, suffix) in [
         (
             "anthropic",
             "oauth",
-            option_env!("RYUZI_CLAUDE_CLIENT_ID").is_some(),
+            "https://claude.ai/oauth/authorize?",
+            "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+            "/callback",
         ),
         (
             "openai",
             "codex",
-            option_env!("RYUZI_CODEX_CLIENT_ID").is_some(),
+            "https://auth.openai.com/oauth/authorize?",
+            "app_EMoamEEZ73f0CkXaXp7hrann",
+            "/auth/callback",
         ),
     ] {
-        if registered {
-            continue;
-        }
-        let out = dirs
+        let mut child = dirs
             .command(&[
                 "auth",
                 "login",
@@ -426,14 +370,51 @@ fn unregistered_subscriptions_do_not_fall_back_to_keys_or_spend_reset_credits() 
             .env("RYUZI_CONFIG_DIR", profile)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
             .env("OPENAI_BASE_URL", mock.openai_base_url())
-            .stdin(Stdio::null())
-            .output()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .unwrap();
-        assert!(!out.status.success());
-        assert!(
-            String::from_utf8_lossy(&out.stderr).contains("unavailable"),
-            "{out:?}"
-        );
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let query = line
+            .trim()
+            .strip_prefix(prefix)
+            .unwrap_or_else(|| panic!("expected a {provider} sign-in URL, got: {line}"));
+        let fields: std::collections::HashMap<_, _> =
+            form_urlencoded::parse(query.as_bytes()).collect();
+        assert_eq!(fields["client_id"], client);
+        assert_eq!(fields["code_challenge_method"], "S256");
+        assert!(!fields.contains_key("code_verifier"));
+        if provider == "anthropic" {
+            assert_eq!(fields["code"], "true");
+            assert!(fields["scope"].contains("user:inference"));
+        } else {
+            assert_eq!(fields["originator"], "codex_cli_rs");
+            assert_eq!(fields["codex_cli_simplified_flow"], "true");
+        }
+        let addr = fields["redirect_uri"]
+            .strip_prefix("http://")
+            .unwrap()
+            .strip_suffix(suffix)
+            .unwrap();
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        write!(
+            stream,
+            "GET {suffix}?state={}&error=access_denied HTTP/1.1\r\nHost: {addr}\r\n\r\n",
+            fields["state"]
+        )
+        .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+        let out = child.wait_with_output().unwrap();
+        assert!(!out.status.success(), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("cancelled or refused"));
         assert!(!profile.join("credentials.json").exists());
     }
     let out = dirs

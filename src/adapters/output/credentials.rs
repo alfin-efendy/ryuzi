@@ -109,14 +109,9 @@ impl Protected<Dpapi> {
         let mut key = self.oauth_key_with(provider, credential, |data| {
             super::enrollment::refresh(provider, data)
         })?;
-        key.account_id.clone_from(&credential.account_id);
-        key.revision.clone_from(&credential.revision);
-        Ok(key)
-    }
-
-    /// Use the current token for this saved revision, refreshing it under the account lock.
-    pub fn chatgpt_key(&self, credential: &Credential) -> Result<Credential, String> {
-        let mut key = self.chatgpt_key_with(credential, super::chatgpt::refresh)?;
+        // Keep the grant the token came from: subscription adapters read the
+        // ChatGPT account it names from here. The secret stays the fresh token.
+        key.authorization = credential.authorization.clone();
         key.account_id.clone_from(&credential.account_id);
         key.revision.clone_from(&credential.revision);
         Ok(key)
@@ -416,17 +411,6 @@ impl<P: Protect> Protected<P> {
             (None, None) => Ok(None),
             _ => Err(changed()),
         }
-    }
-
-    fn chatgpt_key_with(
-        &self,
-        credential: &Credential,
-        refresh: impl FnOnce(&Value) -> Result<Value, String>,
-    ) -> Result<Credential, String> {
-        if credential.is_plan() {
-            return Err("This account is not a direct ChatGPT grant.".into());
-        }
-        self.oauth_key_with("openai", credential, refresh)
     }
 
     fn oauth_key_with(
@@ -1075,7 +1059,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn plan_accounts_keep_their_own_provider_and_cannot_be_used_as_direct_chatgpt() {
+    fn plan_accounts_keep_their_own_provider() {
         for (provider, other) in [("anthropic", "openai"), ("openai", "anthropic")] {
             let scratch = Scratch::new("registered-plan");
             let mut store = Protected::at(Some(scratch.0.join(FILE)), Scrambling);
@@ -1091,9 +1075,6 @@ pub(crate) mod tests {
             let saved = store.named(provider, "one").unwrap();
             assert!(saved.is_plan());
             assert_eq!(store.accounts(provider).unwrap()[0].method, "plan");
-            assert!(store
-                .chatgpt_key_with(&saved, |_| panic!("wrong refresh path"))
-                .is_err());
             let renewed = store
                 .oauth_key_with(provider, &saved, |data| {
                     let mut fresh = data.clone();
@@ -1121,8 +1102,8 @@ pub(crate) mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn chatgpt_tokens_round_trip_through_dpapi_and_refresh_keeps_the_revision() {
-        let scratch = Scratch::new("credential-chatgpt-dpapi");
+    fn subscription_tokens_round_trip_through_dpapi_and_refresh_keeps_the_revision() {
+        let scratch = Scratch::new("credential-subscription-dpapi");
         let file = scratch.0.join(FILE);
         let initial = authorization(KEY, OTHER, 0);
         let rotated = authorization(OTHER, KEY, u64::MAX);
@@ -1148,7 +1129,7 @@ pub(crate) mod tests {
         assert!(holds_no_part_of(&before, OTHER));
 
         let key = reopened
-            .chatgpt_key_with(&pinned, |auth| {
+            .oauth_key_with("openai", &pinned, |auth| {
                 assert_eq!(auth["refresh_token"], OTHER);
                 writer
                     .change("openai", Change::Rename("work", "office"))
@@ -1163,15 +1144,23 @@ pub(crate) mod tests {
         assert_eq!(current.account_id, pinned.account_id);
         assert_eq!(current.revision, pinned.revision);
         assert_eq!(format!("{current:?}"), "Credential(..)");
-        assert_eq!(reopened.chatgpt_key(&pinned).unwrap().secret(), OTHER);
+        assert_eq!(
+            reopened
+                .oauth_key_with("openai", &pinned, |_| panic!(
+                    "fresh token needs no refresh"
+                ))
+                .unwrap()
+                .secret(),
+            OTHER
+        );
         let after = fs::read_to_string(&file).unwrap();
         assert!(holds_no_part_of(&after, KEY));
         assert!(holds_no_part_of(&after, OTHER));
     }
 
     #[test]
-    fn chatgpt_refresh_never_overwrites_or_uses_a_replacement() {
-        let scratch = Scratch::new("credential-chatgpt-replaced");
+    fn subscription_refresh_never_overwrites_or_uses_a_replacement() {
+        let scratch = Scratch::new("credential-subscription-replaced");
         let file = scratch.0.join(FILE);
         let mut writer = Protected::at(Some(file.clone()), Scrambling);
         let expired = Credential::oauth(authorization(KEY, OTHER, 0), None).unwrap();
@@ -1182,7 +1171,7 @@ pub(crate) mod tests {
         let pinned = reader.named("openai", "work").unwrap();
 
         let saved = authorization(OTHER, KEY, u64::MAX);
-        let result = reader.chatgpt_key_with(&pinned, |_| {
+        let result = reader.oauth_key_with("openai", &pinned, |_| {
             let replacement = Credential::oauth(saved.clone(), None).unwrap();
             writer
                 .change("openai", Change::Add("work", &replacement, true))
@@ -1197,12 +1186,14 @@ pub(crate) mod tests {
         assert_ne!(replacement.revision, pinned.revision);
         assert_eq!(replacement.authorization.as_deref(), Some(&saved));
         assert!(reader
-            .chatgpt_key_with(&pinned, |_| panic!("stale account attempted refresh"))
+            .oauth_key_with("openai", &pinned, |_| panic!(
+                "stale account attempted refresh"
+            ))
             .is_err());
 
         writer.change("openai", Change::Delete("work")).unwrap();
         assert!(reader
-            .chatgpt_key_with(&replacement, |_| panic!(
+            .oauth_key_with("openai", &replacement, |_| panic!(
                 "deleted account attempted refresh"
             ))
             .is_err());

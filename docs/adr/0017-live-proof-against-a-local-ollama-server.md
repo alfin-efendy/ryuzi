@@ -9,6 +9,15 @@ The owner requires parity with legacy Ryuzi. This amendment supersedes the blank
 - Preserve ADR 0014's nonblocking Claude warning. A missing grant must be visible and must never trigger a different billing method.
 - Allow owner-assisted live checks during development. Verify login, inference, quota and redemption separately. Login does not authorize spending a reset. A browser link or API request limit cannot satisfy a subscription operation.
 
+## Amendment of 2026-12-12 (owner instruction: subscription client identity)
+
+The owner directs that the paid Claude and Codex subscriptions work in Ryuzi, as they did in legacy Ryuzi. This supersedes, for the Claude subscription and registered Codex providers only, the sentence above requiring "the client identity, scopes and audience granted to Ryuzi" and prohibiting borrowing another application's identity, and the original blanket no-imitation rule as applied to those providers.
+
+- Ryuzi may use the public subscription OAuth client registration, scopes, and authorize/token endpoints those backends issue to their first-party clients (Claude Code for Claude subscription, Codex for the registered Codex provider), and the protocol fields and client-identification headers those backends require to recognize a subscription grant, as legacy Ryuzi and 9router do.
+- Ryuzi still performs its own authorization-code + PKCE login, validates the returned grant, stores tokens only in the DPAPI-protected credential store, and refreshes them under lock. It never reads, imports, copies, or refreshes tokens stored by Claude Code or Codex CLI (`~/.claude/.credentials.json`, `~/.codex/auth.json`), and it never falls back silently to an API key or another billing method when a subscription grant is missing or expired.
+- The direct ChatGPT (SIWC) path remains a separate provider kind, unchanged. The OpenCode Free rules and the local Ollama live-proof lane below are unchanged.
+- ADR 0014's nonblocking Claude subscription warning still applies at login and once per Session, and a missing grant stays visible.
+
 ## Original decision before the amendment
 
 Accepted 2026-12-07 under owner delegation, as an owner ruling. Source: D15, relayed by the orchestrator on 2026-12-07. It amends the Providers and Live testing parts of [ADR 0014](0014-providers-and-subscription-login.md) and settles that ADR's open question about the OpenCode Free lane. Kind: a test-process decision for seam S6, plus a product rule that Ryuzi never imitates another client; neither is parity.

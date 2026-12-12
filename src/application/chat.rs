@@ -97,7 +97,6 @@ pub struct Credential {
 pub enum Billing {
     /// By API usage, as an API key is.
     ApiUsage,
-    ChatGpt,
     Claude,
     Codex,
     Public,
@@ -151,7 +150,7 @@ impl Credential {
         } else if self.is_plan() {
             Billing::Codex
         } else {
-            Billing::ChatGpt
+            Billing::ApiUsage
         }
     }
 

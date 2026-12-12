@@ -295,7 +295,6 @@ pub fn model_label(id: &str, billing: &str) -> String {
 pub fn billing(billing: Billing) -> &'static str {
     match billing {
         Billing::ApiUsage => "API Usage Billing",
-        Billing::ChatGpt => "ChatGPT plan",
         Billing::Claude => "Claude subscription",
         Billing::Codex => "Codex subscription",
         Billing::Public => "Public access",

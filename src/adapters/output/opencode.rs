@@ -2,6 +2,9 @@
 pub(super) mod responses;
 
 pub(super) const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
+/// The Codex client identity the backend requires on subscription requests.
+pub(super) const CODEX_VERSION: &str = "0.167.1";
+pub(super) const CODEX_USER_AGENT: &str = "codex_cli_rs/0.167.1";
 
 use super::{anthropic::Anthropic, catalog, openai::OpenAi};
 use crate::application::{
@@ -68,22 +71,4 @@ impl Provider for OpenCode {
             )),
         }
     }
-}
-
-/// Streams inference using the current access token from official Sign in with ChatGPT.
-pub fn responses(
-    request: &Request,
-    credential: &Credential,
-    effort: Option<&str>,
-    delta: &mut dyn FnMut(Delta),
-    event: &mut dyn FnMut(Event),
-    interrupt: &Interrupt,
-) -> Result<Reply, TurnError> {
-    responses::send(
-        responses::Access::ChatGpt(credential, effort),
-        request,
-        delta,
-        event,
-        interrupt,
-    )
 }

@@ -2629,7 +2629,16 @@ fn provider_setup_can_back_out_before_opening_a_browser() {
         .panel(WIDTH)
         .unwrap()
         .iter()
-        .any(|line| line.contains("ChatGPT plan")));
+        .any(|line| line.contains("OpenAI · API key")));
+    for _ in 0..3 {
+        shell.key(Key::Down);
+    }
+    assert!(shell
+        .conversation
+        .panel(WIDTH)
+        .unwrap()
+        .iter()
+        .any(|line| line.contains("Claude subscription")));
     shell.key(Key::Enter);
     shell.key(Key::Char('a'));
     shell.key(Key::Esc);

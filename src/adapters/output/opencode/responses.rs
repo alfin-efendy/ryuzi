@@ -1,4 +1,4 @@
-//! Responses streaming for Zen, direct ChatGPT and registered Codex grants.
+//! Responses streaming for Zen and registered Codex grants.
 
 mod input;
 mod stream;
@@ -29,7 +29,6 @@ const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
 pub(in crate::adapters::output) enum Access<'a> {
     Zen,
     Codex(&'a Credential, Option<&'a str>),
-    ChatGpt(&'a Credential, Option<&'a str>),
 }
 
 impl Access<'_> {
@@ -37,7 +36,6 @@ impl Access<'_> {
         match self {
             Self::Codex(..) => super::CODEX_BASE,
             Self::Zen => "https://opencode.ai/zen/v1",
-            Self::ChatGpt(..) => "https://api.openai.com/v1",
         }
     }
 
@@ -45,15 +43,12 @@ impl Access<'_> {
         match self {
             Self::Codex(..) => "chatgpt.com",
             Self::Zen => "OpenCode Zen",
-            Self::ChatGpt(..) => "api.openai.com",
         }
     }
 
     fn redact(self, value: &str) -> String {
         match self {
-            Self::ChatGpt(credential, _) | Self::Codex(credential, _) => {
-                value.replace(credential.secret(), "[redacted]")
-            }
+            Self::Codex(credential, _) => value.replace(credential.secret(), "[redacted]"),
             Self::Zen => value.to_owned(),
         }
     }
@@ -92,10 +87,10 @@ fn send_to(
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
-    if let Access::ChatGpt(credential, _) | Access::Codex(credential, _) = target.access {
+    if let Access::Codex(credential, _) = target.access {
         let token = credential.secret();
         if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
-            return Err(TurnError::Invalid("Invalid ChatGPT access token.".into()));
+            return Err(TurnError::Invalid("Invalid Codex access token.".into()));
         }
     }
     let mut sinks = Sinks { delta, event };
@@ -164,7 +159,7 @@ fn exchange(
     let body = input::body(request, follow_up, streaming, target.access)?;
     let authorization = match target.access {
         Access::Zen => "Bearer public".to_owned(),
-        Access::ChatGpt(credential, _) | Access::Codex(credential, _) => {
+        Access::Codex(credential, _) => {
             format!("Bearer {}", credential.secret())
         }
     };
@@ -173,12 +168,31 @@ fn exchange(
     } else {
         "application/json"
     };
-    let headers = [
+    let session_id = super::super::history::new_session_id();
+    let account_id = match target.access {
+        Access::Codex(credential, _) => credential
+            .authorization
+            .as_deref()
+            .and_then(|grant| grant["chatgpt_account_id"].as_str())
+            .map(str::to_owned),
+        _ => None,
+    };
+    let mut headers = vec![
         ("Accept", accept),
         ("Content-Type", "application/json"),
-        ("User-Agent", USER_AGENT),
         ("Authorization", authorization.as_str()),
     ];
+    if matches!(target.access, Access::Codex(..)) {
+        headers.push(("User-Agent", super::CODEX_USER_AGENT));
+        headers.push(("originator", "codex_cli_rs"));
+        headers.push(("version", super::CODEX_VERSION));
+        headers.push(("session_id", session_id.as_str()));
+        if let Some(account_id) = account_id.as_deref() {
+            headers.push(("chatgpt-account-id", account_id));
+        }
+    } else {
+        headers.push(("User-Agent", USER_AGENT));
+    }
     let path = target.endpoint.target("/responses");
     let sent = Instant::now();
     let mut connected = |stream: &TcpStream| {
@@ -197,9 +211,6 @@ fn exchange(
     )
     .map_err(http::unreached)
     .and_then(|response| {
-        if let Access::ChatGpt(key, _) = target.access {
-            super::super::quota::observe("openai", key, &request.model, &response);
-        }
         let request_id = ["x-request-id", "request-id"]
             .into_iter()
             .find_map(|name| response.header(name).filter(|id| !id.is_empty()))

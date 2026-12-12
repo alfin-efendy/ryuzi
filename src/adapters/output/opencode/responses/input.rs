@@ -17,7 +17,6 @@ pub(super) fn body(
     access: Access<'_>,
 ) -> Result<String, TurnError> {
     let context = &request.context;
-    let chatgpt = matches!(access, Access::ChatGpt(..));
     let instruction_role = if matches!(access, Access::Zen) {
         "system"
     } else {
@@ -85,7 +84,7 @@ pub(super) fn body(
     if matches!(access, Access::Codex(..)) {
         body["instructions"] = json!("You are Ryuzi, a coding assistant.");
     }
-    if let Access::ChatGpt(_, Some(effort)) | Access::Codex(_, Some(effort)) = access {
+    if let Access::Codex(_, Some(effort)) = access {
         body["reasoning"] = json!({"effort":effort});
     }
     if !context.system.is_empty() {
@@ -113,14 +112,7 @@ pub(super) fn body(
                 }))
             })
             .collect::<Result<Vec<_>, TurnError>>()?;
-        if chatgpt {
-            input.insert(
-                0,
-                json!({ "type": "additional_tools", "role": "developer", "tools": tools }),
-            );
-        } else {
-            body["tools"] = json!(tools);
-        }
+        body["tools"] = json!(tools);
     }
     body["input"] = json!(input);
     Ok(body.to_string())

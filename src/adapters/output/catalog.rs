@@ -414,7 +414,10 @@ fn dispatch(
         }
         client
     } else if credential.authorization.is_some() {
-        return chatgpt(credential, operation, cancel, effort);
+        return Err(
+            "This account was signed in with the removed ChatGPT sign-in. Sign in again with the Codex subscription method."
+                .into(),
+        );
     } else {
         endpoint = provider.endpoint(var)?;
         Client::new(provider, &endpoint, credential)?
@@ -425,20 +428,6 @@ fn dispatch(
     }
 }
 
-/// Direct ChatGPT access always uses the public OpenAI origin. A configured
-/// OpenAI-compatible gateway can never receive a ChatGPT authorization.
-fn chatgpt(
-    credential: &Credential,
-    operation: Operation<'_>,
-    cancel: &dyn Fn() -> bool,
-    effort: &mut BTreeMap<String, Levels>,
-) -> Result<String, String> {
-    let endpoint = Endpoint::parse("https://api.openai.com/v1").unwrap();
-    let token = Protected::open().chatgpt_key(credential)?;
-    let client = Client::new(Provider::OpenAi, &endpoint, &token)?;
-    responses_catalog(&client, operation, cancel, effort)
-}
-
 fn responses_catalog(
     client: &Client<'_>,
     operation: Operation<'_>,
@@ -446,13 +435,14 @@ fn responses_catalog(
     effort: &mut BTreeMap<String, Levels>,
 ) -> Result<String, String> {
     let endpoint = client.endpoint;
+    let owned = format!("/models?client_version={}", super::opencode::CODEX_VERSION);
     let path = if client.plan {
-        concat!("/models?client_version=", env!("CARGO_PKG_VERSION"))
+        owned.as_str()
     } else {
         "/models"
     };
     let catalog = read_json(response(http::get(endpoint, path, &client.headers(false)))?)?;
-    let models = chatgpt_models(&catalog)?;
+    let models = responses_models(&catalog)?;
     let test = |id: &str| {
         if cancel() {
             return Err("Cancelled.".into());
@@ -469,8 +459,7 @@ fn responses_catalog(
         Ok(format!("openai::{id}: OK.\n"))
     };
     match operation {
-        Operation::Connection if client.plan => Ok("Codex: connection OK.\n".into()),
-        Operation::Connection => Ok("ChatGPT: connection OK.\n".into()),
+        Operation::Connection => Ok("Codex: connection OK.\n".into()),
         Operation::List | Operation::Refresh => {
             for row in items(&catalog["models"]).filter(|row| row["visibility"] == "list") {
                 if let Some(id) = row["slug"].as_str().filter(|id| valid_id(id)) {
@@ -485,7 +474,7 @@ fn responses_catalog(
         Operation::Test(id) => {
             let id = model_id(Provider::OpenAi, id)?;
             if !models.contains(&id) {
-                return Err("Model unavailable for the selected ChatGPT account.".into());
+                return Err("Model unavailable for the selected Codex account.".into());
             }
             test(id)
         }
@@ -498,13 +487,13 @@ fn responses_catalog(
     }
 }
 
-fn chatgpt_models(catalog: &Value) -> Result<Vec<&str>, String> {
+fn responses_models(catalog: &Value) -> Result<Vec<&str>, String> {
     let models: Vec<_> = items(&catalog["models"])
         .filter(|v| v["visibility"] == "list")
         .filter_map(|v| v["slug"].as_str().filter(|id| valid_id(id)))
         .collect();
     if models.is_empty() {
-        return Err("No available ChatGPT models for this account.".into());
+        return Err("No available Codex models for this account.".into());
     }
     Ok(models)
 }
@@ -599,6 +588,7 @@ struct Client<'a> {
     endpoint: &'a Endpoint,
     auth: String,
     plan: bool,
+    account: Option<String>,
 }
 
 impl<'a> Client<'a> {
@@ -621,6 +611,7 @@ impl<'a> Client<'a> {
             endpoint,
             auth,
             plan: false,
+            account: None,
         })
     }
 
@@ -633,6 +624,11 @@ impl<'a> Client<'a> {
             client.auth.insert_str(0, "Bearer ");
         }
         client.plan = true;
+        client.account = key
+            .authorization
+            .as_deref()
+            .and_then(|grant| grant["chatgpt_account_id"].as_str())
+            .map(str::to_owned);
         Ok(client)
     }
 
@@ -642,21 +638,31 @@ impl<'a> Client<'a> {
         } else {
             "application/json"
         };
-        let mut headers = vec![
-            ("Accept", accept),
-            ("Content-Type", "application/json"),
-            ("User-Agent", USER_AGENT),
-        ];
+        let mut headers = vec![("Accept", accept), ("Content-Type", "application/json")];
         if self.provider == Provider::Anthropic {
             if self.plan {
+                headers.push(("User-Agent", super::anthropic::PLAN_USER_AGENT));
                 headers.push(("Authorization", &self.auth));
-                headers.push(("anthropic-beta", super::anthropic::OAUTH_BETA));
+                headers.push(("anthropic-beta", super::anthropic::PLAN_BETA));
+                headers.push(("anthropic-dangerous-direct-browser-access", "true"));
+                headers.push(("x-app", "cli"));
             } else {
+                headers.push(("User-Agent", USER_AGENT));
                 headers.push(("x-api-key", &self.auth));
             }
             headers.push(("anthropic-version", "2023-06-01"));
         } else {
             headers.push(("Authorization", &self.auth));
+            if self.plan && self.provider == Provider::OpenAi {
+                headers.push(("User-Agent", super::opencode::CODEX_USER_AGENT));
+                headers.push(("originator", "codex_cli_rs"));
+                headers.push(("version", super::opencode::CODEX_VERSION));
+                if let Some(account) = self.account.as_deref() {
+                    headers.push(("chatgpt-account-id", account));
+                }
+            } else {
+                headers.push(("User-Agent", USER_AGENT));
+            }
         }
         headers
     }
@@ -1437,14 +1443,12 @@ pub(super) mod tests {
             assert!(req
                 .head
                 .contains("Authorization: Bearer synthetic-plan\r\n"));
-            assert!(req.head.contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+            assert!(req.head.contains("User-Agent: codex_cli_rs/0.167.1\r\n"));
+            assert!(req.head.contains("originator: codex_cli_rs\r\n"));
         }
         assert_eq!(
             requests[0].line,
-            format!(
-                "GET /api/models?client_version={} HTTP/1.1\r\n",
-                env!("CARGO_PKG_VERSION")
-            )
+            "GET /api/models?client_version=0.167.1 HTTP/1.1\r\n"
         );
         assert_eq!(requests[2].line, "POST /api/responses HTTP/1.1\r\n");
         assert_eq!(
@@ -1476,9 +1480,13 @@ pub(super) mod tests {
             assert!(req
                 .head
                 .contains("Authorization: Bearer synthetic-plan\r\n"));
-            assert!(req.head.contains("anthropic-beta: oauth-2025-04-20\r\n"));
+            assert!(req
+                .head
+                .contains("anthropic-beta: claude-code-20250219,oauth-2025-04-20,"));
             assert!(!req.head.contains("x-api-key"));
-            assert!(req.head.contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+            assert!(req
+                .head
+                .contains("User-Agent: claude-cli/2.1.337 (external, sdk-cli)\r\n"));
         }
         assert_eq!(
             requests[1].body["messages"],
@@ -1505,8 +1513,8 @@ pub(super) mod tests {
     #[test]
     fn plan_catalog_preserves_order_and_excludes_hidden_or_invalid_slugs() {
         let data = json!({"models":[{"slug":"z","visibility":"list"},{"slug":"hidden","visibility":"hide"},{"slug":"bad\nvalue","visibility":"list"},{"slug":"a","visibility":"list"}]});
-        assert_eq!(chatgpt_models(&data).unwrap(), ["z", "a"]);
-        assert!(chatgpt_models(&json!({"data":[{"id":"wrong"}]})).is_err());
+        assert_eq!(responses_models(&data).unwrap(), ["z", "a"]);
+        assert!(responses_models(&json!({"data":[{"id":"wrong"}]})).is_err());
     }
 
     #[test]

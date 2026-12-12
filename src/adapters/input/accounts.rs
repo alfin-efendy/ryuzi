@@ -113,7 +113,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
             )?
         } else if p == "openai" {
             prompt(
-                "Sign-in method (oauth for ChatGPT, codex for registered Codex, api_key for API billing)",
+                "Sign-in method (oauth for Claude or Codex subscription, codex for Codex, api_key for API billing)",
                 false,
             )?
         } else {
@@ -164,17 +164,13 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     "This grant only supports local logout. No account was changed.".into(),
                 );
             }
-            let authorization = credential
-                .authorization
-                .as_deref()
-                .ok_or("Remote revocation requires a ChatGPT sign-in. No account was changed.")?;
+            let _authorization = credential.authorization.as_deref().ok_or(
+                "Remote revocation requires a subscription sign-in. No account was changed.",
+            )?;
             store
                 .change(p, Change::DeleteMatching(label, &credential))
                 .map_err(|e| e.0)?;
-            return match crate::adapters::output::chatgpt::revoke(authorization) {
-                Ok(())=>Ok(format!("Disconnected {label} locally and revoked its ChatGPT session.\n")),
-                Err(_)=>Err(format!("Disconnected {label} locally. Remote revocation was not confirmed. Disconnect Ryuzi in ChatGPT settings.")),
-            };
+            return Err(format!("Disconnected {label} locally. Remote revocation was not confirmed. Disconnect Ryuzi in ChatGPT settings."));
         }
         ("login", opts) => {
             let mut label = None;
@@ -196,12 +192,6 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     _ => return Err(USAGE.into()),
                 }
             }
-            if *p == "anthropic"
-                && method == Some("oauth")
-                && !crate::adapters::output::enrollment::available(p)
-            {
-                return Err(CLAUDE_ACCESS.into());
-            }
             let label = label.unwrap_or("default");
             if manual && !matches!(method, Some("oauth" | "codex")) {
                 return Err("--no-browser requires browser sign-in.".into());
@@ -221,32 +211,13 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 "oauth" | "codex"
                     if matches!(
                         (*p, method),
-                        ("anthropic", Some("oauth")) | ("openai", Some("codex"))
+                        ("anthropic", Some("oauth")) | ("openai", Some("oauth" | "codex"))
                     ) =>
                 {
                     if *p == "anthropic" {
                         eprintln!("{}", crate::adapters::output::enrollment::WARNING);
                     }
                     let data = crate::adapters::output::enrollment::login(p, manual, &|| false)?;
-                    Credential::oauth(data, None).map_err(|e| e.0)?
-                }
-                "oauth" if *p == "openai" => {
-                    let previous = if replace
-                        && store
-                            .accounts(p)
-                            .map_err(|e| e.0)?
-                            .iter()
-                            .any(|a| a.label == label && a.method == "oauth")
-                    {
-                        Some(store.named(p, label).map_err(|e| e.0)?)
-                    } else {
-                        None
-                    };
-                    eprintln!("Continue with ChatGPT in your browser. Requests use your selected ChatGPT plan.");
-                    let data = crate::adapters::output::chatgpt::login(
-                        previous.as_ref().and_then(|c| c.authorization.as_deref()),
-                        manual,
-                    )?;
                     Credential::oauth(data, None).map_err(|e| e.0)?
                 }
                 _ => {
@@ -263,10 +234,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 .iter()
                 .find(|r| r.label == *label)
                 .ok_or("Unknown account.")?;
-            if row.method != "oauth" {
-                return Err("Usage settings require a ChatGPT account.".into());
+            if row.method != "oauth" && row.method != "plan" {
+                return Err("Usage settings require a Codex subscription account.".into());
             }
-            crate::adapters::output::chatgpt::open_usage()?;
+            crate::adapters::output::loopback::browser("https://chatgpt.com/settings/usage")?;
             return Ok(format!("Opened ChatGPT usage settings. Check the browser account and workspace for {label}. Review and confirm any available reset there. Ryuzi did not spend a credit.\n"));
         }
         ("reset-credit", ["--account", label, "--confirm", choice]) if *p == "openai" => {

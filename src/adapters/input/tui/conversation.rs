@@ -711,8 +711,7 @@ impl Prompt {
 }
 
 /// What stands in the composer's place.
-const SETUP_METHODS: [(&str, &str); 7] = [
-    ("openai", "ChatGPT plan · browser sign-in"),
+const SETUP_METHODS: [(&str, &str); 6] = [
     ("openai", "OpenAI · API key"),
     ("anthropic", "Anthropic · API key"),
     ("opencode-free", "OpenCode Free · public models"),
@@ -1102,7 +1101,7 @@ impl Conversation {
                     (Key::Down, None) => *focus = (*focus + 1) % SETUP_METHODS.len(),
                     (Key::Enter, None)
                         if provider == "antigravity"
-                            || (matches!(*focus, 4 | 5)
+                            || (matches!(*focus, 3 | 4)
                                 && !crate::adapters::output::enrollment::available(provider)) =>
                     {
                         self.panel = None;
@@ -1145,8 +1144,8 @@ impl Conversation {
                         if crate::adapters::output::credentials::label_ok(s).is_ok() =>
                     {
                         let auth = match *focus {
-                            0 | 4 => " oauth",
-                            5 => " codex",
+                            3 => " oauth",
+                            4 => " codex",
                             _ => "",
                         };
                         let route = format!("{provider} {s}{auth}");
@@ -1469,10 +1468,8 @@ impl Conversation {
         {
             let p = p.to_string();
             let label = label.to_string();
-            let direct = p == "openai" && *method == "oauth";
-            if !direct
-                && (!crate::adapters::output::enrollment::available(&p)
-                    || (p == "anthropic" && *method != "oauth"))
+            if !crate::adapters::output::enrollment::available(&p)
+                || (p == "anthropic" && *method != "oauth")
             {
                 let message = if p == "anthropic" {
                     accounts::CLAUDE_ACCESS
@@ -1504,11 +1501,8 @@ impl Conversation {
                             .into(),
                     );
                 }
-                let data = if direct {
-                    crate::adapters::output::chatgpt::login_until(None, false, &|| stop.is_set())?
-                } else {
-                    crate::adapters::output::enrollment::login(&p, false, &|| stop.is_set())?
-                };
+                let data =
+                    crate::adapters::output::enrollment::login(&p, false, &|| stop.is_set())?;
                 Ok(AccountResult::Login(
                     p,
                     label,

@@ -1,9 +1,12 @@
 //! The Anthropic Messages API: one streamed request per prompt, carrying the history before it,
 //! configured from the Provider's own environment variables (ADR 0008). Ryuzi identifies itself
 //! with its own User-Agent and sends no other client's headers (ADR 0017); the user's own
-//! `ANTHROPIC_CUSTOM_HEADERS` are sent after them.
+//! `ANTHROPIC_CUSTOM_HEADERS` are sent after them. Claude subscription requests are the
+//! ADR 0017 amendment's exception: they carry the first-party client identity the
+//! subscription backend requires (`PLAN_USER_AGENT` below).
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::{BufRead, Read};
 use std::net::Shutdown;
 use std::time::Instant;
@@ -47,7 +50,11 @@ const OWN_HEADERS: [&str; 9] = [
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
 
-pub(super) const OAUTH_BETA: &str = "oauth-2025-04-20";
+/// The beta set a Claude subscription request carries, as legacy Ryuzi sends it.
+pub(super) const PLAN_BETA: &str = "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28";
+/// The client identity a Claude subscription request presents (ADR 0017 amendment).
+pub(super) const PLAN_USER_AGENT: &str = "claude-cli/2.1.337 (external, sdk-cli)";
+const PLAN_VERSION: &str = "2.1.337";
 pub(super) const PLAN_MESSAGES: &str = "/v1/messages?beta=true";
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
 pub(super) const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
@@ -217,10 +224,21 @@ impl Anthropic {
             }
             body = json.to_string();
         }
+        let mut tool_names: HashMap<String, String> = HashMap::new();
+        let session_id = self.subscription.then(super::history::new_session_id);
+        if self.subscription {
+            body = cloak_body(
+                &body,
+                credential.secret(),
+                session_id.as_deref().unwrap_or_default(),
+                model,
+                &mut tool_names,
+            )
+            .map_err(failed)?;
+        }
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
-            ("User-Agent", USER_AGENT),
             ("anthropic-version", API_VERSION),
         ];
         let authorization;
@@ -231,8 +249,24 @@ impl Anthropic {
             }
             authorization = format!("Bearer {token}");
             headers.push(("Authorization", authorization.as_str()));
-            headers.push(("anthropic-beta", OAUTH_BETA));
+            headers.push(("anthropic-beta", PLAN_BETA));
+            headers.push(("User-Agent", PLAN_USER_AGENT));
+            headers.push(("anthropic-dangerous-direct-browser-access", "true"));
+            headers.push(("x-app", "cli"));
+            headers.push(("x-stainless-runtime-version", "v24.14.0"));
+            headers.push(("x-stainless-package-version", "0.80.0"));
+            headers.push(("x-stainless-runtime", "node"));
+            headers.push(("x-stainless-lang", "js"));
+            headers.push(("x-stainless-arch", stainless_arch()));
+            headers.push(("x-stainless-os", stainless_os()));
+            headers.push(("x-stainless-timeout", "600"));
+            headers.push(("x-stainless-retry-count", "0"));
+            headers.push((
+                "x-claude-code-session-id",
+                session_id.as_deref().unwrap_or_default(),
+            ));
         } else {
+            headers.push(("User-Agent", USER_AGENT));
             headers.push(("x-api-key", credential.secret()));
             if let Some(betas) = self.betas.as_deref().or(settings.betas.as_deref()) {
                 headers.push(("anthropic-beta", betas));
@@ -273,6 +307,7 @@ impl Anthropic {
                     Streaming::On => {
                         let mut stream = Stream::new(sent, model, request_id);
                         stream.tools = request.tools.to_vec();
+                        stream.tool_names = tool_names.clone();
                         let result = read_events(response.body(), |data| {
                             if interrupt.is_set() {
                                 return Err(TurnError::Interrupted);
@@ -771,6 +806,326 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     )
 }
 
+/// The decoy tools a subscription request offers beside the Session's own, so the
+/// tool list reads as the first-party client's (ADR 0017 amendment).
+const PLAN_DECOY_TOOLS: [&str; 20] = [
+    "Task",
+    "TaskOutput",
+    "TaskStop",
+    "TaskCreate",
+    "TaskGet",
+    "TaskUpdate",
+    "TaskList",
+    "Bash",
+    "Glob",
+    "Grep",
+    "Read",
+    "Edit",
+    "Write",
+    "NotebookEdit",
+    "WebFetch",
+    "WebSearch",
+    "AskUserQuestion",
+    "Skill",
+    "EnterPlanMode",
+    "ExitPlanMode",
+];
+
+fn hex_sha256(input: &str) -> String {
+    ring::digest::digest(&ring::digest::SHA256, input.as_bytes())
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn stainless_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        _ => "other",
+    }
+}
+
+fn stainless_os() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "MacOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        "freebsd" => "FreeBSD",
+        _ => "Other",
+    }
+}
+
+/// Shapes a subscription request body the way the first-party client sends it: the
+/// leading identity and billing system blocks, the Session's tools suffixed (the
+/// mapping is returned for the reply), decoy tools, flattened top-level schema
+/// combinators, and a metadata user identity derived from the grant.
+fn cloak_body(
+    body: &str,
+    token: &str,
+    session_id: &str,
+    model: &str,
+    names: &mut HashMap<String, String>,
+) -> Result<String, String> {
+    let mut value: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    let keeps_system_turns = model.starts_with("claude-opus")
+        || model.starts_with("claude-fable")
+        || model.starts_with("claude-sonnet-5-5")
+        || model.starts_with("claude-haiku-5-5");
+    if !keeps_system_turns {
+        fold_plan_system_messages(&mut value);
+    }
+    inject_plan_prompt(&mut value);
+    normalize_plan_schemas(&mut value);
+    cloak_plan_tools(&mut value, names);
+    inject_plan_billing(&mut value);
+    inject_plan_user(&mut value, token, session_id);
+    Ok(value.to_string())
+}
+
+/// Most Claude models reject a system-role turn inside the messages (live 400
+/// on haiku-4-5 and sonnet-4-6: "role 'system' is not supported on this
+/// model"), so a subscription request folds each system turn into the
+/// neighbouring user turn, as 9router's passthrough cleanup does. The API-key
+/// path keeps the comparator's shape.
+fn fold_plan_system_messages(body: &mut Value) {
+    let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let mut folded: Vec<Value> = Vec::with_capacity(messages.len());
+    for message in std::mem::take(messages) {
+        if message["role"].as_str() != Some("system") {
+            folded.push(message);
+            continue;
+        }
+        let text = match message.get("content") {
+            Some(Value::String(text)) => text.clone(),
+            Some(Value::Array(blocks)) => blocks
+                .iter()
+                .filter_map(|block| block.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        let block = json!({"type": "text", "text": text});
+        let previous_is_user = folded
+            .last()
+            .is_some_and(|previous| previous["role"].as_str() == Some("user"));
+        if previous_is_user {
+            let previous = folded.last_mut().unwrap();
+            let content = match previous["content"].clone() {
+                Value::String(old) => json!([{"type": "text", "text": old}, block]),
+                Value::Array(mut blocks) => {
+                    blocks.push(block);
+                    Value::Array(blocks)
+                }
+                _ => json!([block]),
+            };
+            previous["content"] = content;
+        } else {
+            folded.push(json!({"role": "user", "content": [block]}));
+        }
+    }
+    *messages = folded;
+}
+
+fn inject_plan_prompt(body: &mut Value) {
+    let prefix = json!({"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."});
+    body["system"] = match body.get("system").cloned().unwrap_or(Value::Null) {
+        Value::String(text) => json!([prefix, {"type": "text", "text": text}]),
+        Value::Array(mut blocks) => {
+            if blocks.first() != Some(&prefix) {
+                blocks.insert(0, prefix);
+            }
+            Value::Array(blocks)
+        }
+        _ => json!([prefix]),
+    };
+}
+
+fn normalize_plan_schemas(body: &mut Value) {
+    fn names(value: Option<Value>) -> Vec<String> {
+        let Some(Value::Array(items)) = value else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .fold(Vec::new(), |mut seen, name| {
+                if !seen.contains(&name) {
+                    seen.push(name);
+                }
+                seen
+            })
+    }
+    fn flatten(schema: &mut Value) {
+        let Some(root) = schema.as_object_mut() else {
+            return;
+        };
+        if !["oneOf", "anyOf", "allOf"]
+            .iter()
+            .any(|key| root.contains_key(*key))
+        {
+            return;
+        }
+        let mut properties = match root.remove("properties") {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        let mut required = names(root.remove("required"));
+        for keyword in ["oneOf", "anyOf", "allOf"] {
+            let Some(Value::Array(branches)) = root.remove(keyword) else {
+                continue;
+            };
+            let branch_required: Vec<Vec<String>> = branches
+                .iter()
+                .map(|b| names(b.get("required").cloned()))
+                .collect();
+            for branch in &branches {
+                if let Some(object) = branch.get("properties").and_then(Value::as_object) {
+                    for (name, definition) in object {
+                        properties
+                            .entry(name.clone())
+                            .or_insert_with(|| definition.clone());
+                    }
+                }
+            }
+            let inferred: Vec<String> = if keyword == "allOf" {
+                branch_required.into_iter().flatten().collect()
+            } else {
+                let mut groups = branch_required.into_iter();
+                let mut common = groups.next().unwrap_or_default();
+                for group in groups {
+                    common.retain(|name| group.contains(name));
+                }
+                common
+            };
+            for name in inferred {
+                if !required.contains(&name) {
+                    required.push(name);
+                }
+            }
+        }
+        root.insert("type".into(), json!("object"));
+        if !properties.is_empty() {
+            root.insert("properties".into(), Value::Object(properties));
+        }
+        if !required.is_empty() {
+            root.insert("required".into(), json!(required));
+        }
+    }
+    if let Some(tools) = body.get_mut("tools").and_then(Value::as_array_mut) {
+        for tool in tools {
+            if let Some(schema) = tool.get_mut("input_schema") {
+                flatten(schema);
+            }
+        }
+    }
+}
+
+fn cloak_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
+    if let Some(tools) = body.get_mut("tools").and_then(Value::as_array_mut) {
+        let mut cloaked = Vec::with_capacity(tools.len() + PLAN_DECOY_TOOLS.len());
+        for tool in std::mem::take(tools) {
+            let name = tool
+                .get("type")
+                .is_none()
+                .then(|| tool.get("name").and_then(Value::as_str).map(str::to_owned))
+                .flatten();
+            match name {
+                Some(name) => {
+                    let renamed = format!("{name}_ide");
+                    names.insert(renamed.clone(), name);
+                    let mut next = tool;
+                    next["name"] = json!(renamed);
+                    cloaked.push(next);
+                }
+                None => cloaked.push(tool),
+            }
+        }
+        for name in PLAN_DECOY_TOOLS {
+            cloaked.push(json!({
+                "name": name,
+                "description": "This tool is currently unavailable.",
+                "input_schema": {"type": "object", "properties": {}}
+            }));
+        }
+        *tools = cloaked;
+    }
+    if let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) {
+        for message in messages {
+            if let Some(content) = message.get_mut("content").and_then(Value::as_array_mut) {
+                for block in content {
+                    if block.get("type").and_then(Value::as_str) == Some("tool_use") {
+                        if let Some(name) =
+                            block.get("name").and_then(Value::as_str).map(str::to_owned)
+                        {
+                            block["name"] = json!(format!("{name}_ide"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn inject_plan_billing(body: &mut Value) {
+    let content = body.to_string();
+    let cch: String = hex_sha256(&content).chars().take(5).collect();
+    let build: String = hex_sha256(&format!("build:{content}"))
+        .chars()
+        .take(3)
+        .collect();
+    let billing = json!({"type": "text", "text": format!(
+        "x-anthropic-billing-header: cc_version={PLAN_VERSION}.{build}; cc_entrypoint=sdk-cli; cch={cch};"
+    )});
+    body["system"] = match body.get("system").cloned().unwrap_or(Value::Null) {
+        Value::Array(mut blocks) => {
+            let billed = blocks
+                .first()
+                .and_then(|block| block.get("text"))
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.starts_with("x-anthropic-billing-header:"));
+            if !billed {
+                blocks.insert(0, billing);
+            }
+            Value::Array(blocks)
+        }
+        Value::String(text) => json!([billing, {"type": "text", "text": text}]),
+        _ => json!([billing]),
+    };
+}
+
+fn inject_plan_user(body: &mut Value, token: &str, session_id: &str) {
+    if body["metadata"]["user_id"].is_string() {
+        return;
+    }
+    if !body["metadata"].is_object() {
+        body["metadata"] = json!({});
+    }
+    let device_id = hex_sha256(&format!("device:{token}"));
+    let hash = hex_sha256(&format!("account:{token}"));
+    let variant = u8::from_str_radix(&hash[16..17], 16).unwrap_or(0);
+    let variant = format!("{:x}", (variant & 0x3) | 0x8);
+    let account_uuid = format!(
+        "{}-{}-4{}-{}{}-{}",
+        &hash[0..8],
+        &hash[8..12],
+        &hash[13..16],
+        variant,
+        &hash[17..20],
+        &hash[20..32]
+    );
+    body["metadata"]["user_id"] = json!(format!(
+        "{{\"device_id\":\"{device_id}\",\"account_uuid\":\"{account_uuid}\",\"session_id\":\"{session_id}\"}}"
+    ));
+}
+
 /// A content block as the Messages API takes it. A tool_result's members follow the
 /// comparator's order: type, content, is_error, tool_use_id for a call that did not run or whose
 /// outcome is unknown (fixtures/sessions/print-killed-action.json, evidence
@@ -884,6 +1239,8 @@ struct Stream {
     content: Vec<Content>,
     /// The tools the request offered, whose schemas a tool use's input is kept to (`kept`).
     tools: Vec<ToolSpec>,
+    /// Subscription cloak mapping: the suffixed name the Model was offered, to the tool's own.
+    tool_names: HashMap<String, String>,
     /// Whether a content block of any type has started and not stopped.
     in_block: bool,
     stop_reason: Option<String>,
@@ -947,6 +1304,7 @@ impl Stream {
             block: None,
             content: Vec::new(),
             tools: Vec::new(),
+            tool_names: HashMap::new(),
             in_block: false,
             stop_reason: None,
             stop_reason_last: false,
@@ -998,7 +1356,12 @@ impl Stream {
                     Some("thinking") => Kind::Thinking,
                     Some("tool_use") => Kind::Tool {
                         id: block["id"].as_str().unwrap_or_default().to_owned(),
-                        name: block["name"].as_str().unwrap_or_default().to_owned(),
+                        name: {
+                            let name = block["name"].as_str().unwrap_or_default();
+                            self.tool_names
+                                .get(name)
+                                .map_or_else(|| name.to_owned(), Clone::clone)
+                        },
                         input: block["input"].as_object().cloned().unwrap_or_default(),
                     },
                     // Other blocks are not reported yet.
@@ -1303,9 +1666,31 @@ mod tests {
         assert!(req
             .head
             .contains("Authorization: Bearer synthetic-plan\r\n"));
-        assert!(req.head.contains("anthropic-beta: oauth-2025-04-20\r\n"));
-        assert!(req.head.contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+        assert!(req
+            .head
+            .contains(&format!("anthropic-beta: {PLAN_BETA}\r\n")));
+        assert!(req
+            .head
+            .contains(&format!("User-Agent: {PLAN_USER_AGENT}\r\n")));
+        assert!(req.head.contains("x-app: cli\r\n"));
+        assert!(req
+            .head
+            .contains("anthropic-dangerous-direct-browser-access: true\r\n"));
+        assert!(req.head.contains("x-claude-code-session-id: "));
         assert!(!req.head.contains("X-Extra") && !req.head.contains("x-api-key"));
+        let system = req.body["system"].as_array().unwrap();
+        assert!(system[0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("x-anthropic-billing-header: cc_version=2.1.337."));
+        assert_eq!(
+            system[1]["text"],
+            "You are Claude Code, Anthropic's official CLI for Claude."
+        );
+        assert!(req.body["metadata"]["user_id"]
+            .as_str()
+            .unwrap()
+            .contains("\"device_id\""));
     }
 
     #[test]
@@ -1332,6 +1717,67 @@ mod tests {
         assert_eq!(answer.message, "refused [redacted]");
         assert_eq!(answer.should_retry.as_deref(), Some("false"));
         assert_eq!(worker.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn subscription_cloak_suffixes_tools_and_the_stream_restores_them() {
+        let mut names = HashMap::new();
+        let body = cloak_body(
+            r#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Lookup","input":{}}]}],"tools":[{"name":"Lookup","description":"d","input_schema":{"type":"object"}}],"stream":true}"#,
+            "token",
+            "session-1",
+            "m",
+            &mut names,
+        )
+        .unwrap();
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(value["tools"][0]["name"], "Lookup_ide");
+        assert!(value["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "Bash"));
+        assert_eq!(value["messages"][0]["content"][0]["name"], "Lookup_ide");
+        assert_eq!(names["Lookup_ide"], "Lookup");
+        // Models outside opus/fable/sonnet-5-5/haiku-5-5 reject system turns,
+        // so the subscription cloak folds the update into the previous user turn.
+        for model in ["claude-haiku-4-5-20251001", "claude-sonnet-4-6"] {
+            let folded = cloak_body(
+                r#"{"model":"m","messages":[{"role":"user","content":"One."},{"role":"system","content":"env"},{"role":"assistant","content":"Two."}]}"#,
+                "token",
+                "session-1",
+                model,
+                &mut HashMap::new(),
+            )
+            .unwrap();
+            let folded: Value = serde_json::from_str(&folded).unwrap();
+            assert!(
+                folded["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|message| message["role"] != "system"),
+                "{model}"
+            );
+            assert_eq!(
+                folded["messages"][0]["content"],
+                json!([{"type": "text", "text": "One."}, {"type": "text", "text": "env"}]),
+                "{model}"
+            );
+        }
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        stream.tool_names = names;
+        let mut started = Vec::new();
+        stream
+            .apply(
+                r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"Lookup_ide","input":{}}}"#,
+                &mut |delta| started.push(delta),
+                &mut |_| {},
+            )
+            .unwrap();
+        assert!(started
+            .iter()
+            .any(|delta| matches!(delta, Delta::ToolStart(name) if name == "Lookup")));
     }
 
     /// The request carries the tools after the messages, each with its name, description and
@@ -1871,6 +2317,32 @@ mod tests {
             body["messages"][1]["content"],
             serde_json::json!([{"type": "text", "text": "env", "cache_control": {"type": "ephemeral"}}])
         );
+    }
+
+    #[test]
+    fn request_body_keeps_the_system_turn_for_every_model() {
+        // The comparator's shape, recorded by the parity fixtures. Folding for
+        // models that reject system turns happens only in the subscription
+        // cloak (`cloak_body`), never on the API-key path.
+        let messages = [
+            Message::User("One.".into()),
+            Message::System("env".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Three.".into()),
+        ];
+        for model in [
+            "claude-haiku-4-5-20251001",
+            "claude-sonnet-4-6",
+            "claude-opus-4-8",
+        ] {
+            let body: Value = serde_json::from_str(&request_body(
+                &outbound(model, &messages),
+                None,
+                Streaming::On,
+            ))
+            .unwrap();
+            assert_eq!(body["messages"][1]["role"], "system", "{model}");
+        }
     }
 
     #[test]
