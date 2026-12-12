@@ -1859,3 +1859,172 @@ fn interrupted(line: String, transcript: &mut Vec<Entry>) {
         result: vec!["Login interrupted".into()],
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::permission::Ask;
+    use std::path::PathBuf;
+
+    /// A Bash prompt for `command` offering `offer`, with `focus` on a choice from 0.
+    fn prompt(command: &str, offer: Offer, focus: usize) -> Prompt {
+        let input = serde_json::json!({
+            "command": command,
+            "description": "Run the long probe command"
+        });
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        let (reply, _) = mpsc::channel();
+        Prompt {
+            call: ToolUse {
+                id: "t1".into(),
+                name: "Bash".into(),
+                input,
+            },
+            question: Question {
+                ask: Ask::Rule,
+                offer,
+            },
+            focus,
+            past: 0,
+            drawn: true,
+            amend: None,
+            reply,
+        }
+    }
+
+    /// The rule '{w1} {w2} *' of prompt-choice-wrap-120x40-80x24.json, its words `w1` and `w2`
+    /// characters long.
+    fn rule(w1: usize, w2: usize) -> (String, String, Offer) {
+        let w1 = format!("c08wrap-{}", "a".repeat(w1 - 8));
+        let w2 = format!("sub-{}", "b".repeat(w2 - 4));
+        let rule = Rule::parse(&format!("Bash({w1} {w2} *)")).unwrap();
+        (w1, w2, Offer::Rule(rule))
+    }
+
+    /// The rows of choice 2, from its first row to the row before choice 3, and the cursor cell
+    /// as a row counted from choice 2's first and a column.
+    fn second_choice(prompt: &Prompt, width: usize) -> (Vec<String>, Option<(usize, usize)>) {
+        let rows = permission_rows(prompt, width);
+        let first = rows
+            .iter()
+            .position(|row| row.starts_with("   2. ") || row.starts_with(" ❯ 2. "))
+            .unwrap();
+        let last = rows.iter().position(|row| row.contains("3. ")).unwrap();
+        let cursor = prompt_cursor(prompt, width).map(|(row, column)| (row - first, column));
+        (rows[first..last].to_vec(), cursor)
+    }
+
+    /// fixtures/authorization/prompt-choice-wrap-120x40-80x24.json, the rule cases: unfocused,
+    /// the label wraps at words in the label column six cells in; focused, the rule is an input
+    /// laid out from column 36 to the edge, wrapped there with its cursor cell after the text, a
+    /// word longer than the column broken at its edge, and a text that exactly fills the column
+    /// kept to one row ending in '…' with no cursor cell.
+    #[test]
+    fn the_rule_choice_wraps_as_a_label_and_as_an_input() {
+        let label = "2. Yes, and don\u{2019}t ask again for:";
+        let pad = " ".repeat(36);
+        // rule83 at 120x40: one row either way; the cursor cell is the last column.
+        let (w1, w2, offer) = rule(40, 40);
+        let (rows, cursor) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(rows, [format!("   {label} {w1} {w2} *")]);
+        assert_eq!(cursor, None);
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} *")]);
+        assert_eq!(cursor, Some((0, 119)));
+        // rule84: two rows unfocused; focused it exactly fills the input's column.
+        let (w1, w2, offer) = rule(40, 41);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(
+            rows,
+            [format!("   {label} {w1} {w2}"), "      *".to_owned()]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} …")]);
+        assert_eq!(cursor, None);
+        // rule85: the input wraps '*' to column 36 of a second row.
+        let (w1, w2, offer) = rule(41, 41);
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2}"), format!("{pad}*")]);
+        assert_eq!(cursor, Some((1, 37)));
+        // rule100 at 120 columns.
+        let (w1, w2, offer) = rule(48, 49);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(rows, [format!("   {label} {w1}"), format!("      {w2} *")]);
+        let (rows, cursor) = second_choice(&prompt("x", offer.clone(), 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1}"), format!("{pad}{w2} *")]);
+        assert_eq!(cursor, Some((1, 87)));
+        // rule100 at 80 columns: words alone on their rows unfocused; focused, the 44-cell column
+        // breaks each word too long for it at its edge.
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 80);
+        assert_eq!(
+            rows,
+            [
+                format!("   {label}"),
+                format!("      {w1}"),
+                format!("      {w2} *")
+            ]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 80);
+        assert_eq!(
+            rows,
+            [
+                format!(" ❯ {label} c08wrap-{}", "a".repeat(36)),
+                format!("{pad}{} sub-{}", "a".repeat(4), "b".repeat(35)),
+                format!("{pad}{} *", "b".repeat(10)),
+            ]
+        );
+        assert_eq!(cursor, Some((2, 48)));
+        // rule44 at 80 columns.
+        let (w1, w2, offer) = rule(20, 21);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 80);
+        assert_eq!(
+            rows,
+            [format!("   {label} {w1} {w2}"), "      *".to_owned()]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 80);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} …")]);
+        assert_eq!(cursor, None);
+    }
+
+    /// The same fixture's folder cases: a folder longer than the label column starts on the
+    /// label's first row and breaks at its edge; at 80 columns the label wraps at words around
+    /// the folder (bash80-L30, -L36 and -L44). The folder choice is not an input: no cursor.
+    #[test]
+    fn the_folder_choice_wraps_at_words_and_breaks_a_long_folder() {
+        let label = "2. Yes, and always allow access to";
+        let folder = PathBuf::from(format!(r"D:\{}\ws\{}", "p".repeat(27), "d".repeat(80)));
+        let text = folder.display().to_string();
+        assert_eq!(text.chars().count(), 114);
+        let offer = Offer::Directory(folder);
+        let (rows, cursor) = second_choice(&prompt("mkdir -p x", offer, 1), 120);
+        assert_eq!(
+            rows,
+            [
+                format!(" ❯ {label} {}", &text[..81]),
+                format!("      {} from this project", &text[81..]),
+            ]
+        );
+        assert_eq!(cursor, None);
+        for (root, rows) in [
+            (30, vec![" from", "      this project"]),
+            (36, vec!["", "      from this project"]),
+        ] {
+            let ws = format!(r"D:\{}\ws", "p".repeat(root - 3));
+            let offer = Offer::Directory(PathBuf::from(&ws));
+            let (shown, _) = second_choice(&prompt("mkdir marker", offer, 0), 80);
+            assert_eq!(
+                shown,
+                [format!("   {label} {ws}{}", rows[0]), rows[1].to_owned()]
+            );
+        }
+        let ws = format!(r"D:\{}\ws", "p".repeat(41));
+        let offer = Offer::Directory(PathBuf::from(&ws));
+        let (shown, _) = second_choice(&prompt("mkdir marker", offer, 0), 80);
+        assert_eq!(
+            shown,
+            [format!("   {label}"), format!("      {ws} from this project")]
+        );
+    }
+}

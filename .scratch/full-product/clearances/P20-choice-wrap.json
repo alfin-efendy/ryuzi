@@ -1,0 +1,24 @@
+{
+  "ticket": "P20",
+  "entry": "C08's choice-wrap record (prompt-choice-wrap-120x40-80x24): the permission prompt's label wrap at 120x40 and 80x24, and the rule choice's input and its cursor cell (P20-interactive-prompts.json, unverified.ruleInput).",
+  "seam": "S2",
+  "conditions": "A choice's label wraps at words within the label column, from six cells in to one cell before the edge (113 cells at 120 columns, 73 at 80); continuation rows start six cells in, and a folder longer than the column starts on the label's first row and is broken at the column's edge. The rule choice wraps as a label while it lacks focus. Focused, it is an input: its rule is laid out from column 36 (after ' ❯ 2. Yes, and don’t ask again for: ') to the screen's edge (84 cells at 120 columns, 44 at 80), wrapped at words there with continuation rows starting in column 36, a word longer than the column broken at its edge and the next word continuing on the same row; the drawn cursor cell follows the text. A rule that exactly fills the column keeps one row whose last cell is '…', with no cursor cell. A folder choice whose folder is longer than 160 characters is replaced by the rule choice for the command's first word ('mkdir *').",
+  "evidence": {
+    "F08": ["fixtures/authorization/prompt-choice-wrap-120x40-80x24.json", "evidence 8d7cab73-3d44-40c8-92a8-2596c3518756"]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "testName": "the_rule_choice_wraps_as_a_label_and_as_an_input; the_folder_choice_wraps_at_words_and_breaks_a_long_folder; a_folder_over_160_characters_is_offered_as_a_rule",
+  "read": ["fixtures/authorization/prompt-choice-wrap-120x40-80x24.json"],
+  "tests": ["src/adapters/input/tui/conversation.rs", "src/application/tools.rs"],
+  "source": ["src/adapters/input/tui/conversation.rs", "src/application/tools.rs"],
+  "narrowed": {
+    "ruleWords": "the comparator's rule for '{w1} {w2} --probe' is '{w1} {w2} *' (the words before the first option); Ryuzi's rule is the first word's ('{w1} *'), so the layout is checked with the comparator's rule given to the prompt. Deriving the multi-word rule is not part of this record. Unverified.",
+    "commandGutter": "a command wider than the prompt is drawn after ' │ ' on each of its rows (rule83 row 30, rule100-80 rows 12 and 13); Ryuzi draws the command on one row after a space. Not delivered.",
+    "shortScreen": "at 80x24 the comparator leaves out the blank rows between the description and the command's top rule and between its bottom rule and the question; whether the width or the height drives this was not measured, so Ryuzi keeps them. Not delivered.",
+    "editing": "typing in the rule input, and a rule input that exactly fills two rows, are not measured (the fixture's coverage); Ryuzi's rule input takes no keys and a full last row ends in '…' whatever the row count.",
+    "autoChoice": "the comparator's choice 3 (auto mode) is left out (ADR 0025)."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

@@ -1948,6 +1948,155 @@ mod tests {
         );
     }
 
+    /// fixtures/authorization/grant-update-request-120x40.json (ADR 0048): choice 2 for the
+    /// primary working directory itself is still announced, once, without adding it twice;
+    /// grant-outside-and-repeat-120x40.json: a folder `--add-dir` added is not announced.
+    #[test]
+    fn granting_the_primary_folder_announces_it_once() {
+        let mut memory = Memory::default();
+        let root = PathBuf::from(r"D:\p\ws");
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert_eq!(
+            actions.accept(&Offer::Directory(root.clone())),
+            (Grant::Rule(Source::Session), Some(root.clone()))
+        );
+        assert_eq!(
+            actions.accept(&Offer::Directory(root.clone())),
+            (Grant::Rule(Source::Session), None)
+        );
+        assert_eq!(actions.places.working, [root.clone()]);
+        let added = PathBuf::from(r"D:\p\extra");
+        let places = Places {
+            working: vec![root, added.clone()],
+            home: None,
+        };
+        let mut actions = Actions::new(Policy::default(), places, &mut memory);
+        assert_eq!(
+            actions.accept(&Offer::Directory(added)),
+            (Grant::Rule(Source::Session), None)
+        );
+    }
+
+    /// fixtures/authorization/prompt-choice-wrap-120x40-80x24.json, folder160 and folder161: the
+    /// folder choice is offered for a folder of at most 160 characters; past that, choice 2 is the
+    /// rule for the command's first word.
+    #[test]
+    fn a_folder_over_160_characters_is_offered_as_a_rule() {
+        let root = PathBuf::from(format!(r"D:\{}\ws", "p".repeat(27)));
+        for (length, offered) in [(126, true), (127, false)] {
+            let mut memory = Memory::default();
+            let places = Places {
+                working: vec![root.clone()],
+                home: None,
+            };
+            let actions = Actions::new(Policy::default(), places, &mut memory);
+            let d = "d".repeat(length);
+            let mkdir = call(
+                "t1",
+                "Bash",
+                &format!(r#"{{"command": "mkdir -p {d}/marker"}}"#),
+            );
+            let Check::Ask(question) = actions.check(&mkdir) else {
+                panic!("mkdir needs approval")
+            };
+            let folder = root.join(&d);
+            assert_eq!(folder.display().to_string().chars().count(), length + 34);
+            match offered {
+                true => assert_eq!(question.offer, Offer::Directory(folder)),
+                false => assert_eq!(
+                    question.offer,
+                    Offer::Rule(Rule::parse("Bash(mkdir *)").unwrap())
+                ),
+            }
+        }
+    }
+
+    /// fixtures/authorization/write-over-and-edit-failures-print.json, unread.txt: a Write over a
+    /// file the Session never read is decided as any Write. The default mode asks, and acceptEdits
+    /// runs it with the update text.
+    #[test]
+    fn a_write_over_an_unread_file_is_decided_as_any_write() {
+        let file = PathBuf::from(r"D:\p\ws\unread.txt");
+        let mut memory = Memory::default();
+        memory.files.insert(file.clone(), b"old\n".to_vec());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let write = call(
+            "t1",
+            "Write",
+            r#"{"file_path": "D:\\p\\ws\\unread.txt", "content": "new\n"}"#,
+        );
+        assert!(matches!(actions.check(&write), Check::Ask(_)));
+        actions.set_mode(Mode::AcceptEdits);
+        let Check::Run(grant) = actions.check(&write) else {
+            panic!("acceptEdits runs a Write in the workspace")
+        };
+        let (result, report) = actions.run(&write, grant, &Cancel::default());
+        assert_eq!(
+            result,
+            ToolResult::ran(
+                "t1",
+                r"The file D:\p\ws\unread.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+                None
+            )
+        );
+        assert!(matches!(report, Report::Ran { .. }), "{report:?}");
+        drop(actions);
+        assert_eq!(memory.files[&file], b"new\n");
+    }
+
+    /// fixtures/authorization/bash-prompt-amend-120x40.json: No with the user's words refuses the
+    /// call with them as the reason, and the Turn goes on at once with no interruption; Yes with
+    /// words runs the call and sends them after its result, in the same message.
+    #[test]
+    fn an_amended_answer_sends_the_users_words_with_the_result() {
+        let said = "The user doesn't want to proceed with this tool use. The tool use was rejected \
+                    (eg. if it was a file edit, the new_string was NOT written to the file). To \
+                    tell you how to proceed, the user said:\nUse marker2 instead.";
+        let cases = [
+            (
+                Answer::NoWith("Use marker2 instead.".into()),
+                vec![Content::ToolResult(ToolResult::not_run("t1", said))],
+                0,
+            ),
+            (
+                Answer::YesWith("Then report the path.".into()),
+                vec![
+                    Content::ToolResult(ToolResult::ran("t1", NO_OUTPUT, Some(false))),
+                    Content::Text("Then report the path.".into()),
+                ],
+                1,
+            ),
+        ];
+        for (answer, results, ran) in cases {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let bash = call("t1", "Bash", r#"{"command": "mkdir marker"}"#);
+            let mut replies = vec![
+                reply(vec![Content::Text("Done.".into())], "end_turn"),
+                reply(vec![Content::ToolUse(bash)], "tool_use"),
+            ];
+            let mut sent = Vec::new();
+            let turn = run_turn(
+                &mut actions,
+                &[Message::User("Make it.".into())],
+                &mut |messages| {
+                    sent.push(messages.to_vec());
+                    Ok(replies.pop().unwrap())
+                },
+                &mut |_, _| answer.clone(),
+                &mut |_| {},
+                &Cancel::default(),
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+            assert!(!turn.stopped, "{answer:?}");
+            assert_eq!(sent.len(), 2, "{answer:?}");
+            assert_eq!(sent[1].last(), Some(&Message::UserBlocks(results)));
+            drop(actions);
+            assert_eq!(memory.commands.len(), ran, "{answer:?}");
+        }
+    }
+
     /// A path inside the workspace that leads outside through a link or a junction is judged by
     /// where it leads too, so it asks as an outside read does, naming the path asked for; a link
     /// that stays inside, or a workspace reached through a link, does not ask. Glob and Grep judge
