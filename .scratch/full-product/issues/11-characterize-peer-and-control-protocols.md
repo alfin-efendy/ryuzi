@@ -49,6 +49,11 @@ Wave 9 assignments, measured as entries 7 onwards:
 - [x] `claude mcp add --transport http` and `--transport sse`, `mcp list` (its loopback health check), `mcp get` and `mcp remove`. Piped. Record the profile and project files written: entry 13.
 - [x] Proxy handling for MCP HTTP: a loopback server with HTTPS_PROXY at the refusing proxy, with NO_PROXY including 127.0.0.1 and without it. Print mode, piped: entry 14. A case with only the MCP server outside NO_PROXY is added, because without NO_PROXY the provider request goes to the proxy too.
 
+Raised by the owner rulings of 2026-12-12 ([ADR 0050](../../../docs/adr/0050-speak-mcp-over-http-under-ryuzis-identity-and-protect-its-sign-in-state.md), D55), open:
+
+- [ ] Print, piped: a 403 from the MCP server itself, a 403 from the proxy to a `CONNECT` for an `https` server URL, and a 407 from an authenticating proxy. Record the server's state, the discovery requests, the call's `tool_result`, the messages and the exit status.
+- [ ] Interactive 120x40, past the point of authorization: the `/token` request after a completed sign-in (its headers and body), and what the profile stores afterwards. Record names and shapes only; a token's value is never recorded.
+
 ### Probe conditions
 
 All entries share these conditions, unless an entry says otherwise:
@@ -313,3 +318,10 @@ These are comparator observations, not verification of a Ryuzi binary. F11 is pa
   - These record the comparator's behavior; they are not a Ryuzi delivery. Independent checks that no file cited before this one (wave 9 report, findings 4 and 5): the final round `198f4d64-b35d-4469-94d5-4e2633c4b7df` at `9d4c1d0`, which confirms the malformed-answer value that `3b89fdd1-a2e2-4bc3-a286-1a1a25efde55` rejected at `6f343b6` and `8894b0c5-b6c2-4b40-9d3b-d15112fb5f1b` re-measured; and `1668404d-ab6b-4865-a989-b7981d5043bb` at `6f343b6`, a first-segment round of the panel-authenticate case only (134 of 134 checks passed), superseded when the resumed workflow ran the round again.
   - Open decision D55 in the [delivery map](../../../plans/README.md) carries this wave's owner items for MCP over HTTP: the User-Agent values, the server name and URL variables, where sign-in state is kept, a proxy's 403 and the registered client name.
   - Still open: the items under "Not covered", and C11's later entries.
+- 2026-12-12, owner rulings under delegation: [ADR 0050](../../../docs/adr/0050-speak-mcp-over-http-under-ryuzis-identity-and-protect-its-sign-in-state.md) settles D55, the owner items of the comment above.
+  - User-Agent: Ryuzi sends `ryuzi/<version>` on every MCP HTTP or SSE request (a deliberate difference in value), and the other measured headers are parity.
+  - The helper's variables: a `headersHelper` gets `RYUZI_MCP_SERVER_NAME`, `RYUZI_MCP_SERVER_URL` and `RYUZI_ENTRYPOINT`.
+  - Sign-in state: the comparator's members are kept in Ryuzi's protected credential store, never in plaintext.
+  - A proxy's 403 means needs-auth (parity), and registration sends `"client_name": "Ryuzi (<server>)"`.
+  - `AI_AGENT` and `MCP_OAUTH_CALLBACK_PORT` are open decision D59 in the [delivery map](../../../plans/README.md).
+  - What the ADR waits on is now two unchecked Measurement items above. These record no new comparator behavior.

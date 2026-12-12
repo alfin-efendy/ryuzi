@@ -22,8 +22,10 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P28: Install and remov
 
 ## Delivery
 
-- [ ] Trigger an allowed hook, then time out or fail a second one. Preserve typed results, report the failure and clean up; a hook cannot approve an Action.
+- [ ] Trigger an allowed hook, then time out or fail a second one. Preserve typed results, report the failure and clean up. A hook's exit status or plain output never approves an Action; only the typed decision of the PreToolUse stage does ([ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit of 2026-12-12, D58).
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] A PreToolUse hook's `permissionDecision` (`allow`, `deny`, `ask`) acts as [the bounds and JSON decisions](../../../fixtures/extensions/pretooluse-hook-bounds-and-json-print.json) record (D58). Against a deny rule, against an ask rule and under managed settings it stays unverified until C10's queued items are recorded.
+- [ ] Run an untrusted Workspace's project and local hooks in print mode only once D54 is ruled. Until then the hook runner runs them only where the Workspace is trusted, and the clearance lists the untrusted print case as not delivered, pending D54.
 
 Contract tracks: [C08](08-characterize-action-authorization.md), [C10](10-characterize-extension-lifecycle.md). A track being open or partially measured is not clearance for this slice.
 
@@ -34,3 +36,6 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ## Comments
 
 - 2026-12-09, owner rulings under delegation: [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md) (D44) fixes the hook vocabulary. Event names, stdin members, matcher syntax and output JSON keys are parity, and hook processes get `RYUZI=1` and `RYUZI_ENTRYPOINT`. A timed-out hook is reported as the comparator reports it, and Ryuzi then ends its whole process tree (a deliberate difference).
+- 2026-12-12, owner rulings under delegation:
+  - [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md)'s owner edit (D58): for a hook that runs, a PreToolUse hook's typed `permissionDecision` acts as the comparator's does (parity). The first Delivery item's "a hook cannot approve an Action" is restated: a hook's exit status or plain output never approves an Action, and only the typed decision of the PreToolUse stage does. The decision against a deny rule, against an ask rule and under managed settings waits for C10.
+  - D54 stays open with the owner. [ADR 0037](../../../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md) rules the `.mcp.json` half, and the owner has been asked whether it stands together with the hooks half. Until the owner answers, nothing delivers an untrusted Workspace's project or local hooks in print mode. A hook runner delivered before then runs them only where the Workspace is trusted, and its clearance lists the untrusted print case as not delivered, pending D54.

@@ -24,6 +24,13 @@ Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts f
 
 - [ ] Add/list/select an MCP peer, negotiate a capability, cancel its request and remove it. Unknown capabilities and a disconnect produce no success or widened grant.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] MCP over HTTP under [ADR 0050](../../../docs/adr/0050-speak-mcp-over-http-under-ryuzis-identity-and-protect-its-sign-in-state.md) (D55).
+  - Every MCP HTTP or SSE request carries `User-Agent: ryuzi/<version>`, and the other measured headers stay as measured; `Accept-Encoding` names only the encodings Ryuzi decodes.
+  - A `headersHelper` gets `RYUZI_MCP_SERVER_NAME`, `RYUZI_MCP_SERVER_URL` and `RYUZI_ENTRYPOINT`, and no `CLAUDE_CODE_*` name.
+  - A proxy's 403 marks the server needs-auth.
+  - A server's own 403, a 403 to `CONNECT` and a 407 stay unverified until C11's queued items are recorded.
+  - The HTTP client is the owner's provider work ([handover](../provider-handover.md)); a change to it waits for that work or is agreed with the owner first.
+- [ ] Start an untrusted Workspace's `.mcp.json` servers in print mode only once D54 is ruled. Until then the MCP client starts them only where the Workspace is trusted, and the clearance lists the untrusted print case as not delivered, pending D54.
 
 Contract tracks: [C09](09-characterize-settings-and-policy.md), [C11](11-characterize-peer-and-control-protocols.md). A track being open or partially measured is not clearance for this slice.
 
@@ -34,3 +41,6 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ## Comments
 
 - 2026-12-09, owner rulings under delegation: the owner edit of [ADR 0037](../../../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md) fixes the MCP client's `_meta` key (`ryuzi/toolUseId`), the `server/discover` probe and `.mcp.json` (parity), and the user and local scopes (Ryuzi's profile state). [ADR 0046](../../../docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md) (D44) gives the servers Ryuzi starts `RYUZI=1` and `RYUZI_ENTRYPOINT`.
+- 2026-12-12, owner rulings under delegation:
+  - [ADR 0050](../../../docs/adr/0050-speak-mcp-over-http-under-ryuzis-identity-and-protect-its-sign-in-state.md) (D55) fixes MCP over HTTP's User-Agent (`ryuzi/<version>`), the `headersHelper`'s `RYUZI_` variables and a proxy's 403 (needs-auth), now a Delivery item above. `AI_AGENT` and `MCP_OAUTH_CALLBACK_PORT` are open decision D59.
+  - D54 stays open with the owner. ADR 0037 rules the `.mcp.json` half: in print mode a project server starts in an untrusted Workspace as in a trusted one. The owner has been asked whether that bullet stands together with the hooks half. Until the owner answers, nothing delivers an untrusted Workspace's `.mcp.json` servers in print mode. An MCP client delivered before then starts them only where the Workspace is trusted, and its clearance lists the untrusted print case as not delivered, pending D54.

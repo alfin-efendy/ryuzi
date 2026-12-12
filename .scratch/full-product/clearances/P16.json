@@ -18,7 +18,7 @@
   },
   "gates": ["D0"],
   "predecessors": [],
-  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9; P20's integration is pending with the owner, and the child folder's file and the scoped rule ride on its Read tool result (owner direction)",
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9, an after edge of wave 9's plan under ADR 0029. The child folder's file and the scoped rule attach to whichever Read tool result reaches the folder, by ADR 0026's confirmation of 2026-12-09. Restated 2026-12-12 (owner review): P20 and P21 were integrated with P16 on main at 0337d40c77f0315127c6b93f08745a56d4a18186, and lane TIP-tools (evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, at 4443b2d) matched a-read-child and b-scoped-read on the merged code, with P21's Read.",
   "testName": "instruction_files_follow_the_comparators_layouts; ancestor_local_and_user_sources_load_in_the_comparators_order; imports_and_rules_follow_the_comparators_rules; import_paths_code_and_cycles_follow_the_comparator; a_read_attaches_a_child_folders_agents_md_and_a_matching_scoped_rule; the_attribution_reminder_goes_only_with_the_bash_tool",
   "read": [
     "fixtures/context/instruction-files-print.json",

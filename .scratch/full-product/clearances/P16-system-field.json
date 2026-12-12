@@ -15,7 +15,7 @@
   },
   "gates": ["D0"],
   "predecessors": [],
-  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9; P20's integration is pending with the owner",
+  "builtOn": "p20/w9-p20-tool-loop-approvals at f650096, which contains main at c6633a9, an after edge of wave 9's plan under ADR 0029. Restated 2026-12-12: P20 and P21 were integrated with P16 on main at 0337d40c77f0315127c6b93f08745a56d4a18186.",
   "testName": "the_system_field_has_three_blocks_and_the_options_join_as_measured; the_prompt_source_does_not_move_the_reminders; an_earlier_typed_prompt_is_sent_as_a_string",
   "read": ["fixtures/context/system-prompt-options-print.json", "fixtures/context/prompt-sources-print.json"],
   "tests": ["tests/context.rs", "src/adapters/output/anthropic.rs"],
