@@ -5,7 +5,10 @@
 //! queue, the editor name, the paste threshold on short screens and the /tui no-ops; and the C02
 //! wave 8 fixtures: emoji sequences in the draft, the transcript and the header, a tall draft's
 //! footer row, the Ctrl+C hint at narrow widths, a second paste, Esc after an armed exit, more
-//! keys after Esc and the editor name from the IDE table.
+//! keys after Esc and the editor name from the IDE table; and the C02 wave 9 fixtures: the tall
+//! draft's middle row, VISUAL and EDITOR trimming with the other IDE keys, and the blank row a
+//! reply frame writes whole. Every launch ends with Ctrl+C twice, written again when the harness
+//! stalled between the two presses (`exit_by_ctrl_c_twice_apart`).
 //!
 //! Rows that depend on an Active Model (header row 2's labels, the effort notice, the mode footer
 //! and its agents suffix, the auto-mode notice) wait for M2 and M4 (ADR 0018) and are blank here;
@@ -22,9 +25,9 @@ use std::os::windows::ffi::OsStrExt;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, ending_at, forward,
-    inverse_cells, keys, keys_apart, paste, quick, raw, row, sleep, text, wait_exit, wait_for,
-    Capture, Probe, Step, LOGO, PRODUCT, VERSION,
+    assert_drawn_cursor, assert_restored, assert_rows, assert_screen, ending_at,
+    exit_by_ctrl_c_twice_apart, forward, inverse_cells, keys, keys_apart, paste, quick, raw, row,
+    sleep, text, wait_exit, wait_for, Capture, Probe, Step, LOGO, PRODUCT, VERSION,
 };
 
 const PROMPT: &str = "❯\u{a0}";
@@ -42,11 +45,15 @@ fn rule(columns: usize) -> String {
     "─".repeat(columns)
 }
 
-fn exit_steps() -> [Step; 2] {
-    [
-        keys_apart("ctrl-c-twice", &["Ctrl+C", "Ctrl+C"], 300),
-        wait_exit("exit"),
-    ]
+fn exit_steps() -> Vec<Step> {
+    exit_steps_apart(300)
+}
+
+/// Ctrl+C twice, `gap_ms` apart, and the wait for the program to exit, whose snapshot is
+/// labelled `exit`; written once more when the harness stalled between the two presses for
+/// longer than the exit window (`exit_by_ctrl_c_twice_apart`).
+fn exit_steps_apart(gap_ms: u64) -> Vec<Step> {
+    exit_by_ctrl_c_twice_apart(gap_ms).to_vec()
 }
 
 /// `text` broken at spaces into rows of at most `width` characters, filled greedily.
@@ -160,7 +167,8 @@ fn a_path_wider_than_the_screen_in_the_dialog_and_the_header() {
         let capture = probe.launch(&workspace, (columns, rows), &steps);
         let context = format!("a path of 170 characters at {size}");
 
-        // The dialog wraps the whole path by characters, columns - 2 to a row.
+        // The dialog wraps the whole path by cells, columns - 2 to a row: here one character
+        // each.
         let Json::Object(dialog) = &expected["trustDialog"][size.as_str()]["rows"] else {
             panic!("rows")
         };
@@ -198,6 +206,173 @@ fn a_path_wider_than_the_screen_in_the_dialog_and_the_header() {
         );
         assert_eq!(capture.exit_code(), 0, "{context}");
         assert_restored(capture.screen("exit"), &context);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_dialog_path_with_wide_characters_breaks_by_cells() {
+    // The comparator's trust dialog at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case
+    // trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does not fit
+    // starting the next row, two rows below 'Accessing workspace:'. The rows follow this probe's
+    // own path.
+    let probe = Probe::new();
+    let workspace = probe.dir(&format!("ws-a{}", "\u{6f22}".repeat(60)));
+    probe.seed_profile(&[]);
+    let mut steps = vec![
+        wait_for("dialog", "Accessing workspace:"),
+        sleep("shown", 500),
+    ];
+    steps.extend(exit_steps());
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    let mut expected: Vec<String> = vec![String::new()];
+    let mut used = 0;
+    for c in workspace.to_string_lossy().chars() {
+        let cells = if c == '\u{6f22}' { 2 } else { 1 };
+        if used + cells > 118 {
+            expected.push(String::new());
+            used = 0;
+        }
+        expected.last_mut().unwrap().push(c);
+        used += cells;
+    }
+    assert!(expected.len() >= 2, "the path takes two rows");
+    let screen = capture.screen("shown");
+    let accessing = (0..SIZE.1)
+        .find(|index| row(screen, *index) == " Accessing workspace:")
+        .expect("the dialog");
+    let rows: Vec<(usize, String)> = expected
+        .iter()
+        .enumerate()
+        .map(|(offset, text)| (accessing + 2 + offset, format!(" {text}")))
+        .chain([(accessing + 2 + expected.len(), String::new())])
+        .collect();
+    assert_rows(screen, &rows, "the path's rows");
+    assert_eq!(capture.exit_code(), 1);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reply_breaks_a_long_word_from_the_row_it_follows() {
+    // The comparator at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m):
+    // a reply's word longer than the row starts on the row of the word before it unless that
+    // takes more rows, as a notice's does. Ryuzi answers only with a configured Model (ADR 0020,
+    // ADR 0036).
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let wide = "\u{6f22}";
+    let reply = format!("ab {}\n\nws {}", "x".repeat(130), wide.repeat(70));
+    let mock = MockProvider::start(&probe.dir("mock"), &reply);
+    let mut steps = vec![
+        composer(),
+        sleep("idle", 2500),
+        text("a", "a"),
+        keys("submit", &["Enter"]),
+        wait_for("reply", &wide.repeat(13)),
+        sleep("reply-w", 1000),
+    ];
+    steps.extend(exit_steps());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    let screen = capture.screen("reply-w");
+    let rows: Vec<String> = (0..SIZE.1)
+        .map(|index| row(screen, index).replace('\u{a0}', " "))
+        .collect();
+    let echo = rows
+        .iter()
+        .position(|text| text == "❯ a")
+        .expect("the echo");
+    let transcript = [
+        String::new(),
+        format!("● ab {}", "x".repeat(115)),
+        format!("  {}", "x".repeat(15)),
+        String::new(),
+        format!("  ws {}", wide.repeat(57)),
+        format!("  {}", wide.repeat(13)),
+    ];
+    for (offset, text) in transcript.iter().enumerate() {
+        let index = echo + 1 + offset;
+        assert_eq!(&rows[index], text, "transcript row {index}");
+    }
+    mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reply_row_after_a_full_row_holds_one_cell_less() {
+    // The comparator at 120x40 and 80x24 (evidence 0a59ade9-9b6a-470f-883a-bb7feeb07bcf,
+    // zwj-fullrow-m and zwj-fullrow-80-m): after a reply row that its words fill exactly, the
+    // space at the break starts the next row, which is drawn without it and holds one cell less.
+    // The same line with a first row one cell short, and a line whose next row has a cell to
+    // spare, break as before.
+    for (columns, rows_high) in [(120, 40), (80, 24)] {
+        let column = columns - 2;
+        let full = format!(
+            "{} {}",
+            "x".repeat(column / 2 - 1),
+            "y".repeat(column - column / 2)
+        );
+        let short = format!(
+            "{} {}",
+            "x".repeat(column / 2 - 1),
+            "y".repeat(column - column / 2 - 1)
+        );
+        let z = "z".repeat(column - 5);
+        let m = "m".repeat(column);
+        let n = "n".repeat(column - 6);
+        let reply = format!("{full} {z} dddd\n\n{short} {z} dddd\n\n{m} {n} ooo");
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mock = MockProvider::start(&probe.dir("mock"), &reply);
+        let mut steps = vec![
+            composer(),
+            sleep("idle", 2500),
+            text("a", "a"),
+            keys("submit", &["Enter"]),
+            wait_for("reply", " ooo"),
+            sleep("reply-w", 1000),
+        ];
+        steps.extend(exit_steps());
+        let extra = [
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        ];
+        let capture = probe.launch_with(&[], &workspace, (columns, rows_high), &steps, &extra);
+        let screen = capture.screen("reply-w");
+        let rows: Vec<String> = (0..rows_high)
+            .map(|index| row(screen, index).replace('\u{a0}', " "))
+            .collect();
+        let echo = rows
+            .iter()
+            .position(|text| text == "❯ a")
+            .expect("the echo");
+        let transcript = [
+            String::new(),
+            format!("● {full}"),
+            format!("  {z}"),
+            "  dddd".to_owned(),
+            String::new(),
+            format!("  {short}"),
+            format!("  {z} dddd"),
+            String::new(),
+            format!("  {m}"),
+            format!("  {n} ooo"),
+        ];
+        for (offset, text) in transcript.iter().enumerate() {
+            let index = echo + 1 + offset;
+            assert_eq!(
+                &rows[index], text,
+                "{columns}x{rows_high}: transcript row {index}"
+            );
+        }
+        mock.finish();
+        assert_eq!(capture.exit_code(), 0, "{columns}x{rows_high}");
     }
 }
 
@@ -246,6 +421,7 @@ fn flag() -> Vec<Cluster> {
 fn thumbs() -> Vec<Cluster> {
     cluster("\u{1f44d}\u{1f3fd}", 2, "\u{1f44d}\u{1f3fd}")
 }
+
 /// The thumbs up with a skin tone where text or another sequence follows it: the pseudo console
 /// shows the thumb alone in two cells (emoji-sequences-draft-transcript-header-120x40.json).
 fn thumbs_followed() -> Vec<Cluster> {
@@ -1284,6 +1460,58 @@ fn the_editor_name_from_the_ide_table() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn editor_names_are_trimmed_and_every_ide_key_is_named() {
+    // editor-name-trim-and-ide-keys-120x40.json: VISUAL and EDITOR trimmed as JavaScript trims
+    // (U+FEFF and U+00A0 go, U+0085 stays and takes no cell), a blank one unset, and the IDE
+    // table's other fifteen keys. Each case's hint row is compared by its text and cells.
+    let fixture = common::fixture("terminal/editor-name-trim-and-ide-keys-120x40.json");
+    let cases = fixture["cases"]
+        .array()
+        .iter()
+        .chain(fixture["ideKeys"].array());
+    for case in cases {
+        let extra: Vec<(&'static str, String)> = ["VISUAL", "EDITOR"]
+            .into_iter()
+            .filter_map(|name| Some((name, case["env"].get(name)?.str().to_owned())))
+            .collect();
+        let context = format!("{extra:?}");
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![
+            composer(),
+            sleep("idle", 2500),
+            text("a", "a"),
+            keys("ctrl-j", &["Ctrl+J"]),
+            sleep("hint", 400),
+            keys("clear", &["Ctrl+C"]),
+            sleep("cleared", 1200),
+        ];
+        steps.extend(exit_steps());
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+        let screen = capture.screen("hint");
+        let cells = case["cells"].array();
+        let (first, last) = (cells[0].integer() as usize, cells[1].integer() as usize);
+        let hint = case["hint"].str();
+        assert_eq!(
+            first + hint.chars().count() - 1,
+            last,
+            "{context}: the fixture"
+        );
+        let rows = [
+            (34, format!("{}{hint}", " ".repeat(first))),
+            (36, format!("{PROMPT}a")),
+            (37, String::new()),
+        ];
+        assert_rows(screen, &rows, &context);
+        assert_drawn_cursor(screen, 37, 2, &context);
+        assert!(!shows(capture.screen("cleared"), "ctrl+g"), "{context}");
+        assert_eq!(capture.exit_code(), 0, "{context}");
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_ctrl_c_hint_wraps_at_narrow_widths() {
     let fixture = common::fixture("terminal/ctrl-c-hint-narrow-widths.json");
     let groups = fixture["expected"]["rowsByWidth"].array();
@@ -1421,6 +1649,70 @@ fn a_tall_draft_keeps_the_footer_row() {
             &cleared,
             &format!("{columns}x{rows}"),
         );
+        assert_eq!(capture.exit_code(), 0);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_tall_draft_scrolls_around_its_middle_row() {
+    // tall-draft-middle-row.json at both sizes: Up from the last line, then Down as often, each
+    // key followed by 0.2 s and a snapshot. The row above the upper rule changes on a timer and
+    // is not compared; the footer row, whose mode text waits for M2 and M4 (ADR 0018), is blank.
+    let fixture = common::fixture("terminal/tall-draft-middle-row.json");
+    for (columns, rows, lines, key) in [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")] {
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let mut steps = vec![composer(), sleep("idle", 2500)];
+        for n in 1..=lines {
+            steps.push(quick(text(&format!("line{n:02}"), &format!("line {n:02}"))));
+            if n < lines {
+                steps.push(quick(keys(&format!("nl{n:02}"), &["Ctrl+J"])));
+            }
+        }
+        steps.push(sleep("typed", 400));
+        for (name, key) in [("up", "Up"), ("down", "Down")] {
+            for n in 1..lines {
+                steps.push(quick(keys(&format!("{name}{n:02}-key"), &[key])));
+                steps.push(sleep(&format!("{name}{n:02}"), 200));
+            }
+        }
+        steps.extend([keys("clear", &["Ctrl+C"]), sleep("cleared", 1200)]);
+        steps.extend(exit_steps());
+        let capture = probe.launch(&workspace, (columns, rows), &steps);
+        let lower = rows - 2;
+        let upper = lower - (rows / 2 - 5) - 1;
+        let ruled = |label: &str| match label {
+            "plain" => rule(columns),
+            head => format!("{head}{}", rule(columns - head.chars().count())),
+        };
+        let measured = fixture["expected"][key].array();
+        assert_eq!(measured.len(), 2 * lines - 1, "{key}");
+        for step in measured {
+            let label = step["at"].str();
+            let context = format!("{columns}x{rows}: {label}");
+            let (first, last) = step["shown"].str().split_once('–').unwrap();
+            let (first, last): (usize, usize) = (first.parse().unwrap(), last.parse().unwrap());
+            let mut expected = vec![
+                (upper, ruled(step["upperRule"].str())),
+                (lower, ruled(step["lowerRule"].str())),
+                (rows - 1, String::new()),
+            ];
+            expected.extend((upper + 1..).zip(tall_rows(first, last)));
+            assert_eq!(expected.len(), lower - upper + 2, "{context}");
+            let screen = capture.screen(label);
+            assert_rows(screen, &expected, &context);
+            let cursor = step["cursor"].array();
+            let (row, cell) = (cursor[0].integer(), cursor[1].integer());
+            assert_drawn_cursor(screen, row as usize, cell as usize, &context);
+        }
+        assert_rows(
+            capture.screen("cleared"),
+            &frame_rows(columns, rows, PROMPT, ""),
+            &format!("{columns}x{rows}: cleared"),
+        );
+        assert_drawn_cursor(capture.screen("cleared"), rows - 3, 2, "cleared");
         assert_eq!(capture.exit_code(), 0);
     }
 }
@@ -1632,6 +1924,27 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
             assert_eq!(capture.exit_code(), 0, "{case}");
         }
     }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_launch_survives_a_harness_stall_between_its_last_two_keys() {
+    // Wave 8's one timeout of esc_on_a_typed_draft_after_an_armed_exit: one of its runs did not
+    // exit within 15 s of its last Ctrl+C pair. A harness that wrote its pair 932 ms apart got the
+    // same (evidence 23c1c301-3413-49af-9558-f92eb274c377, escarm-cc-esc2 r01): a second press
+    // after the 800 ms window arms it again (exit-paths.json). The stall is simulated here by
+    // writing the pair 900 ms apart; the launch still ends by itself, exit code 0, and the
+    // screen is restored.
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mut steps = vec![composer(), sleep("idle", 1500)];
+    steps.extend(exit_steps_apart(900));
+    let capture = probe.launch(&workspace, SIZE, &steps);
+    let times = capture.input_times("ctrl-c-twice");
+    assert!(times[times.len() - 1] - times[0] >= 900, "{times:?}");
+    assert!(!capture.waited("exit-first"), "the stalled pair exited");
+    assert_clean_exit(&capture, "after the stalled pair");
 }
 
 #[test]
@@ -1997,6 +2310,118 @@ fn emoji_sequences_in_the_draft_transcript_and_header() {
             "row {index} below the transcript: {shown:?}"
         );
     }
+    // reply-frame-blank-rows-120x40.json: the spinner row reaches the terminal as one run of
+    // 120 spaces from its first cell.
+    assert!(
+        sends_row_whole(&capture, &["submit", "reply", "reply-w"], 34),
+        "row 34 after the reply"
+    );
+    mock.finish();
+    assert_eq!(capture.exit_code(), 0);
+}
+
+/// Whether the output recorded by the steps `labels` moves to the first cell of row `row` and
+/// writes 120 spaces there, the row's whole width and no more
+/// (reply-frame-blank-rows-120x40.json, replyFrame.conhostSends).
+fn sends_row_whole(capture: &Capture, labels: &[&str], row: usize) -> bool {
+    let raw: Vec<u8> = labels
+        .iter()
+        .flat_map(|label| capture.raw_of(label).to_vec())
+        .collect();
+    let mut whole = format!("\x1b[{};1H", row + 1).into_bytes();
+    whole.extend([b' '; 120]);
+    raw.windows(whole.len() + 1)
+        .any(|window| window[..whole.len()] == whole[..] && window[whole.len()] != b' ')
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_reply_frame_after_a_plain_draft_writes_its_blank_row_whole() {
+    // reply-frame-blank-rows-120x40.json, plain-draft: the emoji draft's shapes with QQ for each
+    // emoji, without the wrap and Left steps. The rows below the transcript are blank but the
+    // completion row, and the spinner row reaches the terminal as 120 spaces, as after the emoji
+    // draft.
+    let fixture = common::fixture("terminal/reply-frame-blank-rows-120x40.json");
+    assert!(fixture["expected"]["negativePath"]
+        .str()
+        .contains("the same 120 spaces from conhost on row 34"));
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let reply = format!("a QQ b\n\nc QQ d\n\ne QQ f\n\nQQ{}", "z".repeat(130));
+    let mock = MockProvider::start(&probe.dir("mock"), &reply);
+    let mut steps = vec![
+        composer(),
+        sleep("idle", 2500),
+        paste("paste1", "a QQ b\naa QQ b\nQQQQ b"),
+        sleep("paste1-w", 400),
+        keys("nl", &["Ctrl+J"]),
+        paste("paste2", "c QQ d\ne QQ f\ng QQQQ h"),
+        sleep("paste2-w", 400),
+        text("x", "x"),
+        sleep("x-w", 300),
+        keys("nl2", &["Ctrl+J"]),
+        paste("paste3", &format!("QQ{}", "y".repeat(130))),
+        sleep("paste3-w", 400),
+        keys("submit", &["Enter"]),
+        wait_for("reply", &"z".repeat(14)),
+        sleep("reply-w", 1000),
+    ];
+    steps.extend(exit_steps());
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+    ];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &extra);
+    let screen = capture.screen("reply-w");
+    let rows: Vec<String> = (0..SIZE.1)
+        .map(|index| row(screen, index).replace('\u{a0}', " "))
+        .collect();
+    let echo = rows
+        .iter()
+        .position(|text| text == "❯ a QQ b")
+        .expect("the echo");
+    let transcript = [
+        "❯ a QQ b".to_owned(),
+        "  aa QQ b".into(),
+        "  QQQQ b".into(),
+        "  c QQ d".into(),
+        "  e QQ f".into(),
+        "  g QQQQ hx".into(),
+        format!("  QQ{}", "y".repeat(115)),
+        format!("  {}", "y".repeat(15)),
+        String::new(),
+        "● a QQ b".into(),
+        String::new(),
+        "  c QQ d".into(),
+        String::new(),
+        "  e QQ f".into(),
+        String::new(),
+        format!("  QQ{}", "z".repeat(116)),
+        format!("  {}", "z".repeat(14)),
+    ];
+    for (offset, text) in transcript.iter().enumerate() {
+        assert_eq!(
+            &rows[echo + offset],
+            text,
+            "transcript row {}",
+            echo + offset
+        );
+    }
+    let prompt = rows
+        .iter()
+        .rposition(|text| text.starts_with('❯'))
+        .expect("the composer");
+    for (index, shown) in rows.iter().enumerate().take(prompt - 1).skip(echo + 17) {
+        assert!(
+            shown.trim().is_empty() || shown.starts_with('✻'),
+            "row {index} below the transcript: {shown:?}"
+        );
+    }
+    assert!(
+        sends_row_whole(&capture, &["submit", "reply", "reply-w"], 34),
+        "row 34 after the reply"
+    );
     mock.finish();
     assert_eq!(capture.exit_code(), 0);
 }

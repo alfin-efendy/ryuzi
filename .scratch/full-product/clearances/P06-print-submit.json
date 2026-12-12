@@ -1,0 +1,49 @@
+{
+  "ticket": "P06",
+  "entry": "Print mode through Chat::submit and Outgoing, so the dispatch check applies, with choose_headless keeping its Refused reason. Run regression on P05's print fixtures (stdin-text, json-result, prompt-argument-and-text-formats, input-and-value-errors, model-precedence-print) and on P08's stream-json records. Print mode, piped, loopback mock.",
+  "seam": "S1 (print mode, piped, against the loopback mock), with the Chat's checks at S3",
+  "conditions": "Print mode drives the application's chat use cases as the shell does (application/chat.rs's module doc): main.rs builds a Chat with the environment's Anthropic adapter (Anthropic::new, ADR 0008) and an in-memory store holding the environment's key, if any (ADR 0010: never saved), logs in without a request (ADR 0021), and selects the configured Model with Chat::choose_headless, whose Refused reason (an unresolved selection, or a transfer that would need consent) is reported with its wording on stderr (P06-single-resolver.json) instead of being dropped as 'ryuzi: unsupported invocation'. Each prompt, the joined input (P05) or each Turn's user records (P08), is submitted with Chat::submit, which applies the history dispatch check (Session::submit: a usable Active Model and its Provider as the recipient; the Turn starts) and builds the checked request (Outgoing) from the Session's history and the prompt once. The request is sent with Outgoing::reply, which streams through the Provider port (Provider::stream now reports the stream's events and returns the complete reply), and the reply's text joins the Session's history with Chat::finish, or the Turn's prompt is dropped with Chat::fail. Stream-json input's later Turns therefore carry the Session's history, where print mode kept its own list before; the requests are the same. The stream's events (domain::turn::Event, moved from the Anthropic adapter because the Provider port now names them) and the reply drive the text output, the JSON result and the stream-json records unchanged. The run's housekeeping (the global git ignore entry for the local settings file, ADR 0004) still runs once, before the run's first request and after its check. A prompt the check refuses sends nothing; the refusal's display is P06-single-resolver.json's. The print fixtures keep their streams, status, requests and effects: P05's stdin-text, json-result, prompt-argument-and-text-formats, input-and-value-errors (now including its missing-key case) and model-precedence-print, and P08's stream-json records (tests/print.rs and tests/stream_json.rs; differential in print mode, piped, against the loopback mock). Boundaries that change with this entry, both pinned in tests/print.rs: --model openai::gpt-5, ::claude-sonnet-4-6 and anthropic::, and a settings file naming openai::gpt-5, now write 'Error: <wording>' on stderr with exit 1, nothing on stdout, no request and nothing in the observed directories; no key or an empty key now gives the measured 'Not logged in · Please run /login' turn result. Unchanged boundaries: with a key, an unset, ftp or https ANTHROPIC_BASE_URL ('ryuzi: unsupported invocation'), and the argument forms the earlier cycles left out. The shell sends through Outgoing::run, unchanged in behaviour. Differential (evidence e7879162-819e-4801-ace6-489df85bf935, print mode, piped, the loopback mock, Ryuzi's release build of 66e0548, whose code is 424e491's): P05's stdin-text, json-result, the four prompt-argument and text-format lists, the seven argument-list cases of input-and-value-errors and three model-precedence cases (--model over ANTHROPIC_MODEL, the user file, an untrusted project file), and P08's stream-json records (one prompt, stream-json input with two records, and ADR 0039's follow-up in text, JSON and stream-json): text output byte for byte the same on both targets, JSON and stream-json records with no difference beyond the fixtures' normalizations and decided values (compare.py), and the same user and assistant messages in every request, the second stream-json input request carrying the first exchange.",
+  "evidence": {
+    "F01": [
+      "fixtures/print/stdin-text.json",
+      "fixtures/print/json-result.json",
+      "fixtures/print/prompt-argument-and-text-formats.json",
+      "fixtures/print/input-and-value-errors.json",
+      "fixtures/settings/model-precedence-print.json"
+    ],
+    "F04": [
+      "plans/001-product-design.md",
+      "docs/adr/0036-one-model-resolver-for-print-and-interactive-modes.md",
+      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md",
+      "evidence e7879162-819e-4801-ace6-489df85bf935"
+    ],
+    "F05": [
+      "fixtures/print/stream-json-two-deltas.json",
+      "fixtures/print/stream-json-input.json",
+      ".scratch/full-product/clearances/P08.json",
+      ".scratch/full-product/clearances/P08-stream-json-input.json"
+    ]
+  },
+  "gates": ["D0", "M1"],
+  "predecessors": [],
+  "builtOn": "p08/w9-p08-merge-main-and-verify at e92eb24, P08's wave 9 branch, whose delivery passed its checks there (integration pending with the owner)",
+  "testName": [
+    "print_input_and_value_errors_as_measured",
+    "print_reports_a_selection_that_names_no_model_before_any_request",
+    "print_boundaries_stay_non_successful_without_a_request",
+    "every target of tests/print.rs and tests/stream_json.rs"
+  ],
+  "read": ["fixtures/print/input-and-value-errors.json", "fixtures/print/stdin-text.json"],
+  "tests": ["tests/print.rs", "tests/stream_json.rs", "src/application/chat/tests.rs", "src/adapters/output/anthropic.rs"],
+  "source": [
+    "src/main.rs",
+    "src/adapters/input/print.rs",
+    "src/adapters/input/print/records.rs",
+    "src/application/chat.rs",
+    "src/domain/turn.rs",
+    "src/adapters/output/anthropic.rs",
+    "src/adapters/output/recording.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-09)"
+}

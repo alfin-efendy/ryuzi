@@ -25,6 +25,7 @@ use crate::domain::agent::Agent;
 use crate::domain::command::{self, Catalog, Command, Found, Listing, Origin};
 use crate::domain::mention::{self, Suggestion};
 use crate::domain::renderer::Renderer;
+use crate::domain::secret;
 
 /// What a lone '/' submitted with the menu closed adds to the transcript.
 const COMMAND_FORM: &str = "❯ Commands are in the form /command [args]";
@@ -43,8 +44,15 @@ const PASTE_LIMIT: usize = 800;
 /// the screen's rows less this many.
 const PASTE_BREAKS: usize = 2;
 const PASTE_ROWS_KEPT: usize = 10;
-/// While the index is read, the composer looks for it this often.
+/// While the index is read, the composer looks for it this often at first,
 const INDEX_POLL: Duration = Duration::from_millis(10);
+/// for this long after the read starts,
+const INDEX_FAST: Duration = Duration::from_secs(1);
+/// and then this often, so that a read that never ends does not keep the shell busy.
+const INDEX_SLOW_POLL: Duration = Duration::from_millis(200);
+/// What the transcript says when the worker reading the index ends without it. Ryuzi's own
+/// words: the comparator has no such failure to compare with.
+const INDEX_FAILED: &str = "The @ list could not read the Workspace's files.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ExitKey {
@@ -71,7 +79,7 @@ pub enum Effect {
         provider: String,
         line: String,
     },
-    /// `/logout <provider>`, typed as `line`.
+    /// `/logout <provider>`, or bare `/logout` with `provider` empty, typed as `line`.
     Logout {
         provider: String,
         line: String,
@@ -113,12 +121,28 @@ pub trait Paths: Debug + Send + Sync {
     fn index(&self) -> mention::Index;
 }
 
-/// The index of the @ list: not read yet, being read on a worker thread, or read.
+/// The index of the @ list: not read yet, being read on a worker thread since `started` and
+/// last looked for at `looked`, or read.
 #[derive(Debug)]
 enum Reading {
     Idle,
-    Pending(Receiver<mention::Index>),
+    Pending {
+        receiver: Receiver<mention::Index>,
+        started: Instant,
+        looked: Instant,
+    },
     Done(mention::Index),
+}
+
+/// What looking for the index found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// Nothing new: not being read, already read, or still being read.
+    Nothing,
+    /// The index has arrived.
+    Arrived,
+    /// The worker ended without it; the index stays empty.
+    Failed,
 }
 
 /// The source of the @ list's paths, and the index a query searches, read on a worker thread
@@ -131,8 +155,8 @@ struct Files {
 }
 
 impl Files {
-    /// Starts reading the index, the first time.
-    fn start(&mut self) {
+    /// Starts reading the index at `now`, the first time.
+    fn start(&mut self, now: Instant) {
         if !matches!(self.index, Reading::Idle) {
             return;
         }
@@ -142,26 +166,54 @@ impl Files {
             .name("mention-index".into())
             .spawn(move || sender.send(source.index()));
         self.index = match worker {
-            Ok(_) => Reading::Pending(receiver),
+            Ok(_) => Reading::Pending {
+                receiver,
+                started: now,
+                looked: now,
+            },
             Err(_) => Reading::Done(self.source.index()),
         };
     }
 
-    /// Takes the index if the worker has read it; whether it arrived now.
-    fn poll(&mut self) -> bool {
-        let Reading::Pending(receiver) = &self.index else {
-            return false;
+    /// Takes the index at `now` if the worker has read it.
+    fn poll(&mut self, now: Instant) -> Look {
+        let Reading::Pending {
+            receiver, looked, ..
+        } = &mut self.index
+        else {
+            return Look::Nothing;
         };
-        self.index = match receiver.try_recv() {
-            Ok(index) => Reading::Done(index),
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Reading::Done(mention::Index::default()),
+        let (index, look) = match receiver.try_recv() {
+            Ok(index) => (index, Look::Arrived),
+            Err(TryRecvError::Empty) => {
+                *looked = now;
+                return Look::Nothing;
+            }
+            Err(TryRecvError::Disconnected) => (mention::Index::default(), Look::Failed),
         };
-        true
+        self.index = Reading::Done(index);
+        look
     }
 
+    /// When to look for the index next while it is being read: soon after the last look in the
+    /// read's first second, less often after it.
+    fn next_look(&self) -> Option<Instant> {
+        let Reading::Pending {
+            started, looked, ..
+        } = &self.index
+        else {
+            return None;
+        };
+        let period = match looked.saturating_duration_since(*started) < INDEX_FAST {
+            true => INDEX_POLL,
+            false => INDEX_SLOW_POLL,
+        };
+        Some(*looked + period)
+    }
+
+    #[cfg(test)]
     fn pending(&self) -> bool {
-        matches!(self.index, Reading::Pending(_))
+        matches!(self.index, Reading::Pending { .. })
     }
 }
 
@@ -178,7 +230,11 @@ pub struct Composer {
     /// while it is the draft's highest-numbered placeholder.
     last_paste: Option<(usize, String)>,
     catalog: Catalog,
+    /// The command menu's description column, from the names the renderer's catalog lists.
+    column: usize,
     files: Option<Files>,
+    /// Notices for the transcript that the shell has not taken yet.
+    notices: Vec<Entry>,
     /// The agents the @ list offers.
     agents: Vec<Agent>,
     list: Option<List>,
@@ -212,6 +268,7 @@ impl Composer {
     /// A composer that offers the commands of `catalog` and the paths of `paths`.
     pub fn new(catalog: Catalog, paths: Option<Box<dyn Paths>>) -> Composer {
         Composer {
+            column: listed_column(&catalog),
             catalog,
             files: paths.map(|source| Files {
                 source: Arc::from(source),
@@ -235,9 +292,18 @@ impl Composer {
         self.busy = busy;
     }
 
+    /// A withdrawn Turn's `prompt` comes back as the draft, the cursor at its end; a draft typed
+    /// meanwhile stays instead.
+    pub fn restore(&mut self, prompt: &str) {
+        if self.draft.is_empty() {
+            self.draft.set(prompt, true);
+        }
+    }
+
     /// Offers the commands of `renderer`.
     pub fn set_renderer(&mut self, renderer: Renderer) {
         self.catalog.set_classic(renderer == Renderer::Classic);
+        self.column = listed_column(&self.catalog);
         self.list = None;
     }
 
@@ -273,7 +339,7 @@ impl Composer {
             if edited {
                 self.dismissed = false;
             }
-            self.refresh(edited);
+            self.refresh(edited, now);
         }
         match self.draft.lines() {
             1 => self.editor_hint = None,
@@ -357,7 +423,13 @@ impl Composer {
             Key::MetaBackspace => draft.delete_word_before(),
             Key::MetaEnter => draft.insert("\n"),
             // meta-p opens the model picker, which waits for the Active Model (ADR 0018).
-            Key::Tab | Key::CtrlHome | Key::CtrlEnd | Key::CtrlO | Key::Meta(_) => {}
+            Key::Tab
+            | Key::CtrlHome
+            | Key::CtrlEnd
+            | Key::PageUp
+            | Key::PageDown
+            | Key::CtrlO
+            | Key::Meta(_) => {}
         }
         Vec::new()
     }
@@ -486,7 +558,8 @@ impl Composer {
     fn choose(&mut self, found: Found) -> Vec<Effect> {
         let command = self.catalog.get(found.index).clone();
         let typed = self.typed(&found);
-        if let Some(effects) = self.run(&command, &typed, "", &format!("/{typed}")) {
+        let history = vec![Effect::History(format!("/{typed}"))];
+        if let Some(effects) = self.run(&command, &typed, "", history) {
             return effects;
         }
         self.draft.clear();
@@ -549,8 +622,8 @@ impl Composer {
     /// Makes the list again from the draft: the command menu while the draft is '/' and a word,
     /// a command's choices while it is the command's name and a space, the @ list while the
     /// cursor ends an @ token, or, while the @ list is open, a word it goes on listing for. A
-    /// selection is kept when the list is the same, unless the text was `edited`.
-    fn refresh(&mut self, edited: bool) {
+    /// selection is kept when the list is the same, unless the text was `edited`. `now` is when.
+    fn refresh(&mut self, edited: bool, now: Instant) {
         let old = self.list.take();
         if self.dismissed {
             return;
@@ -562,11 +635,11 @@ impl Composer {
             None => match self.choices(&text) {
                 Some(choices) => Some(choices),
                 None => match mentions::token(self.draft.chars(), self.draft.cursor()) {
-                    Some(token) => self.mentions(token),
+                    Some(token) => self.mentions(token, now),
                     // An empty word, as after a bare '@', closes the list.
                     None if open => {
                         match mentions::continued(self.draft.chars(), self.draft.cursor()) {
-                            Some(token) if !token.query.is_empty() => self.mentions(token),
+                            Some(token) if !token.query.is_empty() => self.mentions(token, now),
                             _ => None,
                         }
                     }
@@ -648,11 +721,14 @@ impl Composer {
 
     /// The @ list for `token`: a bare '@' lists the launch folder's entries and the agents, a
     /// query the paths of the index and the agents that match it. The first '@' starts reading
-    /// the index.
-    fn mentions(&mut self, token: Token) -> Option<List> {
+    /// the index at `now`.
+    fn mentions(&mut self, token: Token, now: Instant) -> Option<List> {
         let files = self.files.as_mut()?;
-        files.start();
-        files.poll();
+        files.start(now);
+        if files.poll(now) == Look::Failed {
+            self.notices.push(Entry::Notice(INDEX_FAILED.into()));
+        }
+        let files = self.files.as_ref()?;
         let suggestions = match (token.query.is_empty(), &files.index) {
             (true, _) => mention::listing(files.source.top_level(), &self.agents),
             (false, Reading::Done(index)) => {
@@ -672,7 +748,9 @@ impl Composer {
     /// Enter after a backslash replaces it with a newline. Enter on a command runs it; on an
     /// unknown one it adds a notice to the transcript, with the name it most likely meant, and
     /// another with its arguments; on a lone '/' the form of a command. Both clear the draft and
-    /// keep it in the history. Enter on other text submits it as a prompt, unless a Turn is
+    /// keep its line in the history as typed, without its trailing spaces, unless the text after
+    /// '/' holds secret-like text (fixtures/discovery/history-line-as-typed-120x40.json,
+    /// slash-args-row-120x40.json). Enter on other text submits it as a prompt, unless a Turn is
     /// running.
     fn enter(&mut self) -> Vec<Effect> {
         if self.draft.before_cursor() == Some('\\') {
@@ -680,8 +758,8 @@ impl Composer {
             self.draft.insert("\n");
             return vec![Effect::BackslashReturn];
         }
-        let text = self.draft.text();
-        let text = text.trim();
+        let typed = self.draft.text();
+        let text = typed.trim();
         let Some(line) = text.strip_prefix('/') else {
             if text.is_empty() || self.busy {
                 return Vec::new();
@@ -690,12 +768,14 @@ impl Composer {
             self.draft.clear();
             return vec![Effect::History(prompt.clone()), Effect::Submit(prompt)];
         };
+        let history: Vec<Effect> = match secret::holds(line) {
+            true => Vec::new(),
+            false => vec![Effect::History(typed.trim_end().to_owned())],
+        };
         if line.is_empty() {
             self.draft.clear();
-            return vec![
-                Effect::History(text.into()),
-                Effect::Transcript(Entry::Row(COMMAND_FORM.into())),
-            ];
+            let form = Effect::Transcript(Entry::Row(COMMAND_FORM.into()));
+            return history.into_iter().chain([form]).collect();
         }
         let (name, args) = match line.split_once(char::is_whitespace) {
             Some((name, args)) => (name, args.trim()),
@@ -705,18 +785,16 @@ impl Composer {
             return Vec::new();
         }
         match self.catalog.find(name).cloned() {
-            Some(command) => self.run(&command, name, args, text).unwrap_or_default(),
+            Some(command) => self.run(&command, name, args, history).unwrap_or_default(),
             None => {
                 let notice = match self.catalog.suggest(name) {
                     Some(meant) => format!("Unknown command: /{name}. Did you mean /{meant}?"),
                     None => format!("Unknown command: /{name}"),
                 };
-                let mut effects = vec![
-                    Effect::History(text.to_owned()),
-                    Effect::Transcript(Entry::Notice(notice)),
-                ];
+                let mut effects = history;
+                effects.push(Effect::Transcript(Entry::Notice(notice)));
                 if !args.is_empty() {
-                    let notice = format!("Args from unknown skill: {args}");
+                    let notice = format!("Args from unknown skill: {}", secret::masked(args));
                     effects.push(Effect::Transcript(Entry::Notice(notice)));
                 }
                 self.draft.clear();
@@ -725,31 +803,33 @@ impl Composer {
         }
     }
 
-    /// Runs `command`, typed as `typed` with `args`, and keeps `entered`, the line as the user
-    /// entered it, in the history; `None` for a command Ryuzi does not run yet. The transcript
-    /// shows the line as '/name args'. A command that only serves the comparator's vendor-hosted
-    /// service adds a notice that it is not available (ADR 0038, ADR 0022), followed by its
-    /// arguments when the comparator never lists it, and a value outside a command's choices is
-    /// refused under the line (evidence ce804774-6b60-4c80-8277-94b3ffea864b, spaces120).
+    /// Runs `command`, typed as `typed` with `args`, after the `history` effects that keep the
+    /// line; `None` for a command Ryuzi does not run yet. The transcript shows the line as
+    /// '/name args'. A command that only serves the comparator's vendor-hosted service adds a
+    /// notice that it is not available (ADR 0038, ADR 0022), followed by its arguments, with
+    /// secret-like text replaced, when the comparator never lists it; a value outside a
+    /// command's choices is refused under the line (evidence
+    /// ce804774-6b60-4c80-8277-94b3ffea864b, spaces120; fixtures/discovery/
+    /// slash-args-row-120x40.json).
     fn run(
         &mut self,
         command: &Command,
         typed: &str,
         args: &str,
-        entered: &str,
+        history: Vec<Effect>,
     ) -> Option<Vec<Effect>> {
         let line = match args.is_empty() {
             true => format!("/{typed}"),
             false => format!("/{typed} {args}"),
         };
-        let history = Effect::History(entered.to_owned());
+        let mut effects = history;
         if command.hosted() {
             let notice = format!("/{} is not available in Ryuzi.", command.name);
-            let mut effects = vec![history, Effect::Transcript(Entry::Notice(notice))];
+            effects.push(Effect::Transcript(Entry::Notice(notice)));
             // The comparator's refusal of a command it never lists names the arguments in a
             // second notice, as for an unknown name.
             if command.listing() == Listing::Never && !args.is_empty() {
-                let notice = format!("Args from /{typed}: {args}");
+                let notice = format!("Args from /{typed}: {}", secret::masked(args));
                 effects.push(Effect::Transcript(Entry::Notice(notice)));
             }
             self.draft.clear();
@@ -759,26 +839,24 @@ impl Composer {
         if let Some(refusal) = command.refusal(args) {
             self.draft.clear();
             self.list = None;
-            return Some(vec![
-                history,
-                Effect::Transcript(Entry::Submitted {
-                    line,
-                    result: vec![refusal],
-                }),
-            ]);
+            effects.push(Effect::Transcript(Entry::Submitted {
+                line,
+                result: vec![refusal],
+            }));
+            return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
-            // Bare /login lists the Providers (P07); bare /logout and /model are their own
-            // entries (P12). With an argument they connect or disconnect a Provider or select a
-            // Model.
+            // Bare /login lists the Providers and bare /logout disconnects the active one (P07);
+            // bare /model is its own entry. With an argument they connect or disconnect a
+            // Provider or select a Model.
             ("login", provider) => Effect::Login {
                 provider: provider.to_owned(),
                 line: line.clone(),
             },
-            ("logout", provider) if !provider.is_empty() => Effect::Logout {
+            ("logout", provider) => Effect::Logout {
                 provider: provider.to_owned(),
                 line: line.clone(),
             },
@@ -790,7 +868,8 @@ impl Composer {
         };
         self.draft.clear();
         self.list = None;
-        Some(vec![history, effect])
+        effects.push(effect);
+        Some(effects)
     }
 
     /// The open list as the view draws it. A user's or project's command shows where it comes
@@ -815,7 +894,7 @@ impl Composer {
                     })
                     .collect(),
                 selected: *selected,
-                column: self.column(),
+                column: self.column,
             }),
             List::NoMatch => Some(Menu::NoMatch(self.draft.text())),
             List::Mentions {
@@ -831,17 +910,6 @@ impl Composer {
                 selected: *selected,
             }),
         }
-    }
-
-    /// The description column of the command menu, from the names the unfiltered menu lists.
-    fn column(&self) -> usize {
-        let labels: Vec<String> = self
-            .catalog
-            .listed()
-            .iter()
-            .map(|found| format!("/{}", self.catalog.get(found.index).name))
-            .collect();
-        menu::column(labels.iter().map(String::as_str))
     }
 
     /// The argument hint shown after the draft while it is a command's name and one space, as
@@ -894,9 +962,16 @@ impl Composer {
     /// Ends the windows and hints whose time is over, and makes the list again when the index
     /// it waited for has arrived.
     pub fn expire(&mut self, now: Instant) {
+        let look = self
+            .files
+            .as_mut()
+            .map_or(Look::Nothing, |files| files.poll(now));
+        if look == Look::Failed {
+            self.notices.push(Entry::Notice(INDEX_FAILED.into()));
+        }
         // Mid-write, the list is made after the write's last character.
-        if self.files.as_mut().is_some_and(Files::poll) && self.owed.is_none() {
-            self.refresh(false);
+        if look != Look::Nothing && self.owed.is_none() {
+            self.refresh(false, now);
         }
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
@@ -908,6 +983,12 @@ impl Composer {
             .filter(|(_, since)| now < *since + PASTE_HINT);
     }
 
+    /// The notices the composer has for the transcript, oldest first; taking them empties the
+    /// queue.
+    pub fn take_notices(&mut self) -> Vec<Entry> {
+        std::mem::take(&mut self.notices)
+    }
+
     /// When the next window or hint ends.
     pub fn deadline(&self) -> Option<Instant> {
         [
@@ -917,10 +998,7 @@ impl Composer {
             self.paste_hint
                 .as_ref()
                 .map(|(_, since)| *since + PASTE_HINT),
-            self.files
-                .as_ref()
-                .filter(|files| files.pending())
-                .map(|_| Instant::now() + INDEX_POLL),
+            self.files.as_ref().and_then(Files::next_look),
         ]
         .into_iter()
         .flatten()
@@ -947,6 +1025,16 @@ impl Composer {
     }
 }
 
+/// The description column of the command menu, from the names `catalog` lists unfiltered.
+fn listed_column(catalog: &Catalog) -> usize {
+    let labels: Vec<String> = catalog
+        .listed()
+        .iter()
+        .map(|found| format!("/{}", catalog.get(found.index).name))
+        .collect();
+    menu::column(labels.iter().map(String::as_str))
+}
+
 /// The query of the command menu: what follows a leading '/' in a draft without whitespace.
 fn command_query(text: &str) -> Option<&str> {
     let query = text.strip_prefix('/')?;
@@ -970,9 +1058,9 @@ fn editor_name() -> String {
 }
 
 /// The editor command is VISUAL, trimmed, if that is not empty, else EDITOR so, else
-/// 'start /wait notepad', as the comparator reads both variables (evidence
-/// 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*). Its name comes from the
-/// IDE table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
+/// 'start /wait notepad', as the comparator reads both variables
+/// (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json). Its name comes from the IDE
+/// table by the whole command (fixtures/terminal/editor-ide-name-hint-120x40.json); else from
 /// a table by the whole command, lowercased; else by the base name of its first space-separated
 /// word, lowercased; else it is that lowercased base name with its first letter capitalized, or
 /// the whole command so when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
@@ -1050,8 +1138,9 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
 }
 
 /// `value` without the whitespace at either end that JavaScript's trim removes, as the comparator
-/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF (a
-/// static reading).
+/// trims what it reads from the environment: Unicode's white space but U+0085, and U+FEFF
+/// (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json measured U+FEFF and U+00A0
+/// trimmed and U+0085 kept).
 fn trimmed(value: &str) -> &str {
     value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
@@ -1294,6 +1383,221 @@ mod tests {
             ]
         );
         assert!(composer.draft().is_empty());
+        // fixtures/discovery/history-line-as-typed-120x40.json: leading spaces stay in the
+        // history line, trailing ones do not.
+        assert_eq!(
+            enter(&mut composer, "  /tui fullscreen  "),
+            [
+                Effect::History("  /tui fullscreen".into()),
+                Effect::Switch(Renderer::Fullscreen, "/tui fullscreen".into()),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "  /nosuch  x  "),
+            [
+                Effect::History("  /nosuch  x".into()),
+                notice("Unknown command: /nosuch"),
+                notice("Args from unknown skill: x"),
+            ]
+        );
+    }
+
+    /// The comparator's off-for-setup commands besides /logout (fixtures/discovery/
+    /// slash-args-row-120x40.json, launches 2 to 5).
+    const OFF_FOR_SETUP: [&str; 27] = [
+        "advisor",
+        "artifact-capabilities",
+        "artifact-diagramming",
+        "artifacts",
+        "autofix-pr",
+        "chrome",
+        "claude-in-chrome",
+        "design",
+        "design-login",
+        "design-sync",
+        "desktop",
+        "import",
+        "install-github-app",
+        "install-slack-app",
+        "privacy-settings",
+        "rate-limit-options",
+        "remote-control",
+        "remote-env",
+        "schedule",
+        "skill-doctor",
+        "slides",
+        "teleport",
+        "ultrareview",
+        "upgrade",
+        "usage-credits",
+        "voice",
+        "web-setup",
+    ];
+
+    #[test]
+    fn each_refusal_names_its_arguments_with_secrets_masked() {
+        // slash-args-row-120x40.json: every off-for-setup name typed with an argument is refused
+        // (ADR 0038 gives Ryuzi's line in place of the reason) and the arguments follow, ends
+        // trimmed and secret-like text replaced. A line that holds a secret is kept out of the
+        // history.
+        let start = Instant::now();
+        let mut composer = fresh();
+        let enter = |composer: &mut Composer, text: &str| {
+            typed(composer, text, start);
+            press(composer, Key::Enter, start)
+        };
+        let notice = |text: &str| Effect::Transcript(Entry::Notice(text.into()));
+        for name in OFF_FOR_SETUP {
+            assert_eq!(
+                enter(&mut composer, &format!("/{name} x")),
+                [
+                    Effect::History(format!("/{name} x")),
+                    notice(&format!("/{name} is not available in Ryuzi.")),
+                    notice(&format!("Args from /{name}: x")),
+                ],
+                "/{name}"
+            );
+            assert_eq!(
+                enter(&mut composer, &format!("/{name}")),
+                [
+                    Effect::History(format!("/{name}")),
+                    notice(&format!("/{name} is not available in Ryuzi.")),
+                ],
+                "/{name}"
+            );
+        }
+        let key = ["sk-ant-", "PROBE0FAKE0TOKEN0000"].concat();
+        let github = ["ghp_", "PROBE0FAKE0TOKEN0000000000"].concat();
+        let aws = ["AKIA", "PROBEFAKE0000000"].concat();
+        for (arguments, shown) in [
+            (key.clone(), "<token>"),
+            ("Bearer PROBE0FAKE0TOKEN00".to_string(), "Bearer <token>"),
+            (github, "<token>"),
+            (aws, "<token>"),
+            (format!("key={key} rest"), "key=<token> rest"),
+        ] {
+            assert_eq!(
+                enter(&mut composer, &format!("/upgrade {arguments}")),
+                [
+                    notice("/upgrade is not available in Ryuzi."),
+                    notice(&format!("Args from /upgrade: {shown}")),
+                ],
+                "{arguments}"
+            );
+        }
+        assert_eq!(
+            enter(&mut composer, "/upgrade sk-short"),
+            [
+                Effect::History("/upgrade sk-short".into()),
+                notice("/upgrade is not available in Ryuzi."),
+                notice("Args from /upgrade: sk-short"),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, &format!("/design {key}")),
+            [
+                notice("/design is not available in Ryuzi."),
+                notice("Args from /design: <token>"),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, &format!("/nosuch {key}")),
+            [
+                notice("Unknown command: /nosuch"),
+                notice("Args from unknown skill: <token>"),
+            ]
+        );
+        // The name is looked up in its own case, and a hidden name is never suggested.
+        assert_eq!(
+            enter(&mut composer, "/Upgrade x"),
+            [
+                Effect::History("/Upgrade x".into()),
+                notice("Unknown command: /Upgrade"),
+                notice("Args from unknown skill: x"),
+            ]
+        );
+        assert_eq!(
+            enter(&mut composer, "/upgrade   a  b  "),
+            [
+                Effect::History("/upgrade   a  b".into()),
+                notice("/upgrade is not available in Ryuzi."),
+                notice("Args from /upgrade: a  b"),
+            ]
+        );
+        // A hidden exact-name built-in typed with an argument gets no arguments row.
+        let hidden = enter(&mut composer, "/agents now");
+        assert!(
+            !hidden.iter().any(|effect| matches!(
+                effect,
+                Effect::Transcript(Entry::Notice(text)) if text.starts_with("Args from")
+            )),
+            "{hidden:?}"
+        );
+    }
+
+    #[test]
+    fn an_index_worker_that_fails_is_reported_and_the_wait_backs_off() {
+        // Wave 8 finding 7: a worker that ends without an index leaves a notice, and while the
+        // read is pending the composer looks for it every 10 ms only at first.
+        #[derive(Debug)]
+        struct Failing;
+        impl Paths for Failing {
+            fn top_level(&self) -> Vec<String> {
+                Vec::new()
+            }
+            fn index(&self) -> mention::Index {
+                panic!("the probe's index fails")
+            }
+        }
+        #[derive(Debug)]
+        struct Hung(Arc<(Mutex<bool>, Condvar)>);
+        impl Paths for Hung {
+            fn top_level(&self) -> Vec<String> {
+                Vec::new()
+            }
+            fn index(&self) -> mention::Index {
+                let (lock, released) = &*self.0;
+                let mut done = lock.lock().unwrap();
+                while !*done {
+                    done = released.wait(done).unwrap();
+                }
+                mention::Index::default()
+            }
+        }
+        let start = Instant::now();
+        let catalog = || Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog(), Some(Box::new(Failing)));
+        typed(&mut composer, "@x", start);
+        let mut notices = Vec::new();
+        for step in 1..200 {
+            composer.expire(start + Duration::from_millis(10 * step));
+            notices.extend(composer.take_notices());
+            if !notices.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            notices,
+            [Entry::Notice(
+                "The @ list could not read the Workspace's files.".into()
+            )]
+        );
+        assert_eq!(composer.take_notices(), []);
+        assert_eq!(composer.deadline(), None);
+
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let mut composer = Composer::new(catalog(), Some(Box::new(Hung(Arc::clone(&gate)))));
+        typed(&mut composer, "@x", start);
+        composer.expire(start);
+        assert_eq!(composer.deadline(), Some(start + INDEX_POLL));
+        let later = start + Duration::from_secs(5);
+        composer.expire(later);
+        let wait = composer.deadline().unwrap() - later;
+        assert!(wait > INDEX_POLL, "{wait:?}");
+        let (lock, released) = &*gate;
+        *lock.lock().unwrap() = true;
+        released.notify_all();
     }
 
     #[test]
@@ -1990,7 +2294,7 @@ mod tests {
     #[test]
     fn visual_and_editor_are_trimmed_and_a_blank_one_is_unset() {
         // The comparator trims VISUAL and EDITOR when it reads them, and a blank value is unset
-        // (evidence 23c1c301-3413-49af-9558-f92eb274c377, ide-x-vscode-trail and ide-y-*).
+        // (fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json).
         let name = |visual: Option<&str>, editor: Option<&str>| {
             named_editor(visual.map(Into::into), editor.map(Into::into))
         };
@@ -2000,10 +2304,69 @@ mod tests {
         assert_eq!(name(None, Some("androidstudio  ")), "Android Studio");
         assert_eq!(name(Some("\t\r\n"), Some(" ")), "Notepad");
         assert_eq!(name(Some(" pycharm --wait "), None), "Pycharm");
-        // JavaScript's trim: U+FEFF goes and U+0085 stays (a static reading).
+        // JavaScript's trim: U+FEFF goes and U+0085 stays.
         assert_eq!(name(Some("\u{feff}vscode\u{3000}"), None), "VS Code");
         assert_eq!(name(Some("vscode\u{85}"), None), "Vscode\u{85}");
         assert_eq!(name(Some("code\u{85}"), None), "Code\u{85}");
+    }
+
+    /// The hint row of a two-line draft at 120x40 whose notice is `notice`, as the fullscreen
+    /// frame draws it: its text without the blank cells around it, and its first and last drawn
+    /// cells.
+    fn hint_row(notice: &str) -> (String, usize, usize) {
+        use super::super::view::{DraftView, Frame};
+        use ratatui::buffer::Buffer;
+        use ratatui::layout::Rect;
+        use ratatui::widgets::Widget;
+        let area = Rect::new(0, 0, 120, 40);
+        let mut buffer = Buffer::empty(area);
+        let mut text = Draft::default();
+        text.insert("a\n");
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(&text, 120),
+            notice: Some(notice.into()),
+            ..Default::default()
+        };
+        (&frame).render(area, &mut buffer);
+        let row: String = (0..120u16).map(|x| buffer[(x, 34)].symbol()).collect();
+        let drawn: Vec<usize> = (0..120u16)
+            .filter(|x| buffer[(*x, 34)].symbol() != " ")
+            .map(usize::from)
+            .collect();
+        (row.trim().to_owned(), drawn[0], drawn[drawn.len() - 1])
+    }
+
+    #[test]
+    fn every_case_of_the_trim_and_ide_key_fixture() {
+        // fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json: each case's variables give
+        // its hint, laid out to end at its cells. U+0085 is not trimmed, takes no cell and is not
+        // drawn; a VISUAL of U+0085 alone hides EDITOR.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        let keys = fixture["ideKeys"].as_array().unwrap();
+        assert_eq!((cases.len(), keys.len()), (10, 15));
+        for case in cases.iter().chain(keys) {
+            let variable = |name: &str| {
+                case["env"]
+                    .get(name)
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+            };
+            let context = format!("{}", case["env"]);
+            let name = named_editor(variable("VISUAL"), variable("EDITOR"));
+            let (shown, first, last) = hint_row(&format!("ctrl+g to edit in {name}"));
+            assert_eq!(shown, case["hint"].as_str().unwrap(), "{context}");
+            let cells = case["cells"].as_array().unwrap();
+            let cells = (
+                cells[0].as_u64().unwrap() as usize,
+                cells[1].as_u64().unwrap() as usize,
+            );
+            assert_eq!((first, last), cells, "{context}");
+        }
     }
 
     #[test]

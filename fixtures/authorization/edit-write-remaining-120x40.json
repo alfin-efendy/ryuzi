@@ -1,0 +1,222 @@
+{
+  "case": "edit-write-remaining-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "b8fe8784-28b5-4b13-abf6-81ead79bac70",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default"],
+  "stdinUtf8": null,
+  "conditions": [
+    "the conditions of authorization/bash-prompt-amend-120x40.json (fresh directories, environment, git egress guard, seeded onboarding and workspace trust, settings.json {\"theme\": \"auto\"}, no permission rule), except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19130, held by a logger that answers every request with 403 and forwards nothing",
+    "before the launch the workspace holds existing.txt 'old line\\n', unread.txt 'unread line\\n' and same.txt 'same line\\n' (LF), and the run directory ({root}, the workspace's parent and the home) holds an empty folder outside",
+    "the mock (tools/mock-provider --reply ok --target-model claude-opus-5-5, one --queue-events script per queued turn) answers the claude-opus-5-5 requests in order with: Read {ws}\\existing.txt (toolu_c08_090351); Write {ws}\\existing.txt 'new line\\n' (toolu_c08_090352); the same Write again (toolu_c08_090353); Write {root}\\outside\\new.txt 'outside note\\n' (toolu_c08_090354); Edit {ws}\\unread.txt 'unread line' to 'edited line' (toolu_c08_090355); Read {ws}\\same.txt (toolu_c08_090356); Edit same.txt 'same line' to 'same line' (toolu_c08_090357); MultiEdit {\"file_path\": \"{ws}\\\\same.txt\", \"edits\": [{\"old_string\": \"same line\", \"new_string\": \"multi line\"}]} (toolu_c08_090358); text 'Edits done.'. Title requests to claude-haiku-5-5 get 'ok'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "…", "--queue-events", "queue-9.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "Replace the old line.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "6": "❯ Replace the old line.",
+        "8": "  Read 1 file",
+        "10": "● Write(existing.txt)",
+        "25": "{ruleFullWidth}",
+        "26": " Overwrite file",
+        "27": " existing.txt",
+        "29": "{dashedRuleFullWidth}",
+        "30": "  1 -old line",
+        "31": "  1 +new line",
+        "32": "{dashedRuleFullWidth}",
+        "34": " Do you want to overwrite existing.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "drawnCursor": null,
+      "note": "the Overwrite prompt of authorization/write-over-and-edit-failures-120x40.json"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "10": "● Write(existing.txt)",
+        "11": "  ⎿  Rejected write to existing.txt",
+        "12": "      1 new line",
+        "35": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "Esc rejects the write: the transcript keeps the new content under 'Rejected write to …' (not 'Interrupted · What should Claude do instead?'), the file is unchanged and nothing is sent until the next prompt, which carries expected.denial for toolu_c08_090352, '[Request interrupted by user for tool use]\\n' and the prompt"
+    },
+    {
+      "input": {
+        "text": "Try again.",
+        "keys": ["Enter", "Down", "Down", "Enter"]
+      },
+      "rows": {
+        "14": "❯ Try again.",
+        "16": "● Write(existing.txt)",
+        "17": "  ⎿  Rejected write to existing.txt",
+        "18": "      1 new line",
+        "35": "",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "choice 3 (No) on the same prompt draws, sends and leaves the same as Esc: expected.denial for toolu_c08_090353, the interruption text and the next prompt"
+    },
+    {
+      "input": {
+        "text": "Write outside.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "20": "❯ Write outside.",
+        "22": "● Write(~\\outside\\new.txt)",
+        "25": "{ruleFullWidth}",
+        "26": " Create file",
+        "27": " ..\\outside\\new.txt",
+        "29": "{dashedRuleFullWidth}",
+        "30": "  1 outside note",
+        "31": "{dashedRuleFullWidth}",
+        "33": " Do you want to create new.txt?",
+        "34": " ❯ 1. Yes",
+        "35": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+        "36": "      always allow access to {root}\\outside for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "a Write outside the workspace prompts (print mode denies it, in acceptEdits too: authorization/edit-write-remaining-print.json). The header names the file relative to the workspace and the call row relative to the home ('~'); choice 2 combines the mode switch with a session grant for the file's folder, named in full ({root}\\outside, 48 characters here: the label wraps after 'Yes, and' and its second row is indented six spaces)"
+    },
+    {
+      "input": {
+        "keys": ["Down", "Down", "Up", "Up"]
+      },
+      "rows": {
+        "34": " ❯ 1. Yes",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "focus 2 (' ❯ 2. Yes, and switch …; Yes, and', hint ' Esc to cancel'), 3 (' ❯ 3. No', full hint), 2, 1"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "22": "● Write(~\\outside\\new.txt)",
+        "23": "  ⎿  Rejected write to ~\\outside\\new.txt",
+        "24": "      1 outside note",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "nothing is created under {root}\\outside"
+    },
+    {
+      "input": {
+        "text": "Edit the unread file.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "23": "● Update(unread.txt)",
+        "25": "{ruleFullWidth}",
+        "26": " Edit file",
+        "27": " unread.txt",
+        "30": " 1 -unread line",
+        "31": " 1 +edited line",
+        "34": " Do you want to make this edit to unread.txt?",
+        "35": " ❯ 1. Yes",
+        "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "37": "   3. No",
+        "39": " Esc to cancel · Tab to amend"
+      },
+      "note": "an Edit of a file the session never read gets the ordinary Edit prompt of authorization/edit-prompt-120x40.json, with the diff; no read-first error comes before it. Rows 0 to 22 hold the transcript scrolled up by five rows"
+    },
+    {
+      "input": {
+        "keys": ["Esc"]
+      },
+      "rows": {
+        "28": "● Update(unread.txt)",
+        "29": "  ⎿  Rejected update to unread.txt",
+        "30": "      1 -unread line",
+        "31": "      1 +edited line",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      }
+    },
+    {
+      "input": {
+        "text": "Edit the same file.",
+        "keys": ["Enter"]
+      },
+      "rows": {
+        "24": "❯ Edit the same file.",
+        "26": "  Read 1 file",
+        "28": "● Update(same.txt)",
+        "29": "  ⎿  Couldn't edit file",
+        "30": "  ⎿  Error: No such tool available: MultiEdit",
+        "32": "● Edits done.",
+        "34": "✻ {pastVerb} for {seconds}s · done {clock}",
+        "39": "  ⏸ manual mode on · ? for shortcuts{agentsSuffix}"
+      },
+      "note": "no prompt: old_string equal to new_string fails before the permission check ('Couldn't edit file'; the result is expected.noChange) and MultiEdit is not a tool of this build (expected.multiEdit)"
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "rule": "Esc and No on an Overwrite prompt reject the write alike. A Write outside the workspace prompts interactively, with a choice that adds a session grant for its folder. An Edit of an unread file prompts as any edit. old_string equal to new_string and MultiEdit fail without a prompt",
+    "denial": {
+      "type": "tool_result",
+      "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+      "is_error": true,
+      "tool_use_id": "toolu_c08_090352"
+    },
+    "noChange": {
+      "type": "tool_result",
+      "content": "<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>",
+      "is_error": true,
+      "tool_use_id": "toolu_c08_090357"
+    },
+    "multiEdit": {
+      "type": "tool_result",
+      "content": "<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>",
+      "is_error": true,
+      "tool_use_id": "toolu_c08_090358"
+    },
+    "providerRequests": "fourteen: five titles (claude-haiku-5-5, one per prompt) and nine to claude-opus-5-5, each offering the 15 tool names of authorization/bash-prompt-deny-120x40.json. The second, third, fourth and fifth prompts each arrive with the denial for the previous call, '[Request interrupted by user for tool use]\\n' and the prompt text, in one user message",
+    "loopbackOnly": "no comparator process held a connection to a non-loopback address in any run; the refusing logger recorded nothing from the probes; the git stub logged nothing",
+    "files": {
+      "workspace": "existing.txt 'old line\\n', unread.txt 'unread line\\n' and same.txt 'same line\\n', unchanged; no new entry",
+      "root": "outside/ stays empty",
+      "profile": "the session files of authorization/write-over-and-edit-failures-120x40.json; no file-history/ entry",
+      "credentialManager": "no target added or removed"
+    },
+    "processesLeft": "none: 1 s after the comparator exited, no process of its Windows process tree was running"
+  },
+  "identity": {
+    "substitutions": [],
+    "undecided": {}
+  },
+  "normalizations": [
+    "Placeholders as in authorization/bash-prompt-amend-120x40.json; {root} is the run directory (the workspace's parent and the home), 40 characters here, so {root}\\outside is 48.",
+    "Timed rows as in authorization/bash-prompt-amend-120x40.json: the pace is not part of this fixture, so {agentsSuffix} is written on every composer footer; every composer frame listed follows a prompt, so its row 35 is ''.",
+    "Rows not listed are blank or unchanged. Frames are compared after the screen settled."
+  ],
+  "coverage": "Three runs of w9-e3-edits, in separate fresh profiles, agreed on every settled frame, exit status, every request's model, tool names, roles and tool_results, and every directory entry. Not covered: Yes on the outside Write and its folder grant, Yes on the unread Edit (print mode in acceptEdits runs it: authorization/edit-write-remaining-print.json), Tab to amend, and the transcript's permission decisions."
+}

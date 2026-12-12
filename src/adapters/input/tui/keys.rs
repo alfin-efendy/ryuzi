@@ -37,6 +37,8 @@ pub enum Key {
     End,
     CtrlHome,
     CtrlEnd,
+    PageUp,
+    PageDown,
     /// ESC followed by a letter, digit or Tab within the hold: Alt (meta) and that character.
     Meta(char),
     /// ESC CR within the hold.
@@ -211,6 +213,8 @@ fn csi(text: &str) -> Parsed {
         ('~', 3) => Some(Key::Delete),
         ('~', 1 | 7) => Some(Key::Home),
         ('~', 4 | 8) => Some(Key::End),
+        ('~', 5) => Some(Key::PageUp),
+        ('~', 6) => Some(Key::PageDown),
         // The kitty keyboard protocol's Shift+Enter.
         ('u', 13) if modifier == 2 => Some(Key::Newline),
         ('u', 13) => Some(Key::Enter),
@@ -284,6 +288,8 @@ mod tests {
             ("\x1b[F", Key::End),
             ("\x1b[1;5F", Key::CtrlEnd),
             ("\x1b[1;5H", Key::CtrlHome),
+            ("\x1b[5~", Key::PageUp),
+            ("\x1b[6~", Key::PageDown),
             ("\x1b[3~", Key::Delete),
             ("\x1b[13;2u", Key::Newline),
             ("\x1bOA", Key::Up),

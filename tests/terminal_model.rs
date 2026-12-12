@@ -18,9 +18,11 @@ mod common;
 use std::fs;
 use std::path::Path;
 
+use common::json::Json;
+use common::mock::MockProvider;
 use common::shell::{
-    assert_screen, composer_header, keys, sleep, text, wait_exit, wait_for, Probe, Step, LOGO,
-    PRODUCT, VERSION,
+    assert_rows, assert_screen, composer_header, keys, paste, sleep, text, wait_exit, wait_for,
+    Probe, Step, LOGO, PRODUCT, VERSION,
 };
 
 const COLUMNS: usize = 120;
@@ -169,9 +171,13 @@ fn the_local_file_user_file_option_and_variable_show_no_origin() {
     );
 }
 
+/// ADR 0036: a `--model` that names no Model still opens the shell, as the comparator opens its own
+/// (evidence cf36ea9b-91af-4e49-8525-f345a1740034, x-model-unknown-provider), with no Model on
+/// header row 2; a prompt is refused in Ryuzi's own words and nothing is sent, where the comparator
+/// sends it (ADR 0001's '<provider-id>::<model-id>' form).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn a_model_option_on_an_unknown_provider_ends_the_launch_before_the_shell() {
+fn a_model_option_on_an_unknown_provider_opens_the_shell_and_refuses_a_prompt() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
     probe.seed_profile(&[&workspace]);
@@ -179,16 +185,28 @@ fn a_model_option_on_an_unknown_provider_ends_the_launch_before_the_shell() {
         &["--model", "nowhere::some-model"],
         &workspace,
         (COLUMNS, ROWS),
-        &[wait_exit("exit")],
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("type", "Hello."),
+            keys("submit", &["Enter"]),
+            sleep("refused", 600),
+            keys("exit-1", &["Ctrl+C"]),
+            keys("exit-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ],
         &[],
     );
-    assert_eq!(capture.exit_code(), 1);
-    let text = capture.transcript().join("\n");
-    assert!(
-        text.contains("error: Not logged in to provider: nowhere"),
-        "{text}"
-    );
-    assert!(!text.contains(&format!("{PRODUCT} v{VERSION}")), "{text}");
+    let shown = workspace.to_string_lossy().into_owned();
+    let mut rows = composer_header(1, COLUMNS, &shown);
+    rows.extend([
+        (6, "❯ Hello.".to_owned()),
+        (7, "  ⎿ \u{a0}Not logged in to provider: nowhere".to_owned()),
+        (36, rule()),
+        (37, "❯\u{a0}".to_owned()),
+        (38, rule()),
+    ]);
+    assert_screen(capture.screen("refused"), &rows, "refused");
+    assert_eq!(capture.exit_code(), 0);
     probe.assert_no_provider_request();
 }
 
@@ -233,9 +251,10 @@ fn a_configured_model_without_provider_access_opens_the_shell_with_that_model() 
     );
 }
 
-/// A prompt to a configured Model without Provider access is echoed and refused in the words of
-/// the comparator's message for a request without a credential (static reading), and nothing is
-/// sent.
+/// A prompt to a configured Model without Provider access is echoed and refused in the
+/// comparator's words, which both targets showed on rows 6 and 7 (evidence
+/// b3e62910-7893-4e11-94e4-2ef709f620f0 and cf36ea9b-91af-4e49-8525-f345a1740034, x-no-key-prompt),
+/// and nothing is sent.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_prompt_to_a_configured_model_without_provider_access_sends_nothing() {
@@ -265,5 +284,78 @@ fn a_prompt_to_a_configured_model_without_provider_access_sends_nothing() {
     ]);
     assert_screen(capture.screen("refused"), &rows, "refused");
     assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
+}
+
+/// ADR 0036's login rule where the live binary's single Provider reaches it: a launch-configured
+/// Model without access stays when `/login` connects the Provider that serves it (the Anthropic
+/// adapter lists no IDs, so it serves every one). The key entered is saved (P07), the result row
+/// names no other Model, header row 2 is unchanged, and the next prompt goes to the loopback mock
+/// with the configured ID.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_login_keeps_a_configured_model_the_provider_serves() {
+    const KEY: &str = "sk-ant-api03-p06-login-rule-key-NOT-REAL-abcdefghijklmnopqrstuvwxyz0123";
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Mock reply.");
+    let capture = probe.launch_with(
+        &["--model", "claude-haiku-4-5"],
+        &workspace,
+        (COLUMNS, ROWS),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            sleep("idle", 400),
+            text("login", "/login anthropic"),
+            sleep("typed", 300),
+            keys("login-enter", &["Enter"]),
+            wait_for("asked", "Paste your Anthropic API key"),
+            paste("key", KEY),
+            sleep("pasted", 300),
+            keys("save", &["Enter"]),
+            wait_for("saved", "Your Anthropic key is saved"),
+            text("prompt", "Reply with one line."),
+            keys("send", &["Enter"]),
+            wait_for("answered", "Mock reply."),
+            sleep("settled", 600),
+            keys("exit-1", &["Ctrl+C"]),
+            keys("exit-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ],
+        &[
+            ("ANTHROPIC_API_KEY", String::new()),
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let header = format!("{} claude-haiku-4-5 · {BILLING}", LOGO[1]);
+    assert_rows(
+        capture.screen("idle"),
+        &[(2, header.clone())],
+        "before the login",
+    );
+    assert_rows(
+        capture.screen("saved"),
+        &[
+            (2, header.clone()),
+            (6, "❯ /login anthropic".into()),
+            (7, "  ⎿ \u{a0}Logged in to Anthropic".into()),
+            (
+                8,
+                "     Your Anthropic key is saved for this Windows account".into(),
+            ),
+        ],
+        "after the login",
+    );
+    assert_rows(
+        capture.screen("settled"),
+        &[(2, header)],
+        "after the prompt",
+    );
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    let body = Json::parse(requests[0]["bodyUtf8"].str());
+    assert_eq!(body["model"].str(), "claude-haiku-4-5");
     probe.assert_no_provider_request();
 }

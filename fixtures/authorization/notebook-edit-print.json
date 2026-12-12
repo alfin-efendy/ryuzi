@@ -1,0 +1,121 @@
+{
+  "case": "notebook-edit-print",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "246c6789-82a4-4a7c-b276-f55cb5a52f3c",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+  "conditions": [
+    "the conditions of authorization/dont-ask-and-bypass-print.json (fresh directories, environment, git egress guard, trusted workspace, no settings file, stdin at end of file), with the refusing logger on this node's assigned port 127.0.0.1:19130",
+    "the notebook nb.ipynb is the JSON document {\"cells\": [{\"cell_type\": \"code\", \"execution_count\": null, \"id\": \"c1\", \"metadata\": {}, \"outputs\": [], \"source\": [\"print('one')\"]}, {\"cell_type\": \"markdown\", \"id\": \"c2\", \"metadata\": {}, \"source\": [\"# Two\"]}], \"metadata\": {\"kernelspec\": {\"display_name\": \"Python 3\", \"language\": \"python\", \"name\": \"python3\"}, \"language_info\": {\"name\": \"python\"}}, \"nbformat\": 4, \"nbformat_minor\": 5}, written with one-space indentation and a final LF",
+    "cases 1 and 2 (prompt 'Edit the notebook.'): the workspace holds nb.ipynb and bad.ipynb ('{ not json\\n'). The mock (tools/mock-provider with eight --queue-events scripts and --target-model claude-opus-5-5) answers the first eight main requests with one six-event tool_use turn each: (1) Read {ws}\\nb.ipynb (toolu_c08_090401); (2) NotebookEdit {\"notebook_path\": \"{ws}\\\\nb.ipynb\", \"cell_id\": \"c1\", \"new_source\": \"print('replaced')\"} (toolu_c08_090402); (3) NotebookEdit {…, \"cell_id\": \"c1\", \"new_source\": \"print('inserted')\", \"cell_type\": \"code\", \"edit_mode\": \"insert\"} (toolu_c08_090403); (4) NotebookEdit {…, \"cell_id\": \"c2\", \"new_source\": \"\", \"edit_mode\": \"delete\"} (toolu_c08_090404); (5) NotebookEdit {…, \"cell_id\": \"nope\", \"new_source\": \"x = 1\"} (toolu_c08_090405); (6) Read {ws}\\bad.ipynb (toolu_c08_090406); (7) NotebookEdit bad.ipynb cell c1 (toolu_c08_090407); (8) NotebookEdit {ws}\\missing.ipynb, which does not exist, cell c1 (toolu_c08_090408)",
+    "case 3 (prompt 'Edit the broken notebook.', --permission-mode acceptEdits --allowedTools Bash): the workspace holds nb2.ipynb, the same valid notebook. Five tool_use turns: (1) Read nb2.ipynb (toolu_c08_090411); (2) Bash \"printf '{ not json' > nb2.ipynb\" (toolu_c08_090412); (3) NotebookEdit nb2.ipynb cell c1 (toolu_c08_090413); (4) Read nb2.ipynb (toolu_c08_090414); (5) NotebookEdit nb2.ipynb cell c1 again (toolu_c08_090415). Every later request gets 'Mock reply.'"
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse", "…", "--queue-events", "queue-8.sse", "--target-model", "claude-opus-5-5"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Edit the notebook.", "--output-format", "json"],
+  "stdinUtf8": "",
+  "toolsOffered": "NotebookEdit is not among the 14 tool names every main request offers (authorization/bash-default-deny-print.json); it is one of the deferred tools that the environment message names (authorization/web-tools-print.json). A NotebookEdit tool_use sent without loading its schema is not refused as unknown: it goes through its input checks and the permission check, as below",
+  "readResult": "Read of a valid notebook returns a content list with one text block: {\"type\": \"text\", \"text\": \"<cell id=\\\"c1\\\">print('one')</cell id=\\\"c1\\\">\\n<cell id=\\\"c2\\\"><cell_type>markdown</cell_type># Two</cell id=\\\"c2\\\">\"} (key order text, type in the request). A code cell carries no <cell_type> tag; other cells do",
+  "cases": [
+    {
+      "name": "default mode",
+      "argv": ["-p", "Edit the notebook.", "--output-format", "json"],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_090401", "type": "tool_result", "content": [{ "text": "{readText}", "type": "text" }] },
+          { "type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\nb.ipynb, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c08_090402" },
+          { "type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\nb.ipynb, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c08_090403" },
+          { "type": "tool_result", "content": "{assistantName} requested permissions to write to {ws}\\nb.ipynb, but you haven't granted it yet.", "is_error": true, "tool_use_id": "toolu_c08_090404" },
+          { "type": "tool_result", "content": "<tool_use_error>Cell with ID \"nope\" not found in notebook.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090405" },
+          { "type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Expected '}'", "is_error": true, "tool_use_id": "toolu_c08_090406" },
+          { "type": "tool_result", "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090407" },
+          { "type": "tool_result", "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090408" }
+        ],
+        "stdoutJson": {
+          "type": "result", "subtype": "success", "is_error": false, "num_turns": 9, "result": "Mock reply.",
+          "permission_denials": [
+            { "tool_name": "NotebookEdit", "tool_use_id": "toolu_c08_090402", "tool_input": { "notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "print('replaced')" } },
+            { "tool_name": "NotebookEdit", "tool_use_id": "toolu_c08_090403", "tool_input": { "notebook_path": "{ws}\\nb.ipynb", "cell_id": "c1", "new_source": "print('inserted')", "cell_type": "code", "edit_mode": "insert" } },
+            { "tool_name": "NotebookEdit", "tool_use_id": "toolu_c08_090404", "tool_input": { "notebook_path": "{ws}\\nb.ipynb", "cell_id": "c2", "new_source": "", "edit_mode": "delete" } }
+          ]
+        },
+        "filesAfterExit": { "nb.ipynb": "unchanged, byte for byte", "bad.ipynb": "{ not json\n" },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "--permission-mode acceptEdits",
+      "argv": ["-p", "Edit the notebook.", "--permission-mode", "acceptEdits", "--output-format", "json"],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_090401", "type": "tool_result", "content": [{ "text": "{readText}", "type": "text" }] },
+          { "tool_use_id": "toolu_c08_090402", "type": "tool_result", "content": "Updated cell c1 with print('replaced')" },
+          { "tool_use_id": "toolu_c08_090403", "type": "tool_result", "content": "Inserted cell {cellId8} with print('inserted')" },
+          { "tool_use_id": "toolu_c08_090404", "type": "tool_result", "content": "Deleted cell c2" },
+          { "type": "tool_result", "content": "<tool_use_error>Cell with ID \"nope\" not found in notebook.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090405" },
+          { "type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Expected '}'", "is_error": true, "tool_use_id": "toolu_c08_090406" },
+          { "type": "tool_result", "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090407" },
+          { "type": "tool_result", "content": "<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090408" }
+        ],
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 9, "result": "Mock reply.", "permission_denials": [] },
+        "filesAfterExit": {
+          "nb.ipynb": "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"id\": \"c1\",\n   \"metadata\": {},\n   \"outputs\": [],\n   \"source\": \"print('replaced')\"\n  },\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"{cellId8}\",\n   \"source\": \"print('inserted')\",\n   \"metadata\": {},\n   \"execution_count\": null,\n   \"outputs\": []\n  }\n ],\n \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3\",\n   \"language\": \"python\",\n   \"name\": \"python3\"\n  },\n  \"language_info\": {\n   \"name\": \"python\"\n  }\n },\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n",
+          "bad.ipynb": "{ not json\n"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "changed on disk after the Read, acceptEdits",
+      "argv": ["-p", "Edit the broken notebook.", "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "--output-format", "json"],
+      "expect": {
+        "toolResults": [
+          { "tool_use_id": "toolu_c08_090411", "type": "tool_result", "content": [{ "text": "{readText}", "type": "text" }] },
+          { "tool_use_id": "toolu_c08_090412", "type": "tool_result", "content": "(Bash completed with no output)", "is_error": false },
+          { "type": "tool_result", "content": "<tool_use_error>File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090413" },
+          { "type": "tool_result", "content": "Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Expected '}'", "is_error": true, "tool_use_id": "toolu_c08_090414" },
+          { "type": "tool_result", "content": "<tool_use_error>File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.</tool_use_error>", "is_error": true, "tool_use_id": "toolu_c08_090415" }
+        ],
+        "stdoutJson": { "type": "result", "subtype": "success", "is_error": false, "num_turns": 6, "result": "Mock reply.", "permission_denials": [] },
+        "filesAfterExit": { "nb2.ipynb": "{ not json" },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    }
+  ],
+  "expected": {
+    "rule": "NotebookEdit's input checks run before the permission check, in this order as observed: the file must have been read in the session ('File has not been read yet…', also for a file that does not exist), must not have changed since that Read ('File has been modified since read…'), and the cell must exist ('Cell with ID \"…\" not found in notebook.'). Each failure is a <tool_use_error> with is_error true, is the same in both modes, is not listed in permission_denials and changes nothing. A call that passes is denied in the default mode with the ordinary write denial and runs in acceptEdits",
+    "replace": "edit_mode left out replaces the cell's source; the new source is stored as one string, not a list of lines, and the cell keeps its other keys and their order. Result 'Updated cell {cellId} with {newSource}'",
+    "insert": "edit_mode insert with cell_type code puts a new cell after the named cell, with a random 8-hex-digit id and the keys cell_type, id, source, metadata, execution_count, outputs in that order. Result 'Inserted cell {cellId8} with {newSource}'",
+    "delete": "edit_mode delete removes the named cell. Result 'Deleted cell {cellId}'",
+    "fileFormat": "the notebook is written back with one-space indentation and a final LF; nbformat and metadata are kept",
+    "invalidNotebook": "Read of a notebook that is not valid JSON fails with 'Notebook file is not valid JSON (it may be truncated, corrupted, or still being written): JSON Parse error: Expected '}'' (is_error true, no <tool_use_error> wrapper) and does not count as a Read: a NotebookEdit that follows still fails as not read. A notebook made invalid after a valid Read fails as modified since read, before it is parsed",
+    "nudge": "the sixth request adds the keep-the-user-updated system message after the fifth tool_result, as in authorization/edit-write-remaining-print.json",
+    "providerRequests": "9 per run in cases 1 and 2 and 6 in case 3, all to claude-opus-5-5, each offering the 14 tool names",
+    "toolResultKeyOrder": "type, content, is_error, tool_use_id for denials and errors; tool_use_id, type, content for a Read or a NotebookEdit that ran, with no is_error member; tool_use_id, type, content, is_error false for Bash; cache_control follows",
+    "files": "profile as print/json-result.json with no file-history/ entry; temporary directory claude/ (case 3 adds the Bash task folders of authorization/bash-failures-print.json); no Credential Manager change; the git stub logged nothing; no non-loopback connection; the proxy logger recorded no request from the run",
+    "staticReading": "chunk-gdz2eg6a.js holds NotebookEdit's validateInput: a non-.ipynb path ('File must be a Jupyter notebook (.ipynb file). For editing other file types, use the FileEdit tool.'), edit_mode insert without cell_type ('Cell type is required when using edit_mode=insert.'), then the read check and the modified-since-read check. The first two were not measured"
+  },
+  "identity": {
+    "substitutions": [
+      "{assistantName}: the comparator's assistant name in the write denial becomes Ryuzi's (ADR 0025, ADR 0003)."
+    ]
+  },
+  "normalizations": [
+    "{ws} is the workspace's absolute path with backslashes. {readText} is the text block given in readResult. {cellId8} is the random 8-hex-digit id of the inserted cell.",
+    "The tool_result object is compared without its cache_control member. Usage, cost, timing and ID fields of the result object are not compared.",
+    "toolResults lists the tool_result each main request carries last, from the second request on."
+  ],
+  "coverage": "Two runs per case in separate fresh profiles agreed on stdout (volatile fields removed), stderr, exit status, every request's model, tool names, roles and tool_results (the inserted cell id normalized), and every directory entry. Not covered: NotebookEdit's own 'Notebook is not valid JSON.' message (not reachable after a failed Read or a change on disk), a non-.ipynb path, insert without cell_type, insert at the start (no cell_id), a markdown cell's outputs, and the interactive prompt (authorization/notebook-edit-120x40.json)."
+}

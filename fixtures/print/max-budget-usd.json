@@ -115,7 +115,7 @@
       "created": "1 in the cases without a tool_use reply; 2 in the two tool cases, whose Glob call starts its search process (each case's processesCreated)",
       "runningAfterExit": 0
     },
-    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit for the answered cases; none for the zero budget",
+    "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit for the answered cases, the file-watch probe under the timed rule of fixtures/print/file-watch-probe-timing.json; none for the zero budget",
     "credentialStore": "no Windows Credential Manager target added or removed"
   },
   "staticReading": "The option's parser rejects a value that is not a number greater than 0. After each reply the session's cost is compared with the budget; at or over it the turn ends with the error_max_budget_usd result and the error text 'Reached maximum budget ($<amount>)'.",

@@ -75,7 +75,8 @@ const OPTIONS: &[Row] = &[
     ("--no-chrome", "Turn off browser integration"),
     ("--no-session-persistence", "Don't save sessions to disk; they can't be resumed (only works with --print)"),
     (OUTPUT_FORMAT, "Output format (only works with --print): \"text\" (default), \"json\" (single result), or \"stream-json\" (realtime streaming) (choices: \"text\", \"json\", \"stream-json\")"),
-    ("--permission-mode <mode>", "Permission mode to use for the session (choices: \"acceptEdits\", \"auto\", \"bypassPermissions\", \"manual\", \"dontAsk\", \"plan\")"),
+    // ADR 0025: no auto mode, so its choice is left out and the row re-wraps.
+    ("--permission-mode <mode>", "Permission mode to use for the session (choices: \"acceptEdits\", \"bypassPermissions\", \"manual\", \"dontAsk\", \"plan\")"),
     ("--permission-prompts <target>", "Who answers permission prompts with --print: \"host\" (the SDK host or --permission-prompt-tool) or \"none\" (nobody: anything that would prompt is denied automatically; the permission mode still decides everything else) (choices: \"host\", \"none\", default: \"host\")"),
     ("--plugin-dir <path>", "Load a plugin from a directory or .zip for this session only; a folder of plugins loads each child (repeatable: --plugin-dir A --plugin-dir B.zip) (default: [])"),
     ("--plugin-url <url>", "Fetch a plugin .zip from a URL for this session only (repeatable: --plugin-url A --plugin-url B) (default: [])"),

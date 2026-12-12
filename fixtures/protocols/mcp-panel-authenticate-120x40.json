@@ -1,0 +1,371 @@
+{
+  "case": "mcp-panel-authenticate-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "fb44532d-bc66-4d9a-8f97-7cee8be228a6",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost), cursor queries answered; WT_SESSION not set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run)",
+  "conditions": [
+    "as in mcp-http-client-lifecycle-print: fresh directories under a probe root with no marker files in any ancestor, the environment built from scratch with a dummy key and ANTHROPIC_BASE_URL at the loopback mock, telemetry, nonessential traffic and the autoupdater off, HTTPS_PROXY and HTTP_PROXY at the refusing logger on 127.0.0.1:19160, NO_PROXY=127.0.0.1,localhost, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and the git egress guard",
+    "BROWSER names a per-run copy of a logging stub that records its arguments, working directory and environment names and exits 0 without opening anything",
+    "the peer is tools/mcp-peer --listen 127.0.0.1:0 --name peer-server --auth, started by the driver: every MCP request without 'Authorization: Bearer mcp-peer-token' gets 401 with WWW-Authenticate: Bearer error=\"invalid_token\", resource_metadata=\"http://127.0.0.1:{peerPort}/.well-known/oauth-protected-resource/mcp\"; it serves the protected-resource and authorization-server metadata, answers POST /register with 201 and client_id mcp-peer-client, and never issues a token (/authorize is 404, /token 400)",
+    "the server entry, passed with --mcp-config, is {\"type\": \"http\", \"url\": \"http://127.0.0.1:{peerPort}/mcp\"}",
+    "the profile's .claude.json is seeded with completed onboarding for this version, the key's last 20 characters approved and the workspace's trust entry; there is no settings file",
+    "no prompt is sent; the mock receives no request",
+    "measured up to the point of authorization: the stub does not open the URL, nothing requests /authorize or the callback, and the flow is cancelled with Esc"
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--mcp-config",
+    "{root}\\mcp\\config.json"
+  ],
+  "stdinUtf8": null,
+  "summary": "At start-up the server gets the discovery requests of mcp-http-auth-discovery-print with the interactive User-Agent, and its server/discover body also declares the client capability extensions io.modelcontextprotocol/tasks (508 bytes against print mode's 458); it is marked as needing sign-in, with a notice above the transcript. /mcp lists it as 'needs sign-in'; its menu offers Authenticate. Authenticate repeats the discovery twice with another HTTP client, registers a client with POST /register, starts the BROWSER command with the authorization URL (PKCE S256, state, resource, a localhost callback) and shows a sign-in screen with the URL and a field for pasting the redirect URL. Esc cancels the flow and returns to the menu.",
+  "steps": [
+    {
+      "input": {
+        "waitFor": "shift+tab to cycle"
+      },
+      "rows": {
+        "1": "{logo} Claude Code v2.1.337",
+        "2": "{logo} Opus 5.5 · API Usage Billing",
+        "3": "{logo} ~\\ws",
+        "5": "‼ 1 MCP server needs authentication · run /mcp",
+        "7-10": "the auto mode notice of login-menu-cancel-120x40 (rows 5 to 8 there)",
+        "35": "{effortNotice}",
+        "36": "{ruleFullWidth}",
+        "37": ">\u00a0",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      },
+      "modes": "alternate screen, bracketed paste, focus reporting, mouse 1000/1002/1003/1006, win32-input and 2031 set; the title is '✳ Claude Code'",
+      "note": "row 5 is the needs-authentication notice; it stays on every later screen. Before the first step the peer has received the startup exchange. Rows 35 and 39 are timed (timedRows): this screen came 379 to 1916 ms after the composer's first frame in every run, and each run showed the effort notice and the suffix"
+    },
+    {
+      "input": {
+        "text": "/mcp"
+      },
+      "rows": {
+        "31": "  > /mcp                        Manage MCP servers",
+        "37": ">\u00a0/mcp",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      },
+      "note": "rows 32 to 35 list other commands; they are not compared. The footer has no ' · ← for agents' because the draft is not empty, whatever the time (timedRows)"
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Enter to view · Esc to close"
+      },
+      "rows": {
+        "30": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "31": "  MCP servers",
+        "32": "  1 server",
+        "34": "    Other MCPs",
+        "35": "  > ‼   peer   needs sign-in",
+        "37": "  Learn more: https://code.claude.com/docs/en/mcp",
+        "39": "  Enter to view · Esc to close"
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Disable in this project"
+      },
+      "rows": {
+        "27": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "28": "  peer",
+        "29": "  MCP server",
+        "31": "  Status:           ‼ needs sign-in",
+        "32": "  URL:              http://127.0.0.1:{peerPort}",
+        "33": "  Config location:  Dynamically configured",
+        "35": "  > Authenticate",
+        "36": "    Disable in this project",
+        "37": "    Back",
+        "39": "  ↑/↓ to navigate · Enter to select · Esc to go back"
+      }
+    },
+    {
+      "input": {
+        "keys": [
+          "Enter"
+        ],
+        "waitFor": "Waiting for you to sign in",
+        "then": "3 s"
+      },
+      "rows": {
+        "23": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "24": "  Authenticate with peer",
+        "26": "  {spinner} Waiting for you to sign in with your browser…",
+        "28": "  Browser didn't open? Use the URL below to sign in (c to copy)",
+        "34": "  Hold Shift while selecting to use your terminal's native copy",
+        "36": "  If the redirect page shows a connection error, paste the URL from your browser's address bar",
+        "37": "  >",
+        "39": "  Enter to submit · Esc to go back",
+        "30-32": "the authorization URL of browserStub, unindented and wrapped at column 120"
+      },
+      "peerAfter": "the authenticate exchange",
+      "browserStubAfter": "one call"
+    },
+    {
+      "input": {
+        "keys": [
+          "Escape"
+        ],
+        "waitFor": "Disable in this project"
+      },
+      "rows": "as after the second Enter",
+      "mcpLogAfter": [
+        "MCP OAuth server cleaned up",
+        "Error during auth completion: Authentication was cancelled"
+      ]
+    },
+    {
+      "input": {
+        "keys": [
+          "Escape"
+        ],
+        "waitFor": "Enter to view · Esc to close"
+      },
+      "rows": "as after the first Enter"
+    },
+    {
+      "input": {
+        "keys": [
+          "Escape"
+        ],
+        "waitForGone": "Esc to close"
+      },
+      "rows": {
+        "1": "{logo} Claude Code v2.1.337",
+        "2": "{logo} Opus 5.5 · API Usage Billing",
+        "3": "{logo} ~\\ws",
+        "5": "‼ 1 MCP server needs authentication · run /mcp",
+        "7-10": "the auto mode notice of login-menu-cancel-120x40 (rows 5 to 8 there)",
+        "36": "{ruleFullWidth}",
+        "37": ">\u00a0",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏵⏵ auto mode on (shift+tab to cycle){agentsSuffix}"
+      },
+      "note": "row 35 is blank: the /mcp panel ended the effort notice early. Whether row 39 ends with ' · ← for agents' depends on the time since the composer's first frame (timedRows): at the fixture's recorded pace this screen came 23152 to 24560 ms after it, without the suffix; at a fast pace it came 6704 to 9864 ms after it, with the suffix"
+    },
+    {
+      "input": {
+        "text": "/exit",
+        "keys": [
+          "Enter"
+        ],
+        "waitExit": true
+      },
+      "exit": {
+        "code": 0,
+        "mainTranscript": "empty"
+      }
+    }
+  ],
+  "expected": {
+    "startupExchange": [
+      {
+        "request": "POST /mcp",
+        "headers": [
+          "Accept: application/json, text/event-stream",
+          "Accept-Encoding: identity",
+          "Content-Type: application/json",
+          "User-Agent: claude-code/2.1.337 (cli)",
+          "mcp-method: server/discover",
+          "mcp-protocol-version: 2026-07-28",
+          "Connection: keep-alive",
+          "Host: 127.0.0.1:{peerPort}",
+          "Content-Length: 508"
+        ],
+        "body": "{\"jsonrpc\":\"2.0\",\"id\":\"server-discover-probe-1\",\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"2.1.337\",\"description\":\"{productDescription}\",\"websiteUrl\":\"{productUrl}\"},\"io.modelcontextprotocol/clientCapabilities\":{\"roots\":{\"listChanged\":true},\"elicitation\":{\"form\":{},\"url\":{}},\"extensions\":{\"io.modelcontextprotocol/tasks\":{}}}}}}",
+        "note": "not the print-mode probe of mcp-http-client-lifecycle-print (Content-Length 458): in interactive mode clientCapabilities also holds extensions with the member io.modelcontextprotocol/tasks, after roots and elicitation; the other members, their order and the headers apart from User-Agent and Content-Length are the print probe's",
+        "remeasuredIn": "8f7473d3-f544-42cc-9939-f6fcfcd5d373",
+        "response": {
+          "status": 401,
+          "headers": [
+            "www-authenticate: Bearer error=\"invalid_token\", resource_metadata=\"http://127.0.0.1:{peerPort}/.well-known/oauth-protected-resource/mcp\""
+          ]
+        }
+      },
+      {
+        "request": "GET /.well-known/oauth-protected-resource/mcp",
+        "headers": [
+          "Accept-Encoding: identity",
+          "MCP-Protocol-Version: 2025-11-25",
+          "User-Agent: claude-code/2.1.337 (cli)",
+          "Connection: keep-alive",
+          "Accept: */*",
+          "Host: 127.0.0.1:{peerPort}"
+        ],
+        "response": {
+          "status": 200,
+          "bodyUtf8": "{\"resource\":\"http://127.0.0.1:{peerPort}/mcp\",\"authorization_servers\":[\"http://127.0.0.1:{peerPort}\"],\"bearer_methods_supported\":[\"header\"],\"resource_name\":\"mcp-peer\"}"
+        }
+      },
+      {
+        "request": "GET /.well-known/oauth-authorization-server",
+        "headers": [
+          "Accept: application/json",
+          "Accept-Encoding: identity",
+          "MCP-Protocol-Version: 2025-11-25",
+          "User-Agent: claude-code/2.1.337 (cli)",
+          "Connection: keep-alive",
+          "Host: 127.0.0.1:{peerPort}"
+        ],
+        "response": {
+          "status": 200,
+          "bodyUtf8": "{\"issuer\":\"http://127.0.0.1:{peerPort}\",\"authorization_endpoint\":\"http://127.0.0.1:{peerPort}/authorize\",\"token_endpoint\":\"http://127.0.0.1:{peerPort}/token\",\"registration_endpoint\":\"http://127.0.0.1:{peerPort}/register\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\"],\"code_challenge_methods_supported\":[\"S256\"],\"token_endpoint_auth_methods_supported\":[\"none\"]}"
+        }
+      }
+    ],
+    "authenticateExchange": [
+      {
+        "request": "GET /.well-known/oauth-protected-resource/mcp",
+        "headers": [
+          "MCP-Protocol-Version: 2025-11-25",
+          "Connection: keep-alive",
+          "User-Agent: Bun/1.4.6",
+          "Accept: */*",
+          "Host: 127.0.0.1:{peerPort}",
+          "Accept-Encoding: gzip, deflate, br, zstd"
+        ],
+        "response": {
+          "status": 200
+        }
+      },
+      {
+        "request": "GET /.well-known/oauth-authorization-server",
+        "headers": [
+          "Accept: application/json",
+          "MCP-Protocol-Version: 2025-11-25",
+          "Connection: keep-alive",
+          "User-Agent: Bun/1.4.6",
+          "Host: 127.0.0.1:{peerPort}",
+          "Accept-Encoding: gzip, deflate, br, zstd"
+        ],
+        "response": {
+          "status": 200
+        }
+      },
+      {
+        "request": "the same two requests again"
+      },
+      {
+        "request": "POST /register",
+        "headers": [
+          "Content-Type: application/json",
+          "Connection: keep-alive",
+          "User-Agent: Bun/1.4.6",
+          "Accept: */*",
+          "Host: 127.0.0.1:{peerPort}",
+          "Accept-Encoding: gzip, deflate, br, zstd",
+          "Content-Length: 231"
+        ],
+        "bodyUtf8": "{\"client_name\":\"Claude Code (peer)\",\"redirect_uris\":[\"http://localhost:{callbackPort}/callback\"],\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\"],\"token_endpoint_auth_method\":\"none\",\"application_type\":\"native\"}",
+        "response": {
+          "status": 201
+        }
+      }
+    ],
+    "exchangeNotes": "every request of the run went over one keep-alive connection, reset at exit; no initialize, /authorize or /token",
+    "browserStub": {
+      "args": [
+        "http://127.0.0.1:{peerPort}/authorize?response_type=code&client_id=mcp-peer-client&code_challenge={challenge}&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A{callbackPort}%2Fcallback&state={state}&resource=http%3A%2F%2F127.0.0.1%3A{peerPort}%2Fmcp"
+      ],
+      "cwd": "the Windows directory",
+      "environment": "the comparator's environment (the dummy key included) plus AI_AGENT, CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_MESSAGING_SOCKET, CLAUDE_CODE_MESSAGING_TOKEN, COREPACK_ENABLE_AUTO_PIN, NoDefaultCurrentDirectoryInExePath, OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE and SHELL; names only are compared",
+      "rule": "on Windows the comparator runs the BROWSER command (or a 'browser' setting) with the URL as its one argument; without either it uses 'rundll32 url,OpenURL' (static reading). No scope parameter is sent because the metadata names none"
+    },
+    "callbackPort": "a random free port in 39152-49151 (Windows), bound on 127.0.0.1 and named localhost in the redirect URI; MCP_OAUTH_CALLBACK_PORT overrides it (static reading)",
+    "mcpLogAfterAuthenticate": [
+      "Using redirect port: {callbackPort}",
+      "Cleared stored tokens",
+      "Fetched OAuth metadata with scope: NONE",
+      "Generated new OAuth state",
+      "Starting SDK auth",
+      "Server URL: http://127.0.0.1:{peerPort}/mcp",
+      "Saving discovery state (authServer: http://127.0.0.1:{peerPort}/)",
+      "No client info found",
+      "No access token in storage",
+      "Saving code verifier",
+      "Authorization URL: <the URL with code_challenge and state shown as %5BREDACTED%5D>",
+      "Scopes in URL: NOT FOUND",
+      "No scopes available from URL or metadata",
+      "Redirecting to authorization URL",
+      "Authorization URL: <the same>",
+      "Opening authorization URL: <the same>",
+      "Initial auth result: REDIRECT"
+    ],
+    "profileFilesAfterExit": {
+      ".credentials.json": "as in mcp-http-auth-discovery-print, plus clientId 'mcp-peer-client', issuer and redirectUri in the server's entry; accessToken stays empty and there is no refresh token",
+      "mcp-needs-auth-cache.json": "{\"peer\":{\"timestamp\":{epochMs}}}",
+      "history.jsonl": "two entries, '/mcp' and '/exit'",
+      "other": ".claude.json, its backup and an empty sessions/ directory; TEMP holds an empty claude/ directory"
+    },
+    "proxy": "each run sent 'CONNECT downloads.claude.ai:443 HTTP/1.1' (Host: downloads.claude.ai:443, Proxy-Connection: close) to the proxy logger, which answered 403; nothing else reached it and no socket had a non-loopback remote address",
+    "credentialManager": "no target added or removed"
+  },
+  "identity": {
+    "settled": "ADR 0037 as in mcp-http-client-lifecycle-print",
+    "undecided": {
+      "userAgent": "interactive mode sends 'claude-code/2.1.337 (cli)'; the OAuth requests send the runtime's own 'Bun/1.4.6'. Ryuzi's values are not decided (see mcp-http-client-lifecycle-print)",
+      "clientName": "the registered client_name 'Claude Code (peer)' names the comparator",
+      "panelTexts": "the panel, menu and sign-in texts name the comparator and its documentation URL",
+      "updateCheck": "the CONNECT to downloads.claude.ai despite DISABLE_AUTOUPDATER and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is recorded as an observation and is not an expectation for Ryuzi; which update or download requests Ryuzi makes is not decided here"
+    }
+  },
+  "normalizations": [
+    "{root}, {peerPort}, {productDescription} and {productUrl} as in mcp-http-client-lifecycle-print (the Content-Length of 508 counts the verbatim strings); {callbackPort} is the OAuth callback port; {challenge} and {state} are the PKCE challenge and the state (43 base64url characters each); {spinner} is the spinner glyph of the moment; {epochMs} is a 13-digit time.",
+    "Rows are 0-based; trailing ASCII spaces (U+0020) are ignored and blank rows are left out. The composer prompt is '>' followed by a no-break space (U+00A0), also before a typed command; it is written \\u00a0 in rows 37 of steps 1, 2 and 8. The selection pointers ('  > /mcp', '  > ‼', '  > Authenticate') and the redirect field's '  >' in step 5 use ordinary spaces. The authorization URL is compared after joining its wrapped rows.",
+    "{logo} stands for the logo cells of login-menu-cancel-120x40; {ruleFullWidth} for 120 '─'. {effortNotice} and {agentsSuffix} are the timed rows of timedRows: {effortNotice} matches the right-aligned effort notice (100 spaces, then '◐ medium · /effort') or a blank row 35, and {agentsSuffix} matches ' · ← for agents' or nothing. Which form a run shows depends on its pace, which this fixture does not fix."
+  ],
+  "timedRows": {
+    "evidenceId": "4444c628-2314-47f8-8fa6-f3340cb473bf",
+    "rule": "rows 35 and 39 of a composer screen follow timedEffects in fixtures/discovery/slash-menu-120x40.json (evidence 09b62de4-c66a-4917-8174-ffe4f648ad99), timed from the composer's first frame. The effort notice shows on row 35 from the first frame until about 10 s later; the /mcp panel ends it early, so once the panel has closed row 35 stays blank, even before 10 s. Row 39 ends with ' · ← for agents' only while the draft is empty and only until about 10 s after the first frame; closing the panel leaves the draft empty and brings the suffix back if that time has not passed. A draft such as '/mcp' or '/exit' never has the suffix",
+    "conditions": [
+      "the conditions, seeded profile and steps of this fixture, two runs at the recorded pace (auth-tui: a 2 s pause after the first composer screen, each step settled after 500 ms of quiet, at most 6 s) and two runs at a fast pace (auth-tui-fast: no pause, each step settled after 150 ms of quiet, at most 400 ms, a wait for the needs-authentication notice before '/mcp', the same 3 s hold on the sign-in screen, then a snapshot every 250 ms for 6 s once the composer was back), each in fresh profile, home, temporary and workspace directories; HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161; tools built from 52b0b6e, whose tools/ sources are those of 68883ee",
+      "the composer's first frame is the arrival of the output chunk that completes the first footer 'auto mode on'; it came 455 to 551 ms after launch in these runs"
+    ],
+    "observed": [
+      "step 1, every run: the effort notice on row 35 and the suffix on row 39, 379 to 1916 ms after the first frame (this evidence: recorded pace 995 and 1475 ms, fast pace 379 and 504 ms; main evidence fb44532d-bc66-4d9a-8f97-7cee8be228a6: 997 and 1456 ms; 8f7473d3-f544-42cc-9939-f6fcfcd5d373: 1264 and 1342 ms; a verifier's runs 71952427-1e6d-4dee-a991-239b59c6df57: 536, 1525 and 1916 ms). At the recorded pace both were still there after the 2 s pause, 3016 to 3494 ms after the first frame",
+      "step 2, every run: row 39 without the suffix, 993 to 4028 ms after the first frame",
+      "step 8 at the recorded pace: 23152 to 24560 ms after the first frame, with a blank row 35 and no suffix (this evidence 24086 and 24553 ms; fb44532d 24077 and 24560 ms; 8f7473d3 24418 and 24473 ms; 71952427 runs 1 and 2: 23152 and 23858 ms)",
+      "step 8 at the fast pace: 6704 and 6768 ms after the first frame in this evidence and 9864 ms in 71952427's run 3, with a blank row 35 and the suffix. In this evidence's snapshots the suffix was last seen at 9872 and 9889 ms and was gone by 10125 and 10155 ms; row 35 stayed blank throughout, and nothing else on the screen changed",
+      "the fast and recorded runs drew the same text on every other screen of this fixture, the panels, the sign-in screen and the exit included"
+    ],
+    "timing": "milliseconds on conpty-capture's clock from the composer's first frame to the step's snapshot; observed minimum–maximum values, not compared"
+  },
+  "coverage": "Two runs in separate fresh profiles agreed on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts. One earlier exploratory run is in the evidence and is not compared. Not covered: completing the sign-in, the pasted-redirect path, 'c to copy', Disable in this project, a stored token, the claude.ai connector path, a 401 during a session, Windows Terminal itself, and whether an interactive initialize also declares the tasks extension (no initialize is sent here).",
+  "remeasure": [
+    {
+      "evidenceId": "8f7473d3-f544-42cc-9939-f6fcfcd5d373",
+      "cases": ["the steps of this fixture"],
+      "conditions": [
+        "the conditions, seeded profile and steps of this fixture, two runs in separate fresh profiles, with HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161 and the peer and the mock started with SystemRoot and PATH only; tools built from 68883ee"
+      ],
+      "observed": "the two runs agreed with each other on every step's screen text, the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts, and equalled the main evidence's two recorded runs on all of these and on the exit status, the non-loopback sockets, the proxy request count and the mock requests, after normalizing the probe root and the proxy port. The start-up server/discover carried Content-Length 508 and the body given above in both runs, in the main evidence's two recorded runs and its exploratory run, and in a verifier's run (31643b12-638d-4243-88af-c0a1a960bd7d); the main evidence's print-mode runs of mcp-http-auth-discovery-print sent the 458-byte body without extensions. Each run sent one CONNECT downloads.claude.ai:443 to the logger, no socket had a non-loopback remote address, the Credential Manager target names did not change, and the comparator's sha256 matched the pin before the first and after the last run",
+      "correction": "the earlier version of this fixture gave the start-up server/discover body as 'the server/discover probe of mcp-http-client-lifecycle-print', which is the print-mode body (458 bytes, clientCapabilities roots and elicitation only), left out its Content-Length, and said in the summary that the server gets the print-mode discovery. The main evidence shows the same 508-byte body as the re-measurement"
+    },
+    {
+      "evidenceId": "4444c628-2314-47f8-8fa6-f3340cb473bf",
+      "cases": [
+        "the steps of this fixture at the recorded pace (auth-tui)",
+        "the same steps at a fast pace, with a snapshot every 250 ms for 6 s after the panel closed (auth-tui-fast)"
+      ],
+      "conditions": [
+        "the conditions of timedRows: two runs at each pace, each in fresh profile, home, temporary and workspace directories; the comparator's environment built from scratch as in the conditions above, with the git egress guard and BROWSER at a per-run logging stub; the peer and the mock started with SystemRoot and PATH only; HTTPS_PROXY and HTTP_PROXY at a refusing logger on 127.0.0.1:19161"
+      ],
+      "observed": "the two runs at each pace agreed with each other on every step's screen text (apart from the logo's start-up animation, which {logo} covers), the peer exchange, the browser-stub call, the MCP log lines, the listings and the Credential Manager counts. After normalizing the probe root and the proxy port, the two recorded-pace runs equalled the main evidence's two recorded runs on all of these and on the exit status, the non-loopback sockets, the proxy request count and the mock requests. The fast runs equalled them on everything except row 39 after the panel closed. Every listed row of every step, checked under this fixture's normalizations only (trailing U+0020 stripped, the no-break space compared as written), matched in eleven runs: these four, the main evidence's two recorded runs, the two runs of 8f7473d3-f544-42cc-9939-f6fcfcd5d373 and a verifier's three runs (71952427-1e6d-4dee-a991-239b59c6df57). In every composer screen of those runs, row 37 began with '>' and U+00A0. The start-up server/discover matched startupExchange[0] byte for byte in all four new runs. Each run sent one CONNECT downloads.claude.ai:443 to the logger. No socket of conpty-capture, the comparator or their descendants had a non-loopback remote address. The Credential Manager held 41 target names before and after, with none added or removed. The browser stub ran once per run and the ssh stub never ran. Every run exited 0 with an empty main transcript and no step failure, and the comparator's sha256 matched the pin before the first and after the last run of each batch",
+      "correction": "the version of 52b0b6e wrote step 2's row 37 as '> /mcp' with an ordinary space and stated no rule for the composer prompt's no-break space. It also gave fixed values for rows that depend on the time since the composer's first frame: step 1's row 35 as the effort indicator and its row 39 with ' · ← for agents', and step 8's row 39 without the suffix. Rows 37 of steps 1, 2 and 8 now carry the no-break space. Rows 35 and 39 of step 1, and row 39 of step 8, use {effortNotice} and {agentsSuffix}, and timedRows gives the rule and the observed times. Both defects were found by a verifier's check of 52b0b6e (71952427-1e6d-4dee-a991-239b59c6df57)"
+    }
+  ]
+}

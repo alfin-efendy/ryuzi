@@ -32,6 +32,10 @@ const WORDING: &[(&str, &str)] = &[
     ("Claude subscription", "an account plan"),
 ];
 
+/// Rows a decision changes beyond identity: the row's term, the span and what replaces it.
+/// ADR 0025: `--permission-mode` drops `auto`, which Ryuzi does not offer, and the row re-wraps.
+const DECIDED: &[(&str, &str, &str)] = &[("--permission-mode <mode>", "\"auto\", ", "")];
+
 /// Help lines that the comparator laid out `columns` wide, with each identity span replaced by
 /// Ryuzi's wording and every row holding one re-wrapped by the same rule: from 70 columns the
 /// description sits beside the term and wraps greedily at spaces to `columns` minus the
@@ -64,18 +68,25 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
     };
     let continuation = " ".repeat(column);
     let mut replaced = 0;
+    let mut decided = 0;
     let mut out = Vec::new();
     let mut lines = lines.iter().peekable();
     while let Some(line) = lines.next() {
+        let starts = |row: &str| match beside {
+            true => line.starts_with(&format!("  {row:<TERM_WIDTH$}  ")),
+            false => *line == format!("  {row}"),
+        };
         let row_spans: Vec<&str> = spans
             .iter()
-            .filter(|(row, _)| match beside {
-                true => line.starts_with(&format!("  {row:<TERM_WIDTH$}  ")),
-                false => *line == format!("  {row}"),
-            })
+            .filter(|(row, _)| starts(row))
             .map(|(_, span)| span.as_str())
             .collect();
-        if row_spans.is_empty() {
+        let row_decided: Vec<(&str, &str)> = DECIDED
+            .iter()
+            .filter(|(row, _, _)| starts(row))
+            .map(|(_, span, with)| (*span, *with))
+            .collect();
+        if row_spans.is_empty() && row_decided.is_empty() {
             out.push(line.clone());
             continue;
         }
@@ -92,6 +103,11 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
             description = description.replacen(span, wording(span), 1);
             replaced += 1;
         }
+        for (span, with) in row_decided {
+            assert!(description.contains(span), "{span:?} is not in {term:?}");
+            description = description.replacen(span, with, 1);
+            decided += 1;
+        }
         let mut wrapped = wrap(&description, columns - column).into_iter();
         match beside {
             true => out.push(format!("{term}{}", wrapped.next().unwrap())),
@@ -100,6 +116,7 @@ pub fn with_ryuzi_identity(lines: &[String], columns: usize) -> Vec<String> {
         out.extend(wrapped.map(|line| format!("{continuation}{line}")));
     }
     assert_eq!(replaced, spans.len(), "identity spans replaced");
+    assert_eq!(decided, DECIDED.len(), "decided rows replaced");
     out
 }
 

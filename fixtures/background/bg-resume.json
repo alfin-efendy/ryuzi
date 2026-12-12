@@ -1,0 +1,107 @@
+{
+  "case": "bg-resume",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "c5f2f3de-4143-4429-bc9c-e60cf48d480d",
+  "platform": "Windows",
+  "host": "piped: stdin a pipe closed at once, stdout and stderr pipes, the process in a hidden console of its own",
+  "conditions": [
+    "the probe root, scrubbed environment and seeded profile of bg-launch-piped.json, in a fresh root per run",
+    "mock without held streams: --target-model claude-opus-5-5 --reply 'C12 probe greeting', with --respond plans 'First reply from the mock.' to 'Fifth reply from the mock.' for the successive claude-opus-5-5 requests",
+    "the conversation {S} is created first by `claude -p \"First prompt.\"` in the workspace (exit 0, stdout 'First reply from the mock.\\n'); that process has exited and no background service runs",
+    "then, in order and in the same profile: `--bg --resume {S}`; the same again while that session runs; `--bg --resume {S} \"Follow-up while running.\"`; `--bg --resume {first 8 characters of S}`; `agents --json`; `stop {short}`; `--bg --resume {S} \"Follow-up after stop.\"`; `agents --json --all`; `stop` of every session"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}"
+  },
+  "argv": ["--bg", "--resume", "{S}"],
+  "stdinUtf8": "",
+  "summary": "`--bg --resume {S}` continues a conversation that no process holds under its own id, as a background session whose short id is the first 8 characters of {S}; without a prompt it waits for one. If that session is already running in the background, the same command starts a copy under a new id (the conversation forked) and says so on stderr. A partial id always starts a copy. After `stop`, `--bg --resume {S}` continues the stopped session under its own id again.",
+  "expected": {
+    "idle": {
+      "when": "{S} belongs to a finished print-mode session; no process holds it",
+      "argv": ["--bg", "--resume", "{S}"],
+      "exitCode": 0,
+      "stdoutUtf8": "backgrounded · {S8} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {S8}    open in this terminal\n  claude logs {S8}      show recent output\n  claude stop {S8}      stop this session\n",
+      "stderrUtf8": "Starting background service…\n",
+      "sessionProcess": "claude.exe --resume {S}",
+      "job": "jobs/{S8}: state 'working', detail '(idle — send a prompt to start)', intent '', sessionId and resumeSessionId {S}, no name",
+      "agentsJson": { "pid": "{sessionPid}", "id": "{S8}", "kind": "background", "sessionId": "{S}", "name": "{S8}", "status": "idle", "state": "blocked" },
+      "transcript": "projects/{projectKey}/{S}.jsonl is unchanged; no model request is made",
+      "transcriptLinesObserved": "24 lines in every run (c5f2f3de-4143-4429-bc9c-e60cf48d480d, 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe), not compared",
+      "elapsedMs": "1235.6 to 1262.6 (2 launches, the service starting), not compared"
+    },
+    "running": {
+      "when": "the background session {S8} of the previous step is running and idle",
+      "argv": ["--bg", "--resume", "{S}"],
+      "exitCode": 0,
+      "stdoutUtf8": "backgrounded · {copy} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {copy}    open in this terminal\n  claude logs {copy}      show recent output\n  claude stop {copy}      stop this session\n",
+      "stderrUtf8": "note: session {S8} is already running in the background, so this started a copy as {copy}. `claude attach {S8}` opens the original.\n",
+      "sessionProcess": "claude.exe --session-id {C} --fork-session --resume {S}",
+      "agentsJson": { "id": "{copy}", "sessionId": "{C}", "name": "{copy}", "status": "idle", "state": "blocked" },
+      "transcript": "no file for {C} is written while the copy has no Turn (still none after its stop); {S}.jsonl is unchanged",
+      "original": "the original session keeps running, unchanged"
+    },
+    "runningWithPrompt": {
+      "argv": ["--bg", "--resume", "{S}", "Follow-up while running."],
+      "exitCode": 0,
+      "stdoutUtf8": "backgrounded · {copy}\n  claude agents             list sessions\n  claude attach {copy}    open in this terminal\n  claude logs {copy}      show recent output\n  claude stop {copy}      stop this session\n",
+      "stderrUtf8": "note: session {S8} is already running in the background, so this started a copy as {copy}. `claude attach {S8}` opens the original.\n",
+      "sessionProcess": "claude.exe --session-id {C} --fork-session --resume {S} \"Follow-up while running.\"",
+      "requests": [
+        "claude-opus-5-5 with X-Claude-Code-Session-Id {C} and x-app 'cli-bg': the copied history ('First prompt.' and 'First reply from the mock.') followed by 'Follow-up while running.'; it gets 'Second reply from the mock.'",
+        "two claude-haiku-5-5 state-classification requests (the second after 'Previous response was not valid JSON'), then one '2-4 word lowercase label for this job.' request quoting the new prompt and the copied reply"
+      ],
+      "result": "a new transcript {C}.jsonl holds the copied history and the new Turn; {S}.jsonl is unchanged; the copy is named 'c12 probe greeting' (nameSource 'auto'); agents shows it idle/working",
+      "copyTranscriptLinesObserved": {
+        "compared": false,
+        "evidenceId": "1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe",
+        "observed": "the line count depends on when it is read and differs between runs. Polled every 100 ms: run 1 had 4 lines 0.69 s after the command returned, 34 at 0.81 s, 41 at 0.92 s (the label was seen at 0.82 s) and 43 after the copy's stop; run 2 had 4 at 0.80 s, 39 at 0.91 s (label at 0.84 s) and 41 after its stop. The original runs (c5f2f3de-4143-4429-bc9c-e60cf48d480d) read 39 three seconds after the request and ended at 41; the verifier (f6bbb23c-857d-49fc-9be4-2b04aa63921f) saw 41 one second after the label and 43 after the stop"
+      }
+    },
+    "partialId": {
+      "argv": ["--bg", "--resume", "{S8}"],
+      "exitCode": 0,
+      "stdoutUtf8": "backgrounded · {copy} (idle — send a prompt to start)\n  claude agents             list sessions\n  claude attach {copy}    open in this terminal\n  claude logs {copy}      show recent output\n  claude stop {copy}      stop this session\n",
+      "stderrUtf8": "note: started a copy of that conversation as {copy}. To continue a session under its own id, pass its full session id (lowercase, as `claude agents --json` prints it) to --resume.\n",
+      "sessionProcess": "claude.exe --session-id {C} --fork-session --resume {S8}",
+      "agentsJson": { "id": "{copy}", "sessionId": "{C}", "name": "{copy}", "state": "blocked", "note": "no status key: sessions/{pid}.json had status null when listed" },
+      "note": "the original was running at this point; the notice is the 'unresolved' case, not 'running'"
+    },
+    "afterStop": {
+      "when": "`stop {S8}` printed 'stopped {S8}' (exit 0); the job is 'stopped' and {S}.jsonl has grown (from 24 to 29 lines in every run, observed, not compared)",
+      "argv": ["--bg", "--resume", "{S}", "Follow-up after stop."],
+      "exitCode": 0,
+      "stdoutUtf8": "backgrounded · {S8}\n  claude agents             list sessions\n  claude attach {S8}    open in this terminal\n  claude logs {S8}      show recent output\n  claude stop {S8}      stop this session\n",
+      "stderrUtf8": "",
+      "sessionProcess": "claude.exe --resume {profile}\\projects\\{projectKey}\\{S}.jsonl -- \"Follow-up after stop.\"",
+      "requests": "claude-opus-5-5 with X-Claude-Code-Session-Id {S}: the history then 'Follow-up after stop.' ('Third reply from the mock.'), then the two state-classification requests; no label request",
+      "result": "the same job jobs/{S8} is 'working' again (createdAt unchanged); the Turn is appended to {S}.jsonl; agents --all lists {S8} with a new pid and startedAt, name 'Follow-up after stop.', status idle, state working",
+      "transcriptLinesObserved": "not compared: {S}.jsonl had 48 and 47 lines 4 s after the request in the original runs, and in 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe 31 and then 48 lines during the Turn and 50 after the final stop, in both runs"
+    },
+    "agentsJsonOrder": "the four sessions sorted by startedAt; the original after its resume sorts last",
+    "warmElapsedMs": "320.8 to 548.9 (8 launches with the service running), not compared"
+  },
+  "negativePaths": [
+    { "condition": "the session is already running in the background", "result": "a copy under a new id with the 'is already running in the background' note on stderr, exit 0 (expected.running)" },
+    { "condition": "a partial id", "result": "a copy with the 'started a copy of that conversation' note, exit 0 (expected.partialId)" }
+  ],
+  "static": "The resume decision and the notes are in chunk-06334fgv.js (the reasons 'running', 'open-elsewhere', 'handle-taken', 'unresolved', 'unverified', 'unreadable', 'own-options' and others, each starting a copy with its own note). Only 'running' and 'unresolved' were measured.",
+  "normalizations": [
+    "{S} and {C} are session UUIDs, {S8} the first 8 characters of {S}, {copy} the first 8 characters of {C}; {sessionPid}, {projectKey}, {profile} and times are substituted. Values are compared after substitution.",
+    "Transcript line counts are observations and are not compared: they depend on when the file is read (the copy's also differs between runs). 'Unchanged' and 'appended' are compared."
+  ],
+  "remeasure": {
+    "evidenceId": "1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe",
+    "cases": ["the scenario of this fixture with every transcript's line count polled every 100 ms"],
+    "conditions": ["the conditions of this fixture, in fresh probe roots on the runner's assigned port 19171, two runs, after an independent verification of commit e19cb716e47d04de8da2821c14fc2f6b0d8c8b7d (f6bbb23c-857d-49fc-9be4-2b04aa63921f) found the copy's transcript line count stated as a compared value"],
+    "observed": "both runs agree on all 13 commands' exit status, stdout and stderr after substitution, and these match the fixture; the copy's transcript ends at 41 lines in one run and 39 in the other once its label has arrived, and two more after its stop (copyTranscriptLinesObserved)",
+    "correction": "the earlier version gave the copy's transcript as '{C}.jsonl (39 lines)' and the resumed original's as '48 and 47 lines' among compared values; the counts are now observations"
+  },
+  "coverage": "Two runs agreed on every exit status, stdout, stderr and agents listing after substitution, in c5f2f3de-4143-4429-bc9c-e60cf48d480d and again in 1a7f71d3-2e2c-45e2-a8ab-07bb9a385afe. Not covered: the other copy reasons (a conversation open in an interactive process, an id held by another background session, unreadable state, own saved options), --bg --resume with flags, a resume in another workspace, attach to a copy, and interactive (non-print) source sessions."
+}

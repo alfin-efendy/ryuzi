@@ -1,0 +1,396 @@
+//! ADR 0009's retries before response content (ADR 0040): which failed requests of a Turn are sent
+//! again, after what wait, and when the Turn gives up. Every retry goes to the same destination
+//! with the same request; this module only decides whether and when.
+
+use std::time::Duration;
+
+use super::turn::{is_whitespace, TurnError};
+
+/// How many times a request is sent again before the Turn gives up: 11 attempts in all
+/// (fixtures/print/invalid-key-401.json).
+pub const MAX_RETRIES: u32 = 10;
+/// The backoff before retry n is min(500 ms × 2^(n−1), 32000 ms), plus up to a quarter of it
+/// (fixtures/print/retry-before-stream.json).
+const BASE_MS: f64 = 500.0;
+const CAP_MS: f64 = 32_000.0;
+const JITTER: f64 = 0.25;
+/// A `retry-after` header that asks for longer ends the Turn instead
+/// (fixtures/print/retry-after-http-date-and-sixty.json: 60 s is retried, 61 s is not).
+const LONGEST_RETRY_AFTER_MS: i64 = 60_000;
+/// A wait longer than this is announced again every [`HEARTBEAT`] with the time left
+/// (fixtures/print/retry-after-http-date-and-sixty.json, longWaitRecords).
+const LONG_WAIT: Duration = Duration::from_secs(60);
+const HEARTBEAT: Duration = Duration::from_secs(30);
+/// Three overloaded answers in a row end the Turn (fixtures/print/retry-notice-terminal-stderr.json,
+/// 529x3).
+const OVERLOADED_LIMIT: u32 = 3;
+
+/// A wait before a retry, as it is announced: the retry's number, counted from 1, the most
+/// retries a request gets, the time left until the request is sent again, and the failure it
+/// follows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Retrying {
+    pub attempt: u32,
+    pub max_retries: u32,
+    pub delay: Duration,
+    pub error: TurnError,
+}
+
+/// What follows a failed request.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Decision {
+    /// Send the request again after `delay`; `attempt` counts the retries from 1.
+    Retry { attempt: u32, delay: Duration },
+    /// Send it once more without streaming: every streaming attempt was cut after its status line
+    /// (fixtures/print/connection-reset-after-response-start.json, nonStreamingFallback).
+    Unstreamed,
+    /// Give up: the Turn fails with this error.
+    Stop(TurnError),
+}
+
+/// The retries a request has had so far.
+#[derive(Debug, Default)]
+pub struct Retries {
+    made: u32,
+    /// Overloaded answers in a row.
+    overloaded: u32,
+}
+
+impl Retries {
+    /// What follows `error`, the latest attempt's failure; `random` gives numbers in [0, 1) for
+    /// the waits' jitter.
+    pub fn after(&mut self, error: TurnError, random: &mut dyn FnMut() -> f64) -> Decision {
+        let answer = match &error {
+            TurnError::Answered(answer) => Some(answer),
+            _ => None,
+        };
+        self.overloaded = match answer {
+            Some(answer) if answer.status == 529 => self.overloaded + 1,
+            _ => 0,
+        };
+        if self.overloaded >= OVERLOADED_LIMIT {
+            if let TurnError::Answered(answer) = error {
+                return Decision::Stop(TurnError::Overloaded(answer));
+            }
+        }
+        if !retried(&error) {
+            return Decision::Stop(error);
+        }
+        if self.made >= MAX_RETRIES {
+            return match error {
+                TurnError::Cut => Decision::Unstreamed,
+                error => Decision::Stop(error),
+            };
+        }
+        let attempt = self.made + 1;
+        let backoff = backoff(attempt, random());
+        let delay = match answer.and_then(|answer| answer.retry_after.as_deref()) {
+            None => backoff,
+            Some(header) => match parse_int(header).map(|seconds| seconds.saturating_mul(1000)) {
+                Some(ms) if ms > LONGEST_RETRY_AFTER_MS => return Decision::Stop(error),
+                Some(ms) => backoff.max((ms as f64 * (1.0 + random() * JITTER)).round() as i64),
+                None => backoff,
+            },
+        };
+        self.made = attempt;
+        Decision::Retry {
+            attempt,
+            delay: Duration::from_millis(delay.max(0) as u64),
+        }
+    }
+}
+
+/// Whether a request that failed with `error` is sent again, as the comparator decides it for a
+/// Provider key: an `x-should-retry` header of `false` or `true` decides; otherwise 401, 408, 409,
+/// 429 and every 5xx status are retried, and so is a request that got no response or whose
+/// connection was cut before its message started. Other statuses, and failures after the
+/// response started, are not.
+fn retried(error: &TurnError) -> bool {
+    match error {
+        TurnError::Answered(answer) => match answer.should_retry.as_deref() {
+            Some("false") => false,
+            Some("true") => true,
+            _ => matches!(answer.status, 401 | 408 | 409 | 429 | 500..),
+        },
+        TurnError::Unreachable(_) | TurnError::Cut => true,
+        _ => false,
+    }
+}
+
+/// The backoff before retry `attempt` (counted from 1), with the jitter `random` in [0, 1) gives,
+/// in whole milliseconds.
+fn backoff(attempt: u32, random: f64) -> i64 {
+    let base = (BASE_MS * 2f64.powi(attempt.saturating_sub(1).min(16) as i32)).min(CAP_MS);
+    (base * (1.0 + random * JITTER)).round() as i64
+}
+
+/// The times left that a wait of `delay` is announced with, in order: the whole delay, then, for a
+/// wait longer than a minute, what is left every 30 s while some is left.
+pub fn announcements(delay: Duration) -> Vec<Duration> {
+    if delay <= LONG_WAIT {
+        return vec![delay];
+    }
+    let mut left = delay;
+    let mut times = Vec::new();
+    while !left.is_zero() {
+        times.push(left);
+        left = left.saturating_sub(HEARTBEAT);
+    }
+    times
+}
+
+/// The integer at the start of `text`, as ECMAScript's `parseInt(text, 10)` reads it: leading
+/// whitespace, an optional sign, then decimal digits up to the first other character. `None`
+/// without a digit, as for an HTTP-date; `60.5` reads as 60.
+pub fn parse_int(text: &str) -> Option<i64> {
+    let text = text.trim_start_matches(is_whitespace);
+    let (negative, digits) = match text.as_bytes().first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    if end == 0 {
+        return None;
+    }
+    let value = digits[..end].bytes().fold(0i64, |value, digit| {
+        value
+            .saturating_mul(10)
+            .saturating_add(i64::from(digit - b'0'))
+    });
+    Some(if negative { -value } else { value })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::turn::{Answer, Connection};
+
+    fn answered(status: u16, headers: &[(&str, &str)]) -> TurnError {
+        let header = |name: &str| {
+            headers
+                .iter()
+                .find(|(other, _)| *other == name)
+                .map(|(_, value)| value.to_string())
+        };
+        TurnError::Answered(Box::new(Answer {
+            status,
+            message: "m".into(),
+            retry_after: header("retry-after"),
+            should_retry: header("x-should-retry"),
+            ..Answer::default()
+        }))
+    }
+
+    fn delay(decision: Decision) -> Option<(u32, u64)> {
+        match decision {
+            Decision::Retry { attempt, delay } => Some((attempt, delay.as_millis() as u64)),
+            _ => None,
+        }
+    }
+
+    /// min(500 × 2^(n−1), 32000) ms plus 0–25 %: 500–625, 1000–1250, ... then 32000–40000 ms
+    /// for retries 7 to 10 (fixtures/print/invalid-key-401.json).
+    #[test]
+    fn the_backoff_doubles_from_half_a_second_up_to_32_seconds_plus_a_quarter() {
+        let lows: Vec<i64> = (1..=10).map(|attempt| backoff(attempt, 0.0)).collect();
+        assert_eq!(
+            lows,
+            [500, 1000, 2000, 4000, 8000, 16000, 32000, 32000, 32000, 32000]
+        );
+        assert_eq!(backoff(1, 0.999_999), 625);
+        assert_eq!(backoff(10, 0.999_999), 40000);
+        assert_eq!(backoff(4, 0.5), 4500);
+    }
+
+    /// A persistent 401: ten retries, by the backoff rule, then the Turn gives up with the last
+    /// error (fixtures/print/invalid-key-401.json, 401-always-text).
+    #[test]
+    fn a_persistent_401_is_retried_ten_times_and_then_stops() {
+        let mut retries = Retries::default();
+        let mut random = || 0.0;
+        for attempt in 1..=10 {
+            let expected = backoff(attempt, 0.0) as u64;
+            assert_eq!(
+                delay(retries.after(answered(401, &[]), &mut random)),
+                Some((attempt, expected))
+            );
+        }
+        assert_eq!(
+            retries.after(answered(401, &[]), &mut random),
+            Decision::Stop(answered(401, &[]))
+        );
+    }
+
+    /// 401, 408, 409, 429 and 5xx are retried, and so are requests that got no response or were
+    /// cut before the message started; a 400, a 404 and failures after content are not.
+    #[test]
+    fn only_failures_before_content_with_a_retried_status_are_sent_again() {
+        let mut random = || 0.0;
+        for status in [401, 408, 409, 429, 500, 502, 503, 529] {
+            let decision = Retries::default().after(answered(status, &[]), &mut random);
+            assert_eq!(delay(decision), Some((1, 500)), "{status}");
+        }
+        for error in [
+            TurnError::Unreachable(Connection::Refused),
+            TurnError::Unreachable(Connection::Dropped),
+            TurnError::Unreachable(Connection::Other("x".into())),
+            TurnError::Cut,
+        ] {
+            let decision = Retries::default().after(error.clone(), &mut random);
+            assert_eq!(delay(decision), Some((1, 500)), "{error:?}");
+        }
+        for error in [
+            answered(400, &[]),
+            answered(403, &[]),
+            answered(404, &[]),
+            TurnError::Dropped {
+                usage: Box::default(),
+                gateway: "ANTHROPIC_BASE_URL",
+            },
+            TurnError::Failed("x".into()),
+            TurnError::Invalid("x".into()),
+            TurnError::Interrupted,
+        ] {
+            let decision = Retries::default().after(error.clone(), &mut random);
+            assert_eq!(decision, Decision::Stop(error));
+        }
+    }
+
+    /// `x-should-retry: false` stops a 500, a 529 or a 429 at once; `true` makes a 400 retried
+    /// (fixtures/print/x-should-retry.json, x-should-retry-429.json).
+    #[test]
+    fn x_should_retry_decides_before_the_status() {
+        let mut random = || 0.0;
+        for status in [429, 500, 529] {
+            let error = answered(status, &[("x-should-retry", "false")]);
+            let decision = Retries::default().after(error.clone(), &mut random);
+            assert_eq!(decision, Decision::Stop(error), "{status}");
+            let error = answered(status, &[("x-should-retry", "true")]);
+            assert_eq!(
+                delay(Retries::default().after(error, &mut random)),
+                Some((1, 500))
+            );
+        }
+        let error = answered(400, &[("x-should-retry", "true")]);
+        assert_eq!(
+            delay(Retries::default().after(error, &mut random)),
+            Some((1, 500))
+        );
+    }
+
+    /// Three 529s in a row end the Turn as overloaded; another failure between them starts the
+    /// count again (fixtures/print/retry-notice-terminal-stderr.json, 529x3;
+    /// retry-after-529-long-and-short.json, two 500s and then two 529s).
+    #[test]
+    fn three_overloaded_answers_in_a_row_end_the_turn() {
+        let mut random = || 0.0;
+        let mut retries = Retries::default();
+        assert_eq!(
+            delay(retries.after(answered(529, &[]), &mut random)),
+            Some((1, 500))
+        );
+        assert_eq!(
+            delay(retries.after(answered(529, &[]), &mut random)),
+            Some((2, 1000))
+        );
+        let TurnError::Answered(answer) = answered(529, &[]) else {
+            unreachable!()
+        };
+        assert_eq!(
+            retries.after(answered(529, &[]), &mut random),
+            Decision::Stop(TurnError::Overloaded(answer))
+        );
+        let mut retries = Retries::default();
+        for (status, attempt) in [(529, 1), (529, 2), (500, 3), (529, 4), (529, 5)] {
+            let decision = retries.after(answered(status, &[]), &mut random);
+            assert_eq!(delay(decision).map(|(n, _)| n), Some(attempt), "{status}");
+        }
+    }
+
+    /// `retry-after` sets the wait where it is longer than the backoff, with up to a quarter more;
+    /// above 60 s it ends the Turn; an HTTP-date, `retry-after-ms` and a negative value leave the
+    /// backoff; 60.5 reads as 60 (fixtures/print/rate-limit-429.json, retry-after-529-500.json,
+    /// retry-after-529-long-and-short.json, retry-after-http-date-and-sixty.json).
+    #[test]
+    fn retry_after_sets_a_longer_wait_and_ends_the_turn_above_a_minute() {
+        let mut low = || 0.0;
+        let header = |value| answered(429, &[("retry-after", value)]);
+        let first = |value, random: &mut dyn FnMut() -> f64| {
+            delay(Retries::default().after(header(value), random))
+        };
+        assert_eq!(first("2", &mut low), Some((1, 2000)));
+        assert_eq!(first("2", &mut || 0.999_999), Some((1, 2500)));
+        assert_eq!(first("60", &mut low), Some((1, 60000)));
+        assert_eq!(first("60.5", &mut low), Some((1, 60000)));
+        assert_eq!(first(" 7", &mut low), Some((1, 7000)));
+        for ignored in ["Wed, 09 Dec 2026 10:00:00 GMT", "", "-5", "soon"] {
+            assert_eq!(first(ignored, &mut low), Some((1, 500)), "{ignored:?}");
+        }
+        for too_long in ["61", "120", "3600"] {
+            let decision = Retries::default().after(header(too_long), &mut low);
+            assert_eq!(decision, Decision::Stop(header(too_long)), "{too_long}");
+        }
+        // Below the backoff the header changes nothing: retry 3 waits 2000 ms, not 1000.
+        let mut retries = Retries::default();
+        let one = |retries: &mut Retries| {
+            delay(retries.after(answered(500, &[("retry-after", "1")]), &mut || 0.0))
+        };
+        assert_eq!(one(&mut retries), Some((1, 1000)));
+        assert_eq!(one(&mut retries), Some((2, 1000)));
+        assert_eq!(one(&mut retries), Some((3, 2000)));
+        assert_eq!(one(&mut retries), Some((4, 4000)));
+    }
+
+    /// After the last streaming attempt is cut after its status line, the request is sent once
+    /// more without streaming; any other last failure gives up.
+    #[test]
+    fn a_cut_on_every_attempt_ends_with_one_unstreamed_request() {
+        let mut random = || 0.0;
+        let mut retries = Retries::default();
+        for attempt in 1..=10 {
+            let decision = retries.after(TurnError::Cut, &mut random);
+            assert_eq!(delay(decision).map(|(n, _)| n), Some(attempt));
+        }
+        assert_eq!(
+            retries.after(TurnError::Cut, &mut random),
+            Decision::Unstreamed
+        );
+    }
+
+    /// A wait over a minute is announced with the whole delay, then the time left every 30 s
+    /// (60666, 30666 and 666 ms); a shorter one once.
+    #[test]
+    fn a_wait_over_a_minute_is_announced_every_thirty_seconds() {
+        let ms = |values: Vec<Duration>| -> Vec<u64> {
+            values
+                .iter()
+                .map(|value| value.as_millis() as u64)
+                .collect()
+        };
+        assert_eq!(
+            ms(announcements(Duration::from_millis(60_666))),
+            [60_666, 30_666, 666]
+        );
+        assert_eq!(ms(announcements(Duration::from_millis(60_000))), [60_000]);
+        assert_eq!(
+            ms(announcements(Duration::from_millis(90_000))),
+            [90_000, 60_000, 30_000]
+        );
+        assert_eq!(ms(announcements(Duration::from_millis(39_000))), [39_000]);
+    }
+
+    #[test]
+    fn integers_read_as_parse_int_reads_them() {
+        assert_eq!(parse_int("60"), Some(60));
+        assert_eq!(parse_int("60.5"), Some(60));
+        assert_eq!(parse_int(" \t+3x"), Some(3));
+        assert_eq!(parse_int("-12"), Some(-12));
+        assert_eq!(parse_int("Wed, 09 Dec 2026"), None);
+        assert_eq!(parse_int(""), None);
+        assert_eq!(parse_int("-"), None);
+        assert_eq!(parse_int("99999999999999999999999"), Some(i64::MAX));
+    }
+}

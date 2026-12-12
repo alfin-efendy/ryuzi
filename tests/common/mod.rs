@@ -84,6 +84,31 @@ impl FreshDirs {
         vars
     }
 
+    /// The git egress guard of the workflow's run conditions, for runs whose Bash tool may run
+    /// git: git may use only file remotes and never prompts, and its ssh command is a stub that
+    /// logs its arguments to `ssh.log` in the harness folder and fails. [`FreshDirs::ssh_log`]
+    /// reads the log.
+    pub fn git_guard(&self) -> Vec<(&'static str, String)> {
+        let forward = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let stub = self.harness().join("ssh-stub.sh");
+        let log = forward(&self.harness().join("ssh.log"));
+        fs::write(
+            &stub,
+            format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nexit 255\n"),
+        )
+        .unwrap();
+        vec![
+            ("GIT_ALLOW_PROTOCOL", "file".into()),
+            ("GIT_TERMINAL_PROMPT", "0".into()),
+            ("GIT_SSH_COMMAND", format!("sh '{}'", forward(&stub))),
+        ]
+    }
+
+    /// What the git egress guard's ssh stub logged; empty when git never tried ssh.
+    pub fn ssh_log(&self) -> String {
+        fs::read_to_string(self.harness().join("ssh.log")).unwrap_or_default()
+    }
+
     /// The packaged binary with `args`, this environment and the workspace as its directory.
     pub fn command<S: AsRef<OsStr>>(&self, args: &[S]) -> Command {
         self.command_of(env!("CARGO_BIN_EXE_ryuzi"), args)
@@ -113,6 +138,58 @@ impl FreshDirs {
     /// with `/` separators and a final `/` for directories, sorted.
     pub fn entries(&self, name: &str) -> Vec<String> {
         entries_of(self.dir(name))
+    }
+
+    /// The entries in the observed directory `name` without the Session journal a print run
+    /// keeps in the profile: in `config` when it is the profile override, or in home's `.ryuzi/`
+    /// without one (see [`without_journal`]).
+    pub fn entries_but_journal(&self, name: &str) -> Vec<String> {
+        let prefix = match name {
+            "home" => ".ryuzi/",
+            _ => "",
+        };
+        without_journal(&self.entries(name), prefix)
+    }
+
+    /// Fails if any observed directory gained an entry other than the Session journal a print
+    /// run that reached its request keeps in the profile.
+    pub fn assert_untouched_but_journal(&self) {
+        for name in OBSERVED {
+            let entries = match name {
+                "config" | "home" => self.entries_but_journal(name),
+                _ => self.entries(name),
+            };
+            assert!(entries.is_empty(), "{name} was modified: {entries:?}");
+        }
+    }
+}
+
+/// `entries` of a profile directory without the Session journal of one print run (P13,
+/// fixtures/sessions/print-create.json): `{prefix}projects/`, the working directory's project
+/// folder and one `{sessionId}.jsonl` in it, and `prefix` itself when the journal was all it
+/// held. Fails when the projects folder holds anything else.
+pub fn without_journal(entries: &[String], prefix: &str) -> Vec<String> {
+    let projects = format!("{prefix}projects/");
+    let journal: Vec<&String> = entries
+        .iter()
+        .filter(|entry| entry.starts_with(&projects))
+        .collect();
+    if journal.is_empty() {
+        return entries.to_vec();
+    }
+    let files = journal.iter().filter(|entry| entry.ends_with(".jsonl"));
+    assert!(
+        journal.len() == 3 && files.count() == 1,
+        "not the journal of one Session: {journal:?}"
+    );
+    let kept: Vec<String> = entries
+        .iter()
+        .filter(|entry| !entry.starts_with(&projects))
+        .cloned()
+        .collect();
+    match kept.as_slice() {
+        [only] if !prefix.is_empty() && only == prefix => Vec::new(),
+        _ => kept,
     }
 }
 

@@ -1,0 +1,110 @@
+//! An Action the Model asks for (plans/001-product-design.md "Action and permission"): a tool use
+//! with its input, as the Provider streamed it, and the result that answers it, which records
+//! whether the tool ran. Content blocks carry both in the Conversation History.
+
+use serde_json::{Map, Value};
+
+/// A tool use: its ID, the tool's name and its input object, members in the order streamed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolUse {
+    pub id: String,
+    pub name: String,
+    pub input: Map<String, Value>,
+}
+
+impl ToolUse {
+    /// The input member `key`, when it is a string.
+    pub fn text(&self, key: &str) -> Option<&str> {
+        self.input.get(key).and_then(Value::as_str)
+    }
+}
+
+/// The result that answers a tool use: its text, or an image in place of text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolResult {
+    pub tool_use_id: String,
+    pub content: String,
+    /// An image the tool returns as its whole content, as the Read tool returns a picture
+    /// (fixtures/context/read-tool-results-print.json, the PNG case); `content` is then empty.
+    pub image: Option<Image>,
+    pub outcome: Outcome,
+}
+
+/// An image as a result carries it: its media type and its bytes in base64, unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub media_type: String,
+    pub data: String,
+}
+
+/// Whether the tool ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// It ran. Its result says whether it failed, or, for a tool whose result does not say,
+    /// nothing.
+    Ran(Option<bool>),
+    /// It did not run: the call was denied, rejected or refused before any effect. The result is
+    /// an error.
+    NotRun,
+    /// Whether it ran is unknown: its start was recorded and its result was not, as when the
+    /// process ended while it ran (ADR 0010, part 4). It is never run again. The result is an
+    /// error.
+    Unknown,
+}
+
+/// The result a reopened Session gives a call whose start was recorded without a result: the
+/// comparator's text, a short functional message that names no product (ADR 0025;
+/// fixtures/sessions/print-killed-action.json `interruptedToolResult`).
+pub const UNKNOWN_OUTCOME: &str = "[Tool call interrupted: the session ended before this call's \
+                                   result was recorded, so its outcome is unknown. Check whether \
+                                   it took effect before relying on it or running it again.]";
+
+impl ToolResult {
+    /// A result of a call that did not run.
+    pub fn not_run(tool_use_id: &str, content: impl Into<String>) -> ToolResult {
+        ToolResult {
+            tool_use_id: tool_use_id.to_owned(),
+            content: content.into(),
+            image: None,
+            outcome: Outcome::NotRun,
+        }
+    }
+
+    /// A result of a call that ran: its text and, if the tool's result says it, whether it
+    /// failed.
+    pub fn ran(
+        tool_use_id: &str,
+        content: impl Into<String>,
+        is_error: Option<bool>,
+    ) -> ToolResult {
+        ToolResult {
+            tool_use_id: tool_use_id.to_owned(),
+            content: content.into(),
+            image: None,
+            outcome: Outcome::Ran(is_error),
+        }
+    }
+
+    /// The result of a call whose outcome is unknown.
+    pub fn unknown(tool_use_id: &str) -> ToolResult {
+        ToolResult {
+            tool_use_id: tool_use_id.to_owned(),
+            content: UNKNOWN_OUTCOME.to_owned(),
+            image: None,
+            outcome: Outcome::Unknown,
+        }
+    }
+}
+
+/// One block of a message's content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Content {
+    Text(String),
+    /// The Model's thinking and its signature, sent back unchanged.
+    Thinking {
+        thinking: String,
+        signature: String,
+    },
+    ToolUse(ToolUse),
+    ToolResult(ToolResult),
+}

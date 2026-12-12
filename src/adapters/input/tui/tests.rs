@@ -13,10 +13,16 @@ use ratatui::Terminal;
 use super::*;
 use crate::adapters::output::credentials::tests::{Refusing, Scrambling};
 use crate::adapters::output::credentials::{self, Memory, Protected};
+use crate::adapters::output::journal::{Entrypoint, Writer};
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::recording::Recording;
-use crate::application::chat::{Credential, CredentialStore, Provider, Request};
+use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
+use crate::application::retry::Retrying;
+use crate::application::session::Recorder;
+use crate::domain::action::{Content, ToolResult, ToolUse};
+use crate::domain::journal::{self, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
+use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -83,19 +89,22 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         session: "session".into(),
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
+        housekeeping: None,
         transcript: Vec::new(),
+        info: None,
+        scroll: 0,
         boot,
     }
 }
 
 impl Shell<'_> {
     fn key(&mut self, key: Key) -> Vec<Effect> {
-        self.input(
-            Input::Key(key),
-            Instant::now(),
-            view::text_width(WIDTH),
-            HEIGHT,
-        )
+        self.key_at(key, WIDTH, HEIGHT)
+    }
+
+    /// Takes `key` on a screen `width` columns wide and `height` rows high.
+    fn key_at(&mut self, key: Key, width: usize, height: usize) -> Vec<Effect> {
+        self.input(Input::Key(key), Instant::now(), width, height)
     }
 
     /// Types `text` and Enter, and returns the effects.
@@ -108,8 +117,20 @@ impl Shell<'_> {
         effects
     }
 
-    /// Polls the running Turn until `done` holds.
+    /// Polls the running Turn until `done` holds, as the shell's loop does while no key comes: it
+    /// takes the Turn's events, then draws the screen, so an open permission prompt has been shown.
     fn wait(&mut self, done: impl Fn(&Shell) -> bool) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !done(self) {
+            assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
+            self.tick(Instant::now());
+            self.conversation.drawn();
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Takes the running Turn's events, with no frame drawn, until `done` holds.
+    fn take_until(&mut self, done: impl Fn(&Shell) -> bool) {
         let until = Instant::now() + Duration::from_secs(10);
         while !done(self) {
             assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
@@ -126,16 +147,21 @@ impl Shell<'_> {
 
     /// The screen's rows, without trailing spaces.
     fn screen(&self) -> Vec<String> {
-        let (_, frame) = self.frame(None, WIDTH, HEIGHT);
-        let backend = TestBackend::new(WIDTH as u16, HEIGHT as u16);
+        self.screen_at(WIDTH, HEIGHT)
+    }
+
+    /// The rows of a screen `width` columns wide and `height` rows high, without trailing spaces.
+    fn screen_at(&self, width: usize, height: usize) -> Vec<String> {
+        let (_, frame) = self.frame(None, width, height);
+        let backend = TestBackend::new(width as u16, height as u16);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
             .draw(|area| area.render_widget(&frame, area.area()))
             .unwrap();
         let buffer = terminal.backend().buffer();
-        (0..HEIGHT as u16)
+        (0..height as u16)
             .map(|y| {
-                (0..WIDTH as u16)
+                (0..width as u16)
                     .map(|x| buffer[(x, y)].symbol().to_owned())
                     .collect::<String>()
                     .trim_end_matches(' ')
@@ -146,6 +172,30 @@ impl Shell<'_> {
 
     fn rows(&self, from: usize, to: usize) -> Vec<String> {
         self.screen()[from..=to].to_vec()
+    }
+
+    /// The cells drawn in inverse video at 120x40, as (row, column).
+    fn inverse(&self) -> Vec<(usize, usize)> {
+        let (_, frame) = self.frame(None, WIDTH, HEIGHT);
+        let backend = TestBackend::new(WIDTH as u16, HEIGHT as u16);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|area| area.render_widget(&frame, area.area()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let mut cells = Vec::new();
+        for y in 0..HEIGHT as u16 {
+            for x in 0..WIDTH as u16 {
+                let style = buffer[(x, y)].style();
+                if style
+                    .add_modifier
+                    .contains(ratatui::style::Modifier::REVERSED)
+                {
+                    cells.push((usize::from(y), usize::from(x)));
+                }
+            }
+        }
+        cells
     }
 }
 
@@ -260,10 +310,14 @@ fn the_scenario_routes_three_prompts_through_the_terminal() {
         [
             Request {
                 model: "anthropic-default".into(),
+                tools: vec![],
+                context: Default::default(),
                 messages: vec![user("First prompt.")],
             },
             Request {
                 model: "anthropic-default".into(),
+                tools: vec![],
+                context: Default::default(),
                 messages: vec![
                     user("First prompt."),
                     assistant("Anthropic reply 1."),
@@ -276,6 +330,8 @@ fn the_scenario_routes_three_prompts_through_the_terminal() {
         openai.requests(),
         [Request {
             model: "openai-default".into(),
+            tools: vec![],
+            context: Default::default(),
             messages: vec![
                 user("First prompt."),
                 assistant("Anthropic reply 1."),
@@ -316,7 +372,10 @@ fn a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model() {
     shell.enter("/logout anthropic");
     assert_eq!(
         shell.transcript.last(),
-        Some(&result("/logout anthropic", "Logged out of Anthropic"))
+        Some(&result(
+            "/logout anthropic",
+            "Successfully logged out from your Anthropic account."
+        ))
     );
     assert_eq!(shell.screen()[2], "  █▀█");
     // A Provider with a Default Model logs in: it gets no history and no Model.
@@ -372,8 +431,8 @@ fn an_ambiguous_or_unknown_selection_changes_nothing() {
         shell.transcript.last(),
         Some(&result(
             "/model org/model",
-            "More than one provider offers the model org/model: anthropic, openai. Name one as \
-             <provider>::org/model"
+            "More than one provider offers the model org/model · Name one: anthropic::org/model \
+             or openai::org/model"
         ))
     );
     assert_eq!(shell.screen()[2], "  █▀█");
@@ -448,6 +507,8 @@ fn a_switch_while_the_first_reply_streams_waits_for_its_end_and_then_asks_for_co
         openai.requests(),
         [Request {
             model: "openai-default".into(),
+            tools: vec![],
+            context: Default::default(),
             messages: vec![
                 user("First prompt."),
                 assistant("Hi."),
@@ -511,6 +572,8 @@ fn a_switch_while_a_later_reply_streams_waits_and_then_counts_that_exchange() {
         openai.requests(),
         [Request {
             model: "openai-default".into(),
+            tools: vec![],
+            context: Default::default(),
             messages: vec![
                 user("First prompt."),
                 assistant("Hi."),
@@ -568,12 +631,7 @@ fn a_paste_behind_the_consent_panel_or_the_detailed_transcript_leaves_the_draft(
     shell.enter("/login openai");
     shell.prompt("First prompt.");
     let paste = |shell: &mut Shell| {
-        shell.input(
-            Input::Paste("pasted".into()),
-            Instant::now(),
-            view::text_width(WIDTH),
-            HEIGHT,
-        )
+        shell.input(Input::Paste("pasted".into()), Instant::now(), WIDTH, HEIGHT)
     };
     shell.enter("/model openai::openai-default");
     assert!(paste(&mut shell).is_empty());
@@ -617,12 +675,7 @@ fn the_spinner_plays_its_frames_forward_then_back() {
     shell.enter("/login anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
-    shell.input(
-        Input::Key(Key::Enter),
-        start,
-        view::text_width(WIDTH),
-        HEIGHT,
-    );
+    shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
     let frames: String = (0..13)
         .map(|n| {
             let at = start + Duration::from_millis(120 * n + 60);
@@ -648,12 +701,7 @@ fn the_spinner_shows_the_elapsed_seconds_after_16_seconds_without_reply_text() {
     shell.enter("/login anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
-    shell.input(
-        Input::Key(Key::Enter),
-        start,
-        view::text_width(WIDTH),
-        HEIGHT,
-    );
+    shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
     let at = |ms| start + Duration::from_millis(ms);
     for (ms, suffix) in [
         (16_000, "Working…"),
@@ -701,12 +749,7 @@ fn a_turn_of_a_minute_or_more_shows_minutes_and_rounded_seconds() {
     shell.enter("/login anthropic");
     shell.key(Key::Char('H'));
     let start = Instant::now();
-    shell.input(
-        Input::Key(Key::Enter),
-        start,
-        view::text_width(WIDTH),
-        HEIGHT,
-    );
+    shell.input(Input::Key(Key::Enter), start, WIDTH, HEIGHT);
     let later = start + Duration::from_millis(61_143);
     let row = shell.conversation.spinner(later).unwrap();
     assert!(row.ends_with("Working… (1m 1s)"), "{row}");
@@ -737,9 +780,10 @@ fn a_turn_of_a_minute_or_more_shows_minutes_and_rounded_seconds() {
 /// Without Provider access, the Model a launch's configuration names is still shown with its
 /// billing label and, when the project file named it, its origin, as the comparator shows its
 /// configured model without a key (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, x-model-no-key
-/// and x-origin-project-no-key, header row 2 and row 5). A prompt to it is refused, in the words of
-/// the comparator's message for a request without a credential (static reading), and nothing is
-/// sent.
+/// and x-origin-project-no-key, header row 2 and row 5). A prompt to it is refused in the
+/// comparator's words, which both targets showed on rows 6 and 7 (evidence
+/// b3e62910-7893-4e11-94e4-2ef709f620f0 and cf36ea9b-91af-4e49-8525-f345a1740034, x-no-key-prompt),
+/// and nothing is sent.
 #[test]
 fn a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing() {
     let anthropic = listing_haiku_and_sonnet().shared();
@@ -798,6 +842,166 @@ fn a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing()
     assert!(screen[4..36].iter().all(String::is_empty), "{screen:#?}");
     assert_eq!(anthropic.requests(), []);
     assert_eq!(anthropic.logins(), [] as [String; 0]);
+}
+
+/// A launch whose configured Model is the project file's `model`, with `providers` and no login.
+fn configured_from_project(providers: &[Arc<Recording>]) -> Conversation {
+    let sources = ModelSources {
+        option: None,
+        environment: None,
+        settings: [None, Some("claude-haiku-4-5".into()), None],
+    };
+    launched(chat(providers), sources, None, saving(None).0)
+}
+
+/// ADR 0036's login rule in the shell: the launch-configured Model without access stays when the
+/// Provider logged in to serves it, with its origin notice; otherwise that Provider's Default
+/// Model replaces it, and the login's result row names both IDs; with no Default Model the
+/// selection stays and /model is offered.
+#[test]
+fn a_login_keeps_a_configured_model_its_provider_serves_and_otherwise_switches_with_a_notice() {
+    let notice =
+        format!("▎ Using claude-haiku-4-5 (from .ryuzi{MAIN_SEPARATOR}settings.json) · /model");
+    let configured = model_row("claude-haiku-4-5 · API Usage Billing");
+    // OpenAI does not list it: its Default Model, with one notice naming both.
+    let (first, second) = (anthropic().shared(), openai().shared());
+    let mut boot = Boot::default();
+    let mut screen = shell(
+        &mut boot,
+        configured_from_project(&[first.clone(), second.clone()]),
+    );
+    assert_eq!(screen.screen()[2], configured);
+    assert_eq!(screen.screen()[5], notice);
+    screen.enter("/login openai");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result(
+            "/login openai",
+            "Logged in to OpenAI · Using openai-default in place of claude-haiku-4-5"
+        ))
+    );
+    assert_eq!(
+        screen.screen()[2],
+        model_row("openai-default · API Usage Billing")
+    );
+    assert_eq!(screen.conversation.startup(), None);
+    screen.prompt("Hello.");
+    assert_eq!(second.requests()[0].model, "openai-default");
+    assert_eq!(first.requests(), []);
+
+    // Anthropic lists it: it stays, with its origin notice, and the prompt goes to it.
+    let (first, second) = (listing_haiku_and_sonnet().shared(), openai().shared());
+    let mut boot = Boot::default();
+    let mut screen = shell(
+        &mut boot,
+        configured_from_project(&[first.clone(), second.clone()]),
+    );
+    screen.enter("/login anthropic");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result("/login anthropic", "Logged in to Anthropic"))
+    );
+    assert_eq!(screen.screen()[2], configured);
+    assert_eq!(screen.screen()[5], notice);
+    screen.prompt("Hello.");
+    assert_eq!(first.requests()[0].model, "claude-haiku-4-5");
+    assert_eq!(second.requests(), []);
+
+    // OpenAI neither lists it nor has a Default Model: the selection stays, still refused.
+    let quiet = Recording::new("openai", "OpenAI", &["openai-default"], None).shared();
+    let first = listing_haiku_and_sonnet().shared();
+    let mut boot = Boot::default();
+    let mut screen = shell(
+        &mut boot,
+        configured_from_project(&[first.clone(), quiet.clone()]),
+    );
+    screen.enter("/login openai");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result(
+            "/login openai",
+            "Logged in to OpenAI · Run /model to choose a model"
+        ))
+    );
+    assert_eq!(screen.screen()[2], configured);
+    screen.enter("Hello.");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result("Hello.", "Not logged in · Please run /login"))
+    );
+    assert_eq!(quiet.requests(), []);
+    assert_eq!(first.requests(), []);
+}
+
+/// ADR 0036: a launch whose configured Model names no Model still opens the shell, and a prompt is
+/// refused in the resolver's words, naming the Providers, until a Model is selected.
+#[test]
+fn a_launch_selector_that_names_no_model_opens_the_shell_and_refuses_a_prompt() {
+    let launch = |chat: Chat, option: &str| {
+        let sources = ModelSources {
+            option: Some(option.to_owned()),
+            environment: None,
+            settings: [None, None, None],
+        };
+        launched(chat, sources, None, saving(None).0)
+    };
+    // Two connected Providers serve it and none is active yet.
+    let first = Recording::new("anthropic", "Anthropic", &["org/model"], None).shared();
+    let second = Recording::new("openai", "OpenAI", &["org/model"], None).shared();
+    let mut both = chat(&[first.clone(), second.clone()]);
+    assert_eq!(both.login_all(), []);
+    let mut boot = Boot::default();
+    let mut screen = shell(&mut boot, launch(both, "org/model"));
+    assert_eq!(screen.screen()[2], "  █▀█");
+    screen.enter("Hello.");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result(
+            "Hello.",
+            "More than one provider offers the model org/model · Name one: anthropic::org/model \
+             or openai::org/model"
+        ))
+    );
+    screen.enter("/model openai::org/model");
+    screen.prompt("Hello.");
+    assert_eq!(second.requests()[0].model, "org/model");
+    assert_eq!(first.requests(), []);
+
+    // A Provider that is not one of the chat's.
+    let lone = Recording::new("anthropic", "Anthropic", &[], None).shared();
+    let mut boot = Boot::default();
+    let mut screen = shell(
+        &mut boot,
+        launch(chat(std::slice::from_ref(&lone)), "nowhere::some-model"),
+    );
+    assert_eq!(screen.screen()[2], "  █▀█");
+    screen.enter("Hello.");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result("Hello.", "Not logged in to provider: nowhere"))
+    );
+    assert_eq!(lone.requests(), []);
+
+    // Only Providers without access list it: it is shown, and the refusal names them.
+    let unread = Chat::new(
+        vec![anthropic().shared() as Arc<dyn Provider>, openai().shared()],
+        Box::new(Memory::default()),
+    );
+    let mut boot = Boot::default();
+    let mut screen = shell(&mut boot, launch(unread, "claude-haiku-4-5"));
+    assert_eq!(
+        screen.screen()[2],
+        model_row("claude-haiku-4-5 · API Usage Billing")
+    );
+    screen.enter("Hello.");
+    assert_eq!(
+        screen.transcript.last(),
+        Some(&result(
+            "Hello.",
+            "No connected provider offers the model claude-haiku-4-5 · Run /login anthropic or \
+             /login openai"
+        ))
+    );
 }
 
 #[test]
@@ -1104,12 +1308,7 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
     assert_eq!(shell.rows(29, 39), menu(' ', '❯'), "Up wraps");
     shell.key(Key::Up);
     // A paste does not reach the hidden draft.
-    shell.input(
-        Input::Paste("text".into()),
-        Instant::now(),
-        view::text_width(WIDTH),
-        HEIGHT,
-    );
+    shell.input(Input::Paste("text".into()), Instant::now(), WIDTH, HEIGHT);
     assert!(shell.key(Key::Esc).is_empty());
     assert_eq!(
         shell.transcript.last(),
@@ -1158,7 +1357,7 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
     effects.extend(shell.input(
         Input::Paste(format!("  {}", &KEY[..30])),
         Instant::now(),
-        view::text_width(WIDTH),
+        WIDTH,
         HEIGHT,
     ));
     for c in KEY[30..].chars() {
@@ -1220,12 +1419,7 @@ fn a_key_that_cannot_be_saved_is_reported_and_nothing_changes() {
     let (conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
     let mut shell = shell(&mut boot, conversation);
     let mut effects = shell.enter("/login openai");
-    effects.extend(shell.input(
-        Input::Paste(KEY.into()),
-        Instant::now(),
-        view::text_width(WIDTH),
-        HEIGHT,
-    ));
+    effects.extend(shell.input(Input::Paste(KEY.into()), Instant::now(), WIDTH, HEIGHT));
     effects.extend(shell.key(Key::Enter));
     assert_eq!(
         shell.transcript.last(),
@@ -1261,12 +1455,7 @@ fn a_save_failure_naming_a_long_path_is_shown_whole() {
     let (conversation, _) = talk(chat_over(std::slice::from_ref(&openai), store));
     let mut shell = shell(&mut boot, conversation);
     let mut effects = shell.enter("/login openai");
-    effects.extend(shell.input(
-        Input::Paste(KEY.into()),
-        Instant::now(),
-        view::text_width(WIDTH),
-        HEIGHT,
-    ));
+    effects.extend(shell.input(Input::Paste(KEY.into()), Instant::now(), WIDTH, HEIGHT));
     effects.extend(shell.key(Key::Enter));
     let text = format!(
         "Couldn't save your OpenAI key: {}: {why} · Not logged in",
@@ -1334,7 +1523,10 @@ fn logout_removes_one_saved_key_and_keeps_the_other() {
     shell.enter("/logout anthropic");
     assert_eq!(
         shell.transcript.last(),
-        Some(&result("/logout anthropic", "Logged out of Anthropic"))
+        Some(&result(
+            "/logout anthropic",
+            "Successfully logged out from your Anthropic account."
+        ))
     );
     assert_eq!(shell.screen()[2], "  █▀█");
     assert_eq!(shell.conversation.access_sources(), [false, true]);
@@ -1345,4 +1537,2512 @@ fn logout_removes_one_saved_key_and_keeps_the_other() {
         Ok(Some(Credential::api_key(OPENAI_KEY)))
     );
     assert_eq!(anthropic.keys(), [ANTHROPIC_KEY]);
+}
+
+/// ADR 0035: bare /logout disconnects the Provider of the Active Model and says which; the other
+/// Provider keeps its access, the transcript stays, and the next prompt has no Model to go to.
+#[test]
+fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_history() {
+    let anthropic = anthropic().shared();
+    let openai = openai().shared();
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic.clone(), openai.clone()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell.prompt("First prompt.");
+    assert!(shell
+        .enter("/logout")
+        .contains(&Effect::History("/logout".into())));
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/logout",
+            "Successfully logged out from your Anthropic account."
+        ))
+    );
+    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.conversation.access_sources(), [false, true]);
+    assert!(shell.screen().iter().any(|row| row == "❯ First prompt."));
+    shell.enter("Second prompt.");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "Second prompt.",
+            "No model selected · Run /model to choose one"
+        ))
+    );
+    assert_eq!(anthropic.requests().len(), 1);
+    assert_eq!(openai.requests(), []);
+}
+
+/// ADR 0035's owner edit: with several Providers connected and none active, bare /logout
+/// disconnects nothing and lists them, each with its ID, with the forms that name one. The
+/// proposed rules follow: one connected Provider counts as active, and with none connected the
+/// first Provider does, as the single Provider of a one-Provider build does.
+#[test]
+fn a_bare_logout_with_no_active_provider_lists_the_connected_ones() {
+    let quiet = |id: &'static str, name| Recording::new(id, name, &["shared"], None).shared();
+    let mut boot = Boot::default();
+    let providers = [quiet("anthropic", "Anthropic"), quiet("openai", "OpenAI")];
+    let (conversation, _) = talk(chat(&providers));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell.enter("/logout");
+    let rows = [
+        "Several providers are connected and none is active, so none was logged out:",
+        "Anthropic (anthropic)",
+        "OpenAI (openai)",
+        "Use ryuzi auth logout <provider-id> or /logout <provider-id> to log out of one.",
+    ];
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&Entry::Submitted {
+            line: "/logout".into(),
+            result: rows.map(String::from).to_vec(),
+        })
+    );
+    assert_eq!(shell.conversation.access_sources(), [true, true]);
+    let screen = shell.screen();
+    let echo = screen.iter().rposition(|row| row == "❯ /logout").unwrap();
+    assert_eq!(
+        screen[echo + 1..echo + 5],
+        [
+            format!("  ⎿ \u{a0}{}", rows[0]),
+            format!("     {}", rows[1]),
+            format!("     {}", rows[2]),
+            format!("     {}", rows[3]),
+        ]
+    );
+
+    shell.enter("/logout openai");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/logout openai",
+            "Successfully logged out from your OpenAI account."
+        ))
+    );
+    assert_eq!(shell.conversation.access_sources(), [true, false]);
+    shell.enter("/logout");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/logout",
+            "Successfully logged out from your Anthropic account."
+        ))
+    );
+    shell.enter("/logout");
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/logout",
+            "Successfully logged out from your Anthropic account."
+        ))
+    );
+    assert_eq!(shell.conversation.access_sources(), [false, false]);
+}
+
+/// A shell logged in to a Provider that answers the n-th prompt with `replies[n - 1]`.
+fn answering<'a>(boot: &'a mut Boot, replies: &[&str]) -> Shell<'a> {
+    let anthropic = anthropic().replying(replies).shared();
+    let mut shell = shell(boot, talk(chat(&[anthropic])).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    shell
+}
+
+/// The reply of fixtures/terminal/reply-rendering-120x40.json's markdown variant (evidence
+/// ee1ce2ba-7464-47d5-aa8a-35a88bf3bb91, sse/markdown.sse).
+const MARKDOWN: &str = "# Release notes\n\nHere is **bold text**, *italic text* and `inline \
+                        code` in one line.\n\n## Lists\n\n- First bullet\n- Second bullet with \
+                        **bold**\n  - Nested bullet\n\n1. First step\n2. Second step\n3. Third \
+                        step\n\n```python\ndef greet(name):\n    return f\"Hello, {name}!\"\n```\n\n\
+                        | Name | Value |\n| --- | --- |\n| alpha | 1 |\n| beta | 22 |\n\nSee [the \
+                        docs](https://example.com/docs) for more.";
+
+/// The markdown reply's rows as the comparator draws them without colors.
+const MARKDOWN_ROWS: [&str; 26] = [
+    "● Release notes",
+    "",
+    "  Here is bold text, italic text and inline code in one line.",
+    "",
+    "  Lists",
+    "",
+    "  - First bullet",
+    "  - Second bullet with bold",
+    "    - Nested bullet",
+    "",
+    "  1. First step",
+    "  2. Second step",
+    "  3. Third step",
+    "",
+    "  def greet(name):",
+    "      return f\"Hello, {name}!\"",
+    "",
+    "  ┌───────┬───────┐",
+    "  │ Name  │ Value │",
+    "  ├───────┼───────┤",
+    "  │ alpha │ 1     │",
+    "  ├───────┼───────┤",
+    "  │ beta  │ 22    │",
+    "  └───────┴───────┘",
+    "",
+    "  See the docs for more.",
+];
+
+/// `row` with the scroll pill over it, its text from column `(width - 27) / 2 + 1`.
+fn with_pill(row: &str, width: usize) -> String {
+    let column = (width - 27) / 2 + 1;
+    format!("{row:<column$}Jump to bottom (ctrl+End) ↓")
+}
+
+/// The rows of the transcript a fullscreen frame of `width` x `height` shows above the notice
+/// row, as fixtures/terminal/reply-rendering-120x40.json lays them out: a blank row, the header,
+/// a blank row, then each entry after a blank row.
+fn content(shell: &Shell, width: usize, height: usize) -> Vec<String> {
+    let screen = shell.screen_at(width, height);
+    screen[..height - 5].to_vec()
+}
+
+/// fixtures/terminal/reply-rendering-120x40.json, markdown: the reply is drawn with its markdown
+/// rendered once its block stops; PageUp shows the rows above by half the transcript area, at
+/// most up to its top, with the pill on the area's last row; PageDown goes back down by as much
+/// and Ctrl+End to the bottom.
+#[test]
+fn a_markdown_reply_is_drawn_rendered_and_pages_up_at_120x40() {
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &[MARKDOWN]);
+    let header = shell.screen()[1..=3].to_vec();
+    shell.prompt("Show the release notes.");
+    let bottom = shell.screen();
+    assert_eq!(bottom[..3], header[..]);
+    assert_eq!(bottom[3..=6], ["", "", "❯ Show the release notes.", ""]);
+    assert_eq!(bottom[7..=32], MARKDOWN_ROWS);
+    assert_eq!(bottom[33], "");
+    assert!(bottom[34].starts_with("✻ Worked for "), "{:?}", bottom[34]);
+    assert_eq!(bottom[35], "");
+
+    shell.key(Key::PageUp);
+    let top = shell.screen();
+    assert_eq!(top[0], "");
+    assert_eq!(top[1..=3], header[..]);
+    assert_eq!(top[4..=7], ["", "", "❯ Show the release notes.", ""]);
+    assert_eq!(top[8..=33], MARKDOWN_ROWS);
+    assert_eq!(top[34], with_pill("", WIDTH));
+    assert_eq!(top[35..], bottom[35..]);
+
+    shell.key(Key::PageDown);
+    assert_eq!(shell.screen(), bottom);
+    shell.key(Key::PageUp);
+    shell.key(Key::CtrlEnd);
+    assert_eq!(shell.screen(), bottom);
+}
+
+/// fixtures/terminal/reply-rendering-80x24.json, markdown: on 24 rows the transcript area has 19
+/// rows, so PageUp moves nine; above the view the last prompt's row stays on its first row; a
+/// second PageUp stops at the top, and PageDown then moves nine rows down from there.
+#[test]
+fn a_markdown_reply_pages_by_nine_rows_at_80x24() {
+    let (width, height) = (80, 24);
+    let mut boot = Boot::default();
+    let mut shell = answering(&mut boot, &[MARKDOWN]);
+    let header = shell.screen_at(width, height)[1..=3].to_vec();
+    shell.prompt("Show the release notes.");
+    let mut rows = vec![String::new()];
+    rows.extend(header.iter().cloned());
+    rows.extend(["", "", "❯ Show the release notes.", ""].map(String::from));
+    rows.extend(MARKDOWN_ROWS.map(String::from));
+    rows.push(String::new());
+    let bottom = content(&shell, width, height);
+    assert_eq!(bottom[..18], rows[17..]);
+    assert!(bottom[18].starts_with("✻ Worked for "), "{:?}", bottom[18]);
+
+    shell.key_at(Key::PageUp, width, height);
+    let view = content(&shell, width, height);
+    assert_eq!(view[0], "❯ Show the release notes.");
+    assert_eq!(view[1..18], rows[9..26]);
+    assert_eq!(view[18], with_pill(&rows[26], width));
+    assert_eq!(
+        view[18],
+        "  │ Name  │ Value │        Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key_at(Key::PageUp, width, height);
+    let view = content(&shell, width, height);
+    assert_eq!(view[..18], rows[..18]);
+    assert_eq!(
+        view[18],
+        "  1. First step            Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key_at(Key::PageDown, width, height);
+    let view = content(&shell, width, height);
+    assert_eq!(view[0], "❯ Show the release notes.");
+    assert_eq!(view[1..18], rows[10..27]);
+    assert_eq!(view[18], with_pill(&rows[27], width));
+
+    shell.key_at(Key::CtrlEnd, width, height);
+    assert_eq!(content(&shell, width, height), bottom);
+}
+
+/// The long reply of fixtures/terminal/reply-rendering-120x40.json (sse/long.sse): forty
+/// paragraphs, every fifth one long enough to wrap.
+fn long_reply() -> String {
+    let long = "This long paragraph keeps going so that it wraps at both terminal widths,";
+    let paragraphs: Vec<String> = (1..=40)
+        .map(|n| match n % 5 {
+            0 => format!("Paragraph {n:02}. {long} {long} {long} end."),
+            _ => format!("Paragraph {n:02}. Short paragraph."),
+        })
+        .collect();
+    paragraphs.join("\n\n")
+}
+
+/// fixtures/terminal/reply-rendering-120x40.json, long-reply: a reply taller than the screen
+/// shows its end; a long paragraph wraps at words two cells in; PageUp twice moves 17 rows each
+/// time with the prompt's row on the first row; PageDown and Ctrl+End come back.
+#[test]
+fn a_reply_taller_than_the_screen_wraps_and_pages_at_120x40() {
+    let mut boot = Boot::default();
+    let reply = long_reply();
+    let mut shell = answering(&mut boot, &[&reply]);
+    shell.prompt("Show the release notes.");
+    let bottom = shell.screen();
+    assert_eq!(bottom[0], "  Paragraph 27. Short paragraph.");
+    assert_eq!(
+        bottom[6..=8],
+        [
+            "  Paragraph 30. This long paragraph keeps going so that it wraps at both terminal \
+             widths, This long paragraph keeps",
+            "  going so that it wraps at both terminal widths, This long paragraph keeps going so \
+             that it wraps at both terminal",
+            "  widths, end.",
+        ]
+    );
+    assert_eq!(bottom[32..=33], ["  widths, end.", ""]);
+    assert!(bottom[34].starts_with("✻ Worked for "), "{:?}", bottom[34]);
+
+    shell.key(Key::PageUp);
+    let once = shell.screen();
+    assert_eq!(once[0], "❯ Show the release notes.");
+    assert_eq!(once[1], "  widths, end.");
+    assert_eq!(once[3], "  Paragraph 21. Short paragraph.");
+    assert_eq!(once[17..=33], bottom[..=16]);
+    assert_eq!(once[34], with_pill("", WIDTH));
+
+    shell.key(Key::PageUp);
+    let twice = shell.screen();
+    assert_eq!(twice[0], "❯ Show the release notes.");
+    assert_eq!(twice[2], "  Paragraph 14. Short paragraph.");
+    assert_eq!(twice[18..=33], once[1..=16]);
+    assert_eq!(
+        twice[34],
+        "  Paragraph 27. Short paragraph.               Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key(Key::PageDown);
+    assert_eq!(shell.screen(), once);
+    shell.key(Key::CtrlEnd);
+    assert_eq!(shell.screen(), bottom);
+}
+
+/// fixtures/terminal/reply-rendering-80x24.json, long-reply: at 80 columns the long paragraphs
+/// wrap at words two cells in; PageUp moves nine rows and the hint, drawn over the last row's text,
+/// leaves a blank cell on each side of it (also evidence 84d6d299-1239-40a5-8921-59d29076ec92,
+/// long80).
+#[test]
+fn a_long_reply_pages_at_80x24_and_its_hint_clears_a_cell_on_each_side() {
+    let (width, height) = (80, 24);
+    let mut boot = Boot::default();
+    let reply = long_reply();
+    let mut shell = answering(&mut boot, &[&reply]);
+    shell.prompt("Show the release notes.");
+    let long = |n: u32| {
+        [
+            format!("  Paragraph {n}. This long paragraph keeps going so that it wraps at both"),
+            "  terminal widths, This long paragraph keeps going so that it wraps at both".into(),
+            "  terminal widths, This long paragraph keeps going so that it wraps at both".into(),
+            "  terminal widths, end.".into(),
+        ]
+    };
+    let short = |n: u32| format!("  Paragraph {n}. Short paragraph.");
+    let bottom = content(&shell, width, height);
+    assert_eq!(bottom[..4], long(35));
+    assert_eq!(bottom[5], short(36));
+    assert_eq!(bottom[11], short(39));
+    assert_eq!(bottom[13..17], long(40));
+    assert!(bottom[18].starts_with("✻ Worked for "), "{:?}", bottom[18]);
+
+    shell.key_at(Key::PageUp, width, height);
+    let once = content(&shell, width, height);
+    assert_eq!(once[0], "❯ Show the release notes.");
+    assert_eq!(once[1], short(31));
+    assert_eq!(once[9..13], long(35));
+    assert_eq!(once[16], short(37));
+    assert_eq!(
+        once[18],
+        "  Paragraph 38. Short para Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key_at(Key::PageUp, width, height);
+    let twice = content(&shell, width, height);
+    assert_eq!(twice[0], "❯ Show the release notes.");
+    assert_eq!(twice[1], short(28));
+    assert_eq!(twice[5..9], long(30));
+    assert_eq!(twice[16], short(34));
+    assert_eq!(
+        twice[18],
+        "  Paragraph 35. This long  Jump to bottom (ctrl+End) ↓  it wraps at both"
+    );
+
+    shell.key_at(Key::PageDown, width, height);
+    assert_eq!(content(&shell, width, height), once);
+    shell.key_at(Key::CtrlEnd, width, height);
+    assert_eq!(content(&shell, width, height), bottom);
+}
+
+/// The replies of fixtures/terminal/three-prompts-120x40.json (sse/reply_one.sse and the
+/// others): eight short paragraphs each.
+fn paragraphs(name: &str) -> String {
+    let paragraphs: Vec<String> = (1..=8)
+        .map(|n| format!("Reply {name}, paragraph {n}."))
+        .collect();
+    paragraphs.join("\n\n")
+}
+
+/// fixtures/terminal/three-prompts-120x40.json: each Turn adds its prompt, its reply and its
+/// completion row; once they no longer fit, the view keeps the newest rows at the bottom. PageUp
+/// shows the last prompt above the view on its first row, until the view reaches the header.
+#[test]
+fn three_prompts_keep_the_newest_rows_in_view_and_page_up_through_them() {
+    let mut boot = Boot::default();
+    let replies = ["one", "two", "three"].map(paragraphs);
+    let mut shell = answering(&mut boot, &replies.each_ref().map(String::as_str));
+    shell.prompt("First prompt.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[4..=8],
+        ["", "", "❯ First prompt.", "", "● Reply one, paragraph 1."]
+    );
+    assert_eq!(screen[22], "  Reply one, paragraph 8.");
+    assert!(screen[24].starts_with("✻ Worked for "), "{:?}", screen[24]);
+
+    shell.prompt("Second prompt.");
+    let screen = shell.screen();
+    assert_eq!(screen[0], "  Reply one, paragraph 2.");
+    assert!(screen[14].starts_with("✻ Worked for "), "{:?}", screen[14]);
+    assert_eq!(
+        screen[15..=18],
+        ["", "❯ Second prompt.", "", "● Reply two, paragraph 1."]
+    );
+
+    shell.prompt("Third prompt.");
+    let bottom = shell.screen();
+    assert_eq!(bottom[0], "  Reply two, paragraph 2.");
+    assert_eq!(
+        bottom[16..=18],
+        ["❯ Third prompt.", "", "● Reply three, paragraph 1."]
+    );
+    assert_eq!(bottom[32], "  Reply three, paragraph 8.");
+    assert!(bottom[34].starts_with("✻ Worked for "), "{:?}", bottom[34]);
+
+    shell.key(Key::PageUp);
+    let once = shell.screen();
+    assert_eq!(once[0], "❯ First prompt.");
+    assert_eq!(once[1], "  Reply one, paragraph 4.");
+    assert_eq!(once[13], "❯ Second prompt.");
+    assert_eq!(once[33], "❯ Third prompt.");
+    assert_eq!(once[34], with_pill("", WIDTH));
+
+    shell.key(Key::PageUp);
+    let twice = shell.screen();
+    assert_eq!(twice[0], "");
+    assert_eq!(
+        twice[4..=8],
+        ["", "", "❯ First prompt.", "", "● Reply one, paragraph 1."]
+    );
+    assert_eq!(twice[26], "❯ Second prompt.");
+    assert_eq!(
+        twice[34],
+        "  Reply two, paragraph 4.                      Jump to bottom (ctrl+End) ↓"
+    );
+
+    shell.key(Key::CtrlEnd);
+    assert_eq!(shell.screen(), bottom);
+}
+
+/// fixtures/terminal/stream-and-esc-80x24.json, the first prompt: on 24 rows the spinner takes
+/// row 18 and the reply is drawn once its block stops.
+#[test]
+fn a_reply_streams_at_80x24() {
+    let (width, height) = (80, 24);
+    let (anthropic, release) = anthropic().gated(&["Hello ", "world."]);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[anthropic.shared()])).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    shell.enter("Say hello.");
+    let screen = shell.screen_at(width, height);
+    assert_eq!(screen[6], "❯ Say hello.");
+    assert!(screen[18].ends_with(" Working…"), "{:?}", screen[18]);
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen_at(width, height)[18].ends_with("(0s · ↓ 2 tokens)"));
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen_at(width, height)[18].ends_with("(0s · ↓ 3 tokens)"));
+    assert!(!shell
+        .screen_at(width, height)
+        .iter()
+        .any(|row| row.contains("Hello")));
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen_at(width, height)[8] == "● Hello world.");
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen_at(width, height);
+    assert!(screen[10].starts_with("✻ Worked for "), "{:?}", screen[10]);
+    assert_eq!(screen[18], "");
+}
+
+/// A shell logged in to a Provider that streams `deltas` and ends with `failure`, if any, each
+/// part released through the sender.
+fn scripted(
+    boot: &mut Boot,
+    deltas: Vec<Delta>,
+    failure: Option<TurnError>,
+) -> (Shell<'_>, Sender<()>) {
+    let (anthropic, release) = anthropic().scripted(deltas, failure);
+    let mut shell = shell(boot, talk(chat(&[anthropic.shared()])).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    (shell, release)
+}
+
+/// fixtures/terminal/thinking-and-tool-blocks-120x40.json, the thinking prompt: the spinner
+/// says it is thinking from the thinking block's start and counts the thinking text; the block's
+/// stop draws the running group, its first two cells blinking, with the thinking text under it;
+/// the text block's start says how long the thinking took for a moment; the text block's stop
+/// collapses the group to one row and draws the reply.
+#[test]
+fn a_thinking_block_shows_in_the_spinner_and_as_a_group_that_collapses() {
+    let deltas = vec![
+        Delta::BlockStart { thinking: true },
+        Delta::Thinking("The user wants a short greeting.".into()),
+        Delta::BlockEnd,
+        Delta::BlockStart { thinking: false },
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Think, then say hello.");
+    let spinner = |shell: &Shell, after: Duration| {
+        shell.conversation.spinner(Instant::now() + after).unwrap()
+    };
+    let step = |shell: &mut Shell, text: &str| {
+        release.send(()).unwrap();
+        shell.wait(|shell| spinner(shell, Duration::ZERO).ends_with(text));
+    };
+    step(&mut shell, "Working… (0s · thinking)");
+    step(&mut shell, "Working… (0s · ↓ 8 tokens · thinking)");
+    assert!(!shell.screen().iter().any(|row| row.contains("greeting")));
+
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen()[9] == "  ⎿  The user wants a short greeting.");
+    let row = &shell.screen()[8];
+    assert!(
+        row == "● Thinking for 0s…" || row == "  Thinking for 0s…",
+        "{row:?}"
+    );
+    assert!(spinner(&shell, Duration::ZERO).ends_with("(0s · ↓ 8 tokens · thinking)"));
+
+    step(&mut shell, "Working… (0s · ↓ 8 tokens · thought for 0s)");
+    // The note about the thinking time goes after about two seconds.
+    assert!(spinner(&shell, Duration::from_secs(3)).ends_with("(3s · ↓ 8 tokens)"));
+    step(&mut shell, " · ↓ 11 tokens · thought for 0s)");
+
+    release.send(()).unwrap();
+    shell.wait(|shell| shell.screen()[10] == "● Hello world.");
+    assert_eq!(shell.screen()[8..=9], ["  Thought for 0s", ""]);
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Think, then say hello.");
+    assert_eq!(screen[8..=10], ["  Thought for 0s", "", "● Hello world."]);
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+}
+
+/// The thinking display's times, as the interactive differential measured them with events
+/// 0.6 s apart (evidence 84d6d299-1239-40a5-8921-59d29076ec92, think120) and the fixture's timing
+/// runs describe them (fixtures/terminal/thinking-and-tool-blocks-120x40.json, evidence
+/// 133a55e3-7f2b-4e4f-b50d-34051c932a2f): 'Thinking for' and 'Thought for' give the Turn's
+/// elapsed time when the thinking block stopped, and keep it; the spinner's 'thought for' gives the
+/// time from the thinking block's start to the next block's start, rounded, and stays about two
+/// seconds from that start, after the text block stops too.
+#[test]
+fn the_thinking_times_follow_the_turn_and_the_blocks() {
+    let deltas = vec![
+        Delta::BlockStart { thinking: true },
+        Delta::Thinking("The user wants a short greeting.".into()),
+        Delta::BlockEnd,
+        Delta::BlockStart { thinking: false },
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    let start = Instant::now();
+    shell.enter("Think, then say hello.");
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    let deliver = |shell: &mut Shell, ms: u64| {
+        release.send(()).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        shell.tick(at(ms));
+    };
+    deliver(&mut shell, 3_000);
+    deliver(&mut shell, 3_500);
+    deliver(&mut shell, 5_200);
+    let group = |shell: &Shell, ms: u64| shell.conversation.group(at(ms), WIDTH).unwrap();
+    assert!(group(&shell, 5_400)[0].ends_with("Thinking for 5s…"));
+    assert!(group(&shell, 9_900)[0].ends_with("Thinking for 5s…"));
+
+    deliver(&mut shell, 6_600);
+    let spinner = |shell: &Shell, ms: u64| shell.conversation.spinner(at(ms)).unwrap();
+    // The Turn started just after `start`, so its seventh second ends just after 7 s.
+    assert!(spinner(&shell, 7_100).ends_with("(7s · ↓ 8 tokens · thought for 4s)"));
+    deliver(&mut shell, 7_000);
+    deliver(&mut shell, 7_500);
+    assert_eq!(shell.screen()[8], "  Thought for 5s");
+    assert!(spinner(&shell, 8_500).ends_with("(8s · ↓ 11 tokens · thought for 4s)"));
+    assert!(spinner(&shell, 8_700).ends_with("(8s · ↓ 11 tokens)"));
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// fixtures/terminal/error-400-120x40.json: a request the Provider answers with 400 ends the
+/// Turn with the API error under the prompt, as a notice, and no completion row.
+#[test]
+fn a_request_answered_with_400_shows_the_api_error() {
+    let failure = TurnError::Answered(Box::new(Answer {
+        status: 400,
+        message: "mock-provider: invalid request".into(),
+        ..Answer::default()
+    }));
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, Vec::new(), Some(failure));
+    shell.enter("Say hello.");
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[6..=9],
+        [
+            "❯ Say hello.",
+            "",
+            "∷ API Error: 400 mock-provider: invalid request",
+            ""
+        ]
+    );
+    assert!(screen[10..=35].iter().all(String::is_empty), "{screen:#?}");
+}
+
+/// fixtures/terminal/no-content-block-120x40.json: a text block of whitespace only, as a reply
+/// with no visible output may have before its follow-up, draws nothing; the follow-up's reply is
+/// drawn as the Turn's reply.
+#[test]
+fn a_blank_text_block_draws_nothing() {
+    let deltas = vec![
+        Delta::Text(" \n\t".into()),
+        Delta::BlockEnd,
+        Delta::Text("Follow-up reply.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Say hello.");
+    for _ in 0..2 {
+        release.send(()).unwrap();
+    }
+    thread::sleep(Duration::from_millis(50));
+    shell.tick(Instant::now());
+    assert_eq!(shell.screen()[8], "");
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[6..=9],
+        ["❯ Say hello.", "", "● Follow-up reply.", ""]
+    );
+    assert!(screen[10].starts_with("✻ Worked for "), "{:?}", screen[10]);
+}
+
+// The retry engine in the shell (P10, ADR 0040): the retry row during each wait, the display
+// after the last attempt, and Esc during a wait or before the first event.
+
+/// A wait the engine announces: retry `attempt` after `ms` milliseconds, following `error`.
+fn retrying(attempt: u32, ms: u64, error: TurnError) -> Delta {
+    Delta::Retry(Retrying {
+        attempt,
+        max_retries: 10,
+        delay: Duration::from_millis(ms),
+        error,
+    })
+}
+
+/// An answer with `status` and the mock's message for it, from a server other than the
+/// Provider's own.
+fn answered(status: u16, message: &str) -> TurnError {
+    TurnError::Answered(Box::new(Answer {
+        status,
+        message: message.into(),
+        gateway: Some("127.0.0.1:9".into()),
+        ..Answer::default()
+    }))
+}
+
+/// Releases one scripted part and takes it.
+fn deliver(shell: &mut Shell, release: &Sender<()>) {
+    release.send(()).unwrap();
+    thread::sleep(Duration::from_millis(30));
+    shell.tick(Instant::now());
+}
+
+/// The composer's row: the one that starts with '❯' and a no-break space.
+fn composer_row(shell: &Shell) -> String {
+    shell
+        .screen()
+        .into_iter()
+        .find(|row| row.starts_with("❯\u{a0}"))
+        .unwrap_or_else(|| panic!("no composer row: {:#?}", shell.screen()))
+}
+
+/// fixtures/terminal/error-401-120x40.json (evidence b2536fc3-7e97-44eb-a910-b74caab29f98): each
+/// wait replaces the spinner row with the retry row, '✻ API error · retrying in 1s · attempt
+/// 1/10', counting down in whole seconds and reading 'retrying…' once the wait is up; from the
+/// third attempt the label is the status and the Provider's message. After the last 401 the
+/// prompt gets the result row 'Invalid API key · Fix external API key' and the composer the
+/// placeholder 'Once fixed, resend your message', with no completion row.
+#[test]
+fn a_persistent_401_counts_down_each_wait_and_ends_with_the_invalid_key_row() {
+    let key = || answered(401, "invalid x-api-key");
+    let deltas = vec![
+        retrying(1, 600, key()),
+        retrying(2, 1_200, key()),
+        retrying(3, 2_400, key()),
+        retrying(10, 36_000, key()),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, Some(key()));
+    shell.enter("Say hello.");
+    deliver(&mut shell, &release);
+    let row = |shell: &Shell, after: u64| {
+        shell
+            .conversation
+            .spinner(Instant::now() + Duration::from_millis(after))
+            .unwrap()
+    };
+    assert_eq!(
+        row(&shell, 0),
+        "✻ API error · retrying in 1s · attempt 1/10"
+    );
+    assert_eq!(row(&shell, 700), "✻ API error · retrying… · attempt 1/10");
+    deliver(&mut shell, &release);
+    assert_eq!(
+        row(&shell, 0),
+        "✻ API error · retrying in 2s · attempt 2/10"
+    );
+    assert_eq!(
+        row(&shell, 300),
+        "✻ API error · retrying in 1s · attempt 2/10"
+    );
+    deliver(&mut shell, &release);
+    assert_eq!(
+        row(&shell, 0),
+        "✻ 401 invalid x-api-key · retrying in 3s · attempt 3/10"
+    );
+    deliver(&mut shell, &release);
+    assert_eq!(
+        row(&shell, 0),
+        "✻ 401 invalid x-api-key · retrying in 36s · attempt 10/10"
+    );
+    assert_eq!(shell.screen()[34], row(&shell, 0));
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[6..=8],
+        [
+            "❯ Say hello.",
+            "  ⎿ \u{a0}Invalid API key · Fix external API key",
+            ""
+        ]
+    );
+    assert!(screen[8..=35].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(
+        composer_row(&shell),
+        "❯\u{a0}Once fixed, resend your message"
+    );
+    // The placeholder goes with the next prompt.
+    shell.enter("Again.");
+    assert_eq!(composer_row(&shell), "❯\u{a0}");
+}
+
+/// The request going out again ends the retry row: the spinner row is back
+/// (fixtures/terminal/retry-before-stream-120x40.json).
+#[test]
+fn the_spinner_row_comes_back_when_the_request_is_sent_again() {
+    let deltas = vec![
+        retrying(1, 600, answered(529, "Overloaded")),
+        Delta::Resent,
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Say hello.");
+    deliver(&mut shell, &release);
+    let spinner = |shell: &Shell| shell.conversation.spinner(Instant::now()).unwrap();
+    assert!(spinner(&shell).starts_with("✻ API error · retrying in 1s"));
+    deliver(&mut shell, &release);
+    assert!(spinner(&shell).ends_with("Working…"), "{}", spinner(&shell));
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[8], "● Hello world.");
+}
+
+/// The label names a refused connection from the first attempt, a connection dropped before
+/// the status line from the third, as 'Connection dropped (ECONNRESET)', and a rate limit the
+/// Provider names from the first, with its local reset time after the countdown; a wait of a
+/// minute or more counts in minutes and seconds (fixtures/terminal/connection-error-120x40.json,
+/// connection-reset-120x40.json, rate-limit-unified-429-120x40.json and
+/// retry-after-http-date-and-sixty-120x40.json).
+#[test]
+fn the_retry_row_names_what_failed_as_the_comparator_does() {
+    let refused = TurnError::Unreachable(Connection::Refused);
+    let dropped = TurnError::Unreachable(Connection::Dropped);
+    let limited = TurnError::Answered(Box::new(Answer {
+        status: 429,
+        message: "mock-provider: rate limited".into(),
+        limit: Some(Limit {
+            claim: "five_hour".into(),
+            reset: Some(3_600 * 7),
+        }),
+        ..Answer::default()
+    }));
+    let deltas = vec![
+        retrying(1, 900, refused),
+        retrying(2, 900, dropped.clone()),
+        retrying(3, 900, dropped),
+        retrying(3, 900, TurnError::Cut),
+        retrying(1, 900, limited),
+        retrying(1, 65_000, answered(429, "mock-provider: rate limited")),
+        retrying(4, 4_400, answered(500, "Internal server error")),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Say hello.");
+    let mut rows = Vec::new();
+    for _ in 0..7 {
+        deliver(&mut shell, &release);
+        rows.push(shell.conversation.spinner(Instant::now()).unwrap());
+    }
+    let reset = rows[4]
+        .split('(')
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .unwrap()
+        .to_owned();
+    assert!(
+        reset.ends_with("am") || reset.ends_with("pm"),
+        "{reset:?} in {:?}",
+        rows[4]
+    );
+    assert_eq!(
+        rows,
+        [
+            "✻ Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED) · \
+             retrying in 1s · attempt 1/10"
+                .to_owned(),
+            "✻ API error · retrying in 1s · attempt 2/10".to_owned(),
+            "✻ Connection dropped (ECONNRESET) · retrying in 1s · attempt 3/10".to_owned(),
+            "✻ Connection dropped (ECONNRESET) · retrying in 1s · attempt 3/10".to_owned(),
+            format!("✻ 5-hour limit reached · retrying in 1s ({reset}) · attempt 1/10"),
+            "✻ API error · retrying in 1m 5s · attempt 1/10".to_owned(),
+            "✻ 500 Internal server error · retrying in 5s · attempt 4/10".to_owned(),
+        ]
+    );
+    drop(release);
+}
+
+/// After the last attempt, a server error, a rate limit or a connection that failed is the
+/// comparator's API error notice under the prompt, wrapped as notices wrap, and the composer's
+/// placeholder says to send the prompt again; a 429 the Provider marked `x-should-retry: false`
+/// leaves the composer empty (fixtures/terminal/x-should-retry-120x40.json,
+/// rate-limit-unified-429-120x40.json, persistent-429, and connection-error-120x40.json).
+#[test]
+fn a_failure_after_the_last_attempt_shows_the_api_error_notice() {
+    let gateway = "If it persists, check your inference gateway (127.0.0.1:9).";
+    let rate_limited =
+        vec!["∷ API Error: Request rejected (429) · mock-provider: rate limited".to_owned()];
+    let not_to_retry = |status, message: &str| {
+        let TurnError::Answered(mut answer) = answered(status, message) else {
+            unreachable!()
+        };
+        answer.should_retry = Some("false".into());
+        TurnError::Answered(answer)
+    };
+    let cases = [
+        (
+            answered(500, "Internal server error"),
+            vec![
+                "∷ API Error: 500 Internal server error. This is a server-side issue, usually \
+                 temporary — try again in a moment."
+                    .to_owned(),
+                format!("  {gateway}"),
+            ],
+            "❯\u{a0}Resend your message to try again",
+        ),
+        (
+            not_to_retry(500, "Internal server error"),
+            vec![
+                "∷ API Error: 500 Internal server error. This is a server-side issue, usually \
+                 temporary — try again in a moment."
+                    .to_owned(),
+                format!("  {gateway}"),
+            ],
+            "❯\u{a0}Resend your message to try again",
+        ),
+        (
+            answered(429, "mock-provider: rate limited"),
+            rate_limited.clone(),
+            "❯\u{a0}Resend your message to try again",
+        ),
+        (
+            not_to_retry(429, "mock-provider: rate limited"),
+            rate_limited,
+            "❯\u{a0}",
+        ),
+        (
+            TurnError::Unreachable(Connection::Refused),
+            vec![
+                "∷ API Error: Connection refused — a firewall or proxy may be blocking it \
+                 (ECONNREFUSED)"
+                    .to_owned(),
+            ],
+            "❯\u{a0}Resend your message to try again",
+        ),
+        (
+            TurnError::Unreachable(Connection::Dropped),
+            vec![
+                "∷ API Error: Connection dropped (ECONNRESET). Check the gateway set in \
+                 ANTHROPIC_BASE_URL, then try again."
+                    .to_owned(),
+            ],
+            "❯\u{a0}Resend your message to try again",
+        ),
+    ];
+    for (failure, notice, composer) in cases {
+        let mut boot = Boot::default();
+        let (mut shell, release) = scripted(&mut boot, Vec::new(), Some(failure));
+        shell.enter("Say hello.");
+        release.send(()).unwrap();
+        shell.wait(|shell| !shell.conversation.busy());
+        let screen = shell.screen();
+        assert_eq!(screen[6..=7], ["❯ Say hello.", ""]);
+        assert_eq!(screen[8..8 + notice.len()], notice[..], "{screen:#?}");
+        assert_eq!(screen[8 + notice.len()], "");
+        assert_eq!(composer_row(&shell), composer);
+    }
+}
+
+/// fixtures/terminal/esc-during-retry-wait-120x40.json (evidence
+/// d6407e41-aa8f-49d6-a3cf-2fe6d7abc973), esc-during-401-retry-120x40.json and
+/// esc-during-first-and-second-401-wait-120x40.json: Esc during a wait withdraws the Turn. The
+/// retry row and the prompt row go, the prompt comes back to the composer as its draft, no
+/// interruption row is drawn and nothing more is sent; Enter sends the prompt again, the same
+/// request as before.
+#[test]
+fn esc_during_a_retry_wait_withdraws_the_turn_and_gives_back_the_prompt() {
+    let deltas = vec![
+        retrying(1, 30_000, answered(401, "invalid x-api-key")),
+        Delta::Text("never".into()),
+    ];
+    let (anthropic, release) = anthropic().scripted(deltas, None);
+    let anthropic = anthropic.shared();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&anthropic))).0);
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    shell.enter("Say hello.");
+    deliver(&mut shell, &release);
+    assert!(shell.screen()[34].starts_with("✻ API error · retrying in"));
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.busy());
+    let screen = shell.screen();
+    assert!(screen[6..=35].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(composer_row(&shell), "❯\u{a0}Say hello.");
+    assert!(shell.transcript.is_empty(), "{:?}", shell.transcript);
+    // Withdrawn, the prompt is not in the history: sent again, the request is the same.
+    shell.key(Key::Enter);
+    assert!(shell.conversation.busy());
+    let until = Instant::now() + Duration::from_secs(10);
+    while anthropic.requests().len() < 2 {
+        assert!(Instant::now() < until, "the prompt was not sent again");
+        thread::sleep(Duration::from_millis(2));
+    }
+    let requests = anthropic.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1], requests[0]);
+    assert_eq!(requests[1].messages, [user("Say hello.")]);
+    drop(release);
+}
+
+/// fixtures/terminal/esc-before-first-event-120x40.json (evidence
+/// 6a9f3d16-23ca-4746-9489-4c5397e71368): Esc before the reply's first event withdraws the Turn in
+/// the same way.
+#[test]
+fn esc_before_the_first_event_withdraws_the_turn() {
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
+    shell.enter("Say hello.");
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.busy());
+    assert!(shell.transcript.is_empty());
+    assert_eq!(composer_row(&shell), "❯\u{a0}Say hello.");
+    release.send(()).unwrap();
+    thread::sleep(Duration::from_millis(30));
+    shell.tick(Instant::now());
+    assert!(shell.screen()[6..=35].iter().all(String::is_empty));
+}
+
+/// fixtures/terminal/draft-during-retry-wait-120x40.json (evidence
+/// 36de7fbc-56ff-44aa-9bb8-747f13438027): text typed during a wait goes to the composer while the
+/// countdown goes on; the footer shows 'esc to interrupt' only while the draft is empty; after
+/// the reply the draft stays, neither sent nor cleared.
+#[test]
+fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
+    let deltas = vec![
+        retrying(4, 4_400, answered(500, "Internal server error")),
+        Delta::Resent,
+        Delta::Text("Hello world.".into()),
+        Delta::BlockEnd,
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, deltas, None);
+    shell.enter("Say hello.");
+    deliver(&mut shell, &release);
+    assert_eq!(shell.screen()[39], "  esc to interrupt");
+    for c in "Draft text".chars() {
+        shell.key(Key::Char(c));
+    }
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft text");
+    assert!(shell.screen()[34].starts_with("✻ 500 Internal server error · retrying in"));
+    assert_eq!(shell.screen()[39], "");
+    for _ in 0..4 {
+        release.send(()).unwrap();
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[8], "● Hello world.");
+    assert_eq!(composer_row(&shell), "❯\u{a0}Draft text");
+}
+
+/// Effects in memory for the shell's tool loop: the commands run, each ending at once with no
+/// output, except a held one, which runs until it is cancelled or released.
+struct MemoryEffects {
+    ran: Arc<Mutex<Vec<String>>>,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+    /// The files a Read finds.
+    files: Vec<(PathBuf, Vec<u8>)>,
+}
+
+impl Effects for MemoryEffects {
+    fn has_shell(&self) -> bool {
+        true
+    }
+
+    fn bash(
+        &mut self,
+        command: &str,
+        _cwd: &Path,
+        cancel: &crate::application::tools::Cancel,
+    ) -> Result<crate::application::tools::ShellRun, String> {
+        self.ran.lock().unwrap().push(command.to_owned());
+        if let Some((held, release)) = &self.held {
+            if command == *held {
+                while !cancel.is_cancelled() && !release.load(std::sync::atomic::Ordering::SeqCst) {
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+        }
+        Ok(crate::application::tools::ShellRun {
+            code: Some(0),
+            interrupted: cancel.is_cancelled(),
+            ..Default::default()
+        })
+    }
+
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        self.files
+            .iter()
+            .find(|(file, _)| file == path)
+            .map(|(_, bytes)| bytes.clone())
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    fn write(&mut self, _path: &Path, _content: &[u8]) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        self.is_dir(path) || self.files.iter().any(|(file, _)| file == path)
+    }
+
+    /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`.
+    fn is_dir(&self, path: &Path) -> bool {
+        self.ran.lock().unwrap().iter().any(|command| {
+            command
+                .strip_prefix("mkdir -p ")
+                .is_some_and(|name| path == Path::new(r"D:\p\ws").join(name))
+        })
+    }
+
+    fn resolved(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    fn find_files(
+        &mut self,
+        _query: &crate::application::tools::search::FileQuery,
+    ) -> Result<Vec<crate::application::tools::search::Found>, String> {
+        Ok(Vec::new())
+    }
+
+    fn search(
+        &mut self,
+        _query: &crate::application::tools::search::LineQuery,
+    ) -> Result<Vec<crate::application::tools::search::FileHits>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// What a tool shell recorded: the requests, the commands run and the rules saved.
+struct ToolRecord {
+    provider: Arc<Recording>,
+    ran: Arc<Mutex<Vec<String>>>,
+    rules: Arc<Mutex<Vec<String>>>,
+}
+
+impl ToolRecord {
+    fn ran(&self) -> Vec<String> {
+        self.ran.lock().unwrap().clone()
+    }
+
+    fn rules(&self) -> Vec<String> {
+        self.rules.lock().unwrap().clone()
+    }
+}
+
+/// A shell logged in to a Provider that answers each request with the next of `turns`, running
+/// calls under `policy` in the workspace D:\p\ws with in-memory effects, `held` running until
+/// released.
+fn tool_shell<'a>(
+    boot: &'a mut Boot,
+    turns: Vec<Vec<Content>>,
+    policy: Policy,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+) -> (Shell<'a>, ToolRecord) {
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    tool_shell_in(boot, turns, policy, held, places, Vec::new())
+}
+
+/// As [`tool_shell`], judged against `places`, with `files` for a Read to find.
+fn tool_shell_in<'a>(
+    boot: &'a mut Boot,
+    turns: Vec<Vec<Content>>,
+    policy: Policy,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+    places: Places,
+    files: Vec<(PathBuf, Vec<u8>)>,
+) -> (Shell<'a>, ToolRecord) {
+    let provider = anthropic().turns(turns).shared();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: ran.clone(),
+        held,
+        files,
+    });
+    let actions = Arc::new(Mutex::new(Actions::new(policy, places, effects)));
+    let rules = Arc::new(Mutex::new(Vec::new()));
+    let saved = rules.clone();
+    let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
+    let mut shell = shell(boot, conversation.with_actions(actions, save_rule));
+    shell.enter("/login anthropic");
+    shell.transcript.clear();
+    (
+        shell,
+        ToolRecord {
+            provider,
+            ran,
+            rules,
+        },
+    )
+}
+
+fn bash_call(id: &str, command: &str, description: &str) -> Content {
+    let input = serde_json::json!({"command": command, "description": description});
+    let serde_json::Value::Object(input) = input else {
+        unreachable!()
+    };
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: "Bash".into(),
+        input,
+    })
+}
+
+fn text(reply: &str) -> Vec<Content> {
+    vec![Content::Text(reply.into())]
+}
+
+/// A group row's first two cells blink between '● ' and two spaces.
+fn assert_blinking(row: &str, text: &str) {
+    assert!(
+        row == format!("● {text}") || row == format!("  {text}"),
+        "{row:?} is not the blinking row {text:?}"
+    );
+}
+
+/// The Bash prompt's rows from its rule to its hint for `mkdir marker` in D:\p\ws, with `focus`
+/// on a choice from 0: the comparator's layout without its auto-mode choice (ADR 0025) and
+/// without the amend hint, which waits for the amend input.
+fn mkdir_prompt(focus: usize) -> Vec<String> {
+    let marker = |index| if index == focus { '❯' } else { ' ' };
+    let mut rows = vec![
+        "─".repeat(WIDTH),
+        " Bash command".to_owned(),
+        " Create a marker directory".to_owned(),
+        String::new(),
+        "╌".repeat(WIDTH),
+        " mkdir marker".to_owned(),
+        "╌".repeat(WIDTH),
+        String::new(),
+        " Do you want to proceed?".to_owned(),
+    ];
+    let choices = [
+        "Yes",
+        r"Yes, and always allow access to D:\p\ws from this project",
+        "No",
+    ];
+    for (index, label) in choices.iter().enumerate() {
+        rows.push(format!(" {} {}. {label}", marker(index), index + 1));
+    }
+    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows
+}
+
+const REJECTION: &str = "The user doesn't want to proceed with this tool use. The tool use was \
+                         rejected (eg. if it was a file edit, the new_string was NOT written to \
+                         the file). STOP what you are doing and wait for the user to tell you how \
+                         to proceed.";
+
+/// fixtures/authorization/bash-prompt-deny-120x40.json: a Bash call that needs approval draws its
+/// running row and the prompt in the composer's place, bottom-anchored, with nothing run. Up on
+/// the first choice wraps to the last; Down on the last stays. Esc, or Enter on No after an extra
+/// Down undone by an Up, denies it: 'Did not run 1 call', the command and the interruption, no
+/// request. The next prompt's request carries the rejection, the interruption with its LF and the
+/// prompt, in that order.
+#[test]
+fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
+    for by_enter in [false, true] {
+        let mut boot = Boot::default();
+        let call = bash_call(
+            "toolu_c08_000011",
+            "mkdir marker",
+            "Create a marker directory",
+        );
+        let turns = vec![vec![call.clone()], text("Second answer.")];
+        let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+        shell.enter("Create the marker directory.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let screen = shell.screen();
+        assert_eq!(screen[6], "❯ Create the marker directory.");
+        assert_blinking(&screen[8], "Creating a marker directory");
+        assert_eq!(screen[9], "  ⎿  $ mkdir marker");
+        assert!(screen[10..26].iter().all(String::is_empty), "{screen:#?}");
+        assert_eq!(screen[26..], mkdir_prompt(0));
+
+        match by_enter {
+            false => {
+                shell.key(Key::Up);
+                assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+                shell.key(Key::Down);
+                assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+                shell.key(Key::Esc);
+            }
+            true => {
+                shell.key(Key::Down);
+                assert_eq!(shell.screen()[26..], mkdir_prompt(1));
+                shell.key(Key::Down);
+                shell.key(Key::Down);
+                shell.key(Key::Up);
+                assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+                shell.key(Key::Enter);
+            }
+        }
+        shell.wait(|shell| !shell.conversation.busy());
+        let screen = shell.screen();
+        assert_eq!(
+            screen[8..=10],
+            [
+                "  Did not run 1 call",
+                "  ⎿ \u{a0}$ mkdir marker",
+                "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+            ]
+        );
+        assert!(screen[11].is_empty());
+        assert!(record.ran().is_empty(), "nothing runs");
+        assert_eq!(
+            record.provider.requests().len(),
+            1,
+            "no request after a denial"
+        );
+
+        shell.prompt("Second prompt.");
+        let screen = shell.screen();
+        assert_eq!(screen[12], "❯ Second prompt.");
+        assert_eq!(screen[14], "● Second answer.");
+        assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+        let requests = record.provider.requests();
+        assert_eq!(
+            requests[1].messages,
+            [
+                user("Create the marker directory."),
+                Message::AssistantBlocks(vec![call]),
+                Message::UserBlocks(vec![
+                    Content::ToolResult(ToolResult::not_run("toolu_c08_000011", REJECTION)),
+                    Content::Text("[Request interrupted by user for tool use]\n".into()),
+                ]),
+                user("Second prompt."),
+            ]
+        );
+        assert_eq!(
+            requests[0]
+                .tools
+                .iter()
+                .map(|tool| tool.name)
+                .collect::<Vec<_>>(),
+            ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]
+        );
+    }
+}
+
+/// A digit picks its choice at once, and 1 runs the call once: the group stays until the reply
+/// after the call ends, then collapses to 'Ran 1 shell command' above it, and the call's empty
+/// result goes back in the next request (fixtures/authorization/bash-repeat-approval-120x40.json,
+/// prompt-digits-and-mode-cycle-120x40.json).
+#[test]
+fn yes_runs_the_call_once_and_its_group_collapses_after_the_reply() {
+    let mut boot = Boot::default();
+    let call = bash_call("toolu_c08_081002", "mkdir m1", "Create directory m1");
+    let turns = vec![vec![call.clone()], text("Done 1.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Second.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_blinking(&shell.screen()[8], "Creating directory m1");
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir m1"]);
+    let screen = shell.screen();
+    assert_eq!(screen[8], "  Ran 1 shell command");
+    assert_eq!(screen[10], "● Done 1.");
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+    let requests = record.provider.requests();
+    let result = ToolResult::ran(
+        "toolu_c08_081002",
+        "(Bash completed with no output)",
+        Some(false),
+    );
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![Content::ToolResult(result)]),
+        ]
+    );
+}
+
+/// The housekeeping runs when the first prompt is submitted, before its request, and never again;
+/// a draft being typed does not run it (fixtures/settings/local-settings-git-ignore-write.json,
+/// interactive.writeTiming: the excludes file is never written while the composer waits).
+#[test]
+fn the_first_prompt_runs_the_housekeeping_once() {
+    let mut boot = Boot::default();
+    let turns = vec![text("First done."), text("Second done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    let runs = Arc::new(Mutex::new(Vec::new()));
+    let seen = runs.clone();
+    let provider = record.provider.clone();
+    shell.housekeeping = Some(Box::new(move || {
+        seen.lock().unwrap().push(provider.requests().len());
+    }));
+    for c in "First.".chars() {
+        shell.key(Key::Char(c));
+    }
+    assert!(runs.lock().unwrap().is_empty(), "nothing runs while typing");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.prompt("Second.");
+    assert_eq!(*runs.lock().unwrap(), [0], "once, before the first request");
+    assert_eq!(record.provider.requests().len(), 2);
+}
+
+/// fixtures/authorization/bash-repeat-approval-120x40.json: for a command without a path target,
+/// choice 2 is "don’t ask again" for its first word; 1 grants that call only, 2 saves
+/// `Bash(ping *)` and the third call runs without a prompt. The hint names Esc alone while
+/// choice 2 has focus.
+#[test]
+fn choice_two_saves_a_rule_for_the_commands_first_word() {
+    let mut boot = Boot::default();
+    let ping = |id: &str| bash_call(id, "ping -n 1 127.0.0.1", "Ping the loopback address once");
+    let turns = vec![
+        vec![ping("t1")],
+        text("First done."),
+        vec![ping("t2")],
+        text("Second done."),
+        vec![ping("t3")],
+        text("Third done."),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], "Pinging the loopback address once");
+    assert_eq!(
+        screen[36],
+        "   2. Yes, and don\u{2019}t ask again for: ping *"
+    );
+    assert_eq!(screen[37], "   3. No");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.rules().is_empty());
+
+    shell.enter("Again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.inverse(), [], "no cursor cell while Yes has focus");
+    shell.key(Key::Down);
+    let screen = shell.screen();
+    assert_eq!(screen[35], "   1. Yes");
+    assert_eq!(
+        screen[36],
+        " ❯ 2. Yes, and don\u{2019}t ask again for: ping *"
+    );
+    assert_eq!(screen[39], " Esc to cancel");
+    // The rule's words are an input whose cursor cell follows them while it has focus (P20
+    // differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6: inverse at column 42).
+    assert_eq!(shell.inverse(), [(36, 42)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.rules(), ["Bash(ping *)"]);
+
+    shell.prompt("Once more.");
+    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert_eq!(record.ran().len(), 3);
+    let screen = shell.screen();
+    assert_eq!(screen[22], "❯ Once more.");
+    assert_eq!(screen[24], "  Ran 1 shell command");
+    assert_eq!(screen[26], "● Third done.");
+}
+
+/// A Provider's turns: bash-repeat-approval-120x40's ping call, then the reply `after` it.
+fn ping_turns(after: &str) -> Vec<Vec<Content>> {
+    let ping = bash_call(
+        "t1",
+        "ping -n 1 127.0.0.1",
+        "Ping the loopback address once",
+    );
+    vec![vec![ping], text(after)]
+}
+
+/// A permission prompt opens when the shell takes the Turn's events, which its loop does just
+/// before it acts on the key it read, so keys can come before any frame shows the prompt, one
+/// typed in the composer or a batch of them. Every key until the prompt is drawn is dropped: none
+/// picks a choice, moves the focus, saves a rule or reaches the hidden draft. Once drawn, the
+/// prompt takes keys, and 2 saves `Bash(ping *)` and runs the call (P20 standards review).
+#[test]
+fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.enter("Ping it.");
+    shell.take_until(|shell| shell.conversation.panel(WIDTH).is_some());
+    for key in [
+        Key::Char('2'),
+        Key::Down,
+        Key::Enter,
+        Key::Char('1'),
+        Key::Esc,
+    ] {
+        shell.key(key);
+    }
+    shell.input(Input::Paste("3".into()), Instant::now(), WIDTH, HEIGHT);
+    thread::sleep(Duration::from_millis(50));
+    shell.tick(Instant::now());
+    assert!(record.ran().is_empty(), "nothing runs");
+    assert!(record.rules().is_empty(), "nothing is saved");
+    assert!(shell.conversation.busy());
+    assert_eq!(shell.composer.draft().text(), "");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[35..=37],
+        [
+            " ❯ 1. Yes",
+            "   2. Yes, and don\u{2019}t ask again for: ping *",
+            "   3. No",
+        ]
+    );
+
+    shell.conversation.drawn();
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
+    assert_eq!(record.rules(), ["Bash(ping *)"]);
+}
+
+/// A call that asks while a panel the user opened during the Turn is open, here bare /login's
+/// menu, waits for it: the call's row shows it asking, the menu stays and takes the keys meant
+/// for it, and the prompt opens once the menu closes, taking keys once drawn.
+#[test]
+fn a_prompt_waits_for_a_panel_opened_during_the_turn() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.enter("Ping it.");
+    shell.enter("/login");
+    let open = |shell: &Shell, row: &str| {
+        let rows = shell.conversation.panel(WIDTH).unwrap_or_default();
+        rows.iter().any(|shown| shown == row)
+    };
+    assert!(
+        open(&shell, "  Select a provider:"),
+        "{:#?}",
+        shell.screen()
+    );
+    shell.wait(|shell| {
+        let rows = shell.conversation.group(Instant::now(), WIDTH);
+        rows.is_some_and(|rows| rows[0].ends_with("Pinging the loopback address once"))
+    });
+    assert!(
+        open(&shell, "  Select a provider:"),
+        "{:#?}",
+        shell.screen()
+    );
+    // The menu lists one Provider, so 2 picks nothing; Esc closes the menu.
+    shell.key(Key::Char('2'));
+    assert!(open(&shell, "  Select a provider:"));
+    shell.key(Key::Esc);
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/login", "Login interrupted"))
+    );
+    assert!(record.ran().is_empty() && record.rules().is_empty());
+
+    shell.wait(|shell| open(shell, " Bash command"));
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
+    assert!(record.rules().is_empty());
+}
+
+/// fixtures/authorization/bash-repeat-approval-120x40.json, the path case (`mkdir -p marker`):
+/// the first prompt's choice 2 names the workspace, which holds the path not made yet; once the
+/// first call made it, the second and third name `{ws}\marker`. Choice 2 runs the second call and
+/// adds that folder to the Session's working directories: the next request carries the
+/// environment update after the result, and later requests keep it, and nothing is saved. The
+/// third call prompts again. While it is open the transcript is scrolled up two rows, its rows the
+/// comparator's (first prompt on row 4, tool row on row 22), with the comparator's blank row above
+/// the prompt and the row of the auto-mode choice Ryuzi leaves out (ADR 0025) blank under it; after
+/// Esc it returns to its place, and nothing is sent.
+#[test]
+fn choice_two_for_a_path_adds_the_folder_for_the_session() {
+    let mut boot = Boot::default();
+    let mkdir = |id: &str| bash_call(id, "mkdir -p marker", "Create a marker directory");
+    let turns = vec![
+        vec![mkdir("toolu_c08_000021")],
+        text("First done."),
+        vec![mkdir("toolu_c08_000022")],
+        text("Second done."),
+        vec![mkdir("toolu_c08_000023")],
+        text("Third done."),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    let choice =
+        |dir: &str| format!("   2. Yes, and always allow access to {dir} from this project");
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[36], choice(r"D:\p\ws"));
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+
+    shell.enter("Again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[36], choice(r"D:\p\ws\marker"));
+    shell.key(Key::Down);
+    assert_eq!(shell.inverse(), [], "no cursor cell for a folder");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.rules().is_empty(), "nothing is saved");
+
+    shell.enter("Once more.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_eq!(screen[4], "❯ Create the marker directory.");
+    assert_eq!(screen[20], "❯ Once more.");
+    assert_blinking(&screen[22], "Creating a marker directory");
+    assert_eq!(screen[23], "  ⎿  $ mkdir -p marker");
+    assert_eq!(screen[24..=25], ["", ""]);
+    assert_eq!(screen[26], "─".repeat(WIDTH));
+    assert_eq!(screen[36], choice(r"D:\p\ws\marker"));
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Create the marker directory.");
+    assert_eq!(screen[22], "❯ Once more.");
+    assert_eq!(
+        screen[24..=26],
+        [
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}$ mkdir -p marker",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+        ]
+    );
+    assert!(screen[27..=35].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(record.ran(), ["mkdir -p marker", "mkdir -p marker"]);
+
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 5, "no request after Esc");
+    let update = Message::System(
+        "# Environment update\n - Additional working directories added:\n  - D:\\p\\ws\\marker"
+            .into(),
+    );
+    assert_eq!(requests[3].messages.last(), Some(&update));
+    assert!(matches!(
+        requests[3].messages[requests[3].messages.len() - 2],
+        Message::UserBlocks(_)
+    ));
+    let later = &requests[4].messages;
+    let at = later.iter().position(|message| *message == update).unwrap();
+    assert_eq!(
+        later[at + 1..],
+        [
+            Message::AssistantBlocks(text("Second done.")),
+            user("Once more.")
+        ]
+    );
+}
+
+/// fixtures/terminal/esc-during-tool-call-120x40.json: Esc while an allowed command runs ends it
+/// at once: 'No result recorded for 1 call', the command and the interruption; the next prompt's
+/// request carries the rejection and the interruption before it.
+#[test]
+fn esc_during_a_running_call_ends_it_and_records_no_result() {
+    let mut boot = Boot::default();
+    let command = "ping -n 30 127.0.0.1";
+    let call = bash_call(
+        "toolu_c05w3_000001",
+        command,
+        "Ping the loopback address for thirty seconds",
+    );
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash(ping -n 30 127.0.0.1)").unwrap()],
+        ..permission::Launch::default()
+    };
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let turns = vec![vec![call.clone()], text("Second answer.")];
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, Some((command, release)));
+    shell.enter("Ping the loopback address.");
+    shell.wait(|_| !record.ran().is_empty());
+    shell.wait(|shell| {
+        shell.screen()[8].ends_with("Pinging the loopback address for thirty seconds")
+    });
+    assert_eq!(shell.screen()[9], "  ⎿  $ ping -n 30 127.0.0.1");
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=10],
+        [
+            "  No result recorded for 1 call",
+            "  ⎿ \u{a0}$ ping -n 30 127.0.0.1",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+        ]
+    );
+    assert_eq!(record.provider.requests().len(), 1);
+    shell.prompt("Second prompt.");
+    let screen = shell.screen();
+    assert_eq!(screen[12], "❯ Second prompt.");
+    assert_eq!(screen[14], "● Second answer.");
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages[2],
+        Message::UserBlocks(vec![
+            Content::ToolResult(ToolResult::not_run("toolu_c05w3_000001", REJECTION)),
+            Content::Text("[Request interrupted by user for tool use]\n".into()),
+        ])
+    );
+}
+
+/// A shell over the Session journal at `journal`, otherwise as `tool_shell`: a new Session's
+/// while the file does not exist, or the reopened one's, with its transcript drawn from it. The
+/// journal is attached after the login that selects the Model, as a launch selects its Model
+/// before it restores a reopened Session.
+fn journal_shell<'a>(
+    boot: &'a mut Boot,
+    turns: Vec<Vec<Content>>,
+    policy: Policy,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+    journal: &Path,
+) -> (Shell<'a>, ToolRecord) {
+    let (mut shell, record) = tool_shell(boot, turns, policy, held);
+    let workspace = Path::new(r"D:\p\ws");
+    let (recorder, reopened) = match journal.exists() {
+        false => {
+            let writer = Writer::create(journal.to_path_buf(), workspace, Entrypoint::Shell);
+            (Recorder::new(Box::new(writer)), Reopened::default())
+        }
+        true => {
+            let (writer, kept) =
+                Writer::open(journal.to_path_buf(), workspace, Entrypoint::Shell).unwrap();
+            let reopened = journal::reopen(kept);
+            (Recorder::reopened(Box::new(writer), &reopened), reopened)
+        }
+    };
+    shell.transcript = shell.conversation.open_journal(recorder, &reopened);
+    (shell, record)
+}
+
+/// The records the journal at `path` keeps, read without changing it.
+fn kept(path: &Path) -> Vec<Record> {
+    let (_, kept) = Writer::open(path.to_path_buf(), Path::new(r"D:\p\ws"), Entrypoint::Shell)
+        .expect("the journal opens");
+    kept
+}
+
+fn allow_bash() -> Policy {
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    Policy::new(&launch, &[], true)
+}
+
+/// The rows an interrupted call, or one without a recorded result, leaves.
+fn no_result_rows(command: &str) -> [String; 3] {
+    [
+        "  No result recorded for 1 call".to_owned(),
+        format!("  ⎿ \u{a0}$ {command}"),
+        "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?".to_owned(),
+    ]
+}
+
+/// fixtures/sessions/killed-action-continue-120x40.json: the shell records the reply that asks
+/// for the Action before the Action runs. Reopened from the journal a kill leaves at that moment,
+/// `--continue` draws the call with 'No result recorded for 1 call' and sends nothing; the next
+/// prompt sends the call's unknown outcome and 'No response requested.' before it, written once,
+/// and the Action does not run again. A later reopen draws the finished Turn too and owes nothing.
+#[test]
+fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
+    let scratch = Scratch::new("tui-killed-action");
+    let path = scratch.0.join("S1.jsonl");
+    let command = "echo started >> counter.txt && ping -n 30 127.0.0.1";
+    let call = bash_call("toolu_c06w8_000001", command, "Count and wait");
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let killed = {
+        let mut boot = Boot::default();
+        let turns = vec![vec![call.clone()], text("Done.")];
+        let held = Some((command, release.clone()));
+        let (mut shell, record) = journal_shell(&mut boot, turns, allow_bash(), held, &path);
+        shell.enter("Count and wait.");
+        shell.wait(|_| !record.ran().is_empty());
+        // The journal as a kill during the Action leaves it.
+        let killed = std::fs::read(&path).unwrap();
+        release.store(true, std::sync::atomic::Ordering::SeqCst);
+        shell.wait(|shell| !shell.conversation.busy());
+        killed
+    };
+    std::fs::write(&path, &killed).unwrap();
+    let prompt = Record::Message(user("Count and wait."));
+    let asked = Record::Message(Message::AssistantBlocks(vec![call.clone()]));
+    assert_eq!(kept(&path), [prompt.clone(), asked.clone()]);
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Next reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Count and wait.");
+    assert_eq!(screen[7], "");
+    assert_eq!(screen[8..=10], no_result_rows(command));
+    assert!(
+        record.provider.requests().is_empty(),
+        "nothing before a prompt"
+    );
+    shell.prompt("Next prompt.");
+    let screen = shell.screen();
+    assert_eq!(screen[12], "❯ Next prompt.");
+    assert_eq!(screen[14], "● Next reply.");
+    assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+    let unknown = Message::UserBlocks(vec![Content::ToolResult(ToolResult::unknown(
+        "toolu_c06w8_000001",
+    ))]);
+    let closed = Message::AssistantBlocks(text(NO_RESPONSE));
+    let history = vec![
+        user("Count and wait."),
+        Message::AssistantBlocks(vec![call.clone()]),
+        unknown.clone(),
+        closed.clone(),
+    ];
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].messages,
+        [history.clone(), vec![user("Next prompt.")]].concat()
+    );
+    assert!(record.ran().is_empty(), "the Action did not run again");
+    drop(shell);
+    let records = kept(&path);
+    assert_eq!(
+        records[..6],
+        [
+            prompt,
+            asked,
+            Record::Message(unknown),
+            Record::NoResponse,
+            Record::Message(user("Next prompt.")),
+            Record::Message(Message::AssistantBlocks(text("Next reply."))),
+        ]
+    );
+    assert!(matches!(records[6..], [Record::TurnEnded { .. }]));
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Third reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[8..=10], no_result_rows(command));
+    assert_eq!(screen[12], "❯ Next prompt.");
+    assert_eq!(screen[14], "● Next reply.");
+    assert!(
+        screen[16].starts_with("✻ Worked for 0s · done "),
+        "{:?}",
+        screen[16]
+    );
+    shell.prompt("Third prompt.");
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[0].messages,
+        [
+            history,
+            vec![
+                user("Next prompt."),
+                Message::AssistantBlocks(text("Next reply.")),
+                user("Third prompt."),
+            ],
+        ]
+        .concat(),
+        "no new synthetic record"
+    );
+}
+
+/// fixtures/sessions/esc-interrupt-resume-120x40.json, its tool-call half: Esc during an allowed
+/// command records the rejection and the interruption and no completion. `--continue` draws the
+/// call as it was shown live and sends nothing; the first reopened prompt sends the rejection
+/// and the interruption in one message, then one 'No response requested.', stored once; a later
+/// `--resume` draws the finished Turn too and sends no new synthetic record.
+#[test]
+fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
+    let scratch = Scratch::new("tui-esc-reopen");
+    let path = scratch.0.join("S1.jsonl");
+    let command = "ping -n 30 127.0.0.1";
+    let call = bash_call(
+        "toolu_c06w8_000002",
+        command,
+        "Ping the loopback address for thirty seconds",
+    );
+    {
+        let mut boot = Boot::default();
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let held = Some((command, release));
+        let turns = vec![vec![call.clone()]];
+        let (mut shell, record) = journal_shell(&mut boot, turns, allow_bash(), held, &path);
+        shell.enter("Ping the loopback address.");
+        shell.wait(|_| !record.ran().is_empty());
+        shell.wait(|shell| shell.screen()[9] == format!("  ⎿  $ {command}"));
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(shell.screen()[8..=10], no_result_rows(command));
+    }
+    let rejected = Content::ToolResult(ToolResult::not_run("toolu_c06w8_000002", REJECTION));
+    // Kept, and sent after a reopen, without the LF the live request carries.
+    let marker = Content::Text("[Request interrupted by user for tool use]".into());
+    assert_eq!(
+        kept(&path),
+        [
+            Record::Message(user("Ping the loopback address.")),
+            Record::Message(Message::AssistantBlocks(vec![call.clone()])),
+            Record::Message(Message::UserBlocks(vec![rejected.clone()])),
+            Record::Message(Message::UserBlocks(vec![marker.clone()])),
+        ],
+        "no completion for an interrupted Turn"
+    );
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Later reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Ping the loopback address.");
+    assert_eq!(screen[8..=10], no_result_rows(command));
+    assert!(record.provider.requests().is_empty());
+    shell.prompt("After continue.");
+    let screen = shell.screen();
+    assert_eq!(screen[12], "❯ After continue.");
+    assert_eq!(screen[14], "● Later reply.");
+    assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
+    let history = vec![
+        user("Ping the loopback address."),
+        Message::AssistantBlocks(vec![call.clone()]),
+        Message::UserBlocks(vec![rejected, marker]),
+        Message::AssistantBlocks(text(NO_RESPONSE)),
+        user("After continue."),
+    ];
+    assert_eq!(record.provider.requests()[0].messages, history);
+    drop(shell);
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Later reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[8..=10], no_result_rows(command));
+    assert_eq!(screen[12], "❯ After continue.");
+    assert_eq!(screen[14], "● Later reply.");
+    assert!(
+        screen[16].starts_with("✻ Worked for 0s · done "),
+        "{:?}",
+        screen[16]
+    );
+    shell.prompt("After resume.");
+    let screen = shell.screen();
+    assert_eq!(screen[18], "❯ After resume.");
+    assert_eq!(screen[20], "● Later reply.");
+    assert_eq!(
+        record.provider.requests()[0].messages,
+        [
+            history,
+            vec![
+                Message::AssistantBlocks(text("Later reply.")),
+                user("After resume.")
+            ]
+        ]
+        .concat()
+    );
+}
+
+/// A Session whose Turns finished is reopened as drawn live: the prompt, the call that ran
+/// collapsed to its row, the reply and the completion row; it owes nothing, and the next prompt
+/// sends the history as it was kept.
+#[test]
+fn resume_by_id_shows_the_finished_turns_and_owes_nothing() {
+    let scratch = Scratch::new("tui-finished-reopen");
+    let path = scratch.0.join("S1.jsonl");
+    let call = bash_call("toolu_p13_000001", "echo marker", "Print a marker");
+    let live = {
+        let mut boot = Boot::default();
+        let turns = vec![vec![call.clone()], text("Printed.")];
+        let (mut shell, _) = journal_shell(&mut boot, turns, allow_bash(), None, &path);
+        shell.prompt("Print a marker.");
+        shell.screen()
+    };
+    assert_eq!(live[8], "  Ran 1 shell command");
+    let mut boot = Boot::default();
+    let (mut shell, record) =
+        journal_shell(&mut boot, vec![text("Again.")], allow_bash(), None, &path);
+    let screen = shell.screen();
+    assert_eq!(screen[6..=10], live[6..=10]);
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+    shell.prompt("Once more.");
+    let sent = &record.provider.requests()[0].messages;
+    assert_eq!(sent[0], user("Print a marker."));
+    assert_eq!(sent[1], Message::AssistantBlocks(vec![call]));
+    assert!(matches!(&sent[2], Message::UserBlocks(results) if results.len() == 1));
+    assert_eq!(
+        sent[3..],
+        [
+            Message::AssistantBlocks(text("Printed.")),
+            user("Once more.")
+        ]
+    );
+}
+
+/// fixtures/terminal/thinking-and-tool-blocks-120x40.json, the tool prompt: an allowed command
+/// shows its description in the -ing form while it runs, with the command under it; the group
+/// collapses to 'Ran 1 shell command' when the follow-up's block stops.
+#[test]
+fn a_running_call_shows_its_description_and_collapses_after_the_follow_up() {
+    let mut boot = Boot::default();
+    let command = "echo c05w3-marker";
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash(echo c05w3-marker)").unwrap()],
+        ..permission::Launch::default()
+    };
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let turns = vec![
+        vec![bash_call("toolu_c05w3_000002", command, "Print a marker")],
+        text("Done."),
+    ];
+    let policy = Policy::new(&launch, &[], true);
+    let held = Some((command, release.clone()));
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, held);
+    shell.enter("Run the marker command.");
+    shell.wait(|_| !record.ran().is_empty());
+    shell.wait(|shell| shell.screen()[8].ends_with("Printing a marker"));
+    assert_blinking(&shell.screen()[8], "Printing a marker");
+    assert_eq!(shell.screen()[9], "  ⎿  $ echo c05w3-marker");
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Run the marker command.");
+    assert_eq!(screen[8..=10], ["  Ran 1 shell command", "", "● Done."]);
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+}
+
+#[test]
+fn a_description_is_shown_in_its_ing_form() {
+    use super::conversation::gerund;
+    for (description, shown) in [
+        ("Create a marker directory", "Creating a marker directory"),
+        ("Print a marker", "Printing a marker"),
+        (
+            "Ping the loopback address once",
+            "Pinging the loopback address once",
+        ),
+        ("Run the tests", "Running the tests"),
+        ("Stop", "Stopping"),
+        ("Edit the file", "Editing the file"),
+        ("List files", "Listing files"),
+        ("Tie the knot", "Tying the knot"),
+        ("See it", "Seeing it"),
+    ] {
+        assert_eq!(gerund(description), shown);
+    }
+}
+
+/// A Read call of `path`.
+fn read_call(id: &str, path: &str) -> Content {
+    let serde_json::Value::Object(input) = serde_json::json!({"file_path": path}) else {
+        unreachable!()
+    };
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: "Read".into(),
+        input,
+    })
+}
+
+/// The places of the Read prompt tests: the workspace D:\p\ws in the home directory D:\p, as the
+/// fixtures' run root holds their workspace.
+fn read_places() -> Places {
+    Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: Some(PathBuf::from(r"D:\p")),
+    }
+}
+
+/// The outside notes of fixtures/authorization/read-outside-prompt-120x40.json.
+const OUTSIDE: &str = r"D:\p\outside\notes.txt";
+
+fn outside_files() -> Vec<(PathBuf, Vec<u8>)> {
+    vec![(
+        PathBuf::from(OUTSIDE),
+        b"outside line 1\noutside line 2\n".to_vec(),
+    )]
+}
+
+/// The Read prompt's rows from its rule to its hint for `path`, with `choices` and the focus on a
+/// choice from 0, in the comparator's layout (fixtures/authorization/read-outside-prompt-120x40.json,
+/// settings/webfetch-read-ask-prompt-120x40.json): no description row and no row between the
+/// question and the choices. The hint leaves out ' · Tab to amend', which waits for the amend
+/// input (P20).
+fn read_prompt(path: &str, choices: &[&str], focus: usize) -> Vec<String> {
+    let marker = |index| if index == focus { '❯' } else { ' ' };
+    let choices: Vec<String> = choices
+        .iter()
+        .enumerate()
+        .map(|(index, label)| format!(" {} {}. {label}", marker(index), index + 1))
+        .collect();
+    read_prompt_rows(path, &choices, true)
+}
+
+/// The outside Read's three choices: choice 2 names the file's folder in POSIX form.
+const OUTSIDE_CHOICES: [&str; 3] = [
+    "Yes",
+    "Yes, allow reading from /d/p/outside during this session",
+    "No",
+];
+
+/// fixtures/authorization/read-outside-prompt-120x40.json, its steps: a Read outside the working
+/// directories asks. The running rows name the file under '~', the prompt names the full path and
+/// choice 2 the folder; Down stops on the last choice and the next Up only undoes the extra Down.
+/// Yes reads the file at once: the group collapses to 'Read 1 file' above the reply, and the
+/// result request carries the numbered lines.
+#[test]
+fn a_read_outside_the_workspace_asks_with_the_folder_choice() {
+    let mut boot = Boot::default();
+    let call = read_call("toolu_c08_081301", OUTSIDE);
+    let turns = vec![vec![call.clone()], text("Read done.")];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        outside_files(),
+    );
+    shell.enter("Read the outside notes.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Read the outside notes.");
+    assert_blinking(&screen[8], r"Reading ~\outside\notes.txt");
+    assert_eq!(screen[9], r"  ⎿  ~\outside\notes.txt");
+    assert!(screen[10..27].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(screen[27..], read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 0));
+
+    shell.key(Key::Down);
+    assert_eq!(
+        shell.screen()[27..],
+        read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 1)
+    );
+    shell.key(Key::Down);
+    assert_eq!(
+        shell.screen()[27..],
+        read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 2)
+    );
+    shell.key(Key::Down);
+    shell.key(Key::Up);
+    assert_eq!(
+        shell.screen()[27..],
+        read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 2)
+    );
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    assert_eq!(
+        shell.screen()[27..],
+        read_prompt(OUTSIDE, &OUTSIDE_CHOICES, 0)
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+
+    let screen = shell.screen();
+    assert_eq!(screen[8], "  Read 1 file");
+    assert_eq!(screen[9], "");
+    assert_eq!(screen[10], "● Read done.");
+    assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let result = ToolResult::ran(
+        "toolu_c08_081301",
+        "1\toutside line 1\n2\toutside line 2\n3\t",
+        None,
+    );
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![Content::ToolResult(result)]),
+        ]
+    );
+}
+
+/// fixtures/authorization/read-outside-prompt-120x40.json, cases[0] (e13-deny): Esc at the Read
+/// prompt reads nothing and sends nothing: the group leaves 'Read 1 file' and the interruption.
+/// The next prompt's request carries the rejection, the interruption with its LF and the prompt.
+#[test]
+fn esc_at_the_read_prompt_denies_the_read() {
+    let mut boot = Boot::default();
+    let call = read_call("toolu_c08_081301", OUTSIDE);
+    let turns = vec![vec![call.clone()], text("Second answer.")];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        outside_files(),
+    );
+    shell.enter("Read the outside notes.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Read the outside notes.");
+    assert_eq!(screen[8], "  Read 1 file");
+    assert_eq!(
+        screen[9],
+        "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?"
+    );
+    assert_eq!(
+        record.provider.requests().len(),
+        1,
+        "nothing is sent at Esc"
+    );
+
+    shell.prompt("Second prompt.");
+    let screen = shell.screen();
+    assert_eq!(screen[11], "❯ Second prompt.");
+    assert_eq!(screen[13], "● Second answer.");
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages,
+        [
+            user("Read the outside notes."),
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::not_run("toolu_c08_081301", REJECTION)),
+                Content::Text("[Request interrupted by user for tool use]\n".into()),
+            ]),
+            user("Second prompt."),
+        ]
+    );
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, read-outside-session: choice 2 reads the file
+/// and allows reading its folder for the rest of the Session, so the next Read of it runs without
+/// a prompt; nothing is saved.
+#[test]
+fn choice_two_allows_reading_the_folder_for_the_session() {
+    let mut boot = Boot::default();
+    let turns = vec![
+        vec![read_call("toolu_c09_000001", OUTSIDE)],
+        text("Done."),
+        vec![read_call("toolu_c09_000003", OUTSIDE)],
+        text("Done again."),
+    ];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        outside_files(),
+    );
+    shell.enter("Read the outside notes.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[39], " Esc to cancel");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[10], "● Done.");
+
+    shell.prompt("Read it again.");
+    assert!(shell.conversation.panel(WIDTH).is_none(), "no prompt");
+    assert!(record.rules().is_empty(), "nothing is saved");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 4);
+    let Some(Message::UserBlocks(results)) = requests[3].messages.last() else {
+        panic!("{:?}", requests[3].messages)
+    };
+    assert!(
+        matches!(&results[0], Content::ToolResult(result) if result.content.starts_with("1\toutside line 1")),
+        "{results:?}"
+    );
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, read-user-ask-accept-edits: a Read an ask rule
+/// matches asks, with choice 2 switching the Session to acceptEdits; it reads the file. The same
+/// Read asks again in acceptEdits with Yes and No only, one row lower, and Esc ends the Turn.
+#[test]
+fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
+    let mut boot = Boot::default();
+    let source = r"D:\p\ws\src\a.txt";
+    let turns = vec![
+        vec![read_call("toolu_c09_000001", source)],
+        text("Done."),
+        vec![read_call("toolu_c09_000003", source)],
+        text("Done again."),
+    ];
+    let settings = permission::SourceSettings {
+        ask: vec![Rule::parse("Read(src/**)").unwrap()],
+        ..Default::default()
+    };
+    let policy = Policy::new(
+        &permission::Launch::default(),
+        &[(permission::Source::User, &settings)],
+        true,
+    );
+    let files = vec![(PathBuf::from(source), b"alpha\n".to_vec())];
+    let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, read_places(), files);
+    shell.enter("Read the source.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], r"Reading src\a.txt");
+    assert_eq!(screen[9], r"  ⎿  src\a.txt");
+    let accept = "Yes, and switch to accept edits (auto-approve file edits and common file \
+                  commands) for this session";
+    assert_eq!(screen[27..], read_prompt(source, &["Yes", accept, "No"], 0));
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    let requests = record.provider.requests();
+    let Some(Message::UserBlocks(results)) = requests[1].messages.last() else {
+        panic!("{:?}", requests[1].messages)
+    };
+    assert!(
+        matches!(&results[0], Content::ToolResult(result) if result.content == "1\talpha\n2\t"),
+        "{results:?}"
+    );
+
+    shell.enter("Read it again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[28..], read_prompt(source, &["Yes", "No"], 0));
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        record.provider.requests().len(),
+        3,
+        "nothing is sent at Esc"
+    );
+}
+
+/// fixtures/background/bg-worktree-permission.json (choice2Wrap) and lane TIP-tools' repeat-path
+/// (evidence a6693316-76c5-4293-ba6b-86a1114ec59f): a choice wider than its column breaks at
+/// words, as many as keep its row within 119 columns at 120x40 starting after '   2. ', and each
+/// further row is six spaces in. The prompt grows upwards by those rows.
+#[test]
+fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
+    for (length, first, rest) in [
+        (65, "from this", "project"),
+        (68, "from this", "project"),
+        (71, "from this", "project"),
+        (72, "from", "this project"),
+    ] {
+        let ws = format!(r"D:\{}\ws", "p".repeat(length - 6));
+        let mut boot = Boot::default();
+        let call = bash_call(
+            "toolu_c08_000021",
+            "mkdir -p marker",
+            "Create a marker directory",
+        );
+        let places = Places {
+            working: vec![PathBuf::from(&ws)],
+            home: None,
+        };
+        let turns = vec![vec![call], text("Done.")];
+        let (mut shell, _) = tool_shell_in(
+            &mut boot,
+            turns,
+            Policy::default(),
+            None,
+            places,
+            Vec::new(),
+        );
+        shell.enter("Create the marker directory.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let choice = |marker| format!(" {marker} 2. Yes, and always allow access to {ws} {first}");
+        let screen = shell.screen();
+        assert_eq!(screen[24], "", "{length}");
+        assert_eq!(screen[25], "─".repeat(WIDTH), "{length}");
+        assert_eq!(
+            screen[33..],
+            [
+                " Do you want to proceed?".to_owned(),
+                " ❯ 1. Yes".to_owned(),
+                choice(' '),
+                format!("      {rest}"),
+                "   3. No".to_owned(),
+                String::new(),
+                " Esc to cancel".to_owned(),
+            ],
+            "{length}"
+        );
+        shell.key(Key::Down);
+        let screen = shell.screen();
+        assert_eq!(screen[35..=36], [choice('❯'), format!("      {rest}")]);
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// The Read prompt's rows from its rule to its hint for `path`, its choices drawn as `choices`,
+/// with the blank rows around the dashed rules when `margins`
+/// (settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength).
+fn read_prompt_rows(path: &str, choices: &[String], margins: bool) -> Vec<String> {
+    let mut rows = vec!["─".repeat(WIDTH), " Read file".to_owned()];
+    rows.extend(margins.then(String::new));
+    rows.extend([
+        "╌".repeat(WIDTH),
+        format!(" Read({path})"),
+        "╌".repeat(WIDTH),
+    ]);
+    rows.extend(margins.then(String::new));
+    rows.push(" Do you want to proceed?".to_owned());
+    rows.extend(choices.iter().cloned());
+    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows
+}
+
+/// A probe root of `length` characters, as the fixtures' {home}, and its POSIX form.
+fn root_of(length: usize) -> (String, String) {
+    let name = "p".repeat(length - 3);
+    (format!(r"D:\{name}"), format!("/d/{name}"))
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength: the outside
+/// Read's prompt at the probe-root lengths on both sides of each change its two rules measure,
+/// and at both ends of the measured range. (1) Choice 2's label is word-wrapped to 113 columns
+/// starting at column 6, each further row six spaces in, and each added row moves the rows above
+/// it up by one. (2) From 69 characters, where the call's summary reaches 100 characters, the
+/// blank rows around the dashed rules are left out. One blank row stays above the prompt.
+#[test]
+fn the_outside_read_prompt_follows_the_root_length_layouts() {
+    for length in [48, 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86, 93] {
+        let (home, posix) = root_of(length);
+        let folder = format!("{posix}/outside");
+        let second = match length {
+            ..=61 => vec![format!(
+                "   2. Yes, allow reading from {folder} during this session"
+            )],
+            62..=69 => vec![
+                format!("   2. Yes, allow reading from {folder} during this"),
+                "      session".to_owned(),
+            ],
+            70..=74 => vec![
+                format!("   2. Yes, allow reading from {folder} during"),
+                "      this session".to_owned(),
+            ],
+            75..=81 => vec![
+                format!("   2. Yes, allow reading from {folder}"),
+                "      during this session".to_owned(),
+            ],
+            82..=85 => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during this session"),
+            ],
+            _ => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during this"),
+                "      session".to_owned(),
+            ],
+        };
+        let mut choices = vec![" ❯ 1. Yes".to_owned()];
+        choices.extend(second);
+        choices.push("   3. No".to_owned());
+        let outside = format!(r"{home}\outside\notes.txt");
+        let mut boot = Boot::default();
+        let turns = vec![vec![read_call("toolu_c09_000001", &outside)], text("Done.")];
+        let places = Places {
+            working: vec![PathBuf::from(format!(r"{home}\ws"))],
+            home: Some(PathBuf::from(&home)),
+        };
+        let files = vec![(PathBuf::from(&outside), b"outside line 1\n".to_vec())];
+        let (mut shell, _) =
+            tool_shell_in(&mut boot, turns, Policy::default(), None, places, files);
+        shell.enter("Read the note.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let expected = read_prompt_rows(&outside, &choices, length <= 68);
+        let screen = shell.screen();
+        let top = screen.len() - expected.len();
+        assert_eq!(screen[top..], expected, "{length}");
+        assert_eq!(screen[top - 1], "", "{length}");
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// settings/webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.rootLength and
+/// afterAcceptEdits.rootLength: a Read an ask rule matches keeps the blank rows around the call up
+/// to a probe root of 73 characters and leaves them out from 74, where the summary of
+/// '{workspace}\src\a.txt' reaches 100 characters, both before and after the switch to accept
+/// edits. Choice 2's label (99 characters) does not wrap.
+#[test]
+fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
+    let accept = "   2. Yes, and switch to accept edits (auto-approve file edits and common file \
+                  commands) for this session";
+    for length in [73, 74] {
+        let (home, _) = root_of(length);
+        let source = format!(r"{home}\ws\src\a.txt");
+        let turns = vec![
+            vec![read_call("toolu_c09_000001", &source)],
+            text("Done."),
+            vec![read_call("toolu_c09_000003", &source)],
+            text("Done again."),
+        ];
+        let settings = permission::SourceSettings {
+            ask: vec![Rule::parse("Read(src/**)").unwrap()],
+            ..Default::default()
+        };
+        let policy = Policy::new(
+            &permission::Launch::default(),
+            &[(permission::Source::User, &settings)],
+            true,
+        );
+        let places = Places {
+            working: vec![PathBuf::from(format!(r"{home}\ws"))],
+            home: Some(PathBuf::from(&home)),
+        };
+        let files = vec![(PathBuf::from(&source), b"alpha\n".to_vec())];
+        let mut boot = Boot::default();
+        let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, places, files);
+        let margins = length <= 73;
+        shell.enter("Read the source.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let choices = [
+            " ❯ 1. Yes".to_owned(),
+            accept.to_owned(),
+            "   3. No".to_owned(),
+        ];
+        let expected = read_prompt_rows(&source, &choices, margins);
+        let screen = shell.screen();
+        assert_eq!(
+            screen[screen.len() - expected.len()..],
+            expected,
+            "{length}"
+        );
+        shell.key(Key::Char('2'));
+        shell.wait(|shell| !shell.conversation.busy());
+
+        shell.enter("Read it again.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let choices = [" ❯ 1. Yes".to_owned(), "   2. No".to_owned()];
+        let expected = read_prompt_rows(&source, &choices, margins);
+        let screen = shell.screen();
+        assert_eq!(
+            screen[screen.len() - expected.len()..],
+            expected,
+            "{length}"
+        );
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
 }
