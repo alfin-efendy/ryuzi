@@ -4482,6 +4482,66 @@ fn an_edit_of_a_missing_file_draws_file_not_found() {
     assert_eq!(record.file(path), None);
 }
 
+/// The rows of input checks that fail before any prompt, as the comparator drew them in the
+/// default mode outside any fixture (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case
+/// refusal-rows, two runs per side): an Edit of a missing file draws 'File not found'; a Write and
+/// an Edit of a file outside the working directories that the Session never read are refused, the
+/// Write drawing "Couldn't write file" and the Edit 'File must be read first'.
+#[test]
+fn an_unread_file_outside_draws_its_refusal_rows() {
+    let mut boot = Boot::default();
+    let (missing, outside) = (r"D:\p\ws\zz-missing.txt", r"D:\p\outside\old.txt");
+    let turns = vec![
+        vec![edit_call("toolu_p22f_000021", missing, "x", "y", None)],
+        vec![write_call("toolu_p22f_000022", outside, "new line\n")],
+        vec![edit_call(
+            "toolu_p22f_000023",
+            outside,
+            "old line",
+            "new line",
+            None,
+        )],
+        text("Stopped."),
+    ];
+    let mut files = edit_files();
+    files.push((PathBuf::from(outside), b"old line\n".to_vec()));
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        files,
+    );
+    shell.prompt("Change it.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=17],
+        [
+            "● Update(zz-missing.txt)",
+            "  ⎿ \u{a0}File not found",
+            "",
+            r"● Write(~\outside\old.txt)",
+            "  ⎿ \u{a0}Couldn't write file",
+            "",
+            r"● Update(~\outside\old.txt)",
+            "  ⎿ \u{a0}File must be read first",
+            "",
+            "● Stopped.",
+        ]
+    );
+    let requests = record.provider.requests();
+    let not_read = "<tool_use_error>File has not been read yet. Read it first before writing to \
+                    it.</tool_use_error>";
+    for (index, id) in [(2, "toolu_p22f_000022"), (3, "toolu_p22f_000023")] {
+        assert_eq!(
+            requests[index].messages.last().unwrap().clone(),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(id, not_read))])
+        );
+    }
+    assert_eq!(record.file(outside).as_deref(), Some("old line\n"));
+}
+
 /// The Edit prompt of the replace_all call of multi.txt: every replaced line in the preview, the
 /// removed ones first.
 fn multi_prompt() -> Vec<String> {

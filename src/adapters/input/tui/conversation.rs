@@ -337,14 +337,17 @@ impl Running {
                 }
             }
             // An input check's error is not shown, but for an Edit of a file that does not exist
-            // (static reading of the comparator's bundle: chunk-2b7sfn90.js for Edit,
-            // chunk-bf09em2v.js for Write); a change that no longer applies shows its error
-            // (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-write).
+            // or that the Session never read (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case
+            // refusal-rows; the rows by static reading of the comparator's bundle,
+            // chunk-2b7sfn90.js for Edit, chunk-bf09em2v.js for Write); a change that no longer
+            // applies shows its error (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case
+            // stale-write).
             (Report::Refused, Some(header)) => {
                 let row = format!("● {header}");
                 let failed = match call.tool.as_str() {
                     "Write" => "Couldn't write file",
                     _ if content.contains(tools::MISSING_FILE) => "File not found",
+                    _ if content.contains(tools::NOT_READ) => "File must be read first",
                     _ => "Couldn't edit file",
                 };
                 transcript.push(match content.starts_with("<tool_use_error>") {

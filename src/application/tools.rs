@@ -307,7 +307,7 @@ const NOT_APPLIED: &str = "String not found in file. Failed to apply edit.";
 /// The input check a Write or an Edit of an existing file the Session never read fails where the
 /// Session may not read that file without asking (fixtures/settings/add-dir-120x40-and-print.json,
 /// print-accept-edits-not-added, its Edit).
-const NOT_READ: &str = "File has not been read yet. Read it first before writing to it.";
+pub const NOT_READ: &str = "File has not been read yet. Read it first before writing to it.";
 
 /// The note a Write's result, and an Edit's of a file the Session read, ends with
 /// (fixtures/authorization/write-over-and-edit-failures-print.json).
