@@ -19,12 +19,22 @@ impl ToolUse {
     }
 }
 
-/// The result that answers a tool use.
+/// The result that answers a tool use: its text, or an image in place of text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolResult {
     pub tool_use_id: String,
     pub content: String,
+    /// An image the tool returns as its whole content, as the Read tool returns a picture
+    /// (fixtures/context/read-tool-results-print.json, the PNG case); `content` is then empty.
+    pub image: Option<Image>,
     pub outcome: Outcome,
+}
+
+/// An image as a result carries it: its media type and its bytes in base64, unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub media_type: String,
+    pub data: String,
 }
 
 /// Whether the tool ran.
@@ -44,7 +54,23 @@ impl ToolResult {
         ToolResult {
             tool_use_id: tool_use_id.to_owned(),
             content: content.into(),
+            image: None,
             outcome: Outcome::NotRun,
+        }
+    }
+
+    /// A result of a call that ran: its text and, if the tool's result says it, whether it
+    /// failed.
+    pub fn ran(
+        tool_use_id: &str,
+        content: impl Into<String>,
+        is_error: Option<bool>,
+    ) -> ToolResult {
+        ToolResult {
+            tool_use_id: tool_use_id.to_owned(),
+            content: content.into(),
+            image: None,
+            outcome: Outcome::Ran(is_error),
         }
     }
 }

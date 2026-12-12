@@ -281,9 +281,10 @@ fn headless_chat(anthropic: Arc<Anthropic>, openai: Arc<OpenAi>) -> Chat {
 }
 
 /// Print mode's Actions in the current directory: the command line's permissions over the user,
-/// project and local settings files, an untrusted workspace's project allow rules dropped, judged
-/// against the workspace and the home directory, with Git Bash and the local files. A console
-/// interrupt stops a running command (fixtures/print/interrupt-during-tool-call.json).
+/// project and local settings files, an untrusted workspace's project allow rules and additional
+/// directories dropped, judged against the workspace, the directories `--add-dir` and the
+/// settings add, and the home directory, with Git Bash and the local files. A console interrupt
+/// stops a running command (fixtures/print/interrupt-during-tool-call.json).
 fn print_actions(launch: &Launch) -> Actions<Local> {
     let workspace = env::current_dir().unwrap_or_default();
     let trusted = print_trust(&workspace).1;
@@ -292,10 +293,14 @@ fn print_actions(launch: &Launch) -> Actions<Local> {
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let places = Places {
-        working: vec![workspace],
-        home: profile::home_dir(),
-    };
+    let places = Places::of_launch(
+        workspace,
+        profile::home_dir(),
+        launch,
+        &sources,
+        trusted,
+        Path::is_dir,
+    );
     let effects = Local::new(|name| env::var(name).ok(), true);
     Actions::new(Policy::new(launch, &sources, trusted), places, effects)
 }

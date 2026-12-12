@@ -102,6 +102,7 @@ const PERMISSION_MODES: &[&str] = &[
 const PERMISSION_MODE: &str = "--permission-mode <mode>";
 const ALLOWED_TOOLS: &str = "--allowedTools, --allowed-tools <tools...>";
 const DISALLOWED_TOOLS: &str = "--disallowedTools, --disallowed-tools <tools...>";
+const ADD_DIR: &str = "--add-dir <directories...>";
 
 /// The mode a `--permission-mode` value names, or the parser error for it.
 fn permission_mode(value: &str) -> Result<Mode, UsageError> {
@@ -209,6 +210,9 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             }),
             _ => Ok(Invocation::Unsupported),
         },
+        Some(args) if interactive_with_directories(args).is_some() => {
+            interactive_with_directories(args).expect("an interactive launch")
+        }
         Some(["--model", model]) if !model.is_empty() && !model.starts_with('-') => {
             Ok(Invocation::Interactive {
                 slash_commands: true,
@@ -321,6 +325,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                     .next()
                     .ok_or(UsageError::MissingValue(PERMISSION_MODE))?;
                 permissions.mode = Some(permission_mode(value)?);
+                continue;
+            }
+            "--add-dir" => {
+                permissions.directories.extend(directories(&mut words)?);
                 continue;
             }
             // A variadic option: every following word that is not an option is a value.
@@ -446,13 +454,63 @@ fn without_permission_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
             "--permission-mode" => {
                 words.next();
             }
-            "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools" => {
-                while words.next_if(|value| !value.starts_with('-')).is_some() {}
-            }
+            "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools"
+            | "--add-dir" => while words.next_if(|value| !value.starts_with('-')).is_some() {},
             word => kept.push(word),
         }
     }
     kept
+}
+
+/// The values of a variadic `--add-dir`: every following word that is not an option, at least
+/// one.
+fn directories<'a>(
+    words: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
+) -> Result<Vec<String>, UsageError> {
+    let mut values = vec![];
+    while let Some(value) = words.next_if(|value| !value.starts_with('-')) {
+        values.push(value.to_owned());
+    }
+    match values.is_empty() {
+        true => Err(UsageError::MissingValue(ADD_DIR)),
+        false => Ok(values),
+    }
+}
+
+/// An interactive launch with only `--permission-mode` and `--add-dir`, in any order and with at
+/// least one `--add-dir`: the shell, in the default mode only (as a launch with
+/// `--permission-mode` alone), with the directories to ask about
+/// (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and cases[2]).
+fn interactive_with_directories(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
+    if !args.contains(&"--add-dir") {
+        return None;
+    }
+    let mut permissions = Launch::default();
+    let mut words = args.iter().copied().peekable();
+    while let Some(word) = words.next() {
+        match word {
+            "--add-dir" => match directories(&mut words) {
+                Ok(values) => permissions.directories.extend(values),
+                Err(error) => return Some(Err(error)),
+            },
+            "--permission-mode" => {
+                let Some(value) = words.next() else {
+                    return Some(Err(UsageError::MissingValue(PERMISSION_MODE)));
+                };
+                match permission_mode(value) {
+                    Ok(Mode::Default) => permissions.mode = Some(Mode::Default),
+                    Ok(_) => return Some(Ok(Invocation::Unsupported)),
+                    Err(error) => return Some(Err(error)),
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(Ok(Invocation::Interactive {
+        slash_commands: true,
+        model: None,
+        permissions,
+    }))
 }
 
 /// Rejects an option value outside the option's choices. A valid one, or one that looks like an
@@ -717,5 +775,50 @@ mod tests {
              Anthropic (anthropic)\n  OpenAI (openai)\nUse ryuzi auth logout <provider-id> or \
              /logout <provider-id> to log out of one."
         );
+    }
+
+    fn parsed(args: &[&str]) -> Result<Invocation, UsageError> {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        parse(&args)
+    }
+
+    /// `--add-dir` takes every following word that is not an option, in print mode
+    /// (fixtures/authorization/read-outside-add-dir-print.json) and in an interactive launch with
+    /// `--permission-mode default` (read-outside-prompt-120x40.json, cases[1]); without a value
+    /// it is the parser's missing-value error.
+    #[test]
+    fn add_dir_takes_directories_in_print_and_interactive_launches() {
+        let Ok(Invocation::Print(options)) = parsed(&[
+            "-p",
+            "Read the outside notes.",
+            "--add-dir",
+            r"D:\p\outside",
+            r"D:\p\more",
+            "--output-format",
+            "json",
+        ]) else {
+            panic!("a print launch")
+        };
+        assert_eq!(
+            options.permissions.directories,
+            [r"D:\p\outside", r"D:\p\more"]
+        );
+        assert_eq!(options.output, OutputFormat::Json);
+        assert_eq!(options.prompt.as_deref(), Some("Read the outside notes."));
+        let Ok(Invocation::Interactive { permissions, .. }) =
+            parsed(&["--permission-mode", "default", "--add-dir", r"D:\p\outside"])
+        else {
+            panic!("an interactive launch")
+        };
+        assert_eq!(permissions.directories, [r"D:\p\outside"]);
+        assert_eq!(permissions.mode, Some(Mode::Default));
+        assert!(matches!(
+            parsed(&["--add-dir"]),
+            Err(UsageError::MissingValue(ADD_DIR))
+        ));
+        assert!(matches!(
+            parsed(&["--add-dir", "x", "--permission-mode", "plan"]),
+            Ok(Invocation::Unsupported)
+        ));
     }
 }

@@ -482,6 +482,15 @@ pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> V
             entries(allow)
         ));
     }
+    // fixtures/settings/additional-directories-print.json, untrustedProjectNotice.
+    let directories = values.ignored_additional_directories;
+    if directories > 0 {
+        notices.push(format!(
+            "Ignoring {directories} permissions.additionalDirectories {} from {PROJECT_FILE}: \
+             {remedy}",
+            entries(directories)
+        ));
+    }
     let withheld = &values.withheld_env;
     if !withheld.is_empty() {
         notices.push(format!(
@@ -1036,12 +1045,17 @@ mod tests {
         let values = PrintValues {
             env: vec![],
             ignored_allow_rules: 2,
+            ignored_additional_directories: 1,
             withheld_env: vec!["ANTHROPIC_BASE_URL".into()],
         };
         assert_eq!(
             untrusted_notices(&values, "D:/o/repo", r"D:\p\.ryuzi.json"),
             [
                 format!("Ignoring 2 permissions.allow entries from .ryuzi/settings.json: {remedy}"),
+                format!(
+                    "Ignoring 1 permissions.additionalDirectories entry from \
+                     .ryuzi/settings.json: {remedy}"
+                ),
                 format!(
                     "Ignoring 1 env entry from .ryuzi/settings.json that would change where \
                      requests go or the credentials they carry (ANTHROPIC_BASE_URL): {remedy}"

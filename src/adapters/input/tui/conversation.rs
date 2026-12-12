@@ -24,7 +24,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::model::ModelRef;
-use crate::domain::permission::Rule;
+use crate::domain::permission::{self, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
@@ -85,6 +85,9 @@ pub struct Conversation {
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
     /// offers no tools.
     actions: Option<(SharedActions, SaveRule)>,
+    /// The places the Actions judge calls against when the shell opened, which a call's rows
+    /// name its file from.
+    places: Option<Places>,
 }
 
 /// A Turn whose thread is sending its request and reading the reply.
@@ -269,19 +272,21 @@ impl Running {
         }
     }
 
-    /// Shows `call` in its group at `phase`: its command and description, from its block or
-    /// from the call itself.
-    fn show(&mut self, call: &ToolUse, phase: Phase, now: Instant) {
+    /// Shows `call` in its group at `phase`: its command and description, or its file as
+    /// `places` show it, from its block or from the call itself.
+    fn show(&mut self, call: &ToolUse, phase: Phase, now: Instant, places: Option<&Places>) {
         let shown = self.call.get_or_insert_with(|| Call {
             tool: call.name.clone(),
             command: None,
             description: None,
+            file: None,
             phase,
             started: now,
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
         shown.description = call.text("description").map(str::to_owned);
+        shown.file = call.text("file_path").map(|path| shown_file(path, places));
         shown.phase = phase;
     }
 
@@ -296,6 +301,15 @@ impl Running {
         };
         match report {
             Report::Ran { .. } => call.phase = Phase::Ran,
+            // A refused Read leaves its summary row and the interruption, without its file
+            // (fixtures/authorization/read-outside-prompt-120x40.json, cases[0]).
+            Report::Rejected if call.tool == "Read" => {
+                transcript.push(Entry::Rows(vec![
+                    "  Read 1 file".to_owned(),
+                    format!("  ⎿ \u{a0}{INTERRUPTION}"),
+                ]));
+                self.call = None;
+            }
             Report::Rejected => {
                 let head = match call.phase {
                     Phase::Running => "No result recorded for 1 call",
@@ -337,14 +351,43 @@ impl Running {
     }
 }
 
-/// The running Turn's tool call: its tool, command and description once its block stopped,
-/// how far it got, and when it started, which its row's blinking counts from.
+/// The running Turn's tool call: its tool, command and description, or file as shown, once its
+/// block stopped, how far it got, and when it started, which its row's blinking counts from.
 struct Call {
     tool: String,
     command: Option<String>,
     description: Option<String>,
+    file: Option<String>,
     phase: Phase,
     started: Instant,
+}
+
+/// The interruption a call that did not end in a result leaves.
+const INTERRUPTION: &str = "Interrupted · What should Ryuzi do instead?";
+
+/// A file a call names, as its rows show it: relative to the working directory when it lies in
+/// it, under '~' when it lies in the home directory, and in full otherwise
+/// (fixtures/authorization/read-outside-prompt-120x40.json: '~\outside\notes.txt';
+/// settings/webfetch-read-ask-prompt-120x40.json: 'src\a.txt').
+fn shown_file(path: &str, places: Option<&Places>) -> String {
+    let Some(places) = places else {
+        return path.to_owned();
+    };
+    let resolved = places.resolve(std::path::Path::new(path));
+    let under = |dir: &std::path::Path| {
+        resolved
+            .strip_prefix(dir)
+            .ok()
+            .filter(|rest| !rest.as_os_str().is_empty())
+            .map(|rest| rest.display().to_string())
+    };
+    if let Some(rest) = places.root().and_then(under) {
+        return rest;
+    }
+    if let Some(rest) = places.home.as_deref().and_then(under) {
+        return format!("~{}{rest}", std::path::MAIN_SEPARATOR);
+    }
+    resolved.display().to_string()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -369,8 +412,17 @@ impl Call {
             0 => "● ",
             _ => "  ",
         };
-        let title = match (self.phase, &self.description) {
-            (Phase::Asking | Phase::Running | Phase::Ran, Some(description)) => gerund(description),
+        // A Read names its file once its block stopped
+        // (fixtures/authorization/read-outside-prompt-120x40.json: 'Reading ~\outside\notes.txt').
+        let reading = self
+            .file
+            .as_ref()
+            .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
+        let title = match (self.phase, &self.description, reading) {
+            (_, _, Some(file)) => format!("Reading {file}"),
+            (Phase::Asking | Phase::Running | Phase::Ran, Some(description), _) => {
+                gerund(description)
+            }
             _ => format!("Running 1 {}…", noun(&self.tool)),
         };
         let mut rows = vec![format!("{blink}{title}")];
@@ -380,9 +432,12 @@ impl Call {
         rows
     }
 
-    /// What the call acts on, as its rows show it: a command after `$`.
+    /// What the call acts on, as its rows show it: a command after `$`, or a Read's file.
     fn target(&self) -> Option<String> {
-        self.command.as_ref().map(|command| format!("$ {command}"))
+        match &self.command {
+            Some(command) => Some(format!("$ {command}")),
+            None => self.file.clone().filter(|_| self.tool == "Read"),
+        }
     }
 
     /// The rows a call that did not end in a result leaves: `head`, its target and the
@@ -390,7 +445,7 @@ impl Call {
     fn stopped(&self, head: &str) -> Vec<String> {
         let mut rows = vec![format!("  {head}")];
         rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
-        rows.push("  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?".to_owned());
+        rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
         rows
     }
 }
@@ -480,6 +535,10 @@ impl Prompt {
                  commands) for this session"
                     .to_owned(),
             ),
+            Offer::ReadFolder(dir) => Some(format!(
+                "Yes, allow reading from {} during this session",
+                permission::posix_path(dir)
+            )),
             Offer::Nothing => None,
         };
         let mut choices = vec![("Yes".to_owned(), Answer::Yes)];
@@ -538,6 +597,7 @@ impl Conversation {
             detailed: false,
             placeholder: None,
             actions: None,
+            places: None,
         }
     }
 
@@ -546,6 +606,7 @@ impl Conversation {
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
         if let Ok(shared) = actions.lock() {
             self.chat.offer(shared.offered());
+            self.places = Some(shared.places().clone());
         }
         self.actions = Some((actions, save_rule));
         self
@@ -1030,6 +1091,7 @@ impl Conversation {
                         tool,
                         command: None,
                         description: None,
+                        file: None,
                         phase: Phase::Streaming,
                         started: now,
                     });
@@ -1037,9 +1099,11 @@ impl Conversation {
                 Ok(Event::Delta(Delta::ToolInput(text))) => {
                     running.received += text.chars().count();
                 }
-                Ok(Event::Delta(Delta::ToolUse(call))) => running.show(&call, Phase::Stopped, now),
+                Ok(Event::Delta(Delta::ToolUse(call))) => {
+                    running.show(&call, Phase::Stopped, now, self.places.as_ref())
+                }
                 Ok(Event::Ask(call, question, reply)) => {
-                    running.show(&call, Phase::Asking, now);
+                    running.show(&call, Phase::Asking, now, self.places.as_ref());
                     let prompt = Prompt {
                         call,
                         question,
@@ -1298,11 +1362,14 @@ impl Conversation {
 /// rule, the tool's title and the call's description, the command between dashed rules, the
 /// question, the numbered choices with the focused one marked, and the key hint. Ryuzi has no
 /// auto-mode choice, so No is choice 3 (ADR 0025), and no amend input yet, so the hint names Esc
-/// only. A file change asks to make the edit to its file; its preview is P22's. Two blank rows
-/// come first: the comparator's transcript keeps one blank row above its prompt's rule and scrolls
-/// up when it would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
+/// only. A file change asks to make the edit to its file; its preview is P22's. A Read shows the
+/// call between dashed rules with no description row
+/// (fixtures/authorization/read-outside-prompt-120x40.json). Two blank rows come first: the
+/// comparator's transcript keeps one blank row above its prompt's rule and scrolls up when it
+/// would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
 /// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
 /// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
+/// The Read prompt has no auto-mode choice to leave out, so one blank row comes first.
 fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     let call = &prompt.call;
     let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
@@ -1311,8 +1378,21 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             .file_name()
             .map_or(path.to_owned(), |name| name.to_string_lossy().into_owned())
     };
-    let mut rows = vec![String::new(), String::new(), "─".repeat(width)];
+    let mut rows = match call.name.as_str() {
+        "Read" => vec![String::new(), "─".repeat(width)],
+        _ => vec![String::new(), String::new(), "─".repeat(width)],
+    };
     let question = match call.name.as_str() {
+        "Read" => {
+            rows.extend([
+                " Read file".to_owned(),
+                String::new(),
+                "╌".repeat(width),
+                format!(" Read({})", text("file_path")),
+                "╌".repeat(width),
+            ]);
+            "Do you want to proceed?".to_owned()
+        }
         "Bash" => {
             rows.push(" Bash command".to_owned());
             rows.extend(

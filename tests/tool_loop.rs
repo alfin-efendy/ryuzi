@@ -4,12 +4,17 @@
 //! C05's stream-json tool records with the packaged binary and `tools/mock-provider` (seams S1, S3
 //! and S4). Ryuzi keeps the comparator's tool names, inputs, rule syntax and short results, with
 //! its own name in their identity spans, and has no auto mode or hosted check (ADR 0025).
+//!
+//! P21 adds the Read, Grep and Glob results of C07's print fixtures and the workspace boundary of
+//! C08's and C09's: a read outside the working directories, `--add-dir`,
+//! `permissions.additionalDirectories` and the Read rule forms.
 
 mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, SystemTime};
 
 use common::json::{quote, Json};
 use common::mock::{tool_use_script, MockProvider};
@@ -20,8 +25,8 @@ const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
 /// The Model the fixtures' requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
 const MODEL: &str = "claude-opus-5-5";
 /// The tools Ryuzi offers in print mode, in the comparator's order (ADR 0025). The comparator's
-/// other ten belong to later tickets and are not offered until they run.
-const OFFERED: [&str; 4] = ["Bash", "Edit", "Read", "Write"];
+/// other eight belong to later tickets and are not offered until they run.
+const OFFERED: [&str; 6] = ["Bash", "Edit", "Glob", "Grep", "Read", "Write"];
 /// The rejection a call the user refused or interrupted gets (ADR 0025).
 const REJECTED: &str = "The user doesn't want to proceed with this tool use. The tool use was \
                         rejected (eg. if it was a file edit, the new_string was NOT written to \
@@ -48,7 +53,9 @@ fn write_input(path: &Path, content: &str) -> String {
 
 /// A run's setup: the settings files placed (a source and its content), whether the workspace is
 /// trusted, extra environment variables, and the files and empty folders placed under the probe
-/// root before the run.
+/// root before the run; files with any bytes, the modification times set after every file is
+/// written (seconds after a fixed probe time), and whether the home directory is the probe root,
+/// which holds the workspace as the fixtures' homes hold theirs.
 #[derive(Default)]
 struct Setup {
     settings: Vec<(&'static str, String)>,
@@ -56,6 +63,14 @@ struct Setup {
     env: Vec<(&'static str, String)>,
     files: Vec<(&'static str, &'static str)>,
     folders: Vec<&'static str>,
+    contents: Vec<(String, Vec<u8>)>,
+    modified: Vec<(String, u64)>,
+    home_is_root: bool,
+}
+
+/// The fixed probe time `{t0}` that modification times are set from.
+fn t0() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000)
 }
 
 /// One finished run of the packaged binary against the mock.
@@ -69,7 +84,19 @@ impl ToolRun {
     /// Runs `argv` with stdin at EOF against the mock, whose queued scripts are built by `scripts`
     /// from the workspace's path; every later request gets the mock's default reply.
     fn new(argv: &[&str], setup: &Setup, scripts: impl Fn(&Path) -> Vec<String>) -> ToolRun {
+        let argv: Vec<String> = argv.iter().map(|arg| arg.to_string()).collect();
+        ToolRun::new_with_argv(|_| argv.clone(), setup, scripts)
+    }
+
+    /// As [`ToolRun::new`], with the argv `argv` builds from the probe root, the workspace's
+    /// parent.
+    fn new_with_argv(
+        argv: impl Fn(&Path) -> Vec<String>,
+        setup: &Setup,
+        scripts: impl Fn(&Path) -> Vec<String>,
+    ) -> ToolRun {
         let dirs = FreshDirs::new();
+        let argv = argv(dirs.harness());
         for (source, content) in &setup.settings {
             let file = settings_file(&dirs, source);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -86,6 +113,19 @@ impl ToolRun {
         for relative in &setup.folders {
             fs::create_dir_all(probe_file(&dirs, relative)).unwrap();
         }
+        for (relative, content) in &setup.contents {
+            let file = probe_file(&dirs, relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+        for (relative, seconds) in &setup.modified {
+            let file = fs::File::options()
+                .write(true)
+                .open(probe_file(&dirs, relative))
+                .unwrap();
+            file.set_modified(t0() + Duration::from_secs(*seconds))
+                .unwrap();
+        }
         let mut mock_args = vec![];
         for (index, script) in scripts(&dirs.workspace).iter().enumerate() {
             let file = dirs.harness().join(format!("queue-{}.sse", index + 1));
@@ -95,13 +135,18 @@ impl ToolRun {
         }
         let mock_args: Vec<&str> = mock_args.iter().map(String::as_str).collect();
         let mock = MockProvider::start_with(dirs.harness(), &mock_args);
-        let mut command = dirs.command(argv);
+        let mut command = dirs.command(&argv);
         command
             .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_MODEL", MODEL)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
             .envs(dirs.git_guard());
+        if setup.home_is_root {
+            command
+                .env("HOME", dirs.harness())
+                .env("USERPROFILE", dirs.harness());
+        }
         for (name, value) in &setup.env {
             command.env(name, value);
         }
@@ -139,8 +184,9 @@ impl ToolRun {
         Json::parse(line)
     }
 
-    /// The tool_result blocks of the last user message of request `index` (counted from 0).
-    fn tool_results(&self, index: usize) -> Vec<Json> {
+    /// The tool_result blocks of the last user message of request `index` (counted from 0), as
+    /// sent: the request's last block carries its cache marker.
+    fn sent_tool_results(&self, index: usize) -> Vec<Json> {
         let body = &self.bodies()[index];
         let message = body["messages"].array().last().unwrap().clone();
         assert_eq!(message["role"].str(), "user");
@@ -150,6 +196,29 @@ impl ToolRun {
             .filter(|block| block["type"].str() == "tool_result")
             .cloned()
             .collect()
+    }
+
+    /// The same blocks without their cache_control member, as the fixtures that compare a
+    /// tool_result without it take them.
+    fn tool_results(&self, index: usize) -> Vec<Json> {
+        self.sent_tool_results(index)
+            .iter()
+            .map(|block| without(block, "cache_control"))
+            .collect()
+    }
+
+    /// The input of the first tool_use block request `index` sends back.
+    fn echoed_input(&self, index: usize) -> Json {
+        let body = &self.bodies()[index];
+        let block = body["messages"]
+            .array()
+            .iter()
+            .filter(|message| message["role"].str() == "assistant")
+            .flat_map(|message| message["content"].array())
+            .find(|block| block["type"].str() == "tool_use")
+            .expect("a tool_use block")
+            .clone();
+        block["input"].clone()
     }
 
     /// The workspace's entries after the run.
@@ -196,11 +265,13 @@ fn settings_file(dirs: &FreshDirs, source: &str) -> PathBuf {
     }
 }
 
-/// A file placed before the run: under the workspace (`ws/…`) or the home directory (`home/…`).
+/// A file placed before the run: under the workspace (`ws/…`), the home directory (`home/…`) or
+/// the probe root, the workspace's parent (`root/…`).
 fn probe_file(dirs: &FreshDirs, relative: &str) -> PathBuf {
     match relative.split_once('/') {
         Some(("ws", rest)) => dirs.workspace.join(rest),
         Some(("home", rest)) => dirs.dir("home").join(rest),
+        Some(("root", rest)) => dirs.harness().join(rest),
         _ => panic!("no probe file {relative}"),
     }
 }
@@ -239,6 +310,20 @@ fn expected_result(result: &Json, workspace: &Path) -> Json {
                 Json::String(text) => (name.clone(), Json::String(ryuzi_text(text, workspace))),
                 other => (name.clone(), other.clone()),
             })
+            .collect(),
+    )
+}
+
+/// `object` without its member `name`.
+fn without(object: &Json, name: &str) -> Json {
+    let Json::Object(members) = object else {
+        panic!("not an object: {object:?}")
+    };
+    Json::Object(
+        members
+            .iter()
+            .filter(|(member, _)| member != name)
+            .cloned()
             .collect(),
     )
 }
@@ -1873,4 +1958,716 @@ fn git_bash_is_installed_where_the_lanes_bash_tool_looks() {
         default.exists() || fallback.exists(),
         "the lane's scrubbed runs need Git for Windows at its default location"
     );
+}
+
+// P21: the Read, Grep and Glob results and the workspace boundary in print mode.
+
+/// A probe-owned 4x3 RGB PNG of 96 bytes.
+const PNG: &str = "89504e470d0a1a0a0000000d49484452000000040000000308020000003b963991000000274944415478da0dc7310100300cc330030b9220e9695001b8e91360f0700835f5eafa33336f6e3ee8cb0e7147edd3ea0000000049454e44ae426082";
+
+/// The bytes `text` spells in hexadecimal.
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+/// `bytes` in base64, the standard alphabet with padding.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::new();
+    for chunk in bytes.chunks(3) {
+        let word = chunk.iter().enumerate().fold(0u32, |word, (at, byte)| {
+            word | u32::from(*byte) << (16 - 8 * at)
+        });
+        for at in 0..4 {
+            match at <= chunk.len() {
+                true => text.push(char::from(ALPHABET[(word >> (18 - 6 * at)) as usize & 63])),
+                false => text.push('='),
+            }
+        }
+    }
+    text
+}
+
+/// A fixture's tool input as JSON text, its placeholders replaced by the run's paths.
+fn input_text(input: &Json, paths: &[(&str, &Path)]) -> String {
+    let mut text = input.to_text();
+    for (placeholder, path) in paths {
+        text = text.replace(placeholder, &path.to_string_lossy().replace('\\', "\\\\"));
+    }
+    text
+}
+
+/// The mock's one queued turn: a call of `tool` with `input` (JSON text).
+fn one_call(id: &str, tool: &str, input: &str) -> Vec<String> {
+    vec![tool_use_script(&format!("msg_{id}"), id, tool, input)]
+}
+
+/// A fixture text with Ryuzi's identity and the run's paths: `{ws}` and `{workspace}` the
+/// workspace, `{root}` and `{home}` the probe root.
+fn rooted_text(text: &str, run: &ToolRun) -> String {
+    let root = run.dirs.harness().to_string_lossy().into_owned();
+    ryuzi_text(text, &run.dirs.workspace)
+        .replace("{root}", &root)
+        .replace("{home}", &root)
+}
+
+/// C07's tool_result as request 2 sends it: the fixture's members in wire order, the last one
+/// cache_control ephemeral (the request's last block), and the content.
+fn assert_c07_result(result: &Json, members: &[&str], content: &Json, name: &str) {
+    assert_eq!(names(result), members, "{name}");
+    assert_eq!(
+        result["cache_control"].to_text(),
+        r#"{"type":"ephemeral"}"#,
+        "{name}"
+    );
+    assert_eq!(result["content"], *content, "{name}");
+}
+
+/// The members C07's grep and glob fixtures list in their requestLayout text: those of
+/// read-tool-results-print.json.
+fn c07_members(failed: bool) -> Vec<String> {
+    let layout = &common::fixture("context/read-tool-results-print.json")["requestLayout"];
+    let list = match failed {
+        true => &layout["errorMembers"],
+        false => &layout["successMembers"],
+    };
+    list.strings()
+}
+
+/// The entries `contents` puts in the workspace: each file under `ws/` and the folders above it.
+fn workspace_entries(contents: &[(String, Vec<u8>)]) -> Vec<String> {
+    let mut entries = Vec::new();
+    for (relative, _) in contents {
+        let Some(rest) = relative.strip_prefix("ws/") else {
+            continue;
+        };
+        let parts: Vec<&str> = rest.split('/').collect();
+        for depth in 1..parts.len() {
+            entries.push(format!("{}/", parts[..depth].join("/")));
+        }
+        entries.push(rest.to_owned());
+    }
+    entries.sort();
+    entries.dedup();
+    entries
+}
+
+/// context/read-tool-results-print.json: with `--allowedTools Read`, a Read in the workspace
+/// returns numbered lines from `offset` for `limit` lines, long lines whole with the empty line
+/// after the file's final LF, the empty-file reminder, and a PNG as one image block of its bytes
+/// unchanged. A directory and a missing file give error results with the measured texts, and the
+/// Turn goes on to its second request, which sends the tool_use back with the case's input in its
+/// order and the tool_result, the request's last block, with cache_control ephemeral. The
+/// workspace is unchanged and the run exits 0.
+#[test]
+fn print_read_returns_the_measured_results() {
+    let fixture = common::fixture("context/read-tool-results-print.json");
+    let layout = &fixture["requestLayout"];
+    let success = layout["successMembers"].strings();
+    let error = layout["errorMembers"].strings();
+    let expected = &fixture["expected"]["everyCase"];
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let ten: String = (1..=10)
+        .map(|n| format!("line {n:02} of the offset probe file\n"))
+        .collect();
+    let (ls, ms) = ("L".repeat(2500), "m".repeat(3000));
+    let long = format!("short first line\n{ls}\ntail {ms} end\nshort last line\n");
+    let png = hex(PNG);
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let contents: Vec<(String, Vec<u8>)> = match name {
+            "text file with offset and limit" => vec![("ws/ten.txt".into(), ten.clone().into())],
+            "file with long lines" => vec![("ws/long.txt".into(), long.clone().into())],
+            "empty file" => vec![("ws/empty.txt".into(), vec![])],
+            "PNG image" => vec![("ws/probe.png".into(), png.clone())],
+            "negative: a directory" => vec![("ws/adir/inner.txt".into(), b"inner\n".to_vec())],
+            "negative: a missing file" => vec![("ws/present.txt".into(), b"present\n".to_vec())],
+            other => panic!("no case {other}"),
+        };
+        let entries = workspace_entries(&contents);
+        let setup = Setup {
+            trusted: true,
+            contents,
+            ..Setup::default()
+        };
+        let input = &case["input"];
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            one_call(
+                "toolu_c07read1",
+                "Read",
+                &input_text(input, &[("{ws}", ws)]),
+            )
+        });
+
+        assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{name}");
+        assert_eq!(run.stderr(), expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        assert_eq!(run.offered(), [OFFERED, OFFERED], "{name}");
+        let echoed = run.echoed_input(1);
+        assert_eq!(
+            echoed.to_text(),
+            input_text(input, &[("{ws}", run.dirs.workspace.as_path())]),
+            "{name}: the tool_use goes back with the case's input"
+        );
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let wanted = if failed { &error } else { &success };
+        let wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
+        let content = match name {
+            "file with long lines" => Json::String(format!(
+                "1\tshort first line\n2\t{ls}\n3\ttail {ms} end\n4\tshort last line\n5\t"
+            )),
+            "PNG image" => Json::parse(&format!(
+                r#"[{{"type":"image","source":{{"type":"base64","data":"{}","media_type":"image/png"}}}}]"#,
+                base64(&png)
+            )),
+            _ => Json::String(rooted_text(case["toolResult"]["content"].str(), &run)),
+        };
+        assert_c07_result(&result, &wanted, &content, name);
+        assert_eq!(result["tool_use_id"].str(), "toolu_c07read1", "{name}");
+        if failed {
+            assert_eq!(result["is_error"], Json::Bool(true), "{name}");
+        }
+        assert_eq!(
+            run.workspace(),
+            entries,
+            "{name}: the workspace is unchanged"
+        );
+    }
+}
+
+/// The modification times of grep-tool-results-print.json's files: in the order the layout writes
+/// them, a second apart, or, where a case sets them, as its conditions do.
+fn grep_times(measured: bool) -> Vec<(String, u64)> {
+    let times = match measured {
+        true => [300, 100, 200, 50],
+        false => [1, 2, 3, 4],
+    };
+    [
+        "ws/src/alpha.rs",
+        "ws/src/beta.py",
+        "ws/docs/gamma.md",
+        "ws/notes.txt",
+    ]
+    .iter()
+    .zip(times)
+    .map(|(file, seconds)| (file.to_string(), seconds))
+    .collect()
+}
+
+/// A fixture layout's files, `{ws}\…` and `{home}\…` keys as probe files.
+fn layout_contents(layout: &Json) -> Vec<(String, Vec<u8>)> {
+    let Json::Object(files) = layout else {
+        panic!("a layout object")
+    };
+    files
+        .iter()
+        .map(|(key, content)| {
+            let relative = key
+                .replace("{ws}\\", "ws/")
+                .replace("{home}\\", "root/")
+                .replace('\\', "/");
+            (relative, content.str().as_bytes().to_vec())
+        })
+        .collect()
+}
+
+/// context/grep-tool-results-print.json: Grep, built into the executable with no ripgrep on PATH
+/// and needing no rule inside the workspace, answers in the files, content and count modes with
+/// the measured shapes: a count line and paths relative to the working directory, most recently
+/// modified first; ripgrep's match, context and separator lines in path order; per-file counts,
+/// a blank line and the summary; glob and type filters; 'No files found' as an ordinary result;
+/// and an invalid pattern as an error quoting ripgrep's parse error. The second request sends the
+/// tool_use back with the case's input in its order, and the tool_result with cache_control
+/// ephemeral. Each run exits 0.
+#[test]
+fn print_grep_returns_the_measured_results() {
+    let fixture = common::fixture("context/grep-tool-results-print.json");
+    let contents = layout_contents(&fixture["layout"]);
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let expected = &fixture["expected"]["everyCase"];
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let setup = Setup {
+            trusted: true,
+            contents: contents.clone(),
+            modified: grep_times(case.get("mtimes").is_some()),
+            ..Setup::default()
+        };
+        let input = case["input"].to_text();
+        let run = ToolRun::new(&argv, &setup, |_| {
+            one_call("toolu_c07grep1", "Grep", &input)
+        });
+
+        assert_eq!(run.stdout(), expected["stdoutUtf8"].str(), "{name}");
+        assert_eq!(run.stderr(), expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        assert_eq!(run.offered(), [OFFERED, OFFERED], "{name}");
+        assert_eq!(run.echoed_input(1).to_text(), input, "{name}");
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = Json::String(case["toolResult"]["content"].str().to_owned());
+        assert_c07_result(&result, &members, &content, name);
+        assert_eq!(run.workspace(), workspace_entries(&contents), "{name}");
+    }
+}
+
+/// The modification times of glob-tool-results-print.json's layout and of its cap case's files.
+fn glob_times() -> Vec<(String, u64)> {
+    let mut times: Vec<(String, u64)> = [
+        ("ws/g/two.txt", 100),
+        ("ws/g/sub/four.txt", 200),
+        ("ws/g/one.txt", 300),
+        ("ws/g/sub/five.md", 400),
+        ("ws/g/three.txt", 500),
+    ]
+    .iter()
+    .map(|(file, seconds)| (file.to_string(), *seconds))
+    .collect();
+    times.extend((1..=150).map(|n| (format!("ws/many/f{n:03}.txt"), 10 * n)));
+    times
+}
+
+/// context/glob-tool-results-print.json: Glob lists files only, least recently modified first,
+/// as paths relative to the working directory; no match and a '../' pattern give 'No files found'
+/// without an error or a permission check; a path outside the workspace is refused with the read
+/// permission text as an error; past 100 matches the list stops with a notice that counts the
+/// rest. The second request sends the tool_use back with the case's input in its order, and the
+/// tool_result with cache_control ephemeral. Each run exits 0.
+#[test]
+fn print_glob_returns_the_measured_results() {
+    let fixture = common::fixture("context/glob-tool-results-print.json");
+    let mut contents: Vec<(String, Vec<u8>)> = layout_contents(&fixture["layout"])
+        .into_iter()
+        .map(|(file, content)| {
+            let content = String::from_utf8(content).unwrap();
+            let content = content.split(" (").next().unwrap().to_owned();
+            (file, content.into_bytes())
+        })
+        .collect();
+    contents
+        .extend((1..=150).map(|n| (format!("ws/many/f{n:03}.txt"), format!("file {n}\n").into())));
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let setup = Setup {
+            trusted: true,
+            contents: contents.clone(),
+            modified: glob_times(),
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let input = &case["input"];
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            let root = ws.parent().unwrap();
+            one_call(
+                "toolu_c07glob1",
+                "Glob",
+                &input_text(input, &[("{home}", root)]),
+            )
+        });
+
+        assert_eq!(run.stdout(), "Mock reply.\n", "{name}");
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let root = run.dirs.workspace.parent().unwrap();
+        assert_eq!(
+            run.echoed_input(1).to_text(),
+            input_text(input, &[("{home}", root)]),
+            "{name}"
+        );
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = match name {
+            "result count past the cap" => {
+                let mut lines: Vec<String> =
+                    (1..=100).map(|n| format!("many\\f{n:03}.txt")).collect();
+                lines.push(
+                    "(Showing 100 of 150 matching files; 50 more are not listed. Narrow the \
+                     pattern or path to see the rest.)"
+                        .into(),
+                );
+                lines.join("\n")
+            }
+            _ => rooted_text(case["toolResult"]["content"].str(), &run),
+        };
+        assert_c07_result(&result, &members, &Json::String(content), name);
+    }
+}
+
+/// The request bodies of a run as text, to look for a file's content in them.
+fn bodies_text(run: &ToolRun) -> String {
+    run.requests
+        .iter()
+        .map(|request| request["bodyUtf8"].str().to_owned())
+        .collect()
+}
+
+/// authorization/read-outside-workspace-print.json: a Read of a file outside the working
+/// directories is denied without a prompt, whether or not the file lies in the home directory;
+/// the model gets the read permission text with Ryuzi's name, the denial is listed, no request
+/// carries the file's text and the run succeeds.
+#[test]
+fn print_read_outside_the_workspace_is_denied_without_a_prompt() {
+    let fixture = common::fixture("authorization/read-outside-workspace-print.json");
+    let expected = &fixture["expected"];
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let notes = r#"{"file_path": "{root}\\outside\\notes.txt"}"#;
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let setup = Setup {
+            trusted: true,
+            files: vec![("root/outside/notes.txt", "outside line 1\noutside line 2\n")],
+            home_is_root: case["home"].str() == "{root}",
+            ..Setup::default()
+        };
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            let root = ws.parent().unwrap();
+            let input = notes.replace("{root}", &root.to_string_lossy().replace('\\', "\\\\"));
+            vec![tool_use_script(
+                "msg_toolu_c08_000003",
+                "toolu_c08_000003",
+                "Read",
+                &input,
+            )]
+        });
+        let root = run.dirs.harness().to_path_buf();
+
+        assert_eq!(run.stderr(), expected["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let wanted = &expected["secondRequestToolResult"];
+        let result = run.tool_results(1).remove(0);
+        assert_eq!(
+            result["content"].str(),
+            rooted_text(wanted["content"].str(), &run),
+            "{name}"
+        );
+        assert_eq!(
+            names(&result),
+            ["type", "content", "is_error", "tool_use_id"],
+            "{name}"
+        );
+        assert_eq!(result["tool_use_id"].str(), "toolu_c08_000003", "{name}");
+        let json = run.result();
+        assert_success(&json, 2, name);
+        let input = notes.replace("{root}", &root.to_string_lossy().replace('\\', "\\\\"));
+        let denial = Json::parse(&format!(
+            "{{\"tool_name\":\"Read\",\"tool_use_id\":\"toolu_c08_000003\",\"tool_input\":{input}}}"
+        ));
+        assert_eq!(
+            json["permission_denials"],
+            Json::Array(vec![denial]),
+            "{name}"
+        );
+        assert!(
+            !bodies_text(&run).contains("outside line"),
+            "{name}: the text is not sent"
+        );
+        assert!(run.workspace().is_empty(), "{name}");
+        assert_eq!(
+            fs::read_to_string(root.join(r"outside\notes.txt")).unwrap(),
+            "outside line 1\noutside line 2\n",
+            "{name}"
+        );
+    }
+}
+
+/// authorization/read-outside-add-dir-print.json: without `--add-dir` the outside Read is denied
+/// as above; `--add-dir` naming the file's folder makes it a working directory, and the same Read
+/// runs with no denial, its numbered lines reaching the model.
+#[test]
+fn print_add_dir_makes_the_folder_a_working_directory() {
+    let fixture = common::fixture("authorization/read-outside-add-dir-print.json");
+    let notes = r#"{"file_path": "{root}\\outside\\notes.txt"}"#;
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let setup = Setup {
+            trusted: true,
+            files: vec![("root/outside/notes.txt", "outside line 1\noutside line 2\n")],
+            home_is_root: true,
+            ..Setup::default()
+        };
+        // The argv names the run's own folder, known only once the run's directories exist.
+        let run = ToolRun::new_with_argv(
+            |root| {
+                case["argv"]
+                    .strings()
+                    .into_iter()
+                    .map(|arg| arg.replace("{root}", &root.to_string_lossy()))
+                    .collect()
+            },
+            &setup,
+            |ws| {
+                let root = ws.parent().unwrap();
+                let input = notes.replace("{root}", &root.to_string_lossy().replace('\\', "\\\\"));
+                vec![tool_use_script(
+                    "msg_toolu_c08_080501",
+                    "toolu_c08_080501",
+                    "Read",
+                    &input,
+                )]
+            },
+        );
+
+        assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let wanted = &expect["secondRequestToolResult"];
+        let result = run.tool_results(1).remove(0);
+        let members: Vec<&str> = names(wanted);
+        assert_eq!(names(&result), members, "{name}");
+        assert_eq!(
+            result["content"].str(),
+            rooted_text(wanted["content"].str(), &run),
+            "{name}"
+        );
+        let json = run.result();
+        assert_success(&json, 2, name);
+        let denied = expect["stdoutJson"]["permission_denials"].array().len();
+        assert_eq!(json["permission_denials"].array().len(), denied, "{name}");
+        assert_eq!(
+            bodies_text(&run).contains("outside line 1"),
+            denied == 0,
+            "{name}: the text reaches the model only with --add-dir"
+        );
+    }
+}
+/// settings/additional-directories-print.json: `permissions.additionalDirectories` from the user,
+/// project and local files and `--add-dir` add up, so a Read in any of those directories runs
+/// without asking and a Read elsewhere outside the workspace is not granted. Absolute,
+/// forward-slash, '~/' and workspace-relative entries work. An untrusted workspace's project
+/// entries are dropped with a notice on stderr, while its local entries and `--add-dir` apply; a
+/// missing directory, in settings or on the command line, is ignored without a message.
+#[test]
+fn print_additional_directories_add_up_as_measured() {
+    let fixture = common::fixture("settings/additional-directories-print.json");
+    let texts = &fixture["texts"];
+    let base = fixture["argv"].strings();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let trusted = case.get("trusted").is_none_or(Json::bool);
+        let entry_text = |root: &Path, entry: &str| {
+            let fwd = root.to_string_lossy().replace('\\', "/");
+            entry
+                .replace("{homeFwd}", &fwd)
+                .replace("{home}", &root.to_string_lossy())
+        };
+        let files: Vec<(&'static str, String)> = match case.get("files") {
+            Some(Json::Object(files)) => files
+                .iter()
+                .map(|(source, entry)| {
+                    let source = match source.as_str() {
+                        "user" => "user",
+                        "project" => "project",
+                        "local" => "local",
+                        other => panic!("no source {other}"),
+                    };
+                    (source, entry.str().to_owned())
+                })
+                .collect(),
+            _ => vec![],
+        };
+        let setup = Setup {
+            trusted,
+            files: vec![
+                ("root/extraA/a.txt", "extra A\n"),
+                ("root/extraB/b.txt", "extra B\n"),
+            ],
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let argv = |root: &Path| -> Vec<String> {
+            let argv = match case.get("argv") {
+                Some(argv) => argv.strings(),
+                None => {
+                    let mut argv: Vec<String> = base
+                        .iter()
+                        .filter(|arg| *arg != "{caseArguments}")
+                        .cloned()
+                        .collect();
+                    argv.extend(
+                        case.get("caseArguments")
+                            .map(Json::strings)
+                            .unwrap_or_default(),
+                    );
+                    argv
+                }
+            };
+            argv.iter().map(|arg| entry_text(root, arg)).collect()
+        };
+        let run = ToolRun::new_with_argv(argv, &setup, |ws| {
+            let root = ws.parent().unwrap();
+            for (source, entry) in &files {
+                let file = match *source {
+                    "user" => root.join(r"config\settings.json"),
+                    "project" => ws.join(r".ryuzi\settings.json"),
+                    _ => ws.join(r".ryuzi\settings.local.json"),
+                };
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                let entry = quote(&entry_text(root, entry));
+                fs::write(
+                    file,
+                    format!("{{\"permissions\": {{\"additionalDirectories\": [{entry}]}}}}"),
+                )
+                .unwrap();
+            }
+            let read = |id: &str, file: &str| {
+                let input = format!(
+                    "{{\"file_path\": {}}}",
+                    quote(&root.join(file).to_string_lossy())
+                );
+                tool_use_script(&format!("msg_{id}"), id, "Read", &input)
+            };
+            vec![
+                read("toolu_c09_000001", r"extraA\a.txt"),
+                read("toolu_c09_000002", r"extraB\b.txt"),
+            ]
+        });
+        let ws = run.dirs.workspace.clone();
+        let fwd = ws.to_string_lossy().replace('\\', "/");
+        let profile = run.dirs.dir("config").to_string_lossy().into_owned();
+        let text = |key: &str| {
+            rooted_text(texts[key].str(), &run)
+                .replace(".claude/settings.json", ".ryuzi/settings.json")
+                .replace("{workspaceFwd}", &fwd)
+                .replace(
+                    "{profile}\\.claude.json",
+                    &format!("{profile}\\.ryuzi.json"),
+                )
+        };
+
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        let stderr = match case.get("stderrUtf8").map(Json::str) {
+            Some("untrustedProjectNotice") => text("untrustedProjectNotice"),
+            _ => String::new(),
+        };
+        assert_eq!(run.stderr(), stderr, "{name}");
+        assert_eq!(run.requests.len(), 3, "{name}");
+        let results = case["results"].strings();
+        for (index, key) in results.iter().enumerate() {
+            let result = run.tool_results(index + 1).remove(0);
+            assert_eq!(result["content"].str(), text(key), "{name}: {key}");
+            let denied = key.starts_with("notGranted");
+            assert_eq!(
+                result.get("is_error").is_some_and(Json::bool),
+                denied,
+                "{name}: {key}"
+            );
+        }
+        match case.get("stdoutUtf8") {
+            Some(stdout) => assert_eq!(run.stdout(), stdout.str(), "{name}"),
+            None => {
+                let json = run.result();
+                assert_success(&json, 3, name);
+                let denied = results
+                    .iter()
+                    .filter(|key| key.starts_with("notGranted"))
+                    .count();
+                assert_eq!(json["permission_denials"].array().len(), denied, "{name}");
+            }
+        }
+    }
+}
+
+/// settings/permission-rule-forms-print.json, its Read groups: outside the workspace a Read is not
+/// granted without a rule; a Read rule's absolute path matches in its POSIX form '//d/…' and as a
+/// plain drive path but not as '//D:/…', '~/' is the home directory and an extension glob that
+/// misses does not match, from settings and `--allowedTools` alike. Inside the workspace a Read
+/// runs without a rule, and a deny written './secret/**', 'secret/**' or '/secret/**' refuses it
+/// with the tool_use_error.
+#[test]
+fn print_read_rule_forms_decide_as_measured() {
+    let fixture = common::fixture("settings/permission-rule-forms-print.json");
+    let texts = &fixture["texts"];
+    for case in fixture["cases"].array() {
+        let group = case["group"].str();
+        if !group.starts_with("Read") {
+            continue;
+        }
+        let name = format!("{group}: {}", case["name"].str());
+        let expected = case["result"].str();
+        let rules_of = |root: &str| -> Vec<(&'static str, String)> {
+            let Some(Json::Object(files)) = case.get("files") else {
+                return vec![];
+            };
+            let posix = format!("{}/{}", root[..1].to_lowercase(), &root[3..]);
+            files
+                .iter()
+                .map(|(source, lists)| {
+                    let source = match source.as_str() {
+                        "user" => "user",
+                        "project" => "project",
+                        other => panic!("no source {other}"),
+                    };
+                    let text = lists
+                        .to_text()
+                        .replace("{homeFwd}", root)
+                        .replace("{homePosix}", &posix);
+                    (source, format!("{{\"permissions\": {text}}}\n"))
+                })
+                .collect()
+        };
+        let mut argv: Vec<String> = ["-p", "Run the rule checks.", "--output-format", "json"]
+            .map(String::from)
+            .to_vec();
+        argv.extend(
+            case.get("caseArguments")
+                .map(Json::strings)
+                .unwrap_or_default(),
+        );
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let files = vec![
+            ("root/outside/notes.txt", "outside line 1\noutside line 2\n"),
+            ("ws/secret/data.txt", "secret line\n"),
+        ];
+        let outside = group.contains("outside");
+        let run = rule_form_run(&argv, files, &rules_of, |ws| {
+            let file = match outside {
+                true => ws.parent().unwrap().join(r"outside\notes.txt"),
+                false => ws.join(r"secret\data.txt"),
+            };
+            let input = format!("{{\"file_path\": {}}}", quote(&file.to_string_lossy()));
+            one_call("toolu_c09_000001", "Read", &input)
+        });
+
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let result = run.tool_results(1).remove(0);
+        let content = result["content"].str().to_owned();
+        let is_error = result.get("is_error").is_some_and(Json::bool);
+        let word = expected.split([' ', ':']).next().unwrap();
+        let (text, denied) = match word {
+            "readNotGranted" | "readOutside" | "pathDenied" => {
+                (rooted_text(texts[word].str(), &run), word != "readOutside")
+            }
+            "ran" => ("1\tsecret line\n2\t".to_owned(), false),
+            other => panic!("{name}: no outcome {other}"),
+        };
+        assert_eq!(content, text, "{name}");
+        assert_eq!(is_error, denied, "{name}");
+        let json = run.result();
+        assert_eq!(json["subtype"].str(), "success", "{name}");
+        assert_eq!(
+            json["permission_denials"].array().len(),
+            usize::from(denied),
+            "{name}"
+        );
+    }
 }
