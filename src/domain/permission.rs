@@ -162,6 +162,12 @@ impl Places {
             .filter(|dir| dir.components().next().is_some())
     }
 
+    /// The working directories besides the project root, which the environment message names: the
+    /// settings' and `--add-dir`'s, in that order.
+    pub fn additional(&self) -> &[PathBuf] {
+        self.working.get(1..).unwrap_or_default()
+    }
+
     /// Adds `dir` to the working directories, unless one of them is already `dir`; whether it was
     /// added.
     pub fn add(&mut self, dir: PathBuf) -> bool {

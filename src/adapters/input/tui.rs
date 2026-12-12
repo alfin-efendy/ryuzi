@@ -378,11 +378,11 @@ fn session<P: Profile>(
     // working directories the Actions judge against: the settings' and the accepted `--add-dir`
     // folders (read-outside-prompt-120x40.json, cases[1]).
     let actions = shell_actions(&workspace, &permissions);
-    let (additional, shell) = actions
+    let (additional, offers_bash) = actions
         .lock()
         .map(|shared| {
-            let shell = shared.offered().iter().any(|tool| tool.name == "Bash");
-            (shared.places().working[1..].to_vec(), shell)
+            let offers_bash = shared.offered().iter().any(|tool| tool.name == "Bash");
+            (shared.places().additional().to_vec(), offers_bash)
         })
         .unwrap_or_default();
     let (context, attachments) = instructions::session(
@@ -391,7 +391,7 @@ fn session<P: Profile>(
         &SystemOptions::default(),
         &[],
         &additional,
-        shell,
+        offers_bash,
     );
     chat.set_context(context);
     if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {

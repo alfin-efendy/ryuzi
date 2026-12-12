@@ -73,21 +73,24 @@ pub fn load(places: &Places<'_>) -> Loaded {
     walk.loaded
 }
 
-/// What a Session in `working` reads at its start (ADR 0026, ADR 0043, ADR 0044): its context in
-/// `mode` with the system prompt `options`, the directories `--add-dir` `added` and every
-/// `additional` working directory, which the environment names, and the attribution reminder when
-/// it offers the Bash tool (`shell`), and what its reads attach. `RYUZI_DISABLE_AGENTS_MDS` leaves
-/// out every instruction file, and with it what a read would attach;
-/// `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` reads the added directories' files too. The approval
-/// of imports from outside the working directory is the `projects` entry of the folder print mode
-/// reads trust from.
+/// What a Session in `working` reads at its start (ADR 0026, ADR 0043, ADR 0044), and what its
+/// reads attach later.
+///
+/// The context has the system field for `mode` with the system prompt `options`; the instruction
+/// files, the git context and the attribution reminder, which goes only when the Session offers
+/// the Bash tool (`offers_bash`); and the environment message, which names every `additional`
+/// working directory. `added` are the `--add-dir` folders whose instruction files are read too
+/// when `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` is set; `RYUZI_DISABLE_AGENTS_MDS` leaves out
+/// every instruction file, and with it what a read would attach. An import from outside the
+/// working directory loads only with the `hasAgentsMdExternalIncludesApproved` of the `projects`
+/// entry trust is read from: the repository root, or else `working`.
 pub fn session(
     mode: &str,
     working: &Path,
     options: &SystemOptions,
     added: &[PathBuf],
     additional: &[PathBuf],
-    shell: bool,
+    offers_bash: bool,
 ) -> (Context, Option<ReadAttachments>) {
     let home = profile::home_dir();
     let loaded = match truthy("RYUZI_DISABLE_AGENTS_MDS") {
@@ -128,7 +131,7 @@ pub fn session(
         sources,
         git.as_ref(),
         &environment,
-        shell,
+        offers_bash,
     );
     let attachments = loaded.map(|loaded| ReadAttachments::new(working, &loaded));
     (context, attachments)

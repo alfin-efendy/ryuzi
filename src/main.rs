@@ -135,11 +135,16 @@ fn main() -> ExitCode {
             // whose environment names the working directories the Actions judge against; the
             // OpenAI adapter sends neither yet.
             let mut actions = print_actions(&options.permissions);
-            let additional = actions.places().working[1..].to_vec();
             let offered = actions.offered();
-            let shell = offered.iter().any(|tool| tool.name == "Bash");
-            let (context, attachments) =
-                instructions::session("print", &workspace, &system, &added, &additional, shell);
+            let offers_bash = offered.iter().any(|tool| tool.name == "Bash");
+            let (context, attachments) = instructions::session(
+                "print",
+                &workspace,
+                &system,
+                &added,
+                actions.places().additional(),
+                offers_bash,
+            );
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
