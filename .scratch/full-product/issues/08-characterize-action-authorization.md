@@ -99,11 +99,12 @@ Raised by [P22](36-preview-and-apply-a-file-change.md) (wave 10), open:
 - [ ] Interactive 120x40: Yes on the outside Write's choice 2 ('…; Yes, and always allow access to {folder} for this session'): the mode after it, the next request's environment update and the decisions that follow. Also Yes on the folder grant alone, which acceptEdits offers (add-dir-120x40-and-print's writeOutsideAddedDir), and plain Yes (choice 1) on the outside Write and on an unread Edit. Plain Yes on an unread Write in the workspace is measured (`8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc`, unread-overwrite).
 - [ ] Interactive 120x40, a preview or a result's diff that is not one short hunk. P22 clears part of it on a comparator observation outside any fixture: evidence `a703ae8a-1015-41a4-8a0f-2d7f964fc76e`, two runs per side, cases long-yes and long-no (a 60-line Create, a 40-line Edit of a 60-line file and a 60-line Overwrite, each answered Yes, then the Create and the Edit answered Esc).
   - A prompt taller than the screen shows its end: the preview's last rows, the dashed rule, a blank row, the question, the choices, ' ↑ {n} more lines' in place of the blank row above the hint, and ' Esc to cancel'. n counts the prompt's rows above the screen without the blank row above its rule: 33, 59 and 93 for the three prompts.
-  - A new file written or rejected draws its first ten lines, numbered, then '     … +50 lines'. An Edit or an Overwrite, answered either way, draws every row of its hunks.
+  - A new file written or rejected draws its first ten lines, numbered, then '     … +50 lines'. An Edit answered either way, and an Overwrite answered Yes, draw every row of their hunks. A rejected Overwrite draws the new content's lines as a rejected Write does (fixtures/authorization/edit-write-remaining-120x40.json, rows 11-12 and 17-18; P22 draws its first ten lines and '… +N lines'): a rejected Overwrite of more than ten lines is unmeasured.
   - Record these as a fixture. Also measure:
     - a line wider than the row (P22 wraps at the width less the gutter, by static reading);
     - two hunks (P22 parts them with a '...' row, by static reading);
     - a new file of eleven lines ('… +1 line'), one without a final line end, and one whose first ten lines wrap (static reading of `chunk-bf09em2v.js`: the comparator counts its ten by rows; P22 counts lines);
+    - a rejected Overwrite of more than ten lines (corrected on 2026-12-12 by P22's delivery record);
     - the same prompts at 80x24;
     - a prompt taller than the screen with no blank row on it (static reading of `chunk-7efwbsvy.js`: a row is added for the count);
     - a Bash, Read or other permission prompt taller than the screen (P22 draws it by the same rule);
