@@ -8,12 +8,20 @@
 
 use super::action::Content;
 use super::context::Attachment;
-use super::model::{ModelRef, Unconnected};
+use super::model::{ModelRef, SelectedModel, Unconnected};
 
 /// One message of the Conversation History.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
+    /// Context retained at a manual compaction boundary. It is not a submitted prompt.
+    Summary(String),
     User(String),
+    /// A contribution's invocation as shown to the user, and its provider-facing text blocks.
+    ExpandedPrompt {
+        line: String,
+        metadata: String,
+        body: String,
+    },
     Assistant(String),
     /// A reply's content blocks as streamed: thinking, text and tool uses.
     AssistantBlocks(Vec<Content>),
@@ -87,12 +95,20 @@ struct Configured {
     pinned: bool,
 }
 
+/// Explicit context commands are allowed at launch, but never across a new transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PromptGate {
+    Launch,
+    Transfer,
+    Open,
+}
+
 #[derive(Debug, Clone)]
 pub struct Session {
     history: Vec<Message>,
     /// The prompt of the Turn being answered, with the files its mentions attached, which join
     /// the history before it with its reply.
-    running: Option<(Vec<Attachment>, String)>,
+    running: Option<(Vec<Attachment>, Message)>,
     active: Option<ModelRef>,
     /// The launch's configured Model while only Providers without access list it, in place of an
     /// Active Model.
@@ -100,7 +116,7 @@ pub struct Session {
     /// A selection waiting for consent, and the revision of the Session content it was asked
     /// for.
     pending: Option<(ModelRef, u64)>,
-    awaiting_prompt: bool,
+    gate: PromptGate,
     /// Counts the changes to the Session content: a prompt submitted, and its Turn ending.
     revision: u64,
     /// System messages that follow the next prompt, and those that followed the running Turn's.
@@ -116,7 +132,7 @@ impl Default for Session {
             active: None,
             configured: None,
             pending: None,
-            awaiting_prompt: true,
+            gate: PromptGate::Launch,
             revision: 0,
             notes: Vec::new(),
             carried: Vec::new(),
@@ -312,7 +328,7 @@ impl Session {
             return None;
         }
         self.active = Some(model.clone());
-        self.awaiting_prompt = true;
+        self.protect_transfer();
         Some(model)
     }
 
@@ -327,13 +343,24 @@ impl Session {
         self.submit_with(prompt, Vec::new(), recipient)
     }
 
+    /// [`Session::submit_message`] of a typed `prompt`.
+    #[cfg(test)]
+    pub fn submit_with(
+        &mut self,
+        prompt: &str,
+        attached: Vec<Attachment>,
+        recipient: &str,
+    ) -> Result<ModelRef, Denied> {
+        self.submit_message(Message::User(prompt.to_owned()), attached, recipient)
+    }
+
     /// Checks a submitted `prompt` to `recipient` immediately before it is sent, and returns the
     /// Model it may name. Its Turn starts, and it releases the wait for a prompt. A prompt waits
     /// for a running Turn to end. The files its mentions `attached` join the history just before
     /// it when its Turn completes.
-    pub fn submit_with(
+    pub fn submit_message(
         &mut self,
-        prompt: &str,
+        prompt: Message,
         attached: Vec<Attachment>,
         recipient: &str,
     ) -> Result<ModelRef, Denied> {
@@ -341,8 +368,8 @@ impl Session {
             return Err(Denied::TurnRunning);
         }
         let active = self.route(recipient)?;
-        self.awaiting_prompt = false;
-        self.running = Some((attached, prompt.to_owned()));
+        self.gate = PromptGate::Open;
+        self.running = Some((attached, prompt));
         self.carried = std::mem::take(&mut self.notes);
         self.revision += 1;
         Ok(active)
@@ -350,13 +377,23 @@ impl Session {
 
     /// Checks a helper's request to `recipient` immediately before it is sent, and returns the
     /// Model it may name. Every helper is checked alike, whatever it is for: only
-    /// [`Session::submit_with`] releases the wait for a prompt.
+    /// [`Session::submit_message`] releases the wait for a prompt.
     pub fn dispatch(&self, recipient: &str) -> Result<ModelRef, Denied> {
         let active = self.route(recipient)?;
-        if self.awaiting_prompt {
+        if self.gate != PromptGate::Open {
             return Err(Denied::AwaitingPrompt);
         }
         Ok(active)
+    }
+
+    /// An explicit context command can precede a prompt (ADR 0026). It never
+    /// releases the gate for a helper or the first dispatch after a transfer.
+    pub fn context_model(&self) -> Result<ModelRef, Denied> {
+        let active = self.usable()?;
+        if self.gate == PromptGate::Launch {
+            return Ok(active.clone());
+        }
+        self.dispatch(&active.provider)
     }
 
     /// The Provider a request goes to: the Active Model's, or why there is none.
@@ -398,7 +435,7 @@ impl Session {
             if !attached.is_empty() {
                 self.history.push(Message::Attached(attached));
             }
-            self.history.push(Message::User(prompt));
+            self.history.push(prompt);
             self.history.append(&mut self.carried);
             self.history.extend(messages);
             self.revision += 1;
@@ -417,15 +454,53 @@ impl Session {
         }
     }
 
+    /// Compaction changes the context covered by any pending consent. It never
+    /// changes the destination or releases the wait for a submitted prompt.
+    pub fn compact(&mut self, summary: String) {
+        super::journal::compact(&mut self.history, summary);
+        self.pending = None;
+        self.revision += 1;
+    }
+
+    /// A transfer approved while opening a journal is protected like a Model switch.
+    pub fn protect_transfer(&mut self) {
+        self.gate = PromptGate::Transfer;
+    }
+
     /// The Session is reopened with `history`, read back from its journal: no Turn runs, and the
-    /// wait for a submitted prompt stays. The Active Model is the launch's; every Session this
-    /// build reopens was answered by the same Provider, the only one it reaches (ADR 0008), and
-    /// keeping a reopened Session's route is P14's.
+    /// wait for a submitted prompt stays. The Active Model is the launch's. The shell's launch
+    /// keeps its own selection whatever route the journal recorded, as choosing the Model at
+    /// launch is the owner's (ADR 0036); a run that cannot ask for consent reopens with
+    /// [`Session::reopen`].
     pub fn restore(&mut self, history: Vec<Message>) {
+        if history.is_empty() {
+            self.gate = PromptGate::Launch;
+        }
         self.history = history;
         self.running = None;
         self.pending = None;
         self.revision += 1;
+    }
+
+    /// The Session is reopened with `history`, as [`Session::restore`] does, for a run that cannot
+    /// ask for consent. The journal last sent the history to `route`, a Provider-qualified Model
+    /// (ADR 0008, ADR 0036): sending it to an Active Model of another Provider is a transfer that
+    /// needs consent (ADR 0010, part 3), which is returned, and nothing changes. Without an Active
+    /// Model there is no destination to judge: the history is restored, and the dispatch check
+    /// refuses each prompt as it does without one.
+    pub fn reopen(&mut self, history: Vec<Message>, route: Option<&str>) -> Result<(), Consent> {
+        let route = route.map(SelectedModel::parse);
+        let recorded = route.as_ref().and_then(SelectedModel::provider);
+        if let (Some(active), Some(recorded)) = (&self.active, recorded) {
+            if !history.is_empty() && active.provider != recorded {
+                return Err(Consent {
+                    target: active.clone(),
+                    messages: history.len(),
+                });
+            }
+        }
+        self.restore(history);
+        Ok(())
     }
 }
 

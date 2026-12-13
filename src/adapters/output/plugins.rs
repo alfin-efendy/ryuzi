@@ -17,7 +17,7 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
 use serde_json::{json, Map, Value};
 
 use super::settings::{self, Unloadable};
-use super::{agents, commands, digest, front_matter, instructions, process, profile};
+use super::{agents, commands, digest, instructions, process, profile};
 use crate::domain::command::{Command, Origin};
 use crate::domain::plugin::market::{self, EntrySource};
 use crate::domain::plugin::name::{self, Operand, Unbacked};
@@ -34,11 +34,30 @@ const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
 /// `data/{name}-{market}` folder only when one of its hooks runs (evidence
 /// 8460b317-c0a0-413d-bac5-98d350b3115f), which is P30's.
 pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
-    let enabled = settings::enabled_plugins(workspace);
+    load_with(workspace, profile::data_dir().as_deref(), dirs, true)
+}
+
+/// Reloads the prompt contributions with the same plugin resolution as launch.
+pub fn prompt_commands(workspace: &Path, data_dir: Option<&Path>, dirs: &[String]) -> Vec<Command> {
+    load_with(workspace, data_dir, dirs, false).commands()
+}
+
+fn load_with(
+    workspace: &Path,
+    data_dir: Option<&Path>,
+    dirs: &[String],
+    read_extensions: bool,
+) -> Inventory {
+    let enabled = settings::enabled_plugins(workspace, data_dir);
     let mut inventory = Inventory::default();
     for (index, dir) in dirs.iter().enumerate() {
         let root = instructions::normalize(&workspace.join(dir));
-        match read(&root, Source::Inline, format!("inline[{index}]")) {
+        match read(
+            &root,
+            Source::Inline,
+            format!("inline[{index}]"),
+            read_extensions,
+        ) {
             Ok(mut plugin) => {
                 if let Some(on) = plugin::enabled(&enabled, &plugin.source, &plugin.key()) {
                     plugin.enabled = on;
@@ -53,7 +72,7 @@ pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
             }
         }
     }
-    let folder = plugins_dir();
+    let folder = data_dir.map(plugins_dir);
     let read_file = |name: &str| read_object(&folder.as_ref()?.join(name));
     let installed = read_file("installed_plugins.json")
         .and_then(|installed| installed.get("plugins")?.as_object().cloned())
@@ -75,7 +94,7 @@ pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
         let Some(root) = root.or_else(|| install_path(records)) else {
             continue;
         };
-        match read(&root, source, key.clone()) {
+        match read(&root, source, key.clone(), read_extensions) {
             Ok(mut plugin) => {
                 plugin.enabled = on;
                 inventory.plugins.push(plugin);
@@ -106,7 +125,7 @@ fn within(path: &Path, workspace: &Path) -> bool {
 }
 
 /// The plugin in `root` from `source`, or why it failed to load, reported as `id`.
-fn read(root: &Path, source: Source, id: String) -> Result<Plugin, Failure> {
+fn read(root: &Path, source: Source, id: String, read_extensions: bool) -> Result<Plugin, Failure> {
     if !root.is_dir() {
         let shown = root.display().to_string();
         return Err(Failure::missing(id, &shown, root.into()));
@@ -133,19 +152,34 @@ fn read(root: &Path, source: Source, id: String) -> Result<Plugin, Failure> {
         .into_iter()
         .map(|command| plugin::command(&name, command))
         .collect();
-    commands.extend(skills(&root.join("skills"), &name));
-    let agents = agents::read_folder(&root.join("agents"))
-        .into_iter()
-        .map(|agent| plugin::agent(&name, agent))
-        .collect();
+    commands.extend(
+        commands::read_skills(&root.join("skills"), Origin::Plugin)
+            .into_iter()
+            .map(|mut skill| {
+                skill.aliases.push(skill.name.clone());
+                plugin::command(&name, skill)
+            }),
+    );
+    let (agents, hooks, servers) = if read_extensions {
+        (
+            agents::read_folder(&root.join("agents"))
+                .into_iter()
+                .map(|agent| plugin::agent(&name, agent))
+                .collect(),
+            hook_handlers(&root.join("hooks").join("hooks.json")),
+            servers(&root.join(".mcp.json")),
+        )
+    } else {
+        Default::default()
+    };
     Ok(Plugin {
         version: text("version"),
         root: root.to_path_buf(),
         source,
         commands,
         agents,
-        hooks: hook_handlers(&root.join("hooks").join("hooks.json")),
-        servers: servers(&root.join(".mcp.json")),
+        hooks,
+        servers,
         enabled: Default::default(),
         name,
     })
@@ -157,37 +191,6 @@ fn read(root: &Path, source: Source, id: String) -> Result<Plugin, Failure> {
 fn decoded(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
     text.strip_prefix('\u{FEFF}').unwrap_or(&text).to_owned()
-}
-
-/// The skills in `folder`: each subfolder with a `SKILL.md`, named by its front matter's name or
-/// the subfolder's, described by its front matter.
-fn skills(folder: &Path, plugin: &str) -> Vec<Command> {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut found: Vec<(String, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().join("SKILL.md").is_file())
-        .map(|entry| {
-            (
-                entry.file_name().to_string_lossy().into_owned(),
-                entry.path(),
-            )
-        })
-        .collect();
-    found.sort();
-    found
-        .into_iter()
-        .filter_map(|(folder, path)| {
-            let text = fs::read_to_string(path.join("SKILL.md")).ok()?;
-            let text = text.replace("\r\n", "\n");
-            let front = front_matter::parse(&text);
-            let name = front.get("name").filter(|name| !name.is_empty());
-            let name = name.map_or(folder, str::to_owned);
-            let description = front.get("description").unwrap_or_default();
-            Some(plugin::skill(plugin, &name, description))
-        })
-        .collect()
 }
 
 /// The hook handlers of a hooks file: every entry of each matcher's `hooks` list, for every
@@ -227,8 +230,8 @@ fn read_object(file: &Path) -> Option<Map<String, Value>> {
 }
 
 /// The profile's `plugins` folder.
-fn plugins_dir() -> Option<PathBuf> {
-    Some(profile::data_dir()?.join("plugins"))
+fn plugins_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("plugins")
 }
 
 /// The first install record's copy, from a plugin's records in `installed_plugins.json`, if it is
@@ -383,7 +386,10 @@ pub enum Added {
 /// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17; evidence
 /// 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d).
 pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal> {
-    let folder = plugins_dir().ok_or_else(no_profile)?;
+    let folder = profile::data_dir()
+        .as_deref()
+        .map(plugins_dir)
+        .ok_or_else(no_profile)?;
     let known_file = folder.join("known_marketplaces.json");
     let mut known = known_marketplaces(&known_file)?;
     fs::create_dir_all(folder.join("marketplaces")).map_err(refusal)?;
@@ -482,7 +488,10 @@ pub enum Installed {
 /// (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B; 658ce079-33e2-4c9d-bda6-35eca8539af4,
 /// groups c and d).
 pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installed, Refusal> {
-    let folder = plugins_dir().ok_or_else(no_profile)?;
+    let folder = profile::data_dir()
+        .as_deref()
+        .map(plugins_dir)
+        .ok_or_else(no_profile)?;
     let (name, market) = match name::operand(operand) {
         Operand::Unbacked(kind) => {
             let skills = skills_folder().unwrap_or_default();

@@ -23,6 +23,14 @@ pub enum Record {
     /// durable start of each Action it asks for), a user message of results (each Action's
     /// durable result) and interruptions, or a system message.
     Message(Message),
+    /// A Turn's prompt with the Provider-qualified Model it was sent to, `provider::id` as
+    /// [`ModelRef::qualified`](super::model::ModelRef::qualified) writes it (ADR 0008, ADR 0036);
+    /// a prompt recorded without one is a [`Message::User`].
+    Prompt { message: Message, model: String },
+    /// The title the user gave the Session (`--name`); the last one recorded names it.
+    Title(String),
+    /// A local command and its visible result. Neither enters Conversation History.
+    Command { line: String, result: Vec<String> },
     /// The reply a reopened Session gives a Turn the journal left unanswered.
     NoResponse,
     /// A Turn finished after `elapsed_ms` at the local time `clock`, as its completion row says.
@@ -32,13 +40,19 @@ pub enum Record {
 /// A Session read back from its journal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reopened {
+    /// Recipient binding shared by all records, absent for mixed or unbound histories.
+    pub recipient: Option<String>,
+    /// The Session ID that scopes the recipient binding.
+    pub id: Option<String>,
     /// The records as they were kept, which the transcript is drawn from.
     pub records: Vec<Record>,
     /// The Conversation History to send: the kept messages, then the repairs'.
     pub history: Vec<Message>,
-    /// What the reopened Session owes its journal, written before its next prompt: a result for
+    /// What the reopened Session owes its journal, written before its next prompt or summary: a result for
     /// each Action whose start has none, then a reply for a Turn left on the user's side.
     pub repairs: Vec<Record>,
+    /// The Provider-qualified Model the last recorded prompt was sent to, if any.
+    pub route: Option<String>,
 }
 
 /// Reads a Session back from the valid `records` of its journal.
@@ -47,11 +61,26 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
     let repairs = repairs(&kept);
     let mut all = records.clone();
     all.extend(repairs.iter().cloned());
+    let route = records.iter().rev().find_map(|record| match record {
+        Record::Prompt { model, .. } => Some(model.clone()),
+        _ => None,
+    });
     Reopened {
+        recipient: None,
+        id: None,
         history: history(&all),
         records,
         repairs,
+        route,
     }
+}
+
+/// The title `records` give their Session: the last one recorded.
+pub fn title(records: &[Record]) -> Option<&str> {
+    records.iter().rev().find_map(|record| match record {
+        Record::Title(title) => Some(title.as_str()),
+        _ => None,
+    })
 }
 
 /// The Conversation History `records` keep. The results of one reply, recorded one by one as
@@ -61,9 +90,15 @@ pub fn history(records: &[Record]) -> Vec<Message> {
     let mut history: Vec<Message> = Vec::new();
     for record in records {
         let message = match record {
-            Record::Message(message) => message.clone(),
+            Record::Message(Message::Summary(summary)) => {
+                compact(&mut history, summary.clone());
+                continue;
+            }
+            // The record can remain after credential masking dropped its only thinking block.
+            Record::Message(Message::AssistantBlocks(blocks)) if blocks.is_empty() => continue,
+            Record::Message(message) | Record::Prompt { message, .. } => message.clone(),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
-            Record::TurnEnded { .. } => continue,
+            Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
         };
         match (history.last_mut(), message) {
             (Some(Message::UserBlocks(joined)), Message::UserBlocks(blocks)) => {
@@ -73,6 +108,21 @@ pub fn history(records: &[Record]) -> Vec<Message> {
         }
     }
     history
+}
+
+/// A manual summary replaces the earlier context, never the transcript. Keep the final
+/// answer verbatim, but never retain an unpaired tool use across the boundary.
+pub fn compact(history: &mut Vec<Message>, summary: String) {
+    let last = history.pop().filter(|message| match message {
+        Message::Assistant(_) => true,
+        Message::AssistantBlocks(blocks) => !blocks
+            .iter()
+            .any(|block| matches!(block, Content::ToolUse(_))),
+        _ => false,
+    });
+    history.clear();
+    history.push(Message::Summary(summary));
+    history.extend(last);
 }
 
 /// What a reopened `history` owes its journal: a result with the unknown outcome for each tool
@@ -112,7 +162,12 @@ fn repairs(history: &[Message]) -> Vec<Record> {
         Some(_) => true,
         None => matches!(
             history.last(),
-            Some(Message::User(_) | Message::UserBlocks(_) | Message::System(_))
+            Some(
+                Message::User(_)
+                    | Message::ExpandedPrompt { .. }
+                    | Message::UserBlocks(_)
+                    | Message::System(_)
+            )
         ),
     };
     if user_side {
@@ -153,6 +208,21 @@ mod tests {
 
     fn text(text: &str) -> Content {
         Content::Text(text.into())
+    }
+
+    #[test]
+    fn an_assistant_record_emptied_by_masking_never_replays_an_empty_message() {
+        let kept = vec![prompt("What is next?"), reply(Vec::new())];
+        let reopened = reopen(kept.clone());
+        assert_eq!(reopened.records, kept);
+        assert_eq!(reopened.repairs, [Record::NoResponse]);
+        assert_eq!(
+            reopened.history,
+            [
+                Message::User("What is next?".into()),
+                Message::AssistantBlocks(vec![text(NO_RESPONSE)])
+            ]
+        );
     }
 
     /// fixtures/sessions/print-killed-action.json: the journal ends with the reply that asked for

@@ -145,7 +145,7 @@ const BUILT_INS: [(&str, &str); 62] = [
     ("/login", "Switch Provider accounts"),
     ("/logout", "Sign out from your Provider account"),
     ("/mcp", "Manage MCP servers"),
-    ("/memory", "Edit AGENTS.md files and memory settings"),
+    ("/memory", "Inspect loaded instruction files"),
     ("/mobile", "Show QR code to download the hosted mobile app"),
     ("/model", "Switch model"),
     ("/output-style", "List output styles or switch to one"),
@@ -486,7 +486,8 @@ fn dismissing_the_menu_and_unknown_commands() {
         sleep("pause", 1500),
         keys("armed", &["Esc"]),
         sleep("expired", 1200),
-        text("x", "x"),
+        text("type x", "x"),
+        wait_for("x", "No commands match \"/hxe\""),
         keys("backspace", &["Backspace"]),
         keys("closed", &["Esc"]),
         keys_apart("cleared", &["Esc", "Esc"], 150),
@@ -2354,8 +2355,7 @@ fn mention_keys(size: (usize, usize)) {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn contributed_commands_in_the_default_renderer() {
     // fixtures/discovery/contributed-commands-120x40.json and -80x24.json, launch 2, with the
-    // profile's commands/ (ADR 0004). Ryuzi reads no skills, so /probe-dup shows the user
-    // command's description where the comparator shows the user skill's (masked).
+    // profile's commands/ and skills/ (ADR 0004). The skill shadows /probe-dup.
     for (size, column) in [((120, 40), 38), ((80, 24), 36)] {
         contributed_commands(size, column);
     }
@@ -2400,7 +2400,8 @@ fn contributed_commands(size: (usize, usize), column: usize) {
         keys("bad tab", &["Tab"]),
         cleared("c4", 11),
         text("team", "/team"),
-        keys("team down", &["Down"]),
+        keys("move down", &["Down"]),
+        wait_for("team down", "❯ /team-onboarding"),
         keys("team tab", &["Tab"]),
         cleared("c5", 17),
         text("leaf", "/leaf"),
@@ -2447,7 +2448,7 @@ fn contributed_commands(size: (usize, usize), column: usize) {
     );
     let dup = (
         "/probe-dup",
-        "Probe user command that shares its name with a user skill (user)",
+        "Probe user skill that shares its name with a user command (user)",
     );
     check("probe", &[dup, long_name], Some(0), "/probe-d");
     typed("probe tab", "/probe-dup", 13);
@@ -3514,7 +3515,16 @@ fn each_refusal_names_its_arguments_with_secrets_masked() {
         let launch = launch_of(&fixture, name);
         let fixture_steps = launch["steps"].array();
         let mut steps = vec![composer()];
-        steps.extend(fixture_steps.iter().map(replayed));
+        for step in fixture_steps {
+            if let Some(typed) = step["input"].get("text") {
+                let label = step["label"].str();
+                steps.push(text(&format!("type {label}"), &invented(typed.str())));
+                // The last line of the draft also identifies the wrapped argument case.
+                steps.push(wait_for(label, &invented(step["rowsChanged"]["37"].str())));
+            } else {
+                steps.push(replayed(step));
+            }
+        }
         steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
         let capture = probe.launch(&workspace, (120, 40), &steps);
         for step in fixture_steps {

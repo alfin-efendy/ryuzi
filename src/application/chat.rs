@@ -3,6 +3,10 @@
 //! print mode and tests drive the same use cases; only the Provider adapters and the credential
 //! store differ.
 
+mod inspection;
+pub use inspection::Counts;
+mod mask;
+pub use mask::CredentialMask;
 mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
@@ -10,7 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::retry::{Interrupt, Retrying};
-use super::tools::{self, ToolSpec};
+use super::tools::{self, web_search::Search, HelperRequest, ToolSpec};
 use crate::domain::action::ToolUse;
 use crate::domain::context::{self, Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
@@ -19,6 +23,30 @@ use crate::domain::turn::{Event, Reply, TurnError};
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
 pub trait Provider: Send + Sync {
+    /// Only the Anthropic adapter implements this operation (ADR 0053).
+    fn web_search(
+        &self,
+        _model: &str,
+        _search: &Search<'_>,
+        _credential: &Credential,
+        _stop: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        Err(TurnError::Invalid(
+            "WebSearch is available only through Anthropic.".into(),
+        ))
+    }
+
+    /// An explicit count request. Providers without an endpoint use the local estimate.
+    fn count_tokens(
+        &self,
+        _model: &str,
+        _messages: &[Message],
+        _tools: &[ToolSpec],
+        _key: &Credential,
+        _stop: &Interrupt,
+    ) -> Result<Option<u64>, TurnError> {
+        Ok(None)
+    }
     /// The ID that `<provider-id>::<model-id>` names.
     fn id(&self) -> &str;
     /// The name the shell shows.
@@ -85,13 +113,25 @@ pub enum Delta {
 }
 
 /// A key or a Ryuzi-owned authorization. Neither appears in Debug output.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Credential {
     secret: String,
     pub authorization: Option<Arc<serde_json::Value>>,
     pub account_id: Option<String>,
     pub revision: Option<String>,
+    mask: Option<CredentialMask>,
 }
+
+impl PartialEq for Credential {
+    fn eq(&self, other: &Self) -> bool {
+        self.secret == other.secret
+            && self.authorization == other.authorization
+            && self.account_id == other.account_id
+            && self.revision == other.revision
+    }
+}
+
+impl Eq for Credential {}
 
 /// How the use of a credential is billed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +152,7 @@ impl Credential {
             authorization: None,
             account_id: None,
             revision: None,
+            mask: None,
         }
     }
 
@@ -127,7 +168,22 @@ impl Credential {
             authorization: Some(Arc::new(data)),
             account_id: id,
             revision: None,
+            mask: None,
         })
+    }
+
+    fn track_rotation(mut self, mask: &CredentialMask) -> Self {
+        if self.is_plan() {
+            self.mask = Some(mask.clone());
+        }
+        self
+    }
+
+    /// Make a rotated subscription credential visible to the in-process mask before dispatch.
+    pub(crate) fn note_rotation(&self, provider: &str, fresh: &Self) {
+        if let Some(mask) = &self.mask {
+            mask.include(provider, fresh);
+        }
     }
 
     pub fn is_plan(&self) -> bool {
@@ -298,12 +354,52 @@ pub struct Outgoing {
     attempts: Option<Attempts>,
     provider: Arc<dyn Provider>,
     credential: Credential,
+    anthropic_fetch_model: Option<String>,
     pub request: Request,
 }
 
 impl Outgoing {
+    pub fn responder(&self) -> Option<&str> {
+        match &self.attempts {
+            Some(attempts) => attempts.responder().map(|(provider, _, _)| provider.id()),
+            None => Some(self.recipient()),
+        }
+    }
+
+    /// An approved helper request stays with the Provider already handling the Turn.
+    pub fn helper<'a>(&'a self, request: HelperRequest<'a>) -> Option<Helper<'a>> {
+        let (provider, credential, model) = match &self.attempts {
+            Some(attempts) => attempts.responder()?,
+            None => (
+                &*self.provider,
+                &self.credential,
+                self.request.model.as_str(),
+            ),
+        };
+        let model = if matches!(request, HelperRequest::WebFetch(_)) && provider.id() == "anthropic"
+        {
+            self.anthropic_fetch_model.as_deref().unwrap_or(model)
+        } else {
+            model
+        };
+        Some(Helper {
+            request,
+            provider,
+            credential,
+            model: model.to_owned(),
+        })
+    }
+
     pub fn recipient(&self) -> &str {
         self.provider.id()
+    }
+
+    /// The Model the request names, on the Provider it goes to.
+    pub fn model(&self) -> ModelRef {
+        ModelRef {
+            provider: self.recipient().to_owned(),
+            id: self.request.model.clone(),
+        }
     }
 
     /// The messages the request carries: the history and the prompt.
@@ -344,6 +440,42 @@ impl Outgoing {
     }
 }
 
+pub struct Helper<'a> {
+    request: HelperRequest<'a>,
+    provider: &'a dyn Provider,
+    credential: &'a Credential,
+    pub model: String,
+}
+
+impl Helper<'_> {
+    pub fn recipient(&self) -> &str {
+        self.provider.id()
+    }
+
+    pub fn send(&self, interrupt: &Interrupt) -> Result<Reply, TurnError> {
+        let prompt = match self.request {
+            HelperRequest::WebSearch(search) => {
+                return self
+                    .provider
+                    .web_search(&self.model, search, self.credential, interrupt)
+            }
+            HelperRequest::WebFetch(prompt) => prompt,
+        };
+        self.provider.stream(
+            &Request {
+                model: self.model.clone(),
+                messages: vec![Message::User(prompt.to_owned())],
+                tools: Vec::new(),
+                context: Arc::default(),
+            },
+            self.credential,
+            &mut |_| {},
+            &mut |_| {},
+            interrupt,
+        )
+    }
+}
+
 impl fmt::Debug for Outgoing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Outgoing")
@@ -356,6 +488,9 @@ impl fmt::Debug for Outgoing {
 /// The chat's Providers, its credentials, the Providers the user has access to with their
 /// catalogs, and the Session.
 pub struct Chat {
+    anthropic_fetch_model: Option<String>,
+    credential_mask: CredentialMask,
+    inspection_cache: inspection::Cache,
     subscriptions: Vec<(String, Billing)>,
     selected_accounts: Vec<(String, String, Credential)>,
     /// A change to the default in another terminal applies to a future Session.
@@ -377,6 +512,9 @@ pub struct Chat {
 impl Chat {
     pub fn new(providers: Vec<Arc<dyn Provider>>, store: Box<dyn CredentialStore>) -> Chat {
         Chat {
+            anthropic_fetch_model: None,
+            credential_mask: Default::default(),
+            inspection_cache: Default::default(),
             subscriptions: Vec::new(),
             selected_accounts: Vec::new(),
             defaults: Vec::new(),
@@ -389,6 +527,16 @@ impl Chat {
             tools: Vec::new(),
             context: Arc::default(),
         }
+    }
+
+    /// A Provider-owned helper override already resolved by the launch adapter (ADR 0042).
+    pub fn with_anthropic_fetch_model(mut self, model: Option<String>) -> Self {
+        self.anthropic_fetch_model = model;
+        self
+    }
+
+    pub fn credential_mask(&self) -> &CredentialMask {
+        &self.credential_mask
     }
 
     /// Offers `tools` with every submitted prompt from now on.
@@ -443,9 +591,16 @@ impl Chat {
         self.context = Arc::new(context);
     }
 
+    /// Update the environment when Session-only working directories are released.
+    pub fn set_environment(&mut self, environment: &crate::domain::context::Environment) {
+        Arc::make_mut(&mut self.context).environment =
+            Some(crate::domain::context::environment_text(environment));
+    }
+
     /// Uses `credential`, from the environment variable `variable`, for `provider` in this
     /// process: before a saved one, and never saved.
     pub fn use_environment(&mut self, provider: &str, variable: &str, credential: Credential) {
+        self.credential_mask.include(provider, &credential);
         self.environment.retain(|(id, _, _)| id != provider);
         self.environment
             .push((provider.to_owned(), variable.to_owned(), credential));
@@ -470,7 +625,10 @@ impl Chat {
 
     /// The credential `provider` uses and where it comes from: the environment's before a saved
     /// one (ADR 0010).
-    fn credential(&self, provider: &str) -> Result<Option<(Credential, Source)>, StoreError> {
+    pub(crate) fn credential(
+        &self,
+        provider: &str,
+    ) -> Result<Option<(Credential, Source)>, StoreError> {
         if let Some((_, _, key)) = self
             .selected_accounts
             .iter()
@@ -515,7 +673,9 @@ impl Chat {
 
     /// A catalog operation must observe the same account and environment approval as a Turn.
     pub fn catalog_credential(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
-        Ok(self.credential(provider)?.map(|(key, _)| key))
+        Ok(self
+            .credential(provider)?
+            .map(|(key, _)| key.track_rotation(&self.credential_mask)))
     }
 
     /// Logs in to `provider` with its credential and reads its catalog; no Session content is
@@ -533,6 +693,8 @@ impl Chat {
                 reason: error.0,
             })?
             .ok_or_else(|| LoginError::NoCredential(name.clone()))?;
+        self.credential_mask.include(provider, &credential);
+        let credential = credential.track_rotation(&self.credential_mask);
         let catalog = found
             .connect(&credential)
             .map_err(|reason| LoginError::Failed {
@@ -838,11 +1000,20 @@ impl Chat {
         self.submit_with(prompt, &Mentioned::default())
     }
 
+    /// [`Chat::submit_message`] of a typed `prompt`.
+    pub fn submit_with(&mut self, prompt: &str, mentioned: &Mentioned) -> Result<Outgoing, Denied> {
+        self.submit_message(Message::User(prompt.to_owned()), mentioned)
+    }
+
     /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
     /// to the Active Model. The files its mentions attached, `mentioned`, go just before the
     /// prompt and join the history with it; the notices for files too large to attach open this
     /// request's environment message (fixtures/context/file-mentions-print.json).
-    pub fn submit_with(&mut self, prompt: &str, mentioned: &Mentioned) -> Result<Outgoing, Denied> {
+    pub fn submit_message(
+        &mut self,
+        prompt: Message,
+        mentioned: &Mentioned,
+    ) -> Result<Outgoing, Denied> {
         let recipient = self.session.recipient()?;
         let attempts = self
             .combo
@@ -860,11 +1031,11 @@ impl Chat {
         let attached = mentioned.attached.clone();
         let model = self
             .session
-            .submit_with(prompt, attached.clone(), &recipient)?;
+            .submit_message(prompt.clone(), attached.clone(), &recipient)?;
         if !attached.is_empty() {
             messages.push(Message::Attached(attached));
         }
-        messages.push(Message::User(prompt.to_owned()));
+        messages.push(prompt);
         messages.extend(self.session.carried().iter().cloned());
         let context = match mentioned.notices.as_slice() {
             [] => self.context.clone(),
@@ -874,6 +1045,7 @@ impl Chat {
             attempts,
             provider,
             credential,
+            anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             request: Request {
                 model: model_id.unwrap_or(model.id),
                 messages,
@@ -883,22 +1055,17 @@ impl Chat {
         })
     }
 
-    /// The request of a helper (compaction, a suggestion, a fallback, a delegated task) to
-    /// `recipient`, carrying the history. Every helper passes the same check.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the helpers that send history are later tickets'; each adds its request here"
-        )
-    )]
-    pub fn helper(&self, recipient: &str) -> Result<Outgoing, Denied> {
-        let (provider, credential) = self.route(recipient)?;
-        let model = self.session.dispatch(recipient)?;
+    fn history_request(&self, model: ModelRef) -> Result<Outgoing, Denied> {
+        let recipient = model.provider.as_str();
+        let (provider, credential) = match &self.combo {
+            Some(combo) => combo.responder(recipient).ok_or(Denied::AwaitingPrompt)?,
+            None => self.route(recipient)?,
+        };
         Ok(Outgoing {
             attempts: None,
             provider,
             credential,
+            anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
@@ -908,13 +1075,42 @@ impl Chat {
         })
     }
 
+    /// An explicit /compact runs on the current route without starting a Turn or
+    /// releasing a pending first-transfer restriction (ADR 0026).
+    pub fn compaction(&self, instructions: &str) -> Result<Option<Outgoing>, Denied> {
+        if self.history().is_empty() {
+            return Ok(None);
+        }
+        let mut outgoing = self.history_request(self.session.context_model()?)?;
+        let request = &mut outgoing.request;
+        request.tools.clone_from(&self.tools);
+        request.context = self.context.clone();
+        Arc::make_mut(&mut request.context).compacting = true;
+        let mut prompt = String::from(
+            "Condense the conversation for the next turn. Preserve decisions, constraints, \
+             completed work and open requests. Do not call tools.",
+        );
+        if !instructions.is_empty() {
+            prompt.push_str("\nAdditional instructions:\n");
+            prompt.push_str(instructions);
+        }
+        prompt.push_str("\nReturn a concise <summary>...</summary> section.");
+        request.messages.push(Message::User(prompt));
+        Ok(Some(outgoing))
+    }
+
+    /// Apply the same boundary live as a restart reads from the journal.
+    pub fn compact(&mut self, summary: String) {
+        self.session.compact(summary);
+    }
+
     /// The adapter and the credential for a request to `recipient`, which needs access to it.
     fn route(&self, recipient: &str) -> Result<(Arc<dyn Provider>, Credential), Denied> {
         let provider = self.provider(recipient).cloned();
         let credential = self.credential(recipient).ok().flatten();
         match (provider, credential.map(|(credential, _)| credential)) {
             (Some(provider), Some(credential)) if self.has_access(recipient) => {
-                Ok((provider, credential))
+                Ok((provider, credential.track_rotation(&self.credential_mask)))
             }
             _ => Err(match self.session.active() {
                 None => match self.session.recipient() {
@@ -951,10 +1147,32 @@ impl Chat {
         self.session.fail();
     }
 
+    pub fn protect_transfer(&mut self) {
+        self.session.protect_transfer();
+    }
+
     /// The Session reopened from its journal holds `history`, which the next prompt's request
     /// carries before it.
     pub fn restore(&mut self, history: Vec<Message>) {
         self.session.restore(history);
+    }
+
+    /// The Session reopened from its journal holds `history`, as [`Chat::restore`] gives it, for
+    /// a run that cannot ask for consent: a history the journal last sent to another Provider than
+    /// the Active Model's, `route`, is refused, as a headless selection that needs consent is
+    /// (ADR 0010, part 3), and nothing changes.
+    pub fn reopen_headless(
+        &mut self,
+        history: Vec<Message>,
+        route: Option<&str>,
+    ) -> Result<(), Refused> {
+        self.session.reopen(history, route).map_err(|consent| {
+            let name = self.name(&consent.target.provider).unwrap_or_default();
+            Refused::Consent {
+                name: name.to_owned(),
+                model: consent.target,
+            }
+        })
     }
 
     pub fn active(&self) -> Option<&ModelRef> {

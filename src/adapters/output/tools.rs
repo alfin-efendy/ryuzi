@@ -15,8 +15,9 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::{search, temporary};
+use super::{search, temporary, web_fetch::Pages};
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
+use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::{Cancel, Effects, ShellCommand, ShellRun, Task};
 
 /// How often a running command is looked at for its end or an interrupt.
@@ -30,6 +31,7 @@ const TIMED_OUT: i32 = 143;
 /// The local machine's shell and files, and the background commands it runs.
 pub struct Local {
     bash: Option<PathBuf>,
+    pages: Pages,
     /// Whether a console interrupt (Ctrl+C) stops a running command, as in print mode.
     console_interrupts: bool,
     /// Ryuzi's folder in the temporary directory.
@@ -59,6 +61,7 @@ impl Local {
     pub fn new(var: impl Fn(&str) -> Option<String>, console_interrupts: bool) -> Local {
         let (ends, ended) = mpsc::channel();
         Local {
+            pages: Pages::new(var("SSL_CERT_FILE").map(PathBuf::from)),
             bash: find_bash(var),
             console_interrupts,
             temporary: temporary::directory(),
@@ -279,6 +282,10 @@ pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 }
 
 impl Effects for Local {
+    fn fetch(&mut self, fetch: &Fetch<'_>, results: Option<&Path>, cancel: &Cancel) -> Fetched {
+        self.pages.fetch(fetch, results, cancel)
+    }
+
     fn has_shell(&self) -> bool {
         self.bash.is_some()
     }

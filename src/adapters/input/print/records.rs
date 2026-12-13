@@ -270,6 +270,10 @@ impl Records {
                 };
                 (used, entry(("permission_decision", decision(*grant))))
             }
+            Report::Fetched { grant, .. } | Report::Searched { grant, .. } => (
+                string(&result.content),
+                entry(("permission_decision", decision(*grant))),
+            ),
             // Print mode asks nobody, so a call is never declined there.
             Report::Rejected | Report::Declined => (
                 string("User rejected tool use"),

@@ -81,6 +81,182 @@ fn combo_rejects_effort_before_the_first_turn() {
         if result == &["Effort not supported for a Combo"]));
 }
 
+fn contribution_shell<'a>(
+    boot: &'a mut Boot,
+    conversation: Conversation,
+    workspace: &Path,
+    plugin_dirs: Vec<String>,
+) -> Shell<'a> {
+    let mut shell = shell(boot, conversation);
+    shell.workspace = workspace.to_owned();
+    let data_dir = workspace.join("profile");
+    let plugin_commands = plugins::prompt_commands(workspace, Some(&data_dir), &plugin_dirs);
+    let skills = Skills::start(
+        workspace.to_owned(),
+        Some(data_dir),
+        plugin_dirs,
+        plugin_commands,
+        || {},
+    );
+    shell
+        .composer
+        .set_catalog(skills.catalog.clone(), Instant::now());
+    shell.skills = Some(skills);
+    shell
+}
+
+fn skill_workspace(label: &str) -> (Scratch, PathBuf) {
+    let workspace = Scratch::new(label);
+    let skill = workspace.0.join(".ryuzi/skills/p29-skill/SKILL.md");
+    std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    std::fs::write(&skill, "The original skill. $ARGUMENTS\n").unwrap();
+    (workspace, skill)
+}
+
+#[test]
+fn transfer_approval_checks_that_the_selected_skill_is_still_available() {
+    use crate::application::combo::parse_combos;
+
+    let (workspace, skill) = skill_workspace("p29-transfer");
+    let first = anthropic().shared();
+    let second = openai().shared();
+    let mut chat = chat(&[first.clone(), second.clone()]);
+    let settings = serde_json::json!({
+        "combos":{"team":{"strategy":"round-robin","targets":[
+            {"provider":"anthropic","model":"anthropic-default","account":"first"},
+            {"provider":"openai","model":"openai-default","account":"second"}
+        ]}}
+    });
+    let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+    chat.select_combo(
+        combo,
+        vec![
+            Credential::api_key(ANTHROPIC_KEY),
+            Credential::api_key(OPENAI_KEY),
+        ],
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0, Vec::new());
+
+    shell.prompt("Establish the first destination.");
+    assert_eq!(first.requests().len(), 1);
+    shell.enter("/p29-skill marker");
+    shell.wait(|shell| {
+        shell
+            .screen()
+            .iter()
+            .any(|row| row.contains("Send conversation history to openai"))
+    });
+    std::fs::remove_file(skill).unwrap();
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    let refusal = "Unknown command: /p29-skill";
+    shell.wait(|shell| has_notice(shell, refusal) || !second.requests().is_empty());
+    assert!(
+        second.requests().is_empty(),
+        "the deleted skill reached the transfer destination"
+    );
+    assert!(has_notice(&shell, refusal));
+
+    shell.enter("A new submission.");
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Send conversation history to openai")));
+    shell.key(Key::Esc);
+    assert!(second.requests().is_empty());
+}
+
+#[test]
+fn a_withdrawn_skill_cannot_rebind_to_a_same_named_command() {
+    let (workspace, skill) = skill_workspace("p29-withdraw");
+    let legacy = workspace.0.join(".ryuzi/commands/p29-skill.md");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::write(legacy, "The fallback command. $ARGUMENTS\n").unwrap();
+
+    let (provider, release) = anthropic().gated(&["Reply."]);
+    let provider = provider.shared();
+    let mut chat = chat(std::slice::from_ref(&provider));
+    chat.login("anthropic").unwrap();
+    let mut boot = Boot::default();
+    let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0, Vec::new());
+
+    shell.enter("/p29-skill old marker");
+    shell.wait(|_| provider.requests().len() == 1);
+    shell.key(Key::Esc);
+    assert_eq!(shell.composer.draft().text(), "/p29-skill old marker");
+    std::fs::remove_file(skill).unwrap();
+    shell.wait(|shell| {
+        shell
+            .skills
+            .as_ref()
+            .and_then(|skills| skills.catalog.find("p29-skill"))
+            .and_then(|command| command.file.as_ref())
+            .is_some_and(|file| !file.skill)
+    });
+    shell.enter("");
+    drop(release);
+    shell.wait(|shell| {
+        has_notice(shell, "/p29-skill changed. Select it again to run it.")
+            || provider.requests().len() > 1
+    });
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "the fallback command received the old draft"
+    );
+    assert!(has_notice(
+        &shell,
+        "/p29-skill changed. Select it again to run it."
+    ));
+    assert!(has_notice(&shell, "Args from /p29-skill: old marker"));
+}
+
+fn has_notice(shell: &Shell<'_>, expected: &str) -> bool {
+    shell
+        .transcript
+        .iter()
+        .any(|entry| matches!(entry, Entry::Notice(text) if text == expected))
+}
+
+#[test]
+fn a_disabled_plugin_skill_reports_the_typed_alias_and_masks_its_arguments() {
+    let workspace = Scratch::new("p29-alias");
+    let dir = workspace.0.join("provider-plugin/skills/p29-alias");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), "An aliased plugin skill.\n").unwrap();
+    let provider = anthropic().shared();
+    let mut chat = chat(std::slice::from_ref(&provider));
+    chat.login("anthropic").unwrap();
+    let mut boot = Boot::default();
+    let mut shell = contribution_shell(
+        &mut boot,
+        talk(chat).0,
+        &workspace.0,
+        vec!["provider-plugin".into()],
+    );
+
+    for ch in "/p29-alias".chars() {
+        shell.key(Key::Char(ch));
+    }
+    shell.key(Key::Tab);
+    assert_eq!(shell.composer.draft().text(), "/p29-alias ");
+    let data_dir = workspace.0.join("profile");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::write(
+        data_dir.join("settings.json"),
+        r#"{"enabledPlugins":{"provider-plugin@inline":false}}"#,
+    )
+    .unwrap();
+    shell.enter("key=sk-ant-abcd1234");
+    let refusal = "Unknown command: /p29-alias";
+    shell.wait(|shell| has_notice(shell, refusal) || !provider.requests().is_empty());
+    assert!(provider.requests().is_empty());
+    assert!(has_notice(&shell, refusal));
+    assert!(has_notice(&shell, "Args from unknown skill: key=<token>"));
+}
+
 /// The selections saved as the `model` user setting.
 type Saved = Arc<Mutex<Vec<String>>>;
 
@@ -112,6 +288,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         session: "session".into(),
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
+        export: None,
+        skills: None,
         housekeeping: None,
         queue: Default::default(),
         transcript: Vec::new(),
@@ -1287,6 +1465,249 @@ fn from_project<'a>(boot: &'a mut Boot, failure: Option<&'static str>) -> (Shell
     let conversation =
         Conversation::new(chat, Some(pin), save).with_origin(".ryuzi\\settings.json");
     (shell(boot, conversation), saved)
+}
+
+#[test]
+fn unbound_inherited_history_requires_consent_even_on_the_same_provider() {
+    let mut boot = Boot::default();
+    let (shell, _) = from_project(&mut boot, None);
+    let reopened = journal::reopen(vec![routed("Inherited prompt.")]);
+    assert_eq!(
+        shell.conversation.transfer_target(&reopened),
+        Some("anthropic")
+    );
+    assert_eq!(
+        shell.conversation.transfer_target(&Reopened::default()),
+        None
+    );
+}
+
+#[test]
+fn classic_shows_a_compacted_summary_only_in_detail_view() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = from_project(&mut boot, None);
+    shell.transcript.push(Entry::Summary("Prior work.".into()));
+    for show in [false, true, false] {
+        let (_, frame) = shell.frame(None, WIDTH, 40);
+        let rows = view::classic_frame(WIDTH, 40, &frame);
+        assert_eq!(rows.iter().any(|row| row.contains("Prior work.")), show);
+        shell.key(Key::CtrlO);
+    }
+}
+
+#[test]
+fn only_an_explicit_export_choice_requests_the_clipboard() {
+    let mut dialog = export::Dialog::new("/export".into(), &[], &Default::default());
+    assert!(matches!(
+        dialog.input(Input::Key(Key::Enter), Path::new(".")),
+        Some(export::Choice::Clipboard)
+    ));
+    let mut cancelled = export::Dialog::new("/export".into(), &[], &Default::default());
+    assert!(matches!(
+        cancelled.input(Input::Key(Key::Esc), Path::new(".")),
+        Some(export::Choice::Result(result)) if result == "Export cancelled"
+    ));
+}
+
+#[test]
+fn clipboard_and_file_share_the_same_redacted_transcript() {
+    let scratch = Scratch::new("export-paths");
+    let target = scratch.0.join("subdirectory").join("notes.md");
+    let mut boot = Boot::default();
+    let (mut shell, _) = from_project(&mut boot, None);
+    let token = format!("xoxb-{}", "a".repeat(24));
+    shell
+        .transcript
+        .push(Entry::Reply(format!("Before\t{token} after.")));
+    shell.export_to(&target, false).unwrap();
+    let mut clipboard = String::new();
+    shell.export_clipboard("/export".into(), |text| {
+        clipboard = text.to_owned();
+        Ok(())
+    });
+    assert!(clipboard.contains("Before\t<token> after."));
+    assert!(!clipboard.contains(&token));
+    assert_eq!(clipboard, std::fs::read_to_string(&target).unwrap());
+    let again = shell.export_to(&target, false).unwrap_err();
+    assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(clipboard, std::fs::read_to_string(&target).unwrap());
+}
+
+#[test]
+fn export_masks_additional_service_tokens() {
+    for marker in [
+        "xoxb-",
+        "https://hooks.slack.com/services/",
+        "sq0atp-",
+        "EAA",
+    ] {
+        let token = format!("{marker}{}", "a".repeat(50));
+        assert_eq!(
+            view::export_text(&format!("Before {token}. After."), &Default::default()),
+            "Before <token>. After."
+        );
+    }
+    assert_eq!(
+        view::export_text("Slack bot tokens start with xoxb-.", &Default::default()),
+        "Slack bot tokens start with xoxb-."
+    );
+    assert_eq!(
+        view::export_text("/export notes-xoxb-.txt", &Default::default()),
+        "/export notes-xoxb-.txt"
+    );
+}
+
+#[test]
+fn export_keeps_dotted_identifiers_and_masks_web_tokens() {
+    let mask = Default::default();
+    for text in [
+        "key_management_service.encryption_keys.rotation_policy",
+        "money_transfer_service.process_payment.validate_amount",
+        "library.eyewitness_reports.editorial_reviews.process_records",
+        "service.eyecare_team.encryption_keys.rotation_policy",
+        "eyecare_team.encryption_keys.rotation_policy",
+        "service.eyJSONParser.encryption_keys.rotation_policy",
+        "library.eyJournal_reports.editorial_reviews.process_records",
+    ] {
+        assert_eq!(view::export_text(text, &mask), text);
+    }
+    let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.fixtureSignature";
+    assert_eq!(
+        view::export_text(&format!("Before {jwt}. After."), &mask),
+        "Before <jwt>. After."
+    );
+    assert_eq!(view::export_text(&format!("id-{jwt}"), &mask), "id-<jwt>");
+    let spaced = "eyAiYWxnIjogIkhTMjU2IiB9.eyJzdWIiOiJmaXh0dXJlIn0.fixtureSignature";
+    assert_eq!(view::export_text(spaced, &mask), "<jwt>");
+    let two_parts = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0";
+    assert_eq!(
+        view::export_text(&format!("Before {two_parts}. After."), &mask),
+        "Before <token>. After."
+    );
+}
+
+#[test]
+fn export_keeps_prose_about_bearer_and_basic() {
+    let mask = Default::default();
+    for text in [
+        "Bonds are bearer instruments.",
+        "Mode: basic settings",
+        "Mode: Basic configuration2026",
+        "Authorization: the gateway checks each request.",
+        "- Authorization: none",
+        "Authorization: Digest is weaker than Bearer over TLS.",
+        "Authorization: see section 2 of the guide.",
+    ] {
+        assert_eq!(view::export_text(text, &mask), text);
+    }
+}
+
+#[test]
+fn empty_authorization_values_do_not_consume_the_following_line() {
+    let mask = Default::default();
+    for text in [
+        "Authorization: Bearer\nThe response is empty.",
+        "Proxy-Authorization: Basic\nThe response is empty.",
+    ] {
+        assert_eq!(view::export_text(text, &mask), text);
+    }
+}
+
+#[test]
+fn export_masks_header_values_with_or_without_json_whitespace() {
+    let mask = Default::default();
+    for (text, expected) in [
+        (
+            r#"curl -H "Authorization: Bearer abcdefgh""#,
+            r#"curl -H "Authorization: Bearer <token>""#,
+        ),
+        (
+            r#"{"authorization":"bearer abcdefgh"}"#,
+            r#"{"authorization":"bearer <token>"}"#,
+        ),
+        (
+            r#"{"Authorization": "Bearer abcdefgh"}"#,
+            r#"{"Authorization": "Bearer <token>"}"#,
+        ),
+        (
+            r#"{"Proxy-Authorization" : "Basic dXNlcjpwYXNz"}"#,
+            r#"{"Proxy-Authorization" : "Basic <token>"}"#,
+        ),
+        (
+            "Authorization: Token example1234",
+            "Authorization: Token <token>",
+        ),
+        ("Authorization: example1234", "Authorization: <token>"),
+        (
+            "Authorization: Digest username=\"fixture\", response=\"example\"\nNext line.",
+            "Authorization: Digest <token>\nNext line.",
+        ),
+        (
+            r#"curl -H 'Authorization: Digest username="fixture", response="example"' path"#,
+            r#"curl -H 'Authorization: Digest <token>' path"#,
+        ),
+        (
+            r#"{"Authorization": "Digest username=\"fixture\", response=\"example\"", "ok":true}"#,
+            r#"{"Authorization": "Digest <token>", "ok":true}"#,
+        ),
+        (
+            "Proxy-Authorization: Basic dXNlcjpwYXNz",
+            "Proxy-Authorization: Basic <token>",
+        ),
+        (
+            "Before Bearer PROBE0FAKE0TOKEN00, after.",
+            "Before Bearer <token>, after.",
+        ),
+        // Outside an authorization field, the value's own shape is the evidence.
+        (
+            r#"curl -H "X-Upstream-Authorization: Basic Zml4dHVyZTpwcm9iZQ==" path"#,
+            r#"curl -H "X-Upstream-Authorization: Basic <token>" path"#,
+        ),
+        (
+            r#"export UPSTREAM="basic dXNlcjpwYXNz""#,
+            r#"export UPSTREAM="basic <token>""#,
+        ),
+        (
+            "X-Api-Auth: Bearer PROBE0FAKE00",
+            "X-Api-Auth: Bearer <token>",
+        ),
+        (
+            "Authorization: ApiKey fixture1234",
+            "Authorization: ApiKey <token>",
+        ),
+    ] {
+        assert_eq!(view::export_text(text, &mask), expected);
+    }
+}
+
+#[test]
+fn export_keeps_tab_separated_text_and_drops_terminal_controls() {
+    let entries = [Entry::Reply("Name\tValue\x07\nBefore\x1bAfter".into())];
+    let exported = view::export("workspace", None, &entries, &Default::default());
+    assert!(exported.contains("Name\tValue"), "{exported:?}");
+    assert!(exported.contains("BeforeAfter"), "{exported:?}");
+    assert!(!exported.contains(['\x07', '\x1b']));
+}
+
+#[test]
+fn export_result_wraps_at_eighty_columns() {
+    for width in 40..=45 {
+        let workspace = format!(r"D:\{}", "w".repeat(width - 3));
+        let file = format!(r"{workspace}\conv.txt");
+        let row = format!("Conversation exported to {file}");
+        let steps = [Entry::Submitted {
+            line: "/export conv".into(),
+            result: vec![row],
+        }];
+        let exported = view::export(&workspace, None, &steps, &Default::default());
+        let actual = exported.split_once("❯ /export conv\n").unwrap().1;
+        let expected = if width <= 41 {
+            format!("  ⎿ \u{a0}Conversation exported to {file}")
+        } else {
+            format!("  ⎿ \u{a0}Conversation exported to\n     {file}")
+        };
+        assert_eq!(actual, expected, "workspace length {width}");
+    }
 }
 
 #[test]
@@ -3035,6 +3456,66 @@ fn tool_shell<'a>(
     tool_shell_in(boot, turns, policy, held, places, Vec::new())
 }
 
+#[test]
+fn clear_requires_the_model_to_read_again_before_editing() {
+    let scratch = Scratch::new("clear-read-before-edit");
+    let mut boot = Boot::default();
+    let file = r"D:\p\ws\a.txt";
+    let edit = Content::ToolUse(ToolUse {
+        id: "edit_after_clear".into(),
+        name: "Edit".into(),
+        input: serde_json::json!({"file_path": file, "old_string":"before","new_string":"after"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    });
+    let turns = vec![
+        vec![read_call("read_before_clear", file)],
+        text("Read it."),
+        vec![edit],
+        text("Done."),
+    ];
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let mut policy = Policy::default();
+    policy.mode = permission::Mode::AcceptEdits;
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        policy,
+        None,
+        places,
+        vec![(file.into(), b"before".to_vec())],
+    );
+    shell.prompt("Read the file.");
+    assert!(matches!(
+        record.provider.requests()[1].messages.last(),
+        Some(Message::UserBlocks(blocks)) if matches!(
+            &blocks[0], Content::ToolResult(result) if result.content.contains("before")
+        )
+    ));
+    let recorder = Recorder::new(Box::new(Writer::create(
+        scratch.0.join("new.jsonl"),
+        Path::new(r"D:\p\ws"),
+        Entrypoint::Shell,
+    )));
+    shell.conversation.clear(recorder);
+    shell.prompt("Edit the file.");
+    let requests = record.provider.requests();
+    assert!(
+        matches!(
+            requests[3].messages.last(),
+            Some(Message::UserBlocks(blocks)) if matches!(
+                &blocks[0], Content::ToolResult(result) if result.content.contains("has not been read")
+            )
+        ),
+        "{:?}",
+        requests[3].messages
+    );
+}
+
 /// As [`tool_shell`], judged against `places`, with `files` for a Read to find.
 fn tool_shell_in<'a>(
     boot: &'a mut Boot,
@@ -3931,6 +4412,49 @@ fn journal_shell<'a>(
     (shell, record)
 }
 
+#[test]
+fn cancelling_context_and_compact_keeps_the_local_result_across_restart() {
+    let scratch = Scratch::new("cancel-context");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(
+        &mut boot,
+        vec![text("Done."), text("Unused.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    shell.enter("Hello.");
+    shell.wait(|shell| !shell.conversation.busy());
+    for line in ["/context all", "/compact notes"] {
+        shell.enter(line);
+        assert!(shell.conversation.busy(), "{line}");
+        shell.key(Key::Esc);
+        assert!(!shell.conversation.busy());
+    }
+    drop(shell);
+    let saved = kept(&path);
+    let reopened = journal::reopen(saved);
+    assert_eq!(reopened.history.len(), 2);
+    for line in ["/context all", "/compact notes"] {
+        assert!(
+            reopened.records.contains(&Record::Command {
+                line: line.into(),
+                result: vec!["Operation cancelled.".into()]
+            }),
+            "{line}"
+        );
+    }
+}
+
+/// A prompt record, with the Provider-qualified Model the shell sent it to.
+fn routed(text: &str) -> Record {
+    Record::Prompt {
+        message: Message::User(text.into()),
+        model: "anthropic::anthropic-default".into(),
+    }
+}
+
 /// The records the journal at `path` keeps, read without changing it.
 fn kept(path: &Path) -> Vec<Record> {
     let (_, kept) = Writer::open(path.to_path_buf(), Path::new(r"D:\p\ws"), Entrypoint::Shell)
@@ -3953,6 +4477,28 @@ fn no_result_rows(command: &str) -> [String; 3] {
         format!("  ⎿ \u{a0}$ {command}"),
         "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?".to_owned(),
     ]
+}
+
+/// fixtures/terminal/exit-paths.json and sessions/interactive-forks-and-ids-120x40.json: a shell
+/// whose Session kept nothing exits with no hint; once its journal keeps the Session, the exit
+/// prints how to resume it with Ryuzi's command, one line per row below what the shell left.
+#[test]
+fn the_exit_names_how_to_resume_a_kept_session() {
+    let scratch = Scratch::new("tui-exit-hint");
+    let path = scratch.0.join("S1.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(&mut boot, vec![text("Reply.")], allow_bash(), None, &path);
+    let ending = shell.exit();
+    assert_eq!((ending.code, ending.message.len()), (0, 0));
+    shell.enter("Hello.");
+    shell.wait(|shell| !shell.conversation.busy());
+    let ending = shell.exit();
+    assert_eq!(ending.code, 0);
+    assert_eq!(
+        ending.message,
+        ["Resume this session with:", "ryuzi --resume session"]
+    );
+    assert!(!ending.spare_row);
 }
 
 /// fixtures/sessions/killed-action-continue-120x40.json: the shell records the reply that asks
@@ -3981,7 +4527,7 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
         killed
     };
     std::fs::write(&path, &killed).unwrap();
-    let prompt = Record::Message(user("Count and wait."));
+    let prompt = routed("Count and wait.");
     let asked = Record::Message(Message::AssistantBlocks(vec![call.clone()]));
     assert_eq!(kept(&path), [prompt.clone(), asked.clone()]);
 
@@ -4032,7 +4578,7 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
             asked,
             Record::Message(unknown),
             Record::NoResponse,
-            Record::Message(user("Next prompt.")),
+            routed("Next prompt."),
             Record::Message(Message::AssistantBlocks(text("Next reply."))),
         ]
     );
@@ -4111,7 +4657,7 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
     assert_eq!(
         kept(&path),
         [
-            Record::Message(user("Ping the loopback address.")),
+            routed("Ping the loopback address."),
             Record::Message(Message::AssistantBlocks(vec![call.clone()])),
             Record::Message(Message::UserBlocks(vec![rejected.clone()])),
             Record::Message(Message::UserBlocks(vec![marker.clone()])),
@@ -6349,4 +6895,90 @@ fn a_reopened_edit_with_its_outcome_unknown_is_not_applied_again() {
         ))])
     );
     assert_eq!(record.file(file).as_deref(), Some("unread line\n"));
+}
+
+#[test]
+fn export_after_switch_and_logout_masks_previous_credentials() {
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.prompt(&format!("Old token {ANTHROPIC_KEY}"));
+    shell.enter("/login openai");
+    shell.enter("/model openai::openai-default");
+    shell.key(Key::Enter);
+    shell.prompt(&format!("New token {OPENAI_KEY}"));
+    for _ in 0..2 {
+        let export = shell.export_content();
+        assert!(
+            export.contains("Old token <token>") && export.contains("New token <token>"),
+            "{export}"
+        );
+        assert!(!export.contains(ANTHROPIC_KEY) && !export.contains(OPENAI_KEY));
+        shell.enter("/logout anthropic");
+    }
+}
+
+fn search_action() -> Content {
+    Content::ToolUse(ToolUse {
+        id: "toolu_lookup".into(),
+        name: "WebSearch".into(),
+        input: serde_json::json!({"query":"garden birds","blocked_domains":["example.net"]})
+            .as_object()
+            .unwrap()
+            .clone(),
+    })
+}
+
+#[test]
+fn websearch_shows_the_filter_before_consent() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(
+        &mut boot,
+        vec![vec![search_action()]],
+        Policy::default(),
+        None,
+    );
+    shell.enter("Birds");
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
+    let screen = shell.screen().join("\n");
+    shell.key(Key::Esc);
+    assert!(screen.contains("Blocked domains: example.net"), "{screen}");
+}
+
+#[test]
+fn websearch_does_not_offer_a_saved_grant_to_an_unsupported_provider() {
+    let mut boot = Boot::default();
+    let provider = openai()
+        .turns(vec![vec![search_action()], text("Done.")])
+        .shared();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: Default::default(),
+        ended: Default::default(),
+    });
+    let actions = Arc::new(Mutex::new(Actions::new(Policy::default(), places, effects)));
+    let mut shell = shell(
+        &mut boot,
+        conversation.with_actions(actions, Box::new(|_| panic!("must not save a grant"))),
+    );
+    shell.enter("/login openai");
+    shell.enter("Birds");
+    shell.wait(|shell| {
+        !shell.conversation.busy() || shell.conversation.panel_at(WIDTH, HEIGHT).is_some()
+    });
+    let prompted = shell.conversation.panel_at(WIDTH, HEIGHT).is_some();
+    if prompted {
+        shell.key(Key::Esc);
+    }
+    assert!(!prompted);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(format!("{:?}", requests[1].messages).contains("only through Anthropic"));
 }

@@ -12,6 +12,244 @@ use crate::adapters::output::recording::Recording;
 const ANTHROPIC_KEY: &str = "test-anthropic-key-p06";
 const OPENAI_KEY: &str = "test-openai-key-p06";
 
+impl Chat {
+    /// The request of a helper (a suggestion, a fallback, a delegated task) to
+    /// `recipient`, carrying the history. Every helper passes the same check.
+    fn helper(&self, recipient: &str) -> Result<Outgoing, Denied> {
+        self.history_request(self.session.dispatch(recipient)?)
+    }
+}
+
+#[test]
+fn short_keys_are_masked_only_where_the_text_names_a_credential() {
+    let mask = CredentialMask::default();
+    mask.include("openai", &Credential::api_key("ollama"));
+    mask.include("openai", &Credential::api_key("setup"));
+    assert_eq!(
+        mask.redact("Follow basic setup for this project."),
+        "Follow basic setup for this project."
+    );
+    assert_eq!(
+        mask.redact("Authorization: Basic setup"),
+        "Authorization: Basic <token>"
+    );
+    assert_eq!(
+        mask.redact(r#"{"apiKey": "setup"}"#),
+        r#"{"apiKey": "<token>"}"#
+    );
+    assert_eq!(
+        mask.redact("?api_key=setup&lang=en"),
+        "?api_key=<token>&lang=en"
+    );
+    mask.include("anthropic", &Credential::api_key("x"));
+    assert_eq!(
+        mask.redact("Which ollama model is next?"),
+        "Which ollama model is next?"
+    );
+    assert_eq!(
+        mask.redact("OPENAI_API_KEY=ollama; Authorization: Bearer x; \"api_key\": \"ollama\""),
+        "OPENAI_API_KEY=<token>; Authorization: Bearer <token>; \"api_key\": \"<token>\""
+    );
+    assert_eq!(
+        mask.redact("OPENAI_API_KEY=ollama-test"),
+        "OPENAI_API_KEY=ollama-test"
+    );
+}
+
+#[test]
+fn short_keys_are_masked_in_flags_fields_and_authorization_examples() {
+    let mask = CredentialMask::default();
+    mask.include("openai", &Credential::api_key("x"));
+    mask.include("openai", &Credential::api_key("instruments"));
+    let cases = [
+        ("tool --api-key x", "tool --api-key <token>"),
+        ("tool --api-key=x", "tool --api-key=<token>"),
+        ("tool --token 'x'", "tool --token '<token>'"),
+        ("token=x", "token=<token>"),
+        (r#"{"token": "x"}"#, r#"{"token": "<token>"}"#),
+        ("auth_token=x", "auth_token=<token>"),
+        ("password=x", "password=<token>"),
+        ("curl -u :x", "curl -u :<token>"),
+        ("curl --user 'fixture:x'", "curl --user 'fixture:<token>'"),
+        (
+            "https://example.test/?key=x&sort=x",
+            "https://example.test/?key=<token>&sort=x",
+        ),
+        (
+            "https://example.test/?a=x&key=x",
+            "https://example.test/?a=x&key=<token>",
+        ),
+        (
+            r#"{"Authorization": "Bearer x"}"#,
+            r#"{"Authorization": "Bearer <token>"}"#,
+        ),
+        (
+            r#"{"Authorization": "Basic x"}"#,
+            r#"{"Authorization": "Basic <token>"}"#,
+        ),
+        (
+            r#"curl -H 'Authorization: bearer x'"#,
+            r#"curl -H 'Authorization: bearer <token>'"#,
+        ),
+        ("Authorization: Token x", "Authorization: Token <token>"),
+        ("X-Auth: Bearer x", "X-Auth: Bearer <token>"),
+        (
+            r#"export AUTH="Bearer x""#,
+            r#"export AUTH="Bearer <token>""#,
+        ),
+        (
+            "Use Bearer x for the gateway.",
+            "Use Bearer x for the gateway.",
+        ),
+        ("Bearer x.", "Bearer <token>."),
+        ("Bearer x/", "Bearer <token>/"),
+        ("Bearer x.more", "Bearer x.more"),
+        ("Bearer x/path", "Bearer x/path"),
+        (
+            "Authorization: Bearer x.more",
+            "Authorization: Bearer x.more",
+        ),
+        (
+            "Bonds are bearer instruments.",
+            "Bonds are bearer instruments.",
+        ),
+        (
+            "Bearer instruments belong here.",
+            "Bearer instruments belong here.",
+        ),
+        (
+            r#"Our article is titled "Bearer instruments"."#,
+            r#"Our article is titled "Bearer instruments"."#,
+        ),
+        ("tool --api-key 'x extra'", "tool --api-key 'x extra'"),
+        (r#"password="x extra""#, r#"password="x extra""#),
+        ("tool --api-key xyz", "tool --api-key xyz"),
+        ("ordinary -u :x", "ordinary -u :x"),
+        (
+            "Go to key=x in the settings.",
+            "Go to key=x in the settings.",
+        ),
+    ];
+    let mismatches: Vec<_> = cases
+        .into_iter()
+        .filter_map(|(text, expected)| {
+            let actual = mask.redact(text);
+            (actual != expected).then_some((text, expected, actual))
+        })
+        .collect();
+    assert!(mismatches.is_empty(), "{mismatches:#?}");
+    assert_eq!(
+        mask.redact_field("Authorization", "Token x"),
+        "Token <token>"
+    );
+    assert_eq!(mask.redact_field("password", "x"), "<token>");
+    assert_eq!(mask.redact_field("token", "x"), "<token>");
+    assert_eq!(mask.redact_field("token", "x extra"), "x extra");
+    assert_eq!(
+        mask.redact_field("Authorization", "Basic x"),
+        "Basic <token>"
+    );
+    assert_eq!(
+        mask.redact_field("Authorization", "Bearer x"),
+        "Bearer <token>"
+    );
+}
+
+#[test]
+fn a_configured_key_is_known_even_before_the_provider_connects() {
+    let mut f = fixture();
+    f.chat
+        .use_environment("openai", "OPENAI_API_KEY", Credential::api_key(OPENAI_KEY));
+    assert_eq!(f.chat.credential_mask().redact(OPENAI_KEY), "<token>");
+}
+
+#[test]
+fn a_saved_key_is_known_when_its_provider_login_fails() {
+    struct RefusesLogin;
+    impl Provider for RefusesLogin {
+        fn id(&self) -> &str {
+            "openai"
+        }
+
+        fn name(&self) -> &str {
+            "OpenAI"
+        }
+
+        fn connect(&self, credential: &Credential) -> Result<Catalog, String> {
+            assert_eq!(credential.secret(), OPENAI_KEY);
+            Err("The recording Provider refused the key.".into())
+        }
+
+        fn stream(
+            &self,
+            _: &Request,
+            _: &Credential,
+            _: &mut dyn FnMut(Delta),
+            _: &mut dyn FnMut(crate::domain::turn::Event),
+            _: &Interrupt,
+        ) -> Result<Reply, TurnError> {
+            unreachable!("login is the only operation in this test")
+        }
+    }
+
+    let store = Memory::default().with("openai", Credential::api_key(OPENAI_KEY));
+    let mut chat = Chat::new(vec![Arc::new(RefusesLogin)], Box::new(store));
+    assert!(matches!(
+        chat.login("openai"),
+        Err(LoginError::Failed { .. })
+    ));
+    assert_eq!(chat.credential_mask().redact(OPENAI_KEY), "<token>");
+}
+
+#[test]
+fn masks_cover_long_multibyte_keys_and_do_not_need_a_reconnect() {
+    let mask = CredentialMask::default();
+    let key = format!("🔑{}", "a".repeat(1536));
+    let other = format!("α{key}");
+    let text = format!("{}\n{other}\n{key}\n", "あ".repeat(1_024));
+    let observer = mask.clone();
+    mask.include("anthropic", &Credential::api_key(&key));
+    mask.include("openai", &Credential::api_key(&other));
+    assert_eq!(
+        observer.redact(&text),
+        format!("{}\n<token>\n<token>\n", "あ".repeat(1_024))
+    );
+}
+
+#[test]
+fn the_connected_mask_observes_a_rotated_subscription_grant_before_recording() {
+    let provider = fixture().anthropic;
+    let plan = |access, refresh| {
+        Credential::oauth(
+            serde_json::json!({
+                "plan_provider": "anthropic",
+                "access_token": access,
+                "refresh_token": refresh,
+            }),
+            Some("plan".into()),
+        )
+        .unwrap()
+    };
+    let previous = plan(
+        "old-access-token-for-mask-test",
+        "old-refresh-token-for-mask-test",
+    );
+    let fresh = plan(
+        "new-access-token-for-mask-test",
+        "new-refresh-token-for-mask-test",
+    );
+    let store = Memory::default().with("anthropic", previous);
+    let mut chat = Chat::new(vec![provider], Box::new(store));
+    chat.login("anthropic").unwrap();
+    let mask = chat.credential_mask().clone();
+    let outgoing = chat.submit("One request.").unwrap();
+    outgoing.credential.note_rotation("anthropic", &fresh);
+    assert_eq!(
+        mask.redact("old-access-token-for-mask-test new-access-token-for-mask-test new-refresh-token-for-mask-test"),
+        "<token> <token> <token>"
+    );
+}
+
 #[test]
 fn changing_the_saved_default_cannot_move_an_open_conversation() {
     use credentials::Change;
@@ -1207,6 +1445,14 @@ fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
             continue;
         }
         assert_eq!(reply.unwrap().model, "anthropic-default");
+        let search = Search {
+            query: "garden birds",
+            domains: None,
+        };
+        let helper = outgoing.helper(HelperRequest::WebSearch(&search)).unwrap();
+        assert_eq!(helper.recipient(), "anthropic");
+        assert_eq!(helper.model, "anthropic-default");
+        assert_eq!(helper.credential.secret(), "b");
         outgoing
             .continue_with(
                 outgoing.messages(),
@@ -1256,4 +1502,73 @@ fn a_cancelled_switch_or_unrelated_logout_keeps_the_combo_recipient() {
         exchange(&mut f.chat, "third").unwrap();
         assert_eq!(f.openai.keys(), ["work", "work", "work"]);
     }
+}
+
+#[test]
+fn explicit_context_commands_can_start_before_a_prompt_without_unlocking_helpers() {
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    assert!(f.chat.compaction("Keep facts").unwrap().is_none());
+    assert_eq!(
+        f.chat.helper("anthropic").unwrap_err(),
+        Denied::AwaitingPrompt
+    );
+    f.chat
+        .restore(vec![user("Earlier."), assistant("Previous reply.")]);
+    let resumed = f.chat.compaction("").unwrap().unwrap();
+    assert_eq!(resumed.messages()[0], user("Earlier."));
+    assert!(f.chat.inspection().is_ok());
+    assert_eq!(
+        f.chat.helper("anthropic").unwrap_err(),
+        Denied::AwaitingPrompt
+    );
+    assert!(f.anthropic.requests().is_empty());
+}
+
+#[test]
+fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
+    use crate::application::combo::parse_combos;
+    let mut f = fixture();
+    f.chat.login_all();
+    let settings = serde_json::json!({"combos":{"private":{"strategy":"priority","targets":[
+        {"provider":"openai","model":"org/model","account":"work"}
+    ]}}});
+    let combo = parse_combos(&settings).unwrap().remove("private").unwrap();
+    f.chat
+        .select_combo(combo, vec![Credential::api_key("work")])
+        .unwrap();
+    exchange(&mut f.chat, "Private prompt.").unwrap();
+    run(&f.chat.compaction("").unwrap().unwrap());
+    assert_eq!(f.openai.keys(), ["work", "work"]);
+    assert!(matches!(
+        f.chat.choose("anthropic::org/model"),
+        Ok(Choice::Confirm(_))
+    ));
+    f.chat.confirm().unwrap();
+    assert_eq!(f.chat.compaction("").unwrap_err(), Denied::AwaitingPrompt);
+    assert!(matches!(f.chat.inspection(), Err(Denied::AwaitingPrompt)));
+    assert_eq!(
+        f.chat.helper("anthropic").unwrap_err(),
+        Denied::AwaitingPrompt
+    );
+    assert!(f.anthropic.requests().is_empty());
+}
+
+#[test]
+fn websearch_never_switches_providers_to_send_a_query() {
+    let mut f = fixture();
+    f.chat.login("openai").unwrap();
+    let outgoing = f.chat.submit("First prompt.").unwrap();
+    let search = Search {
+        query: "garden birds",
+        domains: None,
+    };
+    let helper = outgoing.helper(HelperRequest::WebSearch(&search)).unwrap();
+    assert_eq!(helper.recipient(), "openai");
+    assert!(matches!(
+        helper.send(&Interrupt::default()),
+        Err(TurnError::Invalid(_))
+    ));
+    assert!(f.anthropic.requests().is_empty());
+    assert!(f.openai.requests().is_empty());
 }

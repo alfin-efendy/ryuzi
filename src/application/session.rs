@@ -1,10 +1,17 @@
-//! Recording a Session's Turns in its journal (ADR 0010, part 4): the port a journal adapter
-//! implements, and the order records reach it. A reopened Session first writes what it owes, a
-//! result for an Action whose outcome is unknown and a reply for a Turn left unanswered, and does
-//! so once, right before its next prompt (fixtures/sessions/print-killed-action.json, step 2).
+//! Opening and recording a Session (ADR 0010, part 4): the store that keeps Sessions and the
+//! journal a Session's Turns are written to, both behind ports; which Session a launch opens; and
+//! the order records reach the journal. A reopened Session first writes what it owes, a result for
+//! an Action whose outcome is unknown and a reply for a Turn left unanswered, and does so once,
+//! before the next prompt or manual summary (ADR 0010 and ADR 0026).
+
+use std::path::PathBuf;
+
+use super::chat::CredentialMask;
+use crate::domain::action::Content;
 
 use crate::domain::context::Attachment;
-use crate::domain::journal::{Record, Reopened};
+use crate::domain::journal::{self, Record, Reopened};
+use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
 
 /// A Session's journal, behind a port: only its current owner appends.
@@ -12,54 +19,474 @@ pub trait Journal: Send {
     /// Appends `record` durably, or says why it cannot: a write failed, or this process no
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
+
+    /// Records which recipient was selected before writing the next prompt.
+    fn bind_recipient(&mut self, _recipient: Option<&str>) {}
+
+    /// Where the full transcript will remain after a successful append.
+    fn transcript_path(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// The Session's folder for binary tool results, absent for transient journals.
+    fn tool_results(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// Whether what is appended is kept.
+    fn keeps(&self) -> bool {
+        true
+    }
 }
 
-/// A Session's journal and the records a reopened Session still owes it.
+/// A Session a [`Store`] keeps: its ID, where the store keeps it, and when it was last modified,
+/// in milliseconds since the Unix epoch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub id: String,
+    pub location: PathBuf,
+    pub modified_ms: u64,
+}
+
+/// Why a saved Session cannot be opened for writing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unopened {
+    /// A live process writes it; holds that process's id.
+    InUse(u32),
+    Io(String),
+}
+
+/// Where a profile keeps its Sessions, for one working directory's project.
+pub trait Store {
+    /// The journal of a new Session `id` in the project; nothing is kept until its first record.
+    fn create(&self, id: &str) -> Box<dyn Journal>;
+    /// Whether the project keeps a Session `id`.
+    fn holds(&self, id: &str) -> bool;
+    /// The Session `id` in any project of the profile.
+    fn find(&self, id: &str) -> Option<Saved>;
+    /// The project's newest Session, among those the shell wrote when `shell`.
+    fn latest(&self, shell: bool) -> Option<Saved>;
+    /// The project's Sessions, newest first.
+    fn list(&self) -> Vec<Saved>;
+    /// Opens `saved` for writing, with its valid records.
+    fn open(&self, saved: &Saved) -> Result<(Box<dyn Journal>, Reopened), Unopened>;
+    /// The valid records of `saved`, without opening it for writing.
+    fn read(&self, saved: &Saved) -> Reopened;
+    /// Reads a parent and stages a new journal from the same snapshot without writing the parent.
+    fn fork(&self, saved: &Saved, id: &str, persist: bool) -> Result<Opened, Refusal>;
+}
+
+/// The Session a launch opens.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Reopen {
+    /// A new Session.
+    #[default]
+    New,
+    /// `--session-id <id>`: a new Session with this ID.
+    Named(String),
+    /// `-c`, `--continue`: the working directory's newest Session.
+    Continue,
+    /// `-r <value>`, `--resume <value>`: the Session the value names, by ID or by title.
+    Resume(String),
+    /// `--fork-session` with a source and an optional explicit destination ID.
+    Fork {
+        source: Box<Reopen>,
+        id: Option<String>,
+    },
+    /// `-r`, `--resume` without a value.
+    Pick,
+}
+
+impl Reopen {
+    pub fn source(&self) -> &Reopen {
+        match self {
+            Self::Fork { source, .. } => source.source(),
+            reopen => reopen,
+        }
+    }
+}
+
+/// Who opens the Session, which decides what `--continue` finds and what happens when it finds
+/// none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opener {
+    /// Print mode: `-c` takes the project's newest Session of either kind, or starts a new one.
+    Print,
+    /// The shell: `--continue` takes the project's newest shell Session, or is refused.
+    Shell,
+}
+
+/// An open Session: its ID, what its journal kept, and the recorder its Turns write to.
+pub struct Opened {
+    pub id: String,
+    pub reopened: Reopened,
+    pub recorder: Recorder,
+}
+
+/// Why a launch's Session cannot be opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// The shell's `--continue` found no shell Session in the project.
+    NothingToContinue,
+    /// No project holds a Session with this ID.
+    NoSuchId(String),
+    /// The value is not a UUID and no Session of the project has it as its title.
+    NoSuchTitle(String),
+    /// Several Sessions of the project have the value as their title, newest first.
+    Ambiguous { value: String, matches: Vec<Saved> },
+    /// `--resume` without a value, where it needs one.
+    NeedsValue,
+    /// `--session-id` names a Session the project already keeps.
+    IdInUse(String),
+    /// A fork's source is in another Workspace.
+    CrossWorkspaceFork(String),
+    /// Another live process writes the Session.
+    Busy { id: String, pid: u32 },
+    /// The Session cannot be opened.
+    Unreadable { id: String, error: String },
+}
+
+/// Opens the Session `reopen` names for `opener` in `store`, the profile's Sessions of the working
+/// directory's project, if the profile has a location. A new Session is named by `new_id`. With
+/// `persist` false nothing is written: a reopened Session is only read, and a new one is not kept
+/// (fixtures/sessions/print-no-persistence.json).
+pub fn open(
+    store: Option<&dyn Store>,
+    reopen: &Reopen,
+    opener: Opener,
+    persist: bool,
+    new_id: impl FnOnce() -> String,
+) -> Result<Opened, Refusal> {
+    let found = match reopen.source() {
+        Reopen::New => None,
+        Reopen::Named(id) => {
+            if store.is_some_and(|store| store.holds(id)) {
+                return Err(Refusal::IdInUse(id.clone()));
+            }
+            return Ok(fresh(store, id.clone(), persist));
+        }
+        Reopen::Continue => {
+            let found = store.and_then(|store| store.latest(opener == Opener::Shell));
+            if found.is_none() && opener == Opener::Shell {
+                return Err(Refusal::NothingToContinue);
+            }
+            found
+        }
+        Reopen::Resume(id) if is_uuid(id) => match store.and_then(|store| store.find(id)) {
+            Some(found) => Some(found),
+            None => return Err(Refusal::NoSuchId(id.clone())),
+        },
+        Reopen::Resume(value) => Some(titled(store, value)?),
+        Reopen::Pick => return Err(Refusal::NeedsValue),
+        Reopen::Fork { .. } => unreachable!("the source is not a fork"),
+    };
+    if let Reopen::Fork { id, .. } = reopen {
+        let id = id.clone().unwrap_or_else(new_id);
+        if store.is_some_and(|store| store.holds(&id)) {
+            return Err(Refusal::IdInUse(id));
+        }
+        return match (store, found) {
+            (Some(store), Some(saved)) => store.fork(&saved, &id, persist),
+            _ => Ok(fresh(store, id, persist)),
+        };
+    }
+    let (Some(store), Some(saved)) = (store, found) else {
+        return Ok(fresh(store, new_id(), persist));
+    };
+    if !persist {
+        return Ok(Opened {
+            reopened: store.read(&saved),
+            id: saved.id,
+            recorder: Recorder::new(Box::new(Unsaved)),
+        });
+    }
+    match store.open(&saved) {
+        Ok((journal, reopened)) => {
+            let recorder = Recorder::reopened(journal, &reopened);
+            Ok(Opened {
+                id: saved.id,
+                reopened,
+                recorder,
+            })
+        }
+        Err(Unopened::InUse(pid)) => Err(Refusal::Busy { id: saved.id, pid }),
+        Err(Unopened::Io(error)) => Err(Refusal::Unreadable {
+            id: saved.id,
+            error,
+        }),
+    }
+}
+
+/// A new Session `id`, kept in `store` when there is one and `persist` holds.
+fn fresh(store: Option<&dyn Store>, id: String, persist: bool) -> Opened {
+    let journal = match store {
+        Some(store) if persist => store.create(&id),
+        _ => Box::new(Unsaved),
+    };
+    Opened {
+        id,
+        reopened: Reopened::default(),
+        recorder: Recorder::new(journal),
+    }
+}
+
+/// The one Session of the project whose title is `value` as a whole, ignoring case and the
+/// spaces around either (fixtures/sessions/print-resume-by-title.json). Only this lookup reads
+/// each Session's records for its title.
+fn titled(store: Option<&dyn Store>, value: &str) -> Result<Saved, Refusal> {
+    let wanted = value.trim().to_lowercase();
+    let mut matches: Vec<Saved> = match store {
+        Some(store) => store
+            .list()
+            .into_iter()
+            .filter(|saved| {
+                let records = store.read(saved);
+                let title =
+                    journal::title(&records.records).map(|title| title.trim().to_lowercase());
+                title.is_some_and(|title| !title.is_empty() && title == wanted)
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    match matches.len() {
+        0 => Err(Refusal::NoSuchTitle(value.to_owned())),
+        1 => Ok(matches.remove(0)),
+        _ => Err(Refusal::Ambiguous {
+            value: value.to_owned(),
+            matches,
+        }),
+    }
+}
+
+/// Whether `value` is a UUID: 8, 4, 4, 4 and 12 hexadecimal digits joined by `-`.
+pub fn is_uuid(value: &str) -> bool {
+    let lengths: Vec<usize> = value.split('-').map(str::len).collect();
+    lengths == [8, 4, 4, 4, 12] && value.chars().all(|c| c == '-' || c.is_ascii_hexdigit())
+}
+
+/// A journal that keeps nothing: a profile without a location, or a run without persistence.
+pub struct Unsaved;
+
+impl Journal for Unsaved {
+    fn append(&mut self, _: &Record) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn keeps(&self) -> bool {
+        false
+    }
+}
+
+/// A Session's journal, the records a reopened Session still owes it, and whether the journal
+/// keeps any record of the Session yet.
 pub struct Recorder {
+    mask: CredentialMask,
     journal: Box<dyn Journal>,
     owed: Vec<Record>,
+    kept: bool,
 }
 
 impl Recorder {
     /// The journal of a new Session, which owes nothing.
     pub fn new(journal: Box<dyn Journal>) -> Recorder {
         Recorder {
+            mask: CredentialMask::default(),
             journal,
             owed: Vec::new(),
+            kept: false,
         }
     }
 
     /// The journal of a reopened Session, which owes its repairs.
     pub fn reopened(journal: Box<dyn Journal>, reopened: &Reopened) -> Recorder {
         Recorder {
+            mask: CredentialMask::default(),
+            kept: journal.keeps(),
             journal,
             owed: reopened.repairs.clone(),
         }
     }
 
-    /// A submitted prompt, before any request: what the Session owes, the files its mentions
-    /// `attached`, if any, then the prompt.
-    pub fn prompt(&mut self, attached: &[Attachment], prompt: &str) -> Result<(), String> {
-        for record in std::mem::take(&mut self.owed) {
-            self.journal.append(&record)?;
+    /// Capture the active set before a Turn hands its recorder to a worker.
+    pub fn protect(&mut self, mask: &CredentialMask) {
+        self.mask.clone_from(mask);
+    }
+
+    /// Titles the Session `title`, recorded with its next prompt.
+    pub fn name(&mut self, title: &str) {
+        self.owed.push(Record::Title(title.to_owned()));
+    }
+
+    pub fn bind_recipient(&mut self, recipient: Option<&str>) {
+        self.journal.bind_recipient(recipient);
+    }
+
+    pub fn transcript_path(&self) -> Option<PathBuf> {
+        self.journal.transcript_path()
+    }
+
+    pub fn tool_results(&self) -> Option<PathBuf> {
+        self.journal.tool_results()
+    }
+
+    /// Whether the journal keeps a record of the Session.
+    pub fn kept(&self) -> bool {
+        self.kept
+    }
+
+    /// A fork owes the same repairs as its parent, but has not written any records yet.
+    pub fn forked(journal: Box<dyn Journal>, reopened: &Reopened) -> Recorder {
+        Recorder {
+            mask: CredentialMask::default(),
+            kept: false,
+            journal,
+            owed: reopened.repairs.clone(),
         }
+    }
+
+    /// A submitted prompt, before any request: what the Session owes, then the prompt with the
+    /// Model it goes to, in its Provider-qualified form.
+    #[cfg(test)]
+    pub fn prompt(&mut self, prompt: &str, model: &ModelRef) -> Result<(), String> {
+        self.prompt_message(&[], &Message::User(prompt.to_owned()), model)
+    }
+    /// A submitted prompt as [`Recorder::prompt`] writes it, with the files its mentions
+    /// `attached`, if any, just before it.
+    pub fn prompt_message(
+        &mut self,
+        attached: &[Attachment],
+        prompt: &Message,
+        model: &ModelRef,
+    ) -> Result<(), String> {
+        self.flush_owed(true)?;
         if !attached.is_empty() {
             self.message(&Message::Attached(attached.to_vec()))?;
         }
-        self.message(&Message::User(prompt.to_owned()))
+        self.append(Record::Prompt {
+            message: prompt.clone(),
+            model: model.qualified(),
+        })
     }
 
-    /// A message the running Turn added.
+    /// A local command's transcript entry, independent of Turns and their repairs.
+    pub fn command(&mut self, line: &str, result: &[String]) -> Result<(), String> {
+        self.append(Record::Command {
+            line: line.to_owned(),
+            result: result.to_vec(),
+        })
+    }
+
+    /// A summary can be the first change after a restart. Close outstanding Actions
+    /// on the same side of the boundary as their calls, even without a new prompt.
     pub fn message(&mut self, message: &Message) -> Result<(), String> {
-        self.journal.append(&Record::Message(message.clone()))
+        if matches!(message, Message::Summary(_)) {
+            self.flush_owed(false)?;
+        }
+        self.append(Record::Message(message.clone()))
+    }
+
+    fn flush_owed(&mut self, include_titles: bool) -> Result<(), String> {
+        while let Some(record) = self.owed.first() {
+            if !include_titles && matches!(record, Record::Title(_)) {
+                break;
+            }
+            self.append(record.clone())?;
+            self.owed.remove(0);
+        }
+        Ok(())
     }
 
     /// The Turn finished after `elapsed_ms`, at the local time `clock`.
     pub fn ended(&mut self, elapsed_ms: u64, clock: &str) -> Result<(), String> {
-        self.journal.append(&Record::TurnEnded {
+        self.append(Record::TurnEnded {
             elapsed_ms,
             clock: clock.to_owned(),
         })
+    }
+
+    fn append(&mut self, mut record: Record) -> Result<(), String> {
+        protect_record(&mut record, &self.mask);
+        self.journal.append(&record)?;
+        self.kept |= self.journal.keeps();
+        Ok(())
+    }
+}
+
+/// Only redact the durable copy. IDs, ancestry and the live request stay intact.
+/// A signed thinking block cannot be edited and replayed with its old signature.
+fn protect_record(record: &mut Record, mask: &CredentialMask) {
+    let redact = |s: &mut String| *s = mask.redact(s);
+    let message = match record {
+        Record::Prompt { message, .. } | Record::Message(message) => message,
+        Record::Command { line, result } => {
+            redact(line);
+            result.iter_mut().for_each(redact);
+            return;
+        }
+        Record::Title(title) => return redact(title),
+        Record::TurnEnded { .. } | Record::NoResponse => return,
+    };
+    match message {
+        Message::User(s) | Message::Assistant(s) | Message::Summary(s) | Message::System(s) => {
+            redact(s)
+        }
+        Message::ExpandedPrompt {
+            line,
+            metadata,
+            body,
+        } => {
+            redact(line);
+            redact(metadata);
+            redact(body);
+        }
+        Message::Attached(files) => {
+            for file in files {
+                redact(&mut file.numbered);
+                if let Some(path) = file.path.to_str() {
+                    file.path = mask.redact(path).into();
+                }
+            }
+        }
+        Message::UserBlocks(blocks) | Message::AssistantBlocks(blocks) => {
+            blocks.retain_mut(|block| {
+                match block {
+                    Content::Text(s) => redact(s),
+                    Content::Thinking {
+                        thinking,
+                        signature,
+                    } => {
+                        return mask.redact(thinking) == *thinking
+                            && mask.redact(signature) == *signature
+                    }
+                    Content::ToolResult(result) => redact(&mut result.content),
+                    Content::ToolUse(call) => {
+                        for (field, value) in &mut call.input {
+                            protect_input(Some(field), value, mask);
+                        }
+                    }
+                }
+                true
+            })
+        }
+    }
+}
+
+fn protect_input(field: Option<&str>, value: &mut serde_json::Value, mask: &CredentialMask) {
+    use serde_json::Value;
+    match value {
+        Value::String(s) => {
+            *s = match field {
+                Some(field) => mask.redact_field(field, s),
+                None => mask.redact(s),
+            };
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|value| protect_input(field, value, mask)),
+        Value::Object(fields) => fields
+            .iter_mut()
+            .for_each(|(field, value)| protect_input(Some(field), value, mask)),
+        _ => {}
     }
 }
 
@@ -67,7 +494,7 @@ impl Recorder {
 mod tests {
     use super::*;
     use crate::domain::context::Reading;
-    use crate::domain::journal;
+    use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
 
     /// A journal in memory, shared with the test.
@@ -78,6 +505,21 @@ mod tests {
         fn append(&mut self, record: &Record) -> Result<(), String> {
             self.0.lock().unwrap().push(record.clone());
             Ok(())
+        }
+    }
+
+    fn prompt(text: &str) -> Record {
+        Record::Prompt {
+            message: Message::User(text.into()),
+            model: "anthropic::m".into(),
+        }
+    }
+
+    /// The Model the tests' prompts go to.
+    fn m() -> ModelRef {
+        ModelRef {
+            provider: "anthropic".into(),
+            id: "m".into(),
         }
     }
 
@@ -92,21 +534,300 @@ mod tests {
             memory.0.lock().unwrap().is_empty(),
             "nothing before a prompt"
         );
-        recorder.prompt(&[], "Second prompt.").unwrap();
+        recorder.prompt("Second prompt.", &m()).unwrap();
         let attached = vec![Attachment {
             path: "D:\\w\\a.txt".into(),
             reading: Reading::Whole,
             numbered: "1\ta".into(),
         }];
-        recorder.prompt(&attached, "Third prompt.").unwrap();
+        recorder
+            .prompt_message(&attached, &Message::User("Third prompt.".into()), &m())
+            .unwrap();
         assert_eq!(
             *memory.0.lock().unwrap(),
             [
                 Record::NoResponse,
-                Record::Message(Message::User("Second prompt.".into())),
+                prompt("Second prompt."),
                 Record::Message(Message::Attached(attached)),
-                Record::Message(Message::User("Third prompt.".into())),
+                prompt("Third prompt."),
             ]
         );
+    }
+
+    #[test]
+    fn compaction_after_an_unanswered_prompt_saves_its_closing_reply_once() {
+        let records = vec![prompt("Interrupted.")];
+        let reopened = journal::reopen(records.clone());
+        assert_eq!(reopened.repairs, [Record::NoResponse]);
+        let memory = Memory(Arc::new(Mutex::new(records)));
+        let mut recorder = Recorder::reopened(Box::new(memory.clone()), &reopened);
+        let summary = Message::Summary("Outcome.".into());
+        recorder.message(&summary).unwrap();
+        recorder.command("/compact", &[]).unwrap();
+
+        let restart = || journal::reopen(memory.0.lock().unwrap().clone());
+        let mut live = reopened.history;
+        journal::compact(&mut live, "Outcome.".into());
+        assert_eq!(restart().history, live);
+        assert!(restart().repairs.is_empty());
+        recorder.prompt("Next.", &m()).unwrap();
+        let answer = Message::Assistant("Answer.".into());
+        recorder.message(&answer).unwrap();
+        live.extend([Message::User("Next.".into()), answer]);
+        let resumed = restart();
+        assert_eq!(resumed.history, live);
+        assert_eq!(
+            resumed.records,
+            [
+                prompt("Interrupted."),
+                Record::NoResponse,
+                Record::Message(summary),
+                Record::Command {
+                    line: "/compact".into(),
+                    result: vec![],
+                },
+                prompt("Next."),
+                Record::Message(Message::Assistant("Answer.".into())),
+            ]
+        );
+    }
+
+    #[test]
+    fn compaction_before_a_prompt_keeps_repaired_history_identical_after_restart() {
+        let records = vec![
+            prompt("First."),
+            Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(
+                crate::domain::action::ToolUse {
+                    id: "t1".into(),
+                    name: "Read".into(),
+                    input: Default::default(),
+                },
+            )])),
+        ];
+        let reopened = journal::reopen(records.clone());
+        assert_eq!(reopened.repairs.len(), 2);
+        for new_fork in [false, true] {
+            let memory = Memory(Arc::new(Mutex::new(records.clone())));
+            let mut recorder = if new_fork {
+                Recorder::forked(Box::new(memory.clone()), &reopened)
+            } else {
+                Recorder::reopened(Box::new(memory.clone()), &reopened)
+            };
+            recorder.name("Retitled");
+            let mut live = reopened.history.clone();
+            journal::compact(&mut live, "Outcome.".into());
+            recorder
+                .message(&Message::Summary("Outcome.".into()))
+                .unwrap();
+            let restart = || journal::reopen(memory.0.lock().unwrap().clone());
+            assert_eq!(restart().history, live);
+            assert_eq!(journal::title(&restart().records), None);
+            recorder.prompt("Next.", &m()).unwrap();
+            let answer = Message::Assistant("Answer.".into());
+            recorder.message(&answer).unwrap();
+            live.extend([Message::User("Next.".into()), answer]);
+            assert_eq!(restart().history, live);
+            assert_eq!(journal::title(&restart().records), Some("Retitled"));
+            assert!(restart().repairs.is_empty());
+        }
+    }
+
+    /// A title is recorded before the Session's next prompt, and the journal is kept from the
+    /// first record on.
+    #[test]
+    fn a_title_is_recorded_with_the_next_prompt() {
+        let memory = Memory::default();
+        let mut recorder = Recorder::new(Box::new(memory.clone()));
+        recorder.name("Alpha title");
+        assert!(!recorder.kept());
+        recorder.prompt("First prompt.", &m()).unwrap();
+        assert!(recorder.kept());
+        assert_eq!(
+            *memory.0.lock().unwrap(),
+            [Record::Title("Alpha title".into()), prompt("First prompt.")]
+        );
+    }
+
+    /// A store in memory: its Sessions newest first, each with whether the shell wrote it, and
+    /// the IDs it was asked to open for writing or to read.
+    #[derive(Default)]
+    struct Shelf {
+        saved: Vec<(Saved, bool, Vec<Record>)>,
+        opened: RefCell<Vec<String>>,
+        read: RefCell<Vec<String>>,
+    }
+
+    impl Shelf {
+        fn with(mut self, id: &str, shell: bool, records: Vec<Record>) -> Shelf {
+            let saved = Saved {
+                id: id.into(),
+                location: PathBuf::from(id),
+                modified_ms: 0,
+            };
+            self.saved.push((saved, shell, records));
+            self
+        }
+
+        fn records(&self, id: &str) -> Vec<Record> {
+            let found = self.saved.iter().find(|(saved, _, _)| saved.id == id);
+            found
+                .map(|(_, _, records)| records.clone())
+                .unwrap_or_default()
+        }
+    }
+
+    impl Store for Shelf {
+        fn create(&self, _: &str) -> Box<dyn Journal> {
+            Box::new(Memory::default())
+        }
+        fn holds(&self, id: &str) -> bool {
+            self.saved.iter().any(|(saved, _, _)| saved.id == id)
+        }
+        fn find(&self, id: &str) -> Option<Saved> {
+            let found = self.saved.iter().find(|(saved, _, _)| saved.id == id);
+            found.map(|(saved, _, _)| saved.clone())
+        }
+        fn latest(&self, shell: bool) -> Option<Saved> {
+            let mut kept = self.saved.iter();
+            let found = kept.find(|(_, by_shell, _)| !shell || *by_shell);
+            found.map(|(saved, _, _)| saved.clone())
+        }
+        fn list(&self) -> Vec<Saved> {
+            let listed = self.saved.iter().map(|(saved, _, _)| saved.clone());
+            listed.collect()
+        }
+        fn open(&self, saved: &Saved) -> Result<(Box<dyn Journal>, Reopened), Unopened> {
+            self.opened.borrow_mut().push(saved.id.clone());
+            Ok((
+                Box::new(Memory::default()),
+                journal::reopen(self.records(&saved.id)),
+            ))
+        }
+        fn read(&self, saved: &Saved) -> Reopened {
+            self.read.borrow_mut().push(saved.id.clone());
+            journal::reopen(self.records(&saved.id))
+        }
+        fn fork(&self, _: &Saved, _: &str, _: bool) -> Result<Opened, Refusal> {
+            unreachable!("these tests do not fork a Session")
+        }
+    }
+
+    const A: &str = "0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+    const B: &str = "1f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+    const C: &str = "2f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+
+    fn shelf() -> Shelf {
+        Shelf::default()
+            .with(
+                C,
+                false,
+                vec![Record::Title("Shared".into()), prompt("Three.")],
+            )
+            .with(
+                B,
+                true,
+                vec![Record::Title(" shared ".into()), prompt("Two.")],
+            )
+            .with(
+                A,
+                false,
+                vec![Record::Title("Alpha".into()), prompt("One.")],
+            )
+    }
+
+    fn opened(store: &Shelf, reopen: Reopen, opener: Opener) -> Result<String, Refusal> {
+        open(Some(store), &reopen, opener, true, || "new".into()).map(|opened| opened.id)
+    }
+
+    /// fixtures/sessions/resume-picker-and-continue-120x40.json printSessionsOnly,
+    /// print-resume-by-title.json and print-session-id.json, through the port. Only a title
+    /// lookup reads the Sessions' records.
+    #[test]
+    fn a_launch_opens_the_session_its_options_name() {
+        let shelf = shelf();
+        assert_eq!(
+            opened(&shelf, Reopen::Continue, Opener::Print),
+            Ok(C.into())
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Continue, Opener::Shell),
+            Ok(B.into())
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Resume(A.into()), Opener::Print),
+            Ok(A.into())
+        );
+        assert!(shelf.read.borrow().is_empty(), "a record was read");
+        assert_eq!(
+            opened(&Shelf::default(), Reopen::Continue, Opener::Shell),
+            Err(Refusal::NothingToContinue)
+        );
+        assert_eq!(
+            opened(&Shelf::default(), Reopen::Continue, Opener::Print),
+            Ok("new".into())
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Resume(" ALPHA ".into()), Opener::Print),
+            Ok(A.into())
+        );
+        assert_eq!(*shelf.read.borrow(), [C, B, A]);
+        assert_eq!(
+            opened(&shelf, Reopen::Resume("Alp".into()), Opener::Print),
+            Err(Refusal::NoSuchTitle("Alp".into()))
+        );
+        let Err(Refusal::Ambiguous { matches, .. }) =
+            opened(&shelf, Reopen::Resume("Shared".into()), Opener::Print)
+        else {
+            panic!("not ambiguous");
+        };
+        let ids: Vec<&str> = matches.iter().map(|saved| saved.id.as_str()).collect();
+        assert_eq!(ids, [C, B]);
+        assert_eq!(
+            opened(&shelf, Reopen::Pick, Opener::Print),
+            Err(Refusal::NeedsValue)
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Named(A.into()), Opener::Print),
+            Err(Refusal::IdInUse(A.into()))
+        );
+        let unknown = "9f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+        assert_eq!(
+            opened(&shelf, Reopen::Named(unknown.into()), Opener::Print),
+            Ok(unknown.into())
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Resume(unknown.into()), Opener::Print),
+            Err(Refusal::NoSuchId(unknown.into()))
+        );
+    }
+
+    /// Without persistence a reopened Session is read and not opened for writing, and keeps
+    /// nothing; its route is the last prompt's Model.
+    #[test]
+    fn without_persistence_a_session_is_only_read() {
+        let shelf = shelf();
+        let mut opened = open(
+            Some(&shelf),
+            &Reopen::Continue,
+            Opener::Print,
+            false,
+            || "new".into(),
+        )
+        .unwrap();
+        assert_eq!(opened.id, C);
+        assert!(shelf.opened.borrow().is_empty());
+        assert_eq!(opened.reopened.route.as_deref(), Some("anthropic::m"));
+        opened.recorder.prompt("Four.", &m()).unwrap();
+        assert!(!opened.recorder.kept());
+    }
+
+    #[test]
+    fn a_uuid_is_five_groups_of_hexadecimal_digits() {
+        assert!(is_uuid("0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b"));
+        assert!(is_uuid("0F6E1B52-6D3A-4C1E-9B7A-2D4C8E6F1A3B"));
+        assert!(!is_uuid("not-a-session"));
+        assert!(!is_uuid("0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3"));
+        assert!(!is_uuid("0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3g"));
+        assert!(!is_uuid("0f6e1b526d3a4c1e9b7a2d4c8e6f1a3b"));
     }
 }

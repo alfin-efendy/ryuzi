@@ -17,9 +17,14 @@ use super::http::{self, Endpoint};
 use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::{self, Interrupt, Streaming};
-use crate::application::tools::{kept, ToolSpec};
+use crate::application::tools::{
+    kept,
+    web_search::{Domains, Search},
+    ToolSpec,
+};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Context;
+use crate::domain::model::{Offer, SelectedModel};
 use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Connection, Event, Limit, Part, Reply, Timeline, TurnError, Usage,
@@ -82,6 +87,28 @@ pub struct Anthropic {
 impl Anthropic {
     /// The Provider's ID (ADR 0020), as `<provider-id>::<model-id>` names it (ADR 0001).
     pub const PROVIDER: &str = "anthropic";
+
+    /// Resolves a configured WebFetch helper on this Provider alone (ADR 0042).
+    pub fn fetch_model(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+        let selector = [
+            "ANTHROPIC_SMALL_FAST_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        ]
+        .into_iter()
+        .filter_map(var)
+        .find(|id| !id.trim().is_empty())?;
+        SelectedModel::parse(selector.trim())
+            .resolve(
+                Some(Self::PROVIDER),
+                &[Offer {
+                    provider: Self::PROVIDER,
+                    models: None,
+                    connected: true,
+                }],
+            )
+            .ok()
+            .map(|model| model.id)
+    }
 
     /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`
     /// configure it, looked up by `var`; an empty value counts as unset. The shell's Provider
@@ -158,6 +185,9 @@ impl Anthropic {
             streaming: Streaming::On,
         };
         let reply = self.attempts(&exchange, delta, event, interrupt)?;
+        if request.search.is_some() {
+            return Ok(reply);
+        }
         let Some(follow_up) = reply.follow_up() else {
             return Ok(reply);
         };
@@ -368,6 +398,7 @@ impl Anthropic {
                 match streaming {
                     Streaming::On => {
                         let mut stream = Stream::new(sent, model, request_id);
+                        stream.search = request.search.map(|_| SearchResults::default());
                         stream.tools = request.tools.to_vec();
                         stream.tool_names = tool_names.clone();
                         let result = read_events(response.body(), |data| {
@@ -385,9 +416,15 @@ impl Anthropic {
                         result?;
                         stream.finish(model)
                     }
-                    Streaming::Off => {
-                        unstreamed(response.body(), sent, model, request_id, delta, event)
-                    }
+                    Streaming::Off => unstreamed(
+                        response.body(),
+                        sent,
+                        model,
+                        request_id,
+                        request.search.is_some(),
+                        delta,
+                        event,
+                    ),
                 }
             });
         interrupt.clear_close();
@@ -510,6 +547,7 @@ fn unstreamed(
     sent: Instant,
     model: &str,
     request_id: Option<String>,
+    search: bool,
     delta: &mut dyn FnMut(Delta),
     event: &mut dyn FnMut(Event),
 ) -> Result<Reply, TurnError> {
@@ -534,7 +572,14 @@ fn unstreamed(
     }
     stream.count(&message["usage"]);
     let blocks = message["content"].as_array().cloned().unwrap_or_default();
-    for block in blocks.iter().filter(|block| block["type"] == "text") {
+    stream.search = search.then(SearchResults::default);
+    for block in &blocks {
+        if let Some(results) = &mut stream.search {
+            results.observe(block, &mut stream.text);
+        }
+        if block["type"] != "text" {
+            continue;
+        }
         let text = block["text"].as_str().unwrap_or_default();
         delta(Delta::BlockStart { thinking: false });
         stream.push_text(Some(text), first_event, delta);
@@ -569,6 +614,72 @@ impl Provider for Anthropic {
         Ok(Catalog::default())
     }
 
+    fn count_tokens(
+        &self,
+        model: &str,
+        messages: &[Message],
+        tools: &[ToolSpec],
+        key: &Credential,
+        stop: &Interrupt,
+    ) -> Result<Option<u64>, TurnError> {
+        // Subscription access is not an API key for the configured Messages endpoint.
+        if key.is_plan() {
+            return Ok(None);
+        }
+        super::credentials::Protected::open()
+            .validate(Self::PROVIDER, key)
+            .map_err(|error| TurnError::Invalid(error.0))?;
+        let endpoint = self.endpoint.as_ref().map_err(|why| failed(why.clone()))?;
+        let custom = self
+            .custom_headers
+            .as_ref()
+            .map_err(|why| TurnError::Invalid(why.clone()))?;
+        let mut headers = vec![
+            ("Content-Type", "application/json"),
+            ("anthropic-version", API_VERSION),
+            ("User-Agent", USER_AGENT),
+            ("x-api-key", key.secret()),
+        ];
+        headers.extend(
+            custom
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
+        let messages = match messages {
+            [Message::User(text)] => vec![json!({"role":"user","content":text})],
+            messages => wire_messages(messages, &Context::default(), None),
+        };
+        let body = json!({"model":model,"messages":messages,"tools":tool_definitions(tools)});
+        let target = endpoint.target("/v1/messages/count_tokens");
+        let result = http::post(
+            endpoint,
+            &target,
+            &headers,
+            body.to_string().as_bytes(),
+            &mut |stream| {
+                if let Ok(stream) = stream.try_clone() {
+                    stop.on_set(Box::new(move || {
+                        let _ = stream.shutdown(Shutdown::Both);
+                    }));
+                }
+            },
+        )
+        .map_err(http::unreached)
+        .and_then(|response| {
+            if response.status != 200 {
+                return Err(self.answer(response, None));
+            }
+            let value: Value = serde_json::from_reader(response.body().take(65536))
+                .map_err(|_| failed("Invalid token count response.".into()))?;
+            value["input_tokens"]
+                .as_u64()
+                .map(Some)
+                .ok_or_else(|| failed("Missing token count.".into()))
+        });
+        stop.clear_close();
+        result
+    }
+
     fn stream(
         &self,
         request: &Request,
@@ -578,11 +689,42 @@ impl Provider for Anthropic {
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let outbound = Outbound {
+            search: None,
             model: &request.model,
             messages: &request.messages,
             tools: &request.tools,
             context: &request.context,
         };
+        self.authorized(&outbound, credential, delta, event, interrupt)
+    }
+
+    fn web_search(
+        &self,
+        model: &str,
+        search: &Search<'_>,
+        credential: &Credential,
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let outbound = Outbound {
+            model,
+            messages: &[],
+            tools: &[],
+            context: &Context::default(),
+            search: Some(search),
+        };
+        self.authorized(&outbound, credential, &mut |_| {}, &mut |_| {}, interrupt)
+    }
+}
+
+impl Anthropic {
+    fn authorized(
+        &self,
+        outbound: &Outbound<'_>,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
         let store = super::credentials::Protected::open();
         if credential.is_plan() {
             if interrupt.is_set() {
@@ -593,12 +735,12 @@ impl Provider for Anthropic {
                 .map_err(TurnError::Invalid)?;
             return self
                 .subscription()
-                .send(&outbound, &key, delta, event, interrupt);
+                .send(outbound, &key, delta, event, interrupt);
         }
         store
             .validate(Self::PROVIDER, credential)
             .map_err(|error| TurnError::Invalid(error.0))?;
-        self.send(&outbound, credential, delta, event, interrupt)
+        self.send(outbound, credential, delta, event, interrupt)
     }
 }
 
@@ -606,6 +748,7 @@ impl Provider for Anthropic {
 /// context around the messages.
 #[derive(Clone, Copy)]
 struct Outbound<'a> {
+    search: Option<&'a Search<'a>>,
     model: &'a str,
     messages: &'a [Message],
     tools: &'a [ToolSpec],
@@ -617,7 +760,7 @@ impl Outbound<'_> {
         // request_body inserts the environment after the first user prompt.
         self.messages.iter().any(|message| match message {
             Message::System(_) => true,
-            Message::User(_) => self.context.environment.is_some(),
+            Message::User(_) | Message::ExpandedPrompt { .. } => self.context.environment.is_some(),
             _ => false,
         })
     }
@@ -719,6 +862,16 @@ impl Wire {
     }
 }
 
+fn tool_definitions(tools: &[ToolSpec]) -> Vec<Value> {
+    tools
+        .iter()
+        .map(|tool| {
+            let schema: Value = serde_json::from_str(tool.schema).unwrap_or(Value::Null);
+            json!({"name": tool.name, "description": tool.description, "input_schema": schema})
+        })
+        .collect()
+}
+
 /// The request: the Model ID unchanged, the messages, the system field, the tools offered with
 /// their input schemas when there are any, thinking off and a streamed reply, or with
 /// `Streaming::Off` the same request with `stream` false. A text message is its one text block,
@@ -740,26 +893,82 @@ impl Wire {
 /// Without an environment message, which takes the marker after the first prompt, a request of
 /// one message carries none on its blocks.
 fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Streaming) -> String {
-    let messages = request.messages;
+    if let Some(search) = request.search {
+        let mut tool = json!({"type":"web_search_20250305","name":"web_search","max_uses":8});
+        match &search.domains {
+            Some(Domains::Allowed(names)) => tool["allowed_domains"] = json!(names),
+            Some(Domains::Blocked(names)) => tool["blocked_domains"] = json!(names),
+            None => {}
+        }
+        return json!({
+            "model":request.model,
+            "system":"Use web search to answer the query. Cite the pages you rely on.",
+            "messages":[{"role":"user","content":[{"type":"text","text":format!("Perform a web search for the query: {}",search.query)}]}],
+            "tools":[tool],"tool_choice":{"type":"auto"},"max_tokens":MAX_OUTPUT_TOKENS,"stream":streaming==Streaming::On
+        }).to_string();
+    }
     let context = request.context;
+    let breakpoint = || json!({"type": "ephemeral"});
+    let messages = wire_messages(request.messages, context, follow_up);
+    let system = match context.system.as_slice() {
+        [] => String::new(),
+        blocks => {
+            let blocks: Vec<Value> = blocks
+                .iter()
+                .map(|block| match block.cached {
+                    true => {
+                        json!({"type": "text", "text": block.text, "cache_control": breakpoint()})
+                    }
+                    false => json!({"type": "text", "text": block.text}),
+                })
+                .collect();
+            format!(r#","system":{}"#, Value::from(blocks))
+        }
+    };
+    let tools = match request.tools {
+        [] => String::new(),
+        tools => {
+            let tools = tool_definitions(tools);
+            format!(r#","tools":{}"#, Value::from(tools))
+        }
+    };
+    format!(
+        r#"{{"model":{},"messages":{}{system}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
+        Value::from(request.model),
+        Value::from(messages),
+        streaming == Streaming::On
+    )
+}
+
+/// Share message and content-block serialization with explicit token counts.
+/// Counting supplies an empty context because those sections are counted separately.
+fn wire_messages(messages: &[Message], context: &Context, follow_up: Option<&str>) -> Vec<Value> {
     let last = messages.len().saturating_sub(1);
     let first_prompt = messages
         .iter()
-        .position(|message| matches!(message, Message::User(_)));
+        .position(|message| matches!(message, Message::User(_) | Message::ExpandedPrompt { .. }));
     let text = |text: &str| json!({"type": "text", "text": text});
     let mut wire: Vec<(&str, Wire)> = Vec::new();
     let mut environment_after = None;
     for (at, message) in messages.iter().enumerate() {
+        let reminders = || {
+            if Some(at) == first_prompt {
+                context
+                    .reminders
+                    .iter()
+                    .map(|reminder| text(reminder))
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        };
         let parts: Vec<(&str, Wire)> = match message {
+            Message::Summary(text) => vec![
+                ("user", Wire::Text(text.clone())),
+                ("system", Wire::Blocks(Vec::new())),
+            ],
             Message::User(prompt) => {
-                let mut blocks: Vec<Value> = match Some(at) == first_prompt {
-                    true => context
-                        .reminders
-                        .iter()
-                        .map(|text| json!({"type": "text", "text": text}))
-                        .collect(),
-                    false => Vec::new(),
-                };
+                let mut blocks = reminders();
                 let content = match follow_up.filter(|_| at == last) {
                     Some(follow_up) => {
                         blocks.push(text(&format!("{prompt}\n")));
@@ -773,6 +982,17 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
                     }
                 };
                 vec![("user", content)]
+            }
+            Message::ExpandedPrompt { metadata, body, .. } => {
+                let mut blocks = reminders();
+                blocks.push(text(metadata));
+                if !body.is_empty() {
+                    blocks.push(text(body));
+                }
+                if let Some(follow_up) = follow_up.filter(|_| at == last) {
+                    blocks.push(text(&reminder(follow_up)));
+                }
+                vec![("user", Wire::Blocks(blocks))]
             }
             Message::Assistant(reply) => vec![("assistant", Wire::Blocks(vec![text(reply)]))],
             Message::AssistantBlocks(content) => {
@@ -824,11 +1044,11 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     let breakpoint = || json!({"type": "ephemeral"});
     let count = wire.len();
     let marked = count > 1;
-    let messages: Vec<Value> = wire
-        .into_iter()
+    let cache_end = count.saturating_sub(usize::from(context.compacting));
+    wire.into_iter()
         .enumerate()
         .map(|(at, (role, content))| {
-            let content = match (content, marked && at + 1 == count) {
+            let content = match (content, marked && at + 1 == cache_end) {
                 // A prompt alone in the request stays one text block, with no marker.
                 (Wire::Prompt(text), false) if !marked => json!([{"type": "text", "text": text}]),
                 (Wire::Text(text) | Wire::Prompt(text), false) => Value::from(text),
@@ -845,41 +1065,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
             };
             json!({"role": role, "content": content})
         })
-        .collect();
-    let system = match context.system.as_slice() {
-        [] => String::new(),
-        blocks => {
-            let blocks: Vec<Value> = blocks
-                .iter()
-                .map(|block| match block.cached {
-                    true => {
-                        json!({"type": "text", "text": block.text, "cache_control": breakpoint()})
-                    }
-                    false => json!({"type": "text", "text": block.text}),
-                })
-                .collect();
-            format!(r#","system":{}"#, Value::from(blocks))
-        }
-    };
-    let tools = match request.tools {
-        [] => String::new(),
-        tools => {
-            let tools: Vec<Value> = tools
-                .iter()
-                .map(|tool| {
-                    let schema: Value = serde_json::from_str(tool.schema).unwrap_or(Value::Null);
-                    json!({"name": tool.name, "description": tool.description, "input_schema": schema})
-                })
-                .collect();
-            format!(r#","tools":{}"#, Value::from(tools))
-        }
-    };
-    format!(
-        r#"{{"model":{},"messages":{}{system}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
-        Value::from(request.model),
-        Value::from(messages),
-        streaming == Streaming::On
-    )
+        .collect()
 }
 
 /// Tool names the first-party client itself offers; a Session tool already
@@ -1559,8 +1745,60 @@ fn request_id<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The search response can contain encrypted page data. Only public link fields
+/// belong in the client tool result sent back to the conversation.
+#[derive(Default)]
+struct SearchResults {
+    sections: Vec<String>,
+    failed: bool,
+}
+
+impl SearchResults {
+    fn observe(&mut self, block: &Value, text: &mut String) {
+        if block["type"] != "web_search_tool_result" {
+            return;
+        }
+        let Some(results) = block["content"].as_array() else {
+            self.failed = true;
+            return;
+        };
+        // Each server result separates runs of text. Keep one group per search.
+        if !text.is_empty() {
+            self.sections.push(std::mem::take(text));
+        }
+        let mut links = Vec::new();
+        for result in results {
+            if result["type"] != "web_search_result" {
+                continue;
+            }
+            if let (Some(title), Some(url)) = (result["title"].as_str(), result["url"].as_str()) {
+                links.push(json!({"title":title,"url":url}));
+            }
+        }
+        self.sections.push(if links.is_empty() {
+            "No links found.".to_owned()
+        } else {
+            format!("Links: {}", Value::Array(links))
+        });
+    }
+
+    fn finish(mut self, text: String) -> String {
+        if self.failed {
+            return String::new();
+        }
+        if self.sections.is_empty() {
+            return text;
+        }
+        if !text.is_empty() {
+            self.sections.push(text);
+        }
+        self.sections.join("\n\n")
+    }
+}
+
 /// A reply being assembled from its stream events.
 struct Stream {
+    search: Option<SearchResults>,
     sent: Instant,
     first_event: Option<Instant>,
     first_text: Option<Instant>,
@@ -1632,6 +1870,7 @@ impl Stream {
 
     fn new(sent: Instant, model: &str, request_id: Option<String>) -> Stream {
         Stream {
+            search: None,
             sent,
             first_event: None,
             first_text: None,
@@ -1691,6 +1930,9 @@ impl Stream {
                 self.in_block = true;
                 report(Event::BlockStart);
                 let block = &event["content_block"];
+                if let Some(results) = &mut self.search {
+                    results.observe(block, &mut self.text);
+                }
                 let kind = match block["type"].as_str() {
                     Some("text") => Kind::Text,
                     Some("thinking") => Kind::Thinking,
@@ -1925,7 +2167,7 @@ impl Stream {
     /// open and no content event after it. A stream that ended before message_start was cut
     /// before any response content (P08-dropped-stream.json's boundary); one that ended after it
     /// and before the message was complete dropped the Turn, with the usage reported until then.
-    fn finish(self, model: &str) -> Result<Reply, TurnError> {
+    fn finish(mut self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.complete || (self.stop_reason_last && !self.in_block);
         let (true, Some(first_event)) = (complete, self.first_event) else {
             return Err(match self.started {
@@ -1933,6 +2175,9 @@ impl Stream {
                 true => dropped(self.usage),
             });
         };
+        if let Some(results) = self.search {
+            self.text = results.finish(self.text);
+        }
         Ok(Reply {
             model: model.to_owned(),
             text: self.text,
@@ -1958,6 +2203,7 @@ mod tests {
 
     /// No context, as a request without a workspace has.
     static NONE: Context = Context {
+        compacting: false,
         system: Vec::new(),
         reminders: Vec::new(),
         environment: None,
@@ -1965,6 +2211,7 @@ mod tests {
 
     fn outbound<'a>(model: &'a str, messages: &'a [Message]) -> Outbound<'a> {
         Outbound {
+            search: None,
             model,
             messages,
             tools: &[],
@@ -2292,6 +2539,31 @@ mod tests {
             .any(|delta| matches!(delta, Delta::ToolStart(name) if name == "lookup")));
     }
 
+    #[test]
+    fn prompts_around_a_removed_thinking_only_reply_join_on_resume() {
+        use crate::domain::journal::{reopen, Record};
+
+        // The durable copy omits a signed thinking block that would require redaction.
+        let resumed = reopen(vec![
+            Record::Message(Message::User("First.".into())),
+            Record::Message(Message::AssistantBlocks(Vec::new())),
+            Record::Message(Message::User("Second.".into())),
+            Record::Message(Message::Assistant("Answer.".into())),
+        ]);
+        assert!(resumed.repairs.is_empty());
+        let wire = wire_messages(&resumed.history, &NONE, None);
+        assert_eq!(wire.len(), 2);
+        assert_eq!(
+            wire[0],
+            json!({"role":"user","content":[
+                {"type":"text","text":"First."},
+                {"type":"text","text":"Second."}
+            ]})
+        );
+        assert_eq!(wire[1]["role"], "assistant");
+        assert_eq!(wire[1]["content"][0]["text"], "Answer.");
+    }
+
     /// The request carries the tools after the messages, each with its name, description and
     /// input schema; content blocks keep their members' order, and messages of one role in a row
     /// join (ADR 0025; fixtures/authorization/bash-default-deny-print.json).
@@ -2313,6 +2585,7 @@ mod tests {
         ];
         let tools = &crate::application::tools::TOOLS[..1];
         let request = Outbound {
+            search: None,
             model: "m",
             messages: &messages,
             tools,
@@ -2429,6 +2702,7 @@ mod tests {
     #[test]
     fn an_earlier_typed_prompt_is_sent_as_a_string() {
         let context = Context {
+            compacting: false,
             system: Vec::new(),
             reminders: vec!["<system-reminder>\nr\n</system-reminder>".into()],
             environment: Some("env".into()),
@@ -2448,6 +2722,7 @@ mod tests {
         ];
         let contents = |messages: &[Message]| -> Vec<String> {
             let request = Outbound {
+                search: None,
                 model: "m",
                 messages,
                 tools: &[],
@@ -2752,6 +3027,7 @@ mod tests {
     fn the_context_goes_where_the_comparator_puts_it() {
         use crate::domain::context::{Attachment, Reading, SystemBlock};
         let context = Context {
+            compacting: false,
             system: vec![
                 SystemBlock {
                     text: "client".into(),
@@ -2777,6 +3053,7 @@ mod tests {
             Message::User("Three.".into()),
         ];
         let request = Outbound {
+            search: None,
             model: "m",
             messages: &messages,
             tools: &[],
@@ -2843,6 +3120,7 @@ mod tests {
         assert!(!outbound("fixture", &messages).has_system_turn());
         assert!(outbound("fixture", &[Message::System("update".into())]).has_system_turn());
         let context = Context {
+            compacting: false,
             environment: Some("workspace".into()),
             system: Vec::new(),
             reminders: Vec::new(),
@@ -3439,6 +3717,54 @@ mod tests {
         assert_eq!(answer.gateway, gateway);
     }
 
+    #[test]
+    fn web_search_keeps_each_group_of_public_links_in_reply_order() {
+        let blocks = [
+            json!({"type":"text","text":"Start."}),
+            json!({"type":"web_search_tool_result","content":[
+                {"type":"web_search_result","title":"Heron","url":"https://example.org/h","encrypted_content":"private"},
+                {"type":"web_search_result","title":"Egret","url":"https://example.org/e"}
+            ]}),
+            json!({"type":"text","text":"First."}),
+            json!({"type":"text","text":"Next."}),
+            json!({"type":"web_search_tool_result","content":[]}),
+            json!({"type":"text","text":"Last."}),
+        ];
+        let expected = concat!(
+            "Start.\n\nLinks: [{\"title\":\"Heron\",\"url\":\"https://example.org/h\"},",
+            "{\"title\":\"Egret\",\"url\":\"https://example.org/e\"}]\n\n",
+            "First.Next.\n\nNo links found.\n\nLast."
+        );
+
+        let body = json!({"content":blocks,"stop_reason":"end_turn"}).to_string();
+        let reply = unstreamed(
+            Box::new(std::io::Cursor::new(body)),
+            Instant::now(),
+            "m",
+            None,
+            true,
+            &mut |_| {},
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(reply.text, expected);
+
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        stream.search = Some(SearchResults::default());
+        let mut emit = |event: Value| {
+            stream
+                .apply(&event.to_string(), &mut |_| {}, &mut |_| {})
+                .unwrap();
+        };
+        emit(json!({"type":"message_start","message":{"id":"search"}}));
+        for (index, block) in blocks.iter().enumerate() {
+            emit(json!({"type":"content_block_start","index":index,"content_block":block}));
+            emit(json!({"type":"content_block_stop","index":index}));
+        }
+        emit(json!({"type":"message_stop"}));
+        assert_eq!(stream.finish("m").unwrap().text, expected);
+    }
+
     /// A request sent without streaming gets one JSON message: its text blocks are reported as
     /// completed blocks and joined into the reply, with its usage and stop reason.
     #[test]
@@ -3450,6 +3776,7 @@ mod tests {
             Instant::now(),
             "m",
             Some("req_1".into()),
+            false,
             &mut |delta| parts.push(delta),
             &mut |event| {
                 if let Event::Block(part) = event {

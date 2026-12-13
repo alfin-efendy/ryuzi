@@ -236,26 +236,33 @@ pub fn scope_file(scope: Scope, workspace: &Path) -> Option<PathBuf> {
 /// The `enabledPlugins` entries of the user, project and local settings files of `workspace`,
 /// each with its file's scope. A missing, unreadable or invalid file, and a value that is not a
 /// boolean, set nothing.
-pub fn enabled_plugins(workspace: &Path) -> Vec<(Scope, Vec<(String, bool)>)> {
-    [Scope::User, Scope::Project, Scope::Local]
-        .into_iter()
-        .map(|scope| {
-            let entries = scope_file(scope, workspace)
-                .and_then(|file| fs::read(file).ok())
-                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                .and_then(|settings| {
-                    let enabled = settings.get("enabledPlugins")?.as_object()?;
-                    Some(
-                        enabled
-                            .iter()
-                            .filter_map(|(key, on)| Some((key.clone(), on.as_bool()?)))
-                            .collect(),
-                    )
-                })
-                .unwrap_or_default();
-            (scope, entries)
-        })
-        .collect()
+pub fn enabled_plugins(
+    workspace: &Path,
+    data_dir: Option<&Path>,
+) -> Vec<(Scope, Vec<(String, bool)>)> {
+    [
+        (Scope::User, data_dir.map(user_settings_file_in)),
+        (Scope::Project, scope_file(Scope::Project, workspace)),
+        (Scope::Local, scope_file(Scope::Local, workspace)),
+    ]
+    .into_iter()
+    .map(|(scope, file)| {
+        let entries = file
+            .and_then(|file| fs::read(file).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|settings| {
+                let enabled = settings.get("enabledPlugins")?.as_object()?;
+                Some(
+                    enabled
+                        .iter()
+                        .filter_map(|(key, on)| Some((key.clone(), on.as_bool()?)))
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        (scope, entries)
+    })
+    .collect()
 }
 
 /// Why a settings file a `plugin` form changed does not load, as its warning says.
@@ -510,7 +517,11 @@ fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
 
 /// The user settings file, `settings.json` in the global data directory.
 pub fn user_settings_file() -> Option<PathBuf> {
-    Some(profile::data_dir()?.join("settings.json"))
+    profile::data_dir().as_deref().map(user_settings_file_in)
+}
+
+fn user_settings_file_in(data_dir: &Path) -> PathBuf {
+    data_dir.join("settings.json")
 }
 
 /// The proxy endpoints the OpenCode Free lane may rotate through, from the user

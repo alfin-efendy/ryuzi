@@ -59,6 +59,14 @@ pub enum Unresolved {
     NotConnected(Unconnected),
 }
 
+impl ModelRef {
+    /// The selector that names this Model with its Provider, `<provider-id>::<model-id>`, as
+    /// [`SelectedModel::parse`] reads it back.
+    pub fn qualified(&self) -> String {
+        format!("{}::{}", self.provider, self.id)
+    }
+}
+
 impl SelectedModel {
     /// Reads `selected`, splitting it at its first `::`.
     pub fn parse(selected: &str) -> SelectedModel {
@@ -77,6 +85,11 @@ impl SelectedModel {
     /// Whether the selection names its Provider.
     pub fn is_qualified(&self) -> bool {
         self.provider.is_some()
+    }
+
+    /// The Provider a qualified selection names.
+    pub fn provider(&self) -> Option<&str> {
+        self.provider.as_deref()
     }
 
     /// The Model this selection names among the chat's Providers, `offers`, with `active` the
@@ -185,6 +198,26 @@ mod tests {
             resolve("anthropic::vendor::model", &[ANTHROPIC]),
             on("anthropic", "vendor::model")
         );
+    }
+
+    /// A Model's qualified form names its Provider and reads back as the same Model, an ID with
+    /// its own `::` included.
+    #[test]
+    fn a_qualified_model_reads_back_as_itself() {
+        for (provider, id) in [
+            ("anthropic", "claude-sonnet-4-6"),
+            ("openai", "vendor::model"),
+        ] {
+            let model = on(provider, id).unwrap();
+            let qualified = model.qualified();
+            assert_eq!(qualified, format!("{provider}::{id}"));
+            assert_eq!(SelectedModel::parse(&qualified).provider(), Some(provider));
+            let offer = Offer {
+                provider,
+                ..ANTHROPIC
+            };
+            assert_eq!(resolve(&qualified, &[offer]), Ok(model));
+        }
     }
 
     #[test]

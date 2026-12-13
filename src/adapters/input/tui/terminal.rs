@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Write};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use super::keys::{Input, Key, Parser, ESCAPE_HOLD};
@@ -36,6 +36,8 @@ pub enum Event {
 enum Received {
     Text(String),
     Resize,
+    Wake,
+    Closed,
 }
 
 /// The console while the shell runs. Dropping it restores the console.
@@ -44,6 +46,7 @@ pub struct Console {
     restored: bool,
     modes: mode::Saved,
     received: Receiver<Received>,
+    wake: Sender<Received>,
     parser: Parser,
     /// When a held ESC becomes the Escape key.
     held: Option<Instant>,
@@ -58,11 +61,14 @@ impl Console {
         #[cfg(windows)]
         crossterm::ansi_support::supports_ansi();
         let modes = mode::Saved::raw()?;
+        let (wake, received) = mpsc::channel();
+        reader::spawn(wake.clone());
         let console = Console {
             alternate: false,
             restored: false,
             modes,
-            received: reader::spawn(),
+            received,
+            wake,
             parser: Parser::default(),
             held: None,
             inputs: VecDeque::new(),
@@ -70,6 +76,14 @@ impl Console {
         };
         write(&format!("\x1b]0;{COMMAND}\x07{SHELL_MODES}\x1b[?25l"))?;
         Ok(console)
+    }
+
+    /// Lets a background operation wake the event loop when its result is ready.
+    pub fn waker(&self) -> impl Fn() + Send + 'static {
+        let wake = self.wake.clone();
+        move || {
+            let _ = wake.send(Received::Wake);
+        }
     }
 
     /// Waits for the next key, paste or resize. `None` once `deadline` has passed. A lone ESC is
@@ -104,6 +118,7 @@ impl Console {
                     self.held = self.parser.holding().then(|| now + ESCAPE_HOLD);
                 }
                 Ok(Received::Resize) => return Ok(Some(Event::Resize)),
+                Ok(Received::Wake) => return Ok(None),
                 Err(RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
                     if self.held.is_some_and(|held| now >= held) {
@@ -113,7 +128,7 @@ impl Console {
                         return Ok(None);
                     }
                 }
-                Err(RecvTimeoutError::Disconnected) => {
+                Ok(Received::Closed) | Err(RecvTimeoutError::Disconnected) => {
                     return Err(io::Error::other("the console input closed"));
                 }
             }
@@ -210,6 +225,16 @@ pub fn write(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
+/// Names the console after Ryuzi's command, as the comparator names its own before it checks an
+/// accepted command line; a launch refused before the shell opens leaves the name
+/// (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8). For stdout on a
+/// terminal only.
+pub fn name_console() {
+    #[cfg(windows)]
+    crossterm::ansi_support::supports_ansi();
+    let _ = write(&format!("\x1b]0;{COMMAND}\x07"));
+}
+
 /// The console input mode.
 #[cfg(windows)]
 mod mode {
@@ -295,7 +320,7 @@ mod reader {
     use std::ffi::c_void;
     use std::io;
     use std::os::windows::io::AsRawHandle;
-    use std::sync::mpsc::{self, Receiver, Sender};
+    use std::sync::mpsc::Sender;
     use std::thread;
 
     use super::Received;
@@ -345,11 +370,12 @@ mod reader {
     /// Reads key and resize records until the console input closes. With virtual-terminal
     /// input, every key arrives as the characters of its sequence on key-down records; the
     /// records are read as the comparator's runtime reads them.
-    pub fn spawn() -> Receiver<Received> {
-        let (sender, receiver) = mpsc::channel();
+    pub fn spawn(sender: Sender<Received>) {
         let console = io::stdin().as_raw_handle() as usize;
-        thread::spawn(move || read(console as *mut c_void, &sender));
-        receiver
+        thread::spawn(move || {
+            read(console as *mut c_void, &sender);
+            let _ = sender.send(Received::Closed);
+        });
     }
 
     /// Waits until the console input holds records, then reads all it holds. A read that waits
@@ -428,32 +454,35 @@ mod reader {
 #[cfg(not(windows))]
 mod reader {
     use std::io::{self, Read};
-    use std::sync::mpsc::{self, Receiver};
+    use std::sync::mpsc::Sender;
     use std::thread;
 
     use super::Received;
 
-    pub fn spawn() -> Receiver<Received> {
-        let (sender, receiver) = mpsc::channel();
+    pub fn spawn(sender: Sender<Received>) {
         thread::spawn(move || {
-            let mut buffer = [0u8; 1024];
-            let mut pending = Vec::new();
-            while let Ok(read) = io::stdin().read(&mut buffer) {
-                if read == 0 {
-                    return;
-                }
-                pending.extend_from_slice(&buffer[..read]);
-                let valid = match std::str::from_utf8(&pending) {
-                    Ok(text) => text.len(),
-                    Err(error) => error.valid_up_to(),
-                };
-                let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
-                pending.drain(..valid);
-                if sender.send(Received::Text(text)).is_err() {
-                    return;
-                }
-            }
+            read(&sender);
+            let _ = sender.send(Received::Closed);
         });
-        receiver
+    }
+
+    fn read(sender: &Sender<Received>) {
+        let mut buffer = [0u8; 1024];
+        let mut pending = Vec::new();
+        while let Ok(read) = io::stdin().read(&mut buffer) {
+            if read == 0 {
+                return;
+            }
+            pending.extend_from_slice(&buffer[..read]);
+            let valid = match std::str::from_utf8(&pending) {
+                Ok(text) => text.len(),
+                Err(error) => error.valid_up_to(),
+            };
+            let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
+            pending.drain(..valid);
+            if sender.send(Received::Text(text)).is_err() {
+                return;
+            }
+        }
     }
 }

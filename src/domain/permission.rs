@@ -280,9 +280,15 @@ pub enum Call<'a> {
     /// A shell command.
     Bash(&'a str),
     /// A change to a file by the tool named, Write or Edit, at a resolved path.
-    Edit { tool: &'a str, path: &'a Path },
+    Edit {
+        tool: &'a str,
+        path: &'a Path,
+    },
     /// A read of a file at a resolved path.
     Read(&'a Path),
+    /// A fetch of the named host.
+    WebFetch(&'a str),
+    WebSearch,
 }
 
 /// The decision for one call.
@@ -313,6 +319,8 @@ pub enum Denial {
     Path,
     /// A Read deny rule matches the file a Write or an Edit would change.
     ReadRule,
+    /// A deny rule matches the fetch's host.
+    Domain(String),
     /// Plan mode refuses a change to this file.
     Plan(PathBuf),
     /// dontAsk mode refuses what would need approval.
@@ -347,6 +355,13 @@ pub enum Ask {
     Edit(PathBuf),
     /// A read of this file outside the working directories.
     Read(PathBuf),
+    /// Only explicit permission can release the query (ADR 0053).
+    WebSearch(PathBuf),
+    /// A fetch of this host, optionally matched by an ask rule.
+    WebFetch {
+        host: String,
+        rule: Option<(Rule, Source)>,
+    },
 }
 
 /// Commands that create, change or remove files: in acceptEdits they run when every path they
@@ -441,6 +456,10 @@ impl Policy {
         rules.len() != before
     }
 
+    pub fn clear_session(&mut self) {
+        self.allow.retain(|(_, source)| *source != Source::Session);
+    }
+
     /// Whether a deny rule without content removes `tool` from the tools offered.
     pub fn disables(&self, tool: &str) -> bool {
         self.deny
@@ -454,6 +473,23 @@ impl Policy {
             Call::Bash(command) => self.decide_bash(command, places),
             Call::Edit { tool, path } => self.decide_edit(tool, path, places),
             Call::Read(path) => self.decide_read(path, places),
+            Call::WebFetch(host) => self.decide_web_fetch(host),
+            Call::WebSearch => {
+                let matches =
+                    |(rule, _): &(Rule, Source)| rule.tool == "WebSearch" && rule.content.is_none();
+                if !self.ask.iter().any(matches) {
+                    if let Some((_, source)) = self
+                        .allow
+                        .iter()
+                        .find(|entry| matches(entry) && entry.1 != Source::Project)
+                    {
+                        return Decision::Allow(Grant::Rule(*source));
+                    }
+                }
+                Decision::Ask(Ask::WebSearch(
+                    places.root().map(Path::to_owned).unwrap_or_default(),
+                ))
+            }
         };
         match decision {
             Decision::Ask(_) if self.mode == Mode::DontAsk => Decision::Deny(Denial::DontAsk),
@@ -584,6 +620,36 @@ impl Policy {
         Decision::Ask(Ask::Edit(path.to_path_buf()))
     }
 
+    fn decide_web_fetch(&self, host: &str) -> Decision {
+        let matches = |rule: &Rule| {
+            rule.tool == "WebFetch"
+                && rule
+                    .content
+                    .as_deref()
+                    .is_none_or(|pattern| domain_matches(pattern, host))
+        };
+        if self.deny.iter().any(|(rule, _)| matches(rule)) {
+            return Decision::Deny(Denial::Domain(host.to_owned()));
+        }
+        let rule = self.ask.iter().find(|(rule, _)| matches(rule)).cloned();
+        if rule.is_some() {
+            return Decision::Ask(Ask::WebFetch {
+                host: host.to_owned(),
+                rule,
+            });
+        }
+        if self.mode == Mode::BypassPermissions {
+            return Decision::Allow(Grant::Mode);
+        }
+        if let Some((_, source)) = self.allow.iter().find(|(rule, _)| matches(rule)) {
+            return Decision::Allow(Grant::Rule(*source));
+        }
+        Decision::Ask(Ask::WebFetch {
+            host: host.to_owned(),
+            rule,
+        })
+    }
+
     /// A read: a deny rule refuses it, an ask rule asks, a read inside a working directory runs,
     /// and outside one an allow rule or bypassPermissions runs it; otherwise it needs approval.
     fn decide_read(&self, path: &Path, places: &Places) -> Decision {
@@ -609,6 +675,67 @@ impl Policy {
         }
         Decision::Ask(Ask::Read(path.to_path_buf()))
     }
+}
+
+/// ASCII host names understood by the HTTP transport, after URL normalization.
+/// Bracketed IP literals are handled separately by the endpoint parser.
+pub fn supported_host_name(host: &str) -> bool {
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|ch| ch.is_ascii_alphanumeric() || b"-._".contains(&ch))
+}
+
+/// WebFetch rules use host labels, with no port (webfetch-domain-wildcards-print.json).
+fn domain_matches(pattern: &str, host: &str) -> bool {
+    let Some(pattern) = pattern.strip_prefix("domain:") else {
+        return false;
+    };
+    let pattern = if pattern.is_ascii() {
+        pattern.to_ascii_lowercase()
+    } else {
+        // A rule is a glob. Apply the same character mapping as the URL parser without
+        // applying hostname validity checks to the wildcard labels of the rule itself.
+        let mapped: String = icu_normalizer::uts46::Uts46Mapper::new()
+            .map_normalize(pattern.chars())
+            .collect();
+        if mapped.contains('\u{fffd}')
+            || mapped.matches('*').count() != pattern.matches('*').count()
+        {
+            return false;
+        }
+        mapped
+    };
+    let pattern = pattern.trim_end_matches('.');
+    if pattern == "*" {
+        return true;
+    }
+    if pattern.contains(':') {
+        return pattern == host;
+    }
+
+    let unicode;
+    let decoded_host = if host.split('.').any(|label| label.starts_with("xn--")) {
+        let (name, valid) = idna::domain_to_unicode(host);
+        unicode = name;
+        valid.map_or(host, |()| unicode.as_str())
+    } else {
+        host
+    };
+    let mut labels = host.rsplit('.').zip(decoded_host.rsplit('.'));
+    let suffix = pattern.strip_prefix("*.");
+    // Each label is a glob, also after a leading '*.' (a static reading of the comparator).
+    let matches = suffix.unwrap_or(pattern).rsplit('.').all(|part| {
+        labels.next().is_some_and(|(ascii, unicode)| {
+            wildcard(part, ascii) || (ascii != unicode && wildcard(part, unicode))
+        })
+    });
+    matches
+        && if suffix.is_some() {
+            labels.any(|(ascii, _)| !ascii.is_empty())
+        } else {
+            labels.next().is_none()
+        }
 }
 
 /// The source of the first rule in `list` that names one of `tools` and whose content, if any,
@@ -1115,6 +1242,130 @@ mod tests {
         SourceSettings {
             allow: rules.iter().map(|text| rule(text)).collect(),
             ..SourceSettings::default()
+        }
+    }
+
+    #[test]
+    fn webfetch_denies_unicode_domains_before_bypass_or_allow() {
+        for (pattern, host) in [
+            ("bücher.example", "xn--bcher-kva.example"),
+            ("BÜCHER。example.", "xn--bcher-kva.example"),
+            ("*.bücher.example", "nested.xn--bcher-kva.example"),
+            ("bücher.*", "xn--bcher-kva.example"),
+            ("büch*.example", "xn--bcher-kva.example"),
+        ] {
+            let user = SourceSettings {
+                deny: vec![rule(&format!("WebFetch(domain:{pattern})"))],
+                ..allow(&["WebFetch"])
+            };
+            for mode in [Mode::Default, Mode::BypassPermissions] {
+                let policy = policy(
+                    Launch {
+                        mode: Some(mode),
+                        ..Launch::default()
+                    },
+                    &[(Source::User, user.clone())],
+                    true,
+                );
+                assert_eq!(
+                    policy.decide_web_fetch(host),
+                    Decision::Deny(Denial::Domain(host.into())),
+                    "{pattern}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn webfetch_rule_forms_match_unicode_and_punycode_labels() {
+        for (pattern, domain, matches) in [
+            ("*cher.example", "bücher.example", true),
+            ("xn--bcher-*.example", "bücher.example", true),
+            ("XN--BCHER-KVA.example", "bücher.example", true),
+            ("*cher.xn--bcher-kva.example", "bücher.bücher.example", true),
+            ("BÜCHER。example.", "xn--bcher-kva.example", true),
+            ("BÜCH*.example.", "xn--bcher-kva.example.", true),
+            ("bu\u{308}ch*.example", "bücher.example", true),
+            ("bücher.*", "xn--bcher-kva.example", true),
+            ("*.מבחן.קום", "deep.nested.מבחן.קום", true),
+            ("*בחן.קום", "מבחן.קום", true),
+            ("*.מבחן.קום", "מבחן.קום", false),
+            ("*.מבחן.קום", "nested.מבחןא.קום", false),
+            ("*.BÜCHER。example.", "evilbücher.example", false),
+            ("*.bücher.example", "nested.bücher.example", true),
+            ("bü*cher.example", "bü.xcher.example", false),
+            ("*cher.example", "bücher.example.evil", false),
+            ("＊cher.example", "bücher.example", false),
+            // By a static reading of the comparator, each label after a leading '*.' is a glob.
+            ("*.ex*.com", "a.example.com", true),
+            ("*.*.example.com", "a.b.example.com", true),
+            ("*.example.*", "a.example.com", true),
+            ("*.ex*.com", "example.com", false),
+            ("*.ex*.com", "a.sample.com", false),
+        ] {
+            let url = url::Url::parse(&format!("https://{domain}/")).unwrap();
+            let host = url.host_str().unwrap().trim_end_matches('.');
+            let scoped = rule(&format!("WebFetch(domain:{pattern})"));
+            let context = format!("{pattern} against {domain} ({host})");
+            let user = SourceSettings {
+                deny: vec![scoped.clone()],
+                allow: vec![rule("WebFetch")],
+                ..SourceSettings::default()
+            };
+            let launch = Launch {
+                mode: Some(Mode::BypassPermissions),
+                ..Launch::default()
+            };
+            let deny_policy = policy(launch.clone(), &[(Source::User, user)], true);
+            let expected = if matches {
+                Decision::Deny(Denial::Domain(host.into()))
+            } else {
+                Decision::Allow(Grant::Mode)
+            };
+            assert_eq!(
+                deny_policy.decide_web_fetch(host),
+                expected,
+                "deny: {context}"
+            );
+
+            let user = SourceSettings {
+                ask: vec![scoped.clone()],
+                allow: vec![rule("WebFetch")],
+                ..SourceSettings::default()
+            };
+            let ask_policy = policy(launch, &[(Source::User, user)], true);
+            let expected = if matches {
+                Decision::Ask(Ask::WebFetch {
+                    host: host.into(),
+                    rule: Some((scoped.clone(), Source::User)),
+                })
+            } else {
+                Decision::Allow(Grant::Mode)
+            };
+            assert_eq!(
+                ask_policy.decide_web_fetch(host),
+                expected,
+                "ask: {context}"
+            );
+
+            let user = SourceSettings {
+                allow: vec![scoped],
+                ..SourceSettings::default()
+            };
+            let allow_policy = policy(Launch::default(), &[(Source::User, user)], true);
+            let expected = if matches {
+                Decision::Allow(Grant::Rule(Source::User))
+            } else {
+                Decision::Ask(Ask::WebFetch {
+                    host: host.into(),
+                    rule: None,
+                })
+            };
+            assert_eq!(
+                allow_policy.decide_web_fetch(host),
+                expected,
+                "allow: {context}"
+            );
         }
     }
 

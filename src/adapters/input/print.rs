@@ -28,7 +28,9 @@ use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::tools::Notification;
-use crate::application::tools::{run_turn, Actions, Answer, Cancel, Effects, Report, Step};
+use crate::application::tools::{
+    run_turn, Actions, Answer, Cancel, Effects, Report, Step, TurnRequest, TurnResponse,
+};
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::model::ModelRef;
@@ -138,10 +140,55 @@ impl<P: FnOnce()> Configured<P> {
         let mut reached = None;
         let bounded = self.max_turns.is_some() || spending.limit.is_some();
         let reminders = outgoing.request.context.reminders.len();
+        let mut helper_error: Option<String> = None;
         let outcome = run_turn(
             actions,
             &messages,
-            &mut |wire| {
+            &mut |request| {
+                let wire = match request {
+                    TurnRequest::Conversation(wire) => wire,
+                    TurnRequest::Helper(request) => {
+                        let helper = outgoing.helper(request).ok_or_else(|| {
+                            TurnError::Invalid("No active Model for the web tool.".into())
+                        })?;
+                        if let Some(error) = &helper_error {
+                            return Err(TurnError::Invalid(error.to_owned()));
+                        }
+                        if spending.limit.is_some()
+                            && spending
+                                .cost(helper.recipient(), &helper.model, &Usage::default())
+                                .is_none()
+                        {
+                            return Err(TurnError::Invalid(
+                                "Cannot enforce --max-budget-usd without verified helper Model pricing.".into(),
+                            ));
+                        }
+                        let reply = helper.send(&self.interrupt)?;
+                        match spending.charge(helper.recipient(), &reply.model, &reply.usage) {
+                            Ok(Some(limit)) => {
+                                helper_error = Some(format!("Error: Exceeded USD budget ({limit})"))
+                            }
+                            Ok(None) => {}
+                            Err(TurnError::Invalid(error)) => helper_error = Some(error),
+                            Err(error) => return Err(error),
+                        }
+                        return Ok(TurnResponse {
+                            provider: helper.recipient().to_owned(),
+                            reply,
+                        });
+                    }
+                };
+                if let Some(error) = helper_error.take() {
+                    reached = partial.take().map(|mut reply| {
+                        reply.content.clear();
+                        (
+                            reply,
+                            wire[messages.len()..].to_vec(),
+                            End::Budget(spending.limit.expect("budget failure")),
+                        )
+                    });
+                    return Err(TurnError::Invalid(error));
+                }
                 if self.max_turns == Some(rounds) {
                     // The tool loop has appended its completed exchanges to the original
                     // messages. Keep those exchanges in the Session even though sending stops.
@@ -210,7 +257,10 @@ impl<P: FnOnce()> Configured<P> {
                         None => reply.clone(),
                     });
                 }
-                Ok(reply)
+                Ok(TurnResponse {
+                    provider: provider.to_owned(),
+                    reply,
+                })
             },
             &mut |_, _| Answer::Unanswerable,
             &mut |step| {
@@ -221,7 +271,7 @@ impl<P: FnOnce()> Configured<P> {
                 }
                 observe(step);
             },
-            &Cancel::default(),
+            &Cancel::with_interrupt(self.interrupt.clone()),
             record,
         );
         if let Some(model) = self.chat.combo_model() {
@@ -335,8 +385,10 @@ fn is_add_dir(prompt: &str) -> bool {
 /// too large open the environment message (fixtures/context/file-mentions-print.json). The input
 /// errors, then the stream-json output check, then a missing or refused Model, are reported before
 /// anything is sent and leave nothing behind; the Session's refusals (an unknown `--resume` value,
-/// a Session another process writes) come before the Model's. A prompt the dispatch check refuses
-/// sends nothing. With stream-json input the prompts are the user records on stdin instead.
+/// a Session another process writes) come before the Model's. A reopened history its journal last
+/// sent to another Provider than the Active Model's is refused, as it needs consent (ADR 0010, part
+/// 3). A prompt the dispatch check refuses sends nothing. With stream-json input the prompts are
+/// the user records on stdin instead.
 ///
 /// The Session's journal records the prompt before the request and the Turn as it runs; a
 /// reopened Session first writes what it owes, and its history comes before the prompt (ADR 0010,
@@ -384,7 +436,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         temporary::create_directory();
         return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
     }
-    let mut session = match open(&options.reopen, configured.as_ref().ok()) {
+    let mut session = match open(&options.reopen, options.persist, configured.as_ref().ok()) {
         Ok(session) => session,
         Err(refusal) => {
             temporary::create_directory();
@@ -394,9 +446,32 @@ pub fn run<P: FnOnce(), E: Effects>(
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
-    if !session.reopened.history.is_empty() {
-        run.chat.restore(session.reopened.history.clone());
+    let reopened = &session.reopened;
+    let route = reopened.route.as_deref();
+    if let Err(refusal) = run.chat.reopen_headless(reopened.history.clone(), route) {
+        cli::report(format_args!("Error: {}", selection::refused(&refusal)));
+        return ExitCode::FAILURE;
     }
+    // Provider identity alone does not bind a restored history to its original account and endpoint.
+    if !reopened.history.is_empty()
+        && run.chat.active().is_some()
+        && !crate::adapters::output::journal::matches_recipient(
+            reopened,
+            run.recipient.as_deref(),
+            false,
+        )
+    {
+        return cli::refuse(&format!("Error: Sending this conversation to {} requires confirmation. Start a new Session. Nothing was sent.",run.model.provider),1);
+    }
+    session.recorder.protect(run.chat.credential_mask());
+    if options.persist {
+        let recipient = writable_recipient(&run);
+        session.recorder.bind_recipient(recipient.as_deref());
+    }
+    if let Some(name) = &options.name {
+        session.recorder.name(name);
+    }
+    actions.keep_tool_results_in(session.recorder.tool_results());
     let mentioned = attach(&prompt);
     let (attached, oversized) = (mentioned.attached.clone(), mentioned.notices.clone());
     run.chat.set_context(context.with_notices(&oversized));
@@ -404,7 +479,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
     };
-    if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt) {
+    if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt, &outgoing) {
         return code;
     }
     // A command's long output is saved with the Session's journal
@@ -486,7 +561,7 @@ pub fn run<P: FnOnce(), E: Effects>(
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, options.output),
         };
-        if let Err(code) = record_prompt(&mut session, &[], &notification) {
+        if let Err(code) = record_prompt(&mut session, &[], &notification, &outgoing) {
             return code;
         }
         earlier = earlier + usage;
@@ -787,7 +862,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
     };
-    let mut session = match open(&Reopen::New, configured.as_ref().ok()) {
+    let mut session = match open(&Reopen::New, true, configured.as_ref().ok()) {
         Ok(session) => session,
         Err(refusal) => {
             temporary::create_directory();
@@ -798,6 +873,10 @@ fn answer_records<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     run.chat.set_context(context.clone());
+    session.recorder.protect(run.chat.credential_mask());
+    let recipient = writable_recipient(&run);
+    session.recorder.bind_recipient(recipient.as_deref());
+    actions.keep_tool_results_in(session.recorder.tool_results());
     let mut records = Records::new(
         run.model.clone(),
         actions.mode(),
@@ -810,7 +889,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
-        if let Err(code) = record_prompt(&mut session, &[], &prompt) {
+        if let Err(code) = record_prompt(&mut session, &[], &prompt, &outgoing) {
             return code;
         }
         records.init(&actions, run.key_source);
@@ -830,56 +909,43 @@ fn answer_records<P: FnOnce(), E: Effects>(
     ExitCode::SUCCESS
 }
 
-/// Bind the pinned print credential to the same endpoint settings used to build
-/// the adapter. A Combo's first target cannot vouch for its eventual responder.
-pub fn recipient(
-    chat: &Chat,
-    provider: &str,
-    source: &str,
-    var: impl Fn(&str) -> Option<String>,
-) -> Option<String> {
-    use crate::adapters::output::credentials::fingerprint;
-    if source == "combo" {
-        return None;
-    }
-    let key = chat.catalog_credential(provider).ok()??;
-    let var = |name| var(name).filter(|value| !value.is_empty());
-    let endpoint = match provider {
-        _ if key.is_plan() => "registered-subscription".into(),
-        "anthropic" => {
-            var("ANTHROPIC_BASE_URL").unwrap_or_else(|| "https://api.anthropic.com".into())
-        }
-        "openai" => var("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com/v1".into()),
-        "opencode-free" => "zen".into(),
-        _ => return None,
-    };
-    let identity = match (&key.account_id, &key.revision) {
-        (Some(id), Some(revision)) => serde_json::json!(["saved", id, revision]),
-        (None, None) if provider == "opencode-free" => serde_json::json!("public"),
-        (None, None) => serde_json::json!(["environment", fingerprint(key.secret())?]),
-        _ => return None,
-    };
-    fingerprint(&serde_json::json!(["print-v1", provider, endpoint, identity]).to_string())
-}
-
 /// Opens the Session `reopen` names in the current directory, or the line that refuses it.
-fn open<P>(reopen: &Reopen, configured: Option<&Configured<P>>) -> Result<Opened, String> {
+fn open<P>(
+    reopen: &Reopen,
+    persist: bool,
+    configured: Option<&Configured<P>>,
+) -> Result<Opened, String> {
     let cwd = env::current_dir().unwrap_or_default();
-    let opener = Opener::Print {
-        provider: configured.map_or("the selected provider", |run| &run.model.provider),
-        recipient: configured.and_then(|run| run.recipient.as_deref()),
-    };
-    session::open(reopen, opener, &cwd)
+    let recipient = configured.and_then(|run| run.recipient.clone());
+    session::open(reopen, Opener::Print, persist, &cwd, recipient)
 }
 
-/// Records a submitted prompt, after the files its mentions `attached`, before its request; a
-/// Session that cannot record it fails the run before anything is sent.
+/// Create the profile binding only after a persistent launch has opened its Session.
+fn writable_recipient<P>(run: &Configured<P>) -> Option<String> {
+    run.recipient.clone().or_else(|| {
+        session::recipient(
+            &run.chat,
+            &run.model.provider,
+            |name| env::var(name).ok(),
+            true,
+        )
+    })
+}
+
+/// Records a submitted prompt, after the files its mentions `attached` and with the Model its
+/// checked request `outgoing` goes to, before that request; a Session that cannot record it fails
+/// the run before anything is sent.
 fn record_prompt(
     session: &mut Opened,
     attached: &[Attachment],
     prompt: &str,
+    outgoing: &Outgoing,
 ) -> Result<(), ExitCode> {
-    session.recorder.prompt(attached, prompt).map_err(|why| {
+    let prompt = Message::User(prompt.to_owned());
+    let recorded = session
+        .recorder
+        .prompt_message(attached, &prompt, &outgoing.model());
+    recorded.map_err(|why| {
         fail(&TurnError::Failed(format!(
             "the Session could not be recorded: {why}"
         )))

@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 use super::{print, selection};
 use crate::adapters::output::temporary;
 use crate::application::chat::{Access, Source};
+use crate::application::session;
 use crate::domain::permission::{Launch, Mode, Rule};
 use crate::domain::plugin::Scope;
 
@@ -54,6 +55,14 @@ pub enum Invocation {
         message: String,
         status: u8,
         set_up: bool,
+    },
+    /// A check of an interactive launch's options failed: `message` on stderr and status 1, once
+    /// the console is named, as the comparator names its own before its checks. Only a launch
+    /// with stdin and stdout on a terminal is refused so: with stdout piped the comparator runs
+    /// the launch as print mode (fixtures/cli/hidden-options.json, `nonInteractive`), which a
+    /// launch without `-p` does not do yet.
+    ShellRefused {
+        message: String,
     },
     /// `--remote` alone, which needs stdout on a terminal.
     Cloud,
@@ -119,8 +128,12 @@ pub struct PrintOptions {
     pub permissions: Launch,
     /// The system prompt options, their files not read yet.
     pub system: SystemPrompt,
-    /// `-c` or `--resume <value>`.
+    /// `-c`, `--resume <value>`, `--resume` without a value, or `--session-id <id>`.
     pub reopen: Reopen,
+    /// Whether the Session is written to its journal: false with `--no-session-persistence`.
+    pub persist: bool,
+    /// `-n`, `--name`: the title the Session is given.
+    pub name: Option<String>,
     /// The `--plugin-dir` folders, as given.
     pub plugin_dirs: Vec<String>,
 }
@@ -135,16 +148,31 @@ pub struct SystemPrompt {
     pub append_file: Option<String>,
 }
 
-/// The Session a launch opens.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum Reopen {
-    /// A new Session.
-    #[default]
-    New,
-    /// `-c`, `--continue`: the working directory's newest Session.
-    Continue,
-    /// `-r <value>`, `--resume <value>`: the Session the value names.
-    Resume(String),
+pub use crate::application::session::Reopen;
+
+/// A `--session-id` value that is not a UUID (fixtures/sessions/print-session-id.json).
+const INVALID_SESSION_ID: &str = "Error: Invalid session ID. Must be a valid UUID.";
+/// `--session-id` with `-c` or `--resume`, which needs `--fork-session` (P15).
+const SESSION_ID_NEEDS_FORK: &str =
+    "Error: --session-id with --continue or --resume also needs --fork-session.";
+/// `--no-session-persistence` outside print mode
+/// (fixtures/sessions/interactive-forks-and-ids-120x40.json, launch 6).
+const PERSISTENCE_NEEDS_PRINT: &str = "Error: --no-session-persistence only works with --print.";
+
+/// A start-up refusal of `message` with status 1, before anything is set up.
+fn refused(message: &str) -> Result<Invocation, UsageError> {
+    Ok(Invocation::Refused {
+        message: message.to_owned(),
+        status: 1,
+        set_up: false,
+    })
+}
+
+/// The refusal of an interactive launch's options with `message`.
+fn shell_refused(message: &str) -> Result<Invocation, UsageError> {
+    Ok(Invocation::ShellRefused {
+        message: message.to_owned(),
+    })
 }
 
 /// The `--permission-mode` choices help and the parser error list (ADR 0025: no `auto`).
@@ -275,6 +303,15 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--resume" | "-r", id]) if !id.is_empty() && !id.starts_with('-') => {
             shell(Reopen::Resume(id.to_string()))
         }
+        Some(["--session-id", id]) if session::is_uuid(id) => shell(Reopen::Named(id.to_string())),
+        // The comparator checks a `--session-id` value in every mode (chunk-8wnzpmd9.js, static
+        // reading); without `-p`, Ryuzi refuses it only where the shell would run.
+        Some(["--session-id", id]) if !id.starts_with('-') => shell_refused(INVALID_SESSION_ID),
+        Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
+        Some(args) if let Some(fork) = interactive_fork(args) => match fork {
+            Ok(reopen) => shell(reopen),
+            Err(message) => shell_refused(message),
+        },
         // On the shell's command line only the default mode is accepted. The shell does start
         // in its settings' defaultMode (acceptEdits, plan or dontAsk; tui.rs), but a start mode
         // given by this flag (flag-over-user in
@@ -359,6 +396,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             &format[OUTPUT_FORMAT_EQUALS.len()..],
         ),
         Some(args) if args.iter().any(|arg| matches!(*arg, "-p" | "--print")) => print(args),
+        Some(args) if let Some(web) = interactive_with_web_grants(args) => web,
         // An unknown option before operands, which the diagnostic does not mention.
         Some([option, operands @ ..])
             if is_unknown_option(option)
@@ -398,6 +436,49 @@ fn unknown_option(option: &str) -> UsageError {
 const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
 
+fn fork_session(source: Reopen, id: Option<&str>) -> Reopen {
+    Reopen::Fork {
+        source: Box::new(source),
+        id: id.map(str::to_owned),
+    }
+}
+
+/// A shell launch whose Session options include `--fork-session`. Without a source,
+/// the flag leaves the ordinary fresh launch or explicitly chosen ID in effect.
+fn interactive_fork(args: &[&str]) -> Option<Result<Reopen, &'static str>> {
+    if !args.contains(&"--fork-session") {
+        return None;
+    }
+    let mut fork = false;
+    let mut source = None;
+    let mut id = None;
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        match word {
+            "--fork-session" if !fork => fork = true,
+            "--continue" | "-c" if source.is_none() => source = Some(Reopen::Continue),
+            "--resume" | "-r" if source.is_none() => {
+                let value = words
+                    .next()
+                    .filter(|v| !v.is_empty() && !v.starts_with('-'))?;
+                source = Some(Reopen::Resume(value.into()));
+            }
+            "--session-id" if id.is_none() => {
+                id = Some(words.next().filter(|v| !v.starts_with('-'))?)
+            }
+            _ => return None,
+        }
+    }
+    if id.is_some_and(|id| !session::is_uuid(id)) {
+        return Some(Err(INVALID_SESSION_ID));
+    }
+    Some(Ok(match (source, id) {
+        (Some(source), id) => fork_session(source, id),
+        (None, Some(id)) => Reopen::Named(id.into()),
+        (None, None) => Reopen::New,
+    }))
+}
+
 /// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
 /// `--print` once, at most one prompt argument, `--model` with a value, `-c` or `--resume` with a
 /// value once (fixtures/sessions/print-continue.json, print-resume.json), and `--output-format`
@@ -429,6 +510,9 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
+    let mut fork = false;
+    let (mut session_ids, mut names) = (vec![], vec![]);
+    let mut persist = true;
     let mut plugin_dirs = vec![];
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
@@ -513,15 +597,34 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 reopens.push(Reopen::Continue);
                 continue;
             }
-            // `--resume` without a value, which the comparator answers with its own refusal, is
-            // P14's (fixtures/sessions/print-resume-by-title.json).
-            "-r" | "--resume" => match words.next() {
-                Some(value) if !value.is_empty() && !value.starts_with('-') => {
-                    reopens.push(Reopen::Resume(value.to_owned()));
-                    continue;
+            // Without a value, or before an option, `--resume` takes none, which the Session's
+            // opening refuses (fixtures/sessions/print-resume-by-title.json, steps 10 and 11).
+            "-r" | "--resume" => {
+                match words.next_if(|value| !value.starts_with('-')) {
+                    Some("") => return Ok(Invocation::Unsupported),
+                    Some(value) => reopens.push(Reopen::Resume(value.to_owned())),
+                    None => reopens.push(Reopen::Pick),
                 }
-                _ => return Ok(Invocation::Unsupported),
-            },
+                continue;
+            }
+            "--session-id" | "-n" | "--name" => {
+                match words.next() {
+                    Some(value) if !value.is_empty() && !value.starts_with('-') => match word {
+                        "--session-id" => session_ids.push(value),
+                        _ => names.push(value),
+                    },
+                    _ => return Ok(Invocation::Unsupported),
+                }
+                continue;
+            }
+            "--no-session-persistence" => {
+                persist = false;
+                continue;
+            }
+            "--fork-session" if !fork => {
+                fork = true;
+                continue;
+            }
             "--verbose" => {
                 verbose = true;
                 continue;
@@ -619,10 +722,22 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         [model] => Some(model.to_string()),
         _ => return Ok(Invocation::Unsupported),
     };
-    // Both, or one twice, are not measured.
-    let reopen = match reopens.as_slice() {
-        [] => Reopen::New,
-        [one] => one.clone(),
+    // Both, or one twice, are not measured; `--session-id` with `-c` or `--resume` needs
+    // `--fork-session` (fixtures/sessions/print-session-id.json).
+    let reopen = match (reopens.as_slice(), session_ids.as_slice(), fork) {
+        ([], [], _) => Reopen::New,
+        ([one], [], false) => one.clone(),
+        (_, [id], _) if !session::is_uuid(id) => return refused(INVALID_SESSION_ID),
+        ([one @ (Reopen::Continue | Reopen::Resume(_))], ids, true) if ids.len() <= 1 => {
+            fork_session(one.clone(), ids.first().copied())
+        }
+        ([], [id], _) => Reopen::Named(id.to_string()),
+        ([_], [_], false) => return refused(SESSION_ID_NEEDS_FORK),
+        _ => return Ok(Invocation::Unsupported),
+    };
+    let name = match names.as_slice() {
+        [] => None,
+        [name] => Some(name.to_string()),
         _ => return Ok(Invocation::Unsupported),
     };
     let long = match flags.as_slice() {
@@ -677,6 +792,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         permissions,
         system,
         reopen,
+        persist,
+        name,
         plugin_dirs,
     }))
 }
@@ -764,6 +881,53 @@ const LAUNCH_OPTIONS: [&str; 6] = [
     "--disallowedTools",
     "--disallowed-tools",
 ];
+
+/// The default shell with named web grants (fixtures/authorization/web-tools-120x40.json).
+fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
+    if !args
+        .iter()
+        .any(|arg| matches!(*arg, "--allowedTools" | "--allowed-tools"))
+    {
+        return None;
+    }
+    let mut permissions = Launch::default();
+    let mut words = args.iter().copied().peekable();
+    while let Some(word) = words.next() {
+        match word {
+            "--allowedTools" | "--allowed-tools" => {
+                if let Err(error) = tool_rules(word, &mut words, &mut permissions) {
+                    return Some(Err(error));
+                }
+            }
+            "--permission-mode" if words.next() == Some("default") => {
+                permissions.mode = Some(Mode::Default);
+            }
+            _ => return None,
+        }
+    }
+    if permissions.allow.is_empty()
+        || permissions
+            .allow
+            .iter()
+            .any(|rule| match rule.tool.as_str() {
+                "WebSearch" => rule.content.is_some(),
+                "WebFetch" => rule
+                    .content
+                    .as_deref()
+                    .is_some_and(|value| !value.starts_with("domain:")),
+                _ => true,
+            })
+    {
+        return None;
+    }
+    Some(Ok(Invocation::Interactive {
+        slash_commands: true,
+        model: None,
+        permissions,
+        reopen: Reopen::New,
+        plugin_dirs: Vec::new(),
+    }))
+}
 
 /// An interactive launch with `--permission-mode`, `--add-dir`, `--allowedTools`,
 /// `--disallowedTools` and `--model` once, in any order and with at least one of the first four:
@@ -1362,14 +1526,17 @@ mod tests {
         }
     }
 
-    /// fixtures/sessions/print-continue.json and print-resume.json: `-c` and `--resume <value>`
-    /// join the print lists in any position, once; interactive `--continue` and `--resume <id>`
-    /// stand alone. A bare `--resume` (P14's picker and refusal), both options, or either twice,
-    /// are not implemented yet.
+    /// fixtures/sessions/print-continue.json, print-resume.json, print-resume-by-title.json and
+    /// print-session-id.json: `-c`, `--resume <value>`, `--resume` without a value and
+    /// `--session-id <id>` join the print lists in any position, once; interactive `--continue`,
+    /// `--resume <id>` and `--session-id <id>` stand alone. Both of `-c` and `--resume`, or either
+    /// twice, are not implemented yet; the interactive picker is not either.
     #[test]
     fn print_session_options_parse_in_the_print_lists() {
         let resume = |id: &str| Some(Reopen::Resume(id.to_owned()));
-        let cases: [(&[&str], Option<Reopen>); 12] = [
+        let u = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+        let named = Some(Reopen::Named(u.to_owned()));
+        let cases: [(&[&str], Option<Reopen>); 16] = [
             (&["-p", "x"], Some(Reopen::New)),
             (
                 &["-c", "-p", "x", "--output-format", "json"],
@@ -1381,16 +1548,59 @@ mod tests {
                 &["-p", "x", "-r", "not-a-session", "--output-format", "json"],
                 resume("not-a-session"),
             ),
-            (&["--resume", "-p", "x"], None),
+            (&["--resume", "-p", "x"], Some(Reopen::Pick)),
+            (&["-p", "x", "--resume"], Some(Reopen::Pick)),
+            (&["--session-id", u, "-p", "x"], named.clone()),
+            (&["--session-id", u], named),
             (&["-c", "--resume", "S1", "-p", "x"], None),
             (&["-c", "-c", "-p", "x"], None),
             (&["--continue"], Some(Reopen::Continue)),
             (&["-c"], Some(Reopen::Continue)),
             (&["--resume", "S1"], resume("S1")),
             (&["--resume"], None),
+            (&["--no-session-persistence", "-p", "x"], Some(Reopen::New)),
         ];
         for (args, expected) in cases {
             assert_eq!(reopen_of(args), expected, "{args:?}");
         }
+        let refusal = |args: &[&str]| match parsed(args) {
+            Ok(Invocation::Refused {
+                message,
+                status: 1,
+                set_up: false,
+            }) => Some(message),
+            _ => None,
+        };
+        for (args, message) in [
+            (&["--session-id", "x", "-p", "y"][..], INVALID_SESSION_ID),
+            (&["--session-id", u, "-c", "-p", "y"], SESSION_ID_NEEDS_FORK),
+            (
+                &["--resume", u, "--session-id", u, "-p", "y"],
+                SESSION_ID_NEEDS_FORK,
+            ),
+        ] {
+            assert_eq!(refusal(args).as_deref(), Some(message), "{args:?}");
+        }
+        // Without `-p`, the shell's refusals.
+        for (args, expected) in [
+            (&["--session-id", "x"][..], INVALID_SESSION_ID),
+            (&["--no-session-persistence"], PERSISTENCE_NEEDS_PRINT),
+        ] {
+            let Ok(Invocation::ShellRefused { message }) = parsed(args) else {
+                panic!("{args:?}: not a shell refusal");
+            };
+            assert_eq!(message, expected, "{args:?}");
+        }
+        let Ok(Invocation::Print(options)) = parsed(&[
+            "-p",
+            "x",
+            "--name",
+            "Alpha title",
+            "--no-session-persistence",
+        ]) else {
+            panic!("not a print list");
+        };
+        assert_eq!(options.name.as_deref(), Some("Alpha title"));
+        assert!(!options.persist);
     }
 }

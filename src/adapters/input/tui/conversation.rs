@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::keys::Key;
 use super::permissions::{AddDir, Host, Permissions, View};
+use super::skills::Invocation;
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, failure, selection};
@@ -26,14 +27,14 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::{
     self, bash, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step,
-    INTERRUPTED, REJECTED,
+    TurnRequest, INTERRUPTED, REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::patch::{self, Hunk, Kind};
-use crate::domain::permission::{self, Mode, Places, Rule};
+use crate::domain::permission::{self, Ask, Mode, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
@@ -83,11 +84,13 @@ pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
     chat: Chat,
+    pub(super) memory: super::memory::Memory,
     effort: Effort,
-    operation: Option<AccountOperation>,
+    operation: Option<Operation>,
     warned_billing: Vec<&'static str>,
     running: Option<Running>,
     panel: Option<Panel>,
+    approved_command: Option<Invocation>,
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
     origin: Option<(String, String)>,
@@ -119,14 +122,20 @@ pub struct Conversation {
 }
 
 /// Background provider work that can be dismissed without saving a late result.
-struct AccountOperation {
+struct Operation {
     line: String,
     status: String,
     interrupt: Interrupt,
-    result: Receiver<Result<AccountResult, String>>,
+    result: Receiver<Result<OperationResult, String>>,
 }
 
-enum AccountResult {
+enum OperationResult {
+    Compacted(String),
+    Context {
+        counts: crate::application::chat::Counts,
+        skills: usize,
+        all: bool,
+    },
     Report(String),
     Models {
         provider: String,
@@ -144,6 +153,7 @@ struct Running {
     /// The submitted prompt, which a withdrawn Turn gives back to the composer; none for a Turn a
     /// background command's end started, which is not withdrawn.
     prompt: Option<String>,
+    invocation: Option<Invocation>,
     /// The wait before the request is sent again, while it lasts (ADR 0040).
     wait: Option<Wait>,
     /// Ends a running tool call (Esc).
@@ -330,6 +340,7 @@ impl Running {
             command: None,
             description: None,
             file: None,
+            web_target: None,
             phase,
             started: now,
             loaded: Vec::new(),
@@ -343,6 +354,7 @@ impl Running {
         shown.command = call.text("command").map(str::to_owned);
         shown.description = call.text("description").map(str::to_owned);
         shown.file = call.text("file_path").map(|path| shown_file(path, places));
+        shown.web_target = Call::web_target(call);
         shown.phase = phase;
     }
 
@@ -423,6 +435,28 @@ impl Running {
         }
         match report {
             Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Searched { requests, .. } => {
+                let status = match requests {
+                    0 => "Did no searches".to_owned(),
+                    1 => "Did 1 search".to_owned(),
+                    n => format!("Did {n} searches"),
+                };
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.web_title()),
+                    format!("  ⎿ \u{a0}{status}"),
+                ]));
+                self.call = None;
+            }
+            Report::Fetched { receipt, .. } => {
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.web_title()),
+                    format!(
+                        "  ⎿ \u{a0}Received {} bytes ({})",
+                        receipt.bytes, receipt.status,
+                    ),
+                ]));
+                self.call = None;
+            }
             // A refused Read leaves its summary row and the interruption, without its file
             // (fixtures/authorization/read-outside-prompt-120x40.json, cases[0]).
             Report::Rejected if call.tool == "Read" => {
@@ -436,6 +470,13 @@ impl Running {
             // first one's target (fixtures/authorization/bash-prompt-amend-120x40.json, Esc).
             Report::Rejected if call.phase != Phase::Running && call.declined.is_some() => {
                 transcript.push(Entry::Rows(call.refused_after_declined()));
+                self.call = None;
+            }
+            Report::Rejected if tools::is_web_tool(&call.tool) => {
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.web_title()),
+                    format!("  ⎿ \u{a0}{INTERRUPTION}"),
+                ]));
                 self.call = None;
             }
             Report::Rejected => {
@@ -514,6 +555,7 @@ struct Call {
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
+    web_target: Option<String>,
     phase: Phase,
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
@@ -584,6 +626,24 @@ enum Phase {
 }
 
 impl Call {
+    fn web_target(call: &ToolUse) -> Option<String> {
+        match call.name.as_str() {
+            "WebFetch" => call.text("url"),
+            "WebSearch" => call.text("query"),
+            _ => None,
+        }
+        .map(str::to_owned)
+    }
+
+    fn web_title(&self) -> String {
+        let target = self.web_target.as_deref().unwrap_or_default();
+        if self.tool == "WebSearch" {
+            format!("Web Search(\"{target}\")")
+        } else {
+            format!("Fetch({target})")
+        }
+    }
+
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
     fn rows(&self, now: Instant) -> Vec<String> {
@@ -603,6 +663,9 @@ impl Call {
         // 'Update(multi.txt)').
         let changing = self.header().filter(|_| self.phase != Phase::Streaming);
         let title = match (self.phase, &self.description, reading, changing) {
+            (phase, ..) if tools::is_web_tool(&self.tool) && phase != Phase::Streaming => {
+                self.web_title()
+            }
             (_, _, Some(file), _) => format!("Reading {file}"),
             (_, _, _, Some(header)) => header,
             (
@@ -776,7 +839,16 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
     };
     for record in records {
         match record {
-            Record::Message(Message::User(prompt)) => {
+            Record::Message(Message::Summary(summary)) => {
+                entries.push(Entry::Summary(summary.clone()))
+            }
+            Record::Message(
+                Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
+            )
+            | Record::Prompt {
+                message: Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
+                ..
+            } => {
                 unrecorded(&mut calls, &mut entries);
                 entries.push(match bash::summary_of(prompt) {
                     Some(summary) => Entry::Row(format!("● {summary}")),
@@ -802,6 +874,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 command: call.text("command").map(str::to_owned),
                                 description: call.text("description").map(str::to_owned),
                                 file: call.text("file_path").map(|path| shown_file(path, places)),
+                                web_target: Call::web_target(call),
                                 phase: Phase::Running,
                                 started: Instant::now(),
                                 loaded: Vec::new(),
@@ -844,13 +917,19 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                     });
                 }
             }
+            Record::Command { line, result } => entries.push(Entry::Submitted {
+                line: line.clone(),
+                result: result.clone(),
+            }),
             Record::TurnEnded { elapsed_ms, clock } => {
                 unrecorded(&mut calls, &mut entries);
                 let elapsed = Duration::from_millis(*elapsed_ms);
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
             Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
-            | Record::NoResponse => {}
+            | Record::NoResponse
+            | Record::Prompt { .. }
+            | Record::Title(_) => {}
         }
     }
     unrecorded(&mut calls, &mut entries);
@@ -949,10 +1028,17 @@ impl Prompt {
                 "Yes, and always allow access to {} from this project",
                 dir.display()
             )),
-            Offer::Rule(rule) => Some(format!(
-                "Yes, and don\u{2019}t ask again for: {}",
-                rule.content.as_deref().unwrap_or_default()
-            )),
+            Offer::Rule(rule) => Some(match &self.question.ask {
+                Ask::WebSearch(workspace) => format!(
+                    "Yes, and don't ask again for Web Search commands in {}",
+                    web_permission_text(&workspace.to_string_lossy(), false)
+                ),
+                Ask::WebFetch { host, .. } => format!("Yes, and don't ask again for {host}"),
+                _ => format!(
+                    "Yes, and don\u{2019}t ask again for: {}",
+                    rule.content.as_deref().unwrap_or_default()
+                ),
+            }),
             Offer::AcceptEdits => Some(ACCEPT_EDITS.to_owned()),
             // fixtures/authorization/edit-write-remaining-120x40.json, the outside Write.
             Offer::AcceptEditsIn(dir) => Some(format!(
@@ -972,7 +1058,12 @@ impl Prompt {
         };
         let mut choices = vec![("Yes".to_owned(), Answer::Yes)];
         choices.extend(second.map(|label| (label, Answer::Always)));
-        choices.push(("No".to_owned(), Answer::No));
+        let no = if self.call.name == "WebFetch" {
+            "No, and tell Ryuzi what to do differently (esc)"
+        } else {
+            "No"
+        };
+        choices.push((no.to_owned(), Answer::No));
         choices
     }
 
@@ -981,13 +1072,16 @@ impl Prompt {
     /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
     /// not offered yet.
     fn is_rule(&self, index: usize) -> bool {
-        index == 1 && matches!(self.question.offer, Offer::Rule(_))
+        index == 1
+            && !tools::is_web_tool(&self.call.name)
+            && matches!(self.question.offer, Offer::Rule(_))
     }
 
     /// Whether Tab turns choice `index` into an input for the user's words: Yes and No do
-    /// (fixtures/authorization/bash-prompt-amend-120x40.json).
+    /// (fixtures/authorization/bash-prompt-amend-120x40.json), except on a web tool's prompt,
+    /// whose amendment is still deferred.
     fn amendable(&self, index: usize) -> bool {
-        index == 0 || index + 1 == self.choices().len()
+        !tools::is_web_tool(&self.call.name) && (index == 0 || index + 1 == self.choices().len())
     }
 
     /// The label of choice `index` while it is an input: its word, a comma, and the words typed
@@ -1033,10 +1127,41 @@ fn setup_reuse_checks_billing_and_asks_before_sharing_history() {
         Some(Panel::Account { confirm: false, .. })
     ));
     let mut transcript = Vec::new();
-    conversation.key(Key::Enter, &mut transcript);
+    conversation.key(Key::Enter, (120, 40), &mut transcript);
     assert!(!conversation.modal());
     assert!(
         matches!(&transcript[0], Entry::Submitted { result, .. } if result == &["Account unchanged."])
+    );
+}
+
+#[test]
+fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
+    use crate::adapters::output::credentials::Memory;
+    use crate::adapters::output::journal::{Entrypoint, Writer};
+    use crate::adapters::output::profile::tests::Scratch;
+    let scratch = Scratch::new("stopped-count");
+    let path = scratch.0.join("session.jsonl");
+    let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+    let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+    let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+    conversation.install_recorder(Recorder::new(Box::new(writer)));
+    let (tx, result) = mpsc::channel();
+    drop(tx);
+    conversation.operation = Some(Operation {
+        line: "/context".into(),
+        status: String::new(),
+        interrupt: Interrupt::default(),
+        result,
+    });
+    conversation.poll_operation(&mut Vec::new());
+    drop(conversation);
+    let (_, saved) = Writer::open(path, &scratch.0, Entrypoint::Shell).unwrap();
+    assert_eq!(
+        saved,
+        [Record::Command {
+            line: "/context".into(),
+            result: vec!["Operation stopped.".into()]
+        }]
     );
 }
 
@@ -1049,13 +1174,13 @@ fn antigravity_listing_updates_bare_model_resolution() {
     assert!(chat.resolve("listed").is_err());
     let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
     let (tx, result) = mpsc::channel();
-    tx.send(Ok(AccountResult::Models {
+    tx.send(Ok(OperationResult::Models {
         provider: "antigravity".into(),
         options: vec!["antigravity::listed".into()],
         effort: Default::default(),
     }))
     .unwrap();
-    conversation.operation = Some(AccountOperation {
+    conversation.operation = Some(Operation {
         line: "/models antigravity".into(),
         status: String::new(),
         interrupt: Interrupt::default(),
@@ -1084,6 +1209,7 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
 
 /// What stands in the composer's place.
 enum Panel {
+    Memory(super::memory::Browser),
     Effort {
         choices: Vec<String>,
         focus: usize,
@@ -1098,7 +1224,9 @@ enum Panel {
         focus: usize,
     },
     Transfer {
-        prompt: String,
+        prompt: Message,
+        invocation: Option<Invocation>,
+        line: String,
         destination: String,
         confirm: bool,
     },
@@ -1147,11 +1275,91 @@ struct Switch {
 }
 
 impl Conversation {
+    pub fn operation_pending(&self) -> bool {
+        self.operation.is_some()
+    }
+
+    fn context_notice(&self, line: String, notice: String, transcript: &mut Vec<Entry>) {
+        let result = vec![notice];
+        self.command(&line, &result);
+        transcript.push(Entry::Submitted { line, result });
+    }
+
+    pub fn context(&mut self, line: String, all: bool, skills: usize, transcript: &mut Vec<Entry>) {
+        let inspection = match self.chat.inspection() {
+            Ok(inspection) => inspection,
+            Err(denied) => {
+                self.context_notice(line, selection::denied(&denied), transcript);
+                return;
+            }
+        };
+        let files = self
+            .memory
+            .files
+            .iter()
+            .map(|file| file.text.clone())
+            .collect::<Vec<_>>();
+        let deferred = self
+            .actions
+            .as_ref()
+            .and_then(|(actions, _)| actions.lock().ok().map(|a| a.deferred()))
+            .unwrap_or_default();
+        self.start_operation(line, "Counting tokens…".into(), move |stop| {
+            inspection
+                .count(files, deferred, &stop)
+                .map(|counts| OperationResult::Context {
+                    counts,
+                    all,
+                    skills,
+                })
+                .map_err(|error| failure::reason(&error).into_owned())
+        });
+    }
+
+    pub fn show_memory(&mut self) {
+        self.panel = Some(Panel::Memory(Default::default()));
+    }
+
+    /// Only Enter on a complete command initiates the summary. The helper sees
+    /// the active route and tools, but its response cannot execute a tool.
+    pub fn compact(&mut self, line: String, args: &str, transcript: &mut Vec<Entry>) {
+        let outgoing = match self.chat.compaction(args) {
+            Ok(Some(request)) => request,
+            Ok(None) => {
+                self.context_notice(line, "Error: No messages to compact".into(), transcript);
+                return;
+            }
+            Err(denied) => {
+                let reason = if denied == Denied::AwaitingPrompt {
+                    "Submit a prompt before compacting this Session.".into()
+                } else {
+                    selection::denied(&denied)
+                };
+                self.context_notice(line, reason, transcript);
+                return;
+            }
+        };
+        let path = self.journal.as_ref().and_then(|journal| {
+            journal
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .transcript_path()
+        });
+        self.start_operation(line, "Compacting conversation…".into(), move |stop| {
+            let reply = outgoing
+                .run(&mut |_| {}, &stop)
+                .map_err(|error| failure::reason(&error).into_owned())?;
+            crate::domain::context::summary_message(&reply.text, path.as_deref())
+                .map(OperationResult::Compacted)
+                .ok_or_else(|| "No usable summary returned. The conversation is unchanged.".into())
+        });
+    }
+
     fn start_operation(
         &mut self,
         line: String,
         status: String,
-        work: impl FnOnce(Interrupt) -> Result<AccountResult, String> + Send + 'static,
+        work: impl FnOnce(Interrupt) -> Result<OperationResult, String> + Send + 'static,
     ) {
         let (tx, result) = mpsc::channel();
         let interrupt = Interrupt::default();
@@ -1159,12 +1367,23 @@ impl Conversation {
         thread::spawn(move || {
             let _ = tx.send(work(cancel));
         });
-        self.operation = Some(AccountOperation {
+        self.operation = Some(Operation {
             line,
             status,
             interrupt,
             result,
         });
+    }
+
+    fn operation_failure(&self, line: &str, reason: &str) -> String {
+        let message = reason.to_owned();
+        if matches!(
+            line.split_whitespace().next(),
+            Some("/compact" | "/context")
+        ) {
+            self.command(line, std::slice::from_ref(&message));
+        }
+        message
     }
 
     fn poll_operation(&mut self, transcript: &mut Vec<Entry>) {
@@ -1173,10 +1392,43 @@ impl Conversation {
         };
         let result = match op.result.try_recv() {
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => "Account operation stopped.".into(),
-            Ok(Err(error)) => error,
-            Ok(Ok(AccountResult::Report(text))) => text,
-            Ok(Ok(AccountResult::Models {
+            Err(TryRecvError::Disconnected) => {
+                self.operation_failure(&op.line, "Operation stopped.")
+            }
+            Ok(Err(error)) => self.operation_failure(&op.line, &error),
+            Ok(Ok(OperationResult::Context {
+                counts,
+                all,
+                skills,
+            })) => {
+                let result = self.memory.usage(counts, all, self.chat.active(), skills);
+                self.record(|recorder| recorder.command(&op.line, &result));
+                result.join("\n")
+            }
+            Ok(Ok(OperationResult::Compacted(summary))) => {
+                let result = "Compacted (ctrl+o to see full summary)".to_owned();
+                if let Some(journal) = &self.journal {
+                    let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
+                    recorder.protect(self.credential_mask());
+                    if let Err(why) = recorder.message(&Message::Summary(summary.clone())) {
+                        let line = self.operation.take().unwrap().line;
+                        transcript.push(Entry::Submitted {
+                            line,
+                            result: vec![format!("Could not save the summary: {why}")],
+                        });
+                        return;
+                    }
+                    if let Err(why) = recorder.command(&op.line, std::slice::from_ref(&result)) {
+                        transcript
+                            .push(Entry::Notice(format!("Could not save the command: {why}")));
+                    }
+                }
+                self.chat.compact(summary.clone());
+                transcript.push(Entry::Summary(summary));
+                result
+            }
+            Ok(Ok(OperationResult::Report(text))) => text,
+            Ok(Ok(OperationResult::Models {
                 provider,
                 options,
                 effort,
@@ -1200,7 +1452,7 @@ impl Conversation {
                     return;
                 }
             }
-            Ok(Ok(AccountResult::Login(provider, label, key))) => {
+            Ok(Ok(OperationResult::Login(provider, label, key))) => {
                 match Protected::open().change(&provider, Change::Add(&label, &key, false)) {
                     Ok(_) => format!(
                         "Saved {provider} account {label}. Use /account {provider} {label} to select it."
@@ -1312,7 +1564,7 @@ impl Conversation {
                     if stop.is_set() {
                         return Err("Cancelled.".into());
                     }
-                    accounts::run_until(&command, &stop).map(AccountResult::Report)
+                    accounts::run_until(&command, &stop).map(OperationResult::Report)
                 });
                 return;
             }
@@ -1342,7 +1594,7 @@ impl Conversation {
                     .map(|text| {
                         if args.is_empty() || args == ["--refresh"] {
                             let prefix = format!("{provider}::");
-                            AccountResult::Models {
+                            OperationResult::Models {
                                 provider,
                                 effort,
                                 options: text
@@ -1353,7 +1605,7 @@ impl Conversation {
                                     .collect(),
                             }
                         } else {
-                            AccountResult::Report(text)
+                            OperationResult::Report(text)
                         }
                     })
                 });
@@ -1379,11 +1631,13 @@ impl Conversation {
     pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
         Conversation {
             chat,
+            memory: Default::default(),
             effort: Effort::default(),
             operation: None,
             warned_billing: Vec::new(),
             running: None,
             panel: None,
+            approved_command: None,
             origin: None,
             launch_error: None,
             pin,
@@ -1433,16 +1687,106 @@ impl Conversation {
         self
     }
 
+    pub(super) fn recipient(&self, persist: bool) -> Option<String> {
+        let active = self.chat.active()?;
+        super::sessions::recipient(
+            &self.chat,
+            &active.provider,
+            |name| std::env::var(name).ok(),
+            persist,
+        )
+    }
+
+    pub(super) fn credential_mask(&self) -> &crate::application::chat::CredentialMask {
+        self.chat.credential_mask()
+    }
+
+    /// A launch can select a different account, endpoint or Provider than the journal.
+    pub(super) fn transfer_target(&self, reopened: &Reopened) -> Option<&str> {
+        if reopened.history.is_empty() {
+            return None;
+        }
+        let active = self.chat.active()?;
+        let changed_provider = reopened
+            .route
+            .as_deref()
+            .and_then(|route| route.split_once("::"))
+            .is_some_and(|(provider, _)| provider != active.provider);
+        // Mixed or legacy history has no common binding. A matching Provider name
+        // alone is insufficient to identify an account and endpoint.
+        let changed_account = !crate::adapters::output::journal::matches_recipient(
+            reopened,
+            self.recipient(false).as_deref(),
+            true,
+        );
+        (changed_provider || changed_account || self.chat.is_combo())
+            .then_some(active.provider.as_str())
+    }
+
     /// Records Turns in `recorder`, the Session's journal. A reopened Session's history, which
     /// `reopened` read back, is restored for the next prompt, after the launch selected its Model,
     /// and its transcript is returned, drawn as it was shown live with the places
     /// [`Conversation::with_actions`] gave.
     pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
         if !reopened.history.is_empty() {
+            if self.transfer_target(reopened).is_some() {
+                self.chat.protect_transfer();
+            }
             self.chat.restore(reopened.history.clone());
         }
-        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        self.install_recorder(recorder);
         transcript(&reopened.records, self.places.as_ref())
+    }
+
+    fn install_recorder(&mut self, mut recorder: Recorder) {
+        recorder.protect(self.credential_mask());
+        recorder.bind_recipient(self.recipient(false).as_deref());
+        if let Some((actions, _)) = &self.actions {
+            actions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .keep_tool_results_in(recorder.tool_results());
+        }
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+    }
+
+    /// Switches to a fresh journal after /clear has been recorded there.
+    pub fn clear(&mut self, recorder: Recorder) {
+        self.chat.restore(Vec::new());
+        if let Some((actions, _)) = &self.actions {
+            let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
+            actions.clear_session();
+            let places = actions.places();
+            if self
+                .places
+                .as_ref()
+                .is_some_and(|old| old.working != places.working)
+            {
+                if let Some((root, additional)) = places.working.split_first() {
+                    self.chat
+                        .set_environment(&crate::adapters::output::instructions::environment(
+                            root, additional,
+                        ));
+                }
+                self.places = Some(places.clone());
+            }
+        }
+        self.install_recorder(recorder);
+        self.placeholder = None;
+    }
+
+    pub fn command(&self, line: &str, result: &[String]) {
+        self.record(|journal| journal.command(line, result));
+    }
+
+    /// Whether the Session's journal keeps a record of it, which a later launch can resume.
+    pub fn session_kept(&self) -> bool {
+        self.journal.as_ref().is_some_and(|journal| {
+            let journal = journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            journal.kept()
+        })
     }
 
     /// Writes to the journal what `record` writes once the Turn's thread has ended; a failure
@@ -1452,6 +1796,10 @@ impl Conversation {
             let mut journal = journal
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            journal.protect(self.credential_mask());
+            if !journal.kept() {
+                journal.bind_recipient(self.recipient(true).as_deref());
+            }
             let _ = record(&mut journal);
         }
     }
@@ -1545,8 +1893,14 @@ impl Conversation {
 
     /// Whether the conversation takes a key before the composer: every key while a panel is open
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
-    pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
+    pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
         match &mut self.panel {
+            Some(Panel::Memory(browser)) => {
+                if browser.key(key, &self.memory.files, size) {
+                    self.panel = None;
+                    self.context_notice("/memory".into(), "Closed memory".into(), transcript);
+                }
+            }
             Some(Panel::Setup {
                 focus,
                 label,
@@ -1724,13 +2078,24 @@ impl Conversation {
                 Key::Up | Key::Down => *confirm = !*confirm,
                 Key::Enter | Key::Esc => {
                     let accept = *confirm && key == Key::Enter;
-                    self.chat.answer_combo(accept);
-                    if let Some(Panel::Transfer { prompt, .. }) = self.panel.take() {
+                    if let Some(Panel::Transfer {
+                        prompt,
+                        invocation,
+                        line,
+                        ..
+                    }) = self.panel.take()
+                    {
                         if accept {
-                            self.submit(prompt, Instant::now(), transcript);
+                            if let Some(invocation) = invocation {
+                                self.approved_command = Some(invocation);
+                            } else {
+                                self.chat.answer_combo(true);
+                                self.submit_message(prompt, line, None, Instant::now(), transcript);
+                            }
                         } else {
+                            self.chat.answer_combo(false);
                             transcript.push(Entry::Submitted {
-                                line: prompt,
+                                line,
                                 result: vec!["Transfer cancelled. No request sent.".into()],
                             });
                         }
@@ -1840,6 +2205,9 @@ impl Conversation {
                 if key == Key::Esc && call.is_some_and(|call| call.phase == Phase::Running) {
                     if let Some(running) = running {
                         running.cancel.cancel();
+                        if call.is_some_and(|call| tools::is_web_tool(&call.tool)) {
+                            running.interrupt.set();
+                        }
                     }
                     return true;
                 }
@@ -2072,7 +2440,7 @@ impl Conversation {
                     );
                 }
                 let data = crate::adapters::output::enrollment::login(&p, false, &stop)?;
-                Ok(AccountResult::Login(
+                Ok(OperationResult::Login(
                     p,
                     label,
                     Credential::oauth(data, None).map_err(|e| e.0)?,
@@ -2320,7 +2688,43 @@ impl Conversation {
     /// at once (wave 9 report, finding 1c). A prompt the journal cannot record is not sent. What
     /// its mentions attach goes just before it, and each attachment's row under its echo
     /// (fixtures/discovery/mention-submit-120x40.json).
-    pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
+    pub fn submit(&mut self, line: String, now: Instant, transcript: &mut Vec<Entry>) {
+        self.submit_message(Message::User(line.clone()), line, None, now, transcript);
+    }
+
+    pub fn take_approved_command(&mut self) -> Option<Invocation> {
+        self.approved_command.take()
+    }
+
+    pub fn answer_command_transfer(&mut self, accept: bool) {
+        self.chat.answer_combo(accept);
+    }
+
+    pub fn submit_command(
+        &mut self,
+        invocation: Invocation,
+        metadata: String,
+        body: String,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let line = invocation.line.clone();
+        let message = Message::ExpandedPrompt {
+            line: line.clone(),
+            metadata,
+            body,
+        };
+        self.submit_message(message, line, Some(invocation), now, transcript);
+    }
+
+    fn submit_message(
+        &mut self,
+        prompt: Message,
+        line: String,
+        invocation: Option<Invocation>,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
         for text in accounts::billing_warnings(&self.chat.billing_kinds(), self.chat.is_combo()) {
             if !self.warned_billing.contains(&text) {
                 self.warned_billing.push(text);
@@ -2328,12 +2732,12 @@ impl Conversation {
             }
         }
         self.placeholder = None;
-        let mentioned = self
-            .attach
-            .as_ref()
-            .map(|attach| attach(&prompt))
-            .unwrap_or_default();
-        let submitted = self.chat.submit_with(&prompt, &mentioned);
+        // Only a typed prompt's mentions attach files.
+        let mentioned = match (&prompt, &self.attach) {
+            (Message::User(text), Some(attach)) => attach(text),
+            _ => Mentioned::default(),
+        };
+        let submitted = self.chat.submit_message(prompt.clone(), &mentioned);
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
@@ -2344,22 +2748,34 @@ impl Conversation {
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .set_mode(deciding(self.mode));
                 }
+                if let Some(journal) = &self.journal {
+                    let mut journal = journal
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    journal.protect(self.credential_mask());
+                    journal.bind_recipient(self.recipient(true).as_deref());
+                }
                 let journal = self.journal.clone();
                 let attached = mentioned.attached.clone();
-                self.running = Some(start(
+                let mut running = start(
                     outgoing,
-                    prompt.clone(),
+                    line.clone(),
+                    prompt,
                     attached,
                     actions,
                     journal,
                     now,
-                ));
+                );
+                running.invocation = invocation;
+                self.running = Some(running);
                 mentioned.rows
             }
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
             (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
                 self.panel = Some(Panel::Transfer {
                     prompt,
+                    invocation,
+                    line,
                     destination: self.chat.pending_combo().unwrap(),
                     confirm: false,
                 });
@@ -2367,10 +2783,7 @@ impl Conversation {
             }
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
-        transcript.push(Entry::Submitted {
-            line: prompt,
-            result,
-        });
+        transcript.push(Entry::Submitted { line, result });
     }
 
     /// The running Turn's prompt could not be recorded, so it was not sent: the Session drops
@@ -2424,7 +2837,16 @@ impl Conversation {
         };
         let actions = Some(actions.clone());
         let journal = self.journal.clone();
-        let mut running = start(outgoing, ended.prompt, Vec::new(), actions, journal, now);
+        let recorded = Message::User(ended.prompt.clone());
+        let mut running = start(
+            outgoing,
+            ended.prompt,
+            recorded,
+            Vec::new(),
+            actions,
+            journal,
+            now,
+        );
         // The notification is not the composer's to get back: its Turn is not withdrawn.
         running.prompt = None;
         self.running = Some(running);
@@ -2451,12 +2873,16 @@ impl Conversation {
     /// esc-during-retry-wait-120x40.json, esc-during-401-retry-120x40.json and
     /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
     /// arrived, for a Turn a background command's end started, or with no Turn running.
-    pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
+    pub fn withdraw(
+        &mut self,
+        transcript: &mut Vec<Entry>,
+    ) -> Option<(String, Option<Invocation>)> {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
+            let message = self.operation_failure(&op.line, "Operation cancelled.");
             transcript.push(Entry::Submitted {
                 line: op.line,
-                result: vec!["Operation cancelled.".into()],
+                result: vec![message],
             });
             return None;
         }
@@ -2497,7 +2923,8 @@ impl Conversation {
         {
             transcript.remove(at);
         }
-        running.prompt
+        let invocation = running.invocation;
+        running.prompt.map(|prompt| (prompt, invocation))
     }
 
     /// The composer's placeholder after a Turn that failed: what to do before sending again.
@@ -2586,6 +3013,7 @@ impl Conversation {
                         command: None,
                         description: None,
                         file: None,
+                        web_target: None,
                         phase: Phase::Streaming,
                         started: now,
                         loaded: Vec::new(),
@@ -2869,6 +3297,7 @@ impl Conversation {
     /// overline down.
     pub fn panel_at(&self, width: usize, height: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
+            Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
             Panel::Setup {
                 focus,
                 label,
@@ -3517,6 +3946,21 @@ fn change_rows(
     }
 }
 
+/// Keep controls and Unicode format characters visible in web consent panels.
+fn web_permission_text(text: &str, multiline: bool) -> std::borrow::Cow<'_, str> {
+    static CONTROLS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("valid Unicode categories")
+    });
+    CONTROLS.replace_all(text, |capture: &regex::Captures<'_>| {
+        let control = &capture[0];
+        if multiline && matches!(control, "\r\n" | "\n") {
+            "\n".to_owned()
+        } else {
+            control.chars().flat_map(char::escape_default).collect()
+        }
+    })
+}
+
 /// The permission prompt's rows, in the comparator's layout
 /// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
 /// rule, the tool's title and the call's description, the command between dashed rules, the
@@ -3538,7 +3982,7 @@ fn change_rows(
 /// authorization/prompt-choice-wrap-120x40-80x24.json).
 fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> {
     let call = &prompt.call;
-    let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
+    let text = |key: &str| call.text(key).unwrap_or_default();
     let name = |path: &str| {
         std::path::Path::new(path)
             .file_name()
@@ -3550,6 +3994,69 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     };
     let mut margin = true;
     let question = match call.name.as_str() {
+        "WebSearch" => {
+            margin = false;
+            let query = web_permission_text(text("query"), false);
+            rows.push(" Tool use".to_owned());
+            rows.extend(wrap::hard(
+                &format!(" │ Ryuzi wants to search the web for: {query}"),
+                width,
+            ));
+            rows.push("╌".repeat(width));
+            rows.extend(wrap::hard(&format!(" Web Search(\"{query}\")"), width));
+            if let Some(filter) = tools::web_search::Search::parse(call).and_then(|s| s.domains) {
+                use tools::web_search::Domains;
+                let (label, domains) = match filter {
+                    Domains::Blocked(names) => ("Blocked", names),
+                    Domains::Allowed(names) => ("Allowed", names),
+                };
+                let domains = domains.join(", ");
+                let domains = web_permission_text(&domains, false);
+                rows.extend(wrap::hard(&format!(" {label} domains: {domains}"), width));
+            }
+            rows.push("╌".repeat(width));
+            "Do you want to proceed?".to_owned()
+        }
+        "WebFetch" => {
+            let Ask::WebFetch { host, .. } = &prompt.question.ask else {
+                unreachable!("a WebFetch approval needs a host");
+            };
+            rows.push(" Fetch".to_owned());
+            rows.extend(wrap::hard(
+                &format!(" Ryuzi wants to fetch content from {host}"),
+                width,
+            ));
+            rows.extend([String::new(), "╌".repeat(width)]);
+            let url = web_permission_text(text("url"), false);
+            rows.extend(wrap::hard(&format!(" url: {url}"), width));
+            let shown = web_permission_text(text("prompt"), true);
+            rows.extend(wrap::hard(&format!(" prompt: {shown}"), width));
+            rows.push("╌".repeat(width));
+            if let Ask::WebFetch {
+                rule: Some((rule, source)),
+                ..
+            } = &prompt.question.ask
+            {
+                let source = match source {
+                    permission::Source::CliArg => "the command line",
+                    permission::Source::User => "user settings",
+                    permission::Source::Project => "project settings",
+                    permission::Source::Local => "project local settings",
+                    permission::Source::Session => "the Session",
+                };
+                let rule = rule.content.as_ref().map_or_else(
+                    || rule.tool.clone(),
+                    |content| format!("{}({content})", rule.tool),
+                );
+                let rule = web_permission_text(&rule, false);
+                rows.extend([
+                    String::new(),
+                    format!(" Rule {rule} from {source} says to ask."),
+                    " /permissions to update rules".into(),
+                ]);
+            }
+            "Do you want to allow Ryuzi to fetch this content?".to_owned()
+        }
         "Read" => {
             // The blank rows around the call are left out once the input's summary is as long as
             // the width less 20, counted as the comparator counts a string's length, and on a
@@ -3590,8 +4097,12 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
                 question
             }
             None => {
-                let file = name(&text("file_path"));
-                rows.extend([" Edit file".to_owned(), format!(" {file}")]);
+                let file = name(text("file_path"));
+                let title = match call.name.as_str() {
+                    "Write" => " Create file",
+                    _ => " Edit file",
+                };
+                rows.extend([title.to_owned(), format!(" {file}")]);
                 format!("Do you want to make this edit to {file}?")
             }
         },
@@ -3606,7 +4117,9 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     for (index, (label, _)) in prompt.choices().iter().enumerate() {
         rows.extend(choice_layout(prompt, index, label, width).0);
     }
-    rows.extend([String::new(), prompt.hint().to_owned()]);
+    if call.name != "WebFetch" {
+        rows.extend([String::new(), prompt.hint().to_owned()]);
+    }
     rows
 }
 
@@ -3713,6 +4226,125 @@ fn prompt_cursor(prompt: &Prompt, width: usize, height: usize) -> Option<(usize,
     Some((at + row, column))
 }
 
+#[test]
+fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
+    let url = format!("https://example.invalid/{}", "x".repeat(120));
+    let prompt = Prompt {
+        call: ToolUse {
+            id: "toolu_fetch".into(),
+            name: "WebFetch".into(),
+            input: serde_json::json!({"url": url, "prompt": "First line\r\nSecond\tline\u{1b}."})
+                .as_object()
+                .unwrap()
+                .clone(),
+        },
+        question: Question {
+            ask: Ask::WebFetch {
+                host: "example.invalid".into(),
+                rule: None,
+            },
+            offer: Offer::Nothing,
+            change: None,
+        },
+        file: String::new(),
+        hunks: Vec::new(),
+        focus: 0,
+        past: 0,
+        drawn: false,
+        amend: None,
+        reply: std::sync::mpsc::channel().0,
+    };
+    let rows = permission_rows(&prompt, 56, 40);
+    assert!(rows.iter().all(|row| wrap::cells(row) <= 56), "{rows:?}");
+    assert!(
+        rows.iter().all(|row| !row.chars().any(char::is_control)),
+        "{rows:?}"
+    );
+    assert!(rows.iter().any(|row| row == " prompt: First line"));
+    assert!(rows.iter().any(|row| row == r"Second\tline\u{1b}."));
+}
+
+#[test]
+fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
+    let prompt = Prompt {
+        call: ToolUse {
+            id: "toolu_fetch".into(),
+            name: "WebFetch".into(),
+            input: serde_json::json!({
+                "url": "https://example.invalid/files/\u{202e}txt.exe\u{202c}",
+                "prompt": "Read \u{2066}the\u{2069} café menu\u{200b}."
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        },
+        question: Question {
+            ask: Ask::WebFetch {
+                host: "example.invalid".into(),
+                rule: Some((
+                    Rule::parse("WebFetch(domain:ex\u{ad}ample.invalid)").unwrap(),
+                    permission::Source::User,
+                )),
+            },
+            offer: Offer::Nothing,
+            change: None,
+        },
+        file: String::new(),
+        hunks: Vec::new(),
+        focus: 0,
+        past: 0,
+        drawn: false,
+        amend: None,
+        reply: std::sync::mpsc::channel().0,
+    };
+    let rows = permission_rows(&prompt, 120, 40);
+    for expected in [
+        r" url: https://example.invalid/files/\u{202e}txt.exe\u{202c}",
+        r" prompt: Read \u{2066}the\u{2069} café menu\u{200b}.",
+        r" Rule WebFetch(domain:ex\u{ad}ample.invalid) from user settings says to ask.",
+    ] {
+        assert!(rows.iter().any(|row| row == expected), "{rows:?}");
+    }
+}
+
+#[test]
+fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
+    let prompt = Prompt {
+        call: ToolUse {
+            id: "toolu_search".into(),
+            name: "WebSearch".into(),
+            input: serde_json::json!({
+                "query": "café \u{202e}menu\u{202c}",
+                "allowed_domains": ["exam\u{2066}ple.invalid\u{2069}"]
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        },
+        question: Question {
+            ask: Ask::WebSearch(std::path::PathBuf::from("Work\u{202e}space")),
+            offer: Offer::Rule(Rule::parse("WebSearch").unwrap()),
+            change: None,
+        },
+        file: String::new(),
+        hunks: Vec::new(),
+        focus: 0,
+        past: 0,
+        drawn: false,
+        amend: None,
+        reply: std::sync::mpsc::channel().0,
+    };
+    let rows = permission_rows(&prompt, 120, 40);
+    for expected in [
+        r" │ Ryuzi wants to search the web for: café \u{202e}menu\u{202c}",
+        r#" Web Search("café \u{202e}menu\u{202c}")"#,
+        r" Allowed domains: exam\u{2066}ple.invalid\u{2069}",
+        r"   2. Yes, and don't ask again for Web Search commands in Work\u{202e}space",
+    ] {
+        assert!(rows.iter().any(|row| row == expected), "{rows:?}");
+    }
+}
+
 /// The key panel: Ryuzi's own, in the pattern of the login menu, with one bullet for each
 /// character entered and never the key itself.
 fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
@@ -3780,6 +4412,7 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
 fn start(
     outgoing: Outgoing,
     prompt: String,
+    recorded: Message,
     attached: Vec<Attachment>,
     actions: Option<SharedActions>,
     journal: Option<SharedRecorder>,
@@ -3790,13 +4423,12 @@ fn start(
     let ended = interrupt.clone();
     let cancel = Cancel::default();
     let stop = cancel.clone();
-    let recorded = prompt.clone();
     thread::spawn(move || {
         let first = journal.as_ref().map_or(Ok(()), |journal| {
             journal
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .prompt(&attached, &recorded)
+                .prompt_message(&attached, &recorded, &outgoing.model())
         });
         if let Err(why) = first {
             let _ = send.send(Event::Unrecorded(why));
@@ -3834,7 +4466,26 @@ fn start(
                 run_turn(
                     &mut actions,
                     &messages,
-                    &mut |wire| outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended),
+                    &mut |request| {
+                        let reply = match request {
+                            TurnRequest::Conversation(wire) => {
+                                outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended)
+                            }
+                            TurnRequest::Helper(request) => outgoing
+                                .helper(request)
+                                .ok_or_else(|| {
+                                    TurnError::Invalid("No active Model for the web tool.".into())
+                                })?
+                                .send(&ended),
+                        }?;
+                        let provider = outgoing
+                            .responder()
+                            .ok_or_else(|| TurnError::Invalid("No responding Provider.".into()))?;
+                        Ok(tools::TurnResponse {
+                            reply,
+                            provider: provider.to_owned(),
+                        })
+                    },
                     &mut |call, question| {
                         let (reply, answer) = mpsc::channel();
                         match asks.send(Event::Ask(call.clone(), question.clone(), reply)) {
@@ -3870,6 +4521,7 @@ fn start(
         events,
         interrupt,
         prompt: Some(prompt),
+        invocation: None,
         wait: None,
         cancel,
         call: None,

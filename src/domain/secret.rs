@@ -6,8 +6,7 @@
 //! a short 'sk-' word that stays as typed.
 
 //!
-//! Not modeled, and so shown as typed: Slack tokens and webhook URLs, and Square and Facebook
-//! tokens, which the comparator also replaces.
+//! Exports also mask Slack tokens and webhooks, and Square and Facebook tokens.
 
 /// A rule that may match at a position of the text: where the match ends and what replaces it.
 type Rule = fn(&[char], usize) -> Option<(usize, String)>;
@@ -48,12 +47,234 @@ const DETECTIONS: [Rule; 13] = [
     web_token_seen,
 ];
 
+const EXPORT_MASKS: [Rule; 15] = [
+    export_service,
+    export_web_token,
+    export_authorization,
+    export_bearer,
+    export_basic,
+    anthropic_key,
+    project_key,
+    sk_key,
+    aws_key,
+    github_token,
+    github_pat,
+    gitlab_token,
+    google_key,
+    google_secret,
+    stripe_key,
+];
+
 /// `text` with each secret-like span replaced by `<token>`, `Bearer <token>`, `Basic <token>` or
 /// `<jwt>`.
 pub fn masked(text: &str) -> String {
     MASKS
         .iter()
         .fold(text.to_owned(), |text, rule| replace_all(&text, *rule))
+}
+
+/// Masks the secret spans in an exported line without dropping the surrounding text.
+pub fn exported(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while at < chars.len() {
+        let found = EXPORT_MASKS.iter().find_map(|rule| rule(&chars, at));
+        if let Some((end, replacement)) = found {
+            out.push_str(&replacement);
+            at = end;
+        } else {
+            out.push(chars[at]);
+            at += 1;
+        }
+    }
+    out
+}
+
+fn export_service(chars: &[char], at: usize) -> Option<(usize, String)> {
+    const PREFIXES: [&str; 8] = [
+        "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "xapp-", "sq0atp-", "sq0csp-",
+    ];
+    if let Some(prefix) = PREFIXES.iter().find(|prefix| starts(chars, at, prefix)) {
+        let start = at + prefix.len();
+        let length = run(chars, start, key);
+        return (length >= 16).then(|| (start + length, TOKEN.into()));
+    }
+    for host in ["hooks.slack.com/services/", "hooks.slack-gov.com/services/"] {
+        for scheme in ["https://", "http://", ""] {
+            if starts(chars, at, scheme) && starts(chars, at + scheme.len(), host) {
+                let start = at + scheme.len() + host.len();
+                let length = run(chars, start, |c| key(c) || c == '/');
+                return (length >= 16).then(|| (start + length, TOKEN.into()));
+            }
+        }
+    }
+    if starts(chars, at, "EAA") {
+        let length = run(chars, at, alphanumeric);
+        return (length >= 32).then(|| (at + length, TOKEN.into()));
+    }
+    None
+}
+
+/// A dotted identifier in prose can have the same segment lengths as a web token.
+/// Require a Base64URL JSON object for its header. A dash may introduce the token.
+fn export_web_token(chars: &[char], at: usize) -> Option<(usize, String)> {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+
+    if !word_start(chars, at) || !(starts(chars, at, "ey") || starts(chars, at, "ew")) {
+        return None;
+    }
+    let head = at + run(chars, at, key);
+    if chars.get(head) != Some(&'.') {
+        return web_token_seen(chars, at).map(|(end, _)| (end, TOKEN.into()));
+    }
+    let payload = run(chars, head + 1, key);
+    if payload == 0 {
+        return None;
+    }
+    let encoded: String = chars[at..head].iter().collect();
+    let decoded = URL_SAFE_NO_PAD.decode(encoded).ok()?;
+    if !serde_json::from_slice::<serde_json::Value>(&decoded)
+        .ok()?
+        .is_object()
+    {
+        return None;
+    }
+    let end = head + 1 + payload;
+    if chars.get(end) == Some(&'.') {
+        let signature = run(chars, end + 1, key);
+        if signature > 0 {
+            return Some((end + 1 + signature, "<jwt>".into()));
+        }
+    }
+    Some((end, TOKEN.into()))
+}
+
+/// Authorization headers and JSON fields end at the line boundary.
+fn export_authorization(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if at > 0 && key(chars[at - 1]) {
+        return None;
+    }
+    let field = ["Authorization", "Proxy-Authorization"]
+        .into_iter()
+        .find(|field| starts_folded(chars, at, field))?;
+    let spaces = |i| run(chars, i, |c| matches!(c, ' ' | '\t'));
+    let quote = |i: usize| chars.get(i).copied().filter(|c| matches!(c, '"' | '\''));
+    let mut pos = at + field.len();
+    let quoted_field = quote(pos).is_some();
+    pos += usize::from(quoted_field);
+    pos += spaces(pos);
+    if chars.get(pos) != Some(&':') {
+        return None;
+    }
+    pos += 1;
+    pos += spaces(pos);
+    let value_quote = quote(pos);
+    pos += usize::from(value_quote.is_some());
+    pos += spaces(pos);
+    // Digest parameters can contain spaces, commas and quoted fields. In prose no parameter
+    // follows the word.
+    let digest = pos + 6 + spaces(pos + 6);
+    let parameter = digest + run(chars, digest, key);
+    if starts_folded(chars, pos, "Digest")
+        && spaces(pos + 6) > 0
+        && parameter > digest
+        && chars.get(parameter) == Some(&'=')
+    {
+        let value = digest;
+        let delimiter = value_quote.or_else(|| {
+            if quoted_field {
+                None
+            } else {
+                at.checked_sub(1).and_then(quote)
+            }
+        });
+        let mut end = value;
+        let mut escaped = false;
+        while let Some(&c) = chars.get(end) {
+            if matches!(c, '\r' | '\n') || !escaped && Some(c) == delimiter {
+                break;
+            }
+            escaped = !escaped && c == '\\';
+            end += 1;
+        }
+        return (end > value).then(|| (end, scheme_replacement(chars, at, value)));
+    }
+    for scheme in ["Bearer", "Basic", "Token"] {
+        if starts_folded(chars, pos, scheme) {
+            let after = pos + scheme.len();
+            if spaces(after) > 0 {
+                let value = after + spaces(after);
+                let (units, end) = bearer_units(chars, value, true);
+                return (units > 0).then(|| (end, scheme_replacement(chars, at, value)));
+            } else if !chars.get(after).is_some_and(|c| bearer_char(*c)) {
+                return None;
+            }
+            break;
+        }
+    }
+    // A word after the colon may be prose. Without one of those schemes, mask a value shaped
+    // like a credential: the first word, or the one after another scheme's name.
+    let (units, end) = bearer_units(chars, pos, true);
+    let next = end + spaces(end);
+    let value = if credential_shaped(chars, pos) {
+        pos
+    } else if units > 0 && next > end && credential_shaped(chars, next) {
+        next
+    } else {
+        return None;
+    };
+    let (_, end) = bearer_units(chars, value, true);
+    Some((end, scheme_replacement(chars, at, value)))
+}
+
+/// Whether the Bearer value units at `at` look like a credential, not like a word: eight or
+/// more with a digit or '=' among them, or a start with 'eyJ'.
+fn credential_shaped(chars: &[char], at: usize) -> bool {
+    let (units, end) = bearer_units(chars, at, true);
+    let mixed = chars[at..end]
+        .iter()
+        .any(|c| c.is_ascii_digit() || *c == '=');
+    units >= 8 && mixed || starts(chars, at, "eyJ")
+}
+
+fn scheme_replacement(chars: &[char], at: usize, value: usize) -> String {
+    let mut lead: String = chars[at..value].iter().collect();
+    lead.push_str(TOKEN);
+    lead
+}
+
+/// A Bearer value outside an authorization field: eight units or more, the length the
+/// comparator masks, that hold what its detection asks for. A word after 'bearer' in prose
+/// holds neither a digit nor '='.
+fn export_bearer(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let value = bearer_value(chars, at, 512)?;
+    if chars[at..value].contains(&'\n') {
+        return None;
+    }
+    let end = bearer_credential(chars, at, 8)?;
+    Some((end, scheme_replacement(chars, at, value)))
+}
+
+/// A Basic value outside an authorization field: eight or more characters that are the Base64
+/// of a user name, ':' and a password. A word after 'basic' in prose does not decode to that.
+fn export_basic(chars: &[char], at: usize) -> Option<(usize, String)> {
+    use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+
+    if !(starts_folded(chars, at, "basic") && word_start(chars, at)) {
+        return None;
+    }
+    let value = at + 5 + run(chars, at + 5, |c| matches!(c, ' ' | '\t'));
+    let length = run(chars, value, basic_char);
+    if value == at + 5 || length < 8 {
+        return None;
+    }
+    let encoded: String = chars[value..value + length].iter().collect();
+    let decoded = STANDARD_NO_PAD.decode(encoded.trim_end_matches('=')).ok()?;
+    std::str::from_utf8(&decoded)
+        .ok()?
+        .contains(':')
+        .then(|| (value + length, scheme_replacement(chars, at, value)))
 }
 
 /// Whether `text` holds secret-like text.
@@ -198,9 +419,15 @@ fn bearer(chars: &[char], at: usize) -> Option<(usize, String)> {
 /// A Bearer value as detection reads it: sixteen units or more, and a digit or '=' among the
 /// first 65 or a value that starts with 'eyJ'.
 fn bearer_seen(chars: &[char], at: usize) -> Option<(usize, String)> {
+    bearer_credential(chars, at, 16).map(|end| (end, String::new()))
+}
+
+/// Where a Bearer value of `least` units or more ends, when it holds a digit or '=' among its
+/// first 65 units or starts with 'eyJ'.
+fn bearer_credential(chars: &[char], at: usize, least: usize) -> Option<usize> {
     let value = bearer_value(chars, at, 512)?;
     let (units, end) = bearer_units(chars, value, false);
-    if units < 16 {
+    if units < least {
         return None;
     }
     // A digit or '=' that starts one of the first 65 units.
@@ -210,14 +437,14 @@ fn bearer_seen(chars: &[char], at: usize) -> Option<(usize, String)> {
             .get(position)
             .is_some_and(|c| c.is_ascii_digit() || *c == '=')
         {
-            return Some((end, String::new()));
+            return Some(end);
         }
         match bearer_unit(chars, position, false) {
             Some(length) => position += length,
             None => break,
         }
     }
-    starts_folded(chars, value, "eyj").then(|| (end, String::new()))
+    starts_folded(chars, value, "eyj").then_some(end)
 }
 
 /// Where a Basic value starts after ':', white space, 'Basic' and white space, and the text
@@ -296,9 +523,11 @@ fn project_key(chars: &[char], at: usize) -> Option<(usize, String)> {
 
 /// Another 'sk-' key after a word start: twenty or more key characters.
 fn sk_key(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if !starts(chars, at, "sk-") || !word_start(chars, at) {
+        return None;
+    }
     let length = run(chars, at + 3, key);
-    (starts(chars, at, "sk-") && word_start(chars, at) && length >= 20)
-        .then(|| (at + 3 + length, TOKEN.into()))
+    (length >= 20).then(|| (at + 3 + length, TOKEN.into()))
 }
 
 /// An 'sk-' key as detection reads it: twenty key characters and a digit among the first 65.
@@ -386,8 +615,11 @@ fn github_token(chars: &[char], at: usize) -> Option<(usize, String)> {
 
 /// A fine-grained GitHub token: 'github_pat_' and 82 or more word characters.
 fn github_pat(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if !starts(chars, at, "github_pat_") {
+        return None;
+    }
     let length = run(chars, at + 11, word);
-    (starts(chars, at, "github_pat_") && length >= 82).then(|| (at + 11 + length, TOKEN.into()))
+    (length >= 82).then(|| (at + 11 + length, TOKEN.into()))
 }
 
 /// A GitLab token: one of its prefixes and twenty or more of its characters, after a word start

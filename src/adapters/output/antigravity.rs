@@ -672,13 +672,21 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
     };
     for message in &request.messages {
         match message {
-            Message::User(prompt) => {
-                let first = std::mem::take(&mut first_prompt);
-                let text = if first && !context.reminders.is_empty() {
-                    format!("{}\n\n{prompt}", context.reminders.join("\n\n"))
-                } else {
-                    prompt.clone()
+            Message::Summary(text) => push_turn(&mut contents, "user", vec![text_part(text)]),
+            Message::User(prompt)
+            | Message::ExpandedPrompt {
+                metadata: prompt, ..
+            } => {
+                let body = match message {
+                    Message::ExpandedPrompt { body, .. } => Some(body.as_str()),
+                    _ => None,
                 };
+                let (_, text) = crate::adapters::output::plain_prompt(
+                    prompt,
+                    body,
+                    &mut first_prompt,
+                    &context.reminders,
+                );
                 push_turn(&mut contents, "user", vec![text_part(&text)]);
             }
             Message::Assistant(text) => {
@@ -1681,6 +1689,7 @@ mod tests {
             messages,
             tools,
             context: Arc::new(Context {
+                compacting: false,
                 system: Vec::new(),
                 reminders: Vec::new(),
                 environment: None,

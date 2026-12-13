@@ -7,12 +7,15 @@
 mod composer;
 mod conversation;
 mod draft;
+mod export;
 mod joined;
 mod keys;
 mod markdown;
+mod memory;
 mod mentions;
 mod menu;
 mod permissions;
+mod skills;
 mod terminal;
 mod view;
 mod wrap;
@@ -28,7 +31,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
-use super::session::Opened;
+use super::session::{self as sessions, Opened, Opener};
 use super::{cli, selection};
 use crate::adapters::output::{
     agents, commands, credentials, files, git_ignore, history, instructions, journal, plugins,
@@ -52,6 +55,8 @@ use conversation::{Conversation, Pin, Save, SaveRule, SharedActions};
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
+use skills::{Refusal as CommandRefusal, Skills, Update};
+pub use terminal::name_console;
 use terminal::{Console, Event};
 use view::{DraftView, Entry, Frame};
 
@@ -80,33 +85,12 @@ pub struct EnvironmentKey {
     pub credential: Credential,
 }
 
-/// Runs the shell in the console that stdin and stdout are attached to, offering its commands
-/// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
-/// settings files name, if any, the environment's `key`, if the user approves it, the Session
-/// `opened`, new or reopened from its journal, and the `--plugin-dir` folders `plugin_dirs`.
-#[allow(clippy::too_many_arguments)]
-pub fn run<P: Profile>(
-    opening: Opening<P>,
-    slash_commands: bool,
-    chat: Chat,
-    models: Models,
-    key: Vec<EnvironmentKey>,
-    permissions: permission::Launch,
-    opened: Opened,
-    plugin_dirs: Vec<String>,
-) -> ExitCode {
+/// Runs the shell in the console that stdin and stdout are attached to, as the command line
+/// `launch`es it.
+pub fn run<P: Profile>(opening: Opening<P>, launch: Launched) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
     let mut boot = Boot::default();
-    let launch = Launched {
-        slash_commands,
-        chat,
-        models,
-        key,
-        permissions,
-        opened,
-        plugin_dirs,
-    };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
         console.close(&ending.message, ending.spare_row)?;
@@ -206,15 +190,18 @@ impl Boot {
     }
 }
 
-/// What the command line gave the shell, with the `--plugin-dir` folders.
-struct Launched {
-    slash_commands: bool,
-    chat: Chat,
-    models: Models,
-    key: Vec<EnvironmentKey>,
-    permissions: permission::Launch,
-    opened: Opened,
-    plugin_dirs: Vec<String>,
+/// What the command line gives the shell: its commands unless `slash_commands` is false, `chat`'s
+/// Providers and the Model `models` or the settings files name, if any, the environment's `key`,
+/// if the user approves it, the permissions, the Session `opened`, new or reopened from its
+/// journal, and the `--plugin-dir` folders.
+pub struct Launched {
+    pub slash_commands: bool,
+    pub chat: Chat,
+    pub models: Models,
+    pub key: Vec<EnvironmentKey>,
+    pub permissions: permission::Launch,
+    pub opened: Opened,
+    pub plugin_dirs: Vec<String>,
 }
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
@@ -414,7 +401,7 @@ fn session<P: Profile>(
     let mut left_out = Vec::new();
     for folder in requested_folders(&workspace, home.as_deref(), &launch.permissions) {
         match ask(console, &Dialog::AddDirectory(&folder))? {
-            Answer::Approve(true) => added.push(folder.to_string_lossy().into_owned()),
+            Answer::Approve(true) => added.push(folder),
             Answer::Approve(false) | Answer::Proceed => left_out.push(folder.display().to_string()),
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
@@ -439,23 +426,25 @@ fn session<P: Profile>(
         }
     }
     let permissions = permission::Launch {
-        directories: added,
+        directories: Vec::new(),
         ..launch.permissions
     };
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
-    // The user's and the project's commands are read once the Workspace is open (ADR 0004,
-    // ADR 0005), and so are the plugins' (ADR 0046).
     let loaded = plugins::load(&workspace, &launch.plugin_dirs);
-    let catalog = match launch.slash_commands {
-        true => Catalog::new(
-            commands::user(),
-            commands::project(&workspace),
-            renderer == Renderer::Classic,
+    let skills = launch.slash_commands.then(|| {
+        Skills::start(
+            workspace.clone(),
+            profile::data_dir(),
+            launch.plugin_dirs,
+            loaded.commands(),
+            console.waker(),
         )
-        .with_plugins(loaded.commands()),
-        false => Catalog::default(),
-    };
+    });
+    let catalog = skills
+        .as_ref()
+        .map(|skills| skills.catalog.clone())
+        .unwrap_or_default();
     // The user's, the project's and the plugins' agents are read once too, for the @ list.
     let mut user_agents = agents::user();
     user_agents.extend(loaded.agents());
@@ -475,12 +464,15 @@ fn session<P: Profile>(
     let actions = shell_actions(&workspace, &permissions);
     let (additional, offers_bash) = actions
         .lock()
-        .map(|shared| {
+        .map(|mut shared| {
+            for directory in added {
+                shared.grant_directory(directory);
+            }
             let offers_bash = shared.offered().iter().any(|tool| tool.name == "Bash");
             (shared.places().additional().to_vec(), offers_bash)
         })
         .unwrap_or_default();
-    let (context, attachments) = instructions::session(
+    let (context, attachments, sources) = instructions::session(
         "interactive",
         &workspace,
         &SystemOptions::default(),
@@ -508,16 +500,28 @@ fn session<P: Profile>(
             files::attachments(prompt, &mentioned)
         }))
         .with_files(Box::new(SettingsFiles(workspace.clone())));
+    conversation.memory = memory::Memory::new(&workspace, sources);
+    if let Some(provider) = conversation.transfer_target(&opened.reopened) {
+        match ask(console, &Dialog::Transfer(provider))? {
+            Answer::Proceed => {}
+            Answer::Erase(ending) | Answer::End(ending) => return Ok(ending),
+            Answer::Approve(_) => unreachable!("transfer requires an explicit choice"),
+        }
+    }
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
     transcript.extend(
         failures
             .into_iter()
             .map(|failure| Entry::Notice(conversation::login_failed(failure))),
     );
+    let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
+    composer.set_renderer(renderer);
     let mut shell = Shell {
         shown,
-        composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
+        composer,
+        skills,
         conversation,
+        export: None,
         housekeeping: Some(housekeeping(&workspace)),
         queue: Default::default(),
         workspace,
@@ -707,6 +711,7 @@ enum Dialog<'a> {
         sets_environment: bool,
     },
     Settings(&'a SettingsError),
+    Transfer(&'a str),
     /// Whether to add a folder `--add-dir` names to this Session's working directories.
     AddDirectory(&'a Path),
     /// Whether the instruction files may load these imports from outside the workspace.
@@ -735,6 +740,13 @@ impl Dialog<'_> {
                 sets_environment,
             } => view::trust_dialog(width, workspace, root, *sets_environment, focus, armed),
             Dialog::Settings(error) => view::settings_dialog(width, error, focus, armed),
+            Dialog::Transfer(provider) => vec![
+                "─".repeat(width),
+                format!(" Send conversation history to {provider}?"),
+                format!(" {} Yes", if focus == 0 { "❯" } else { " " }),
+                format!(" {} No", if focus == 1 { "❯" } else { " " }),
+                " Enter to select · Esc to cancel".into(),
+            ],
             Dialog::AddDirectory(folder) => view::add_directory_dialog(width, folder, focus, armed),
             Dialog::ExternalImports(imports) => {
                 view::external_imports_dialog(width, imports, focus, armed)
@@ -747,7 +759,7 @@ impl Dialog<'_> {
             Dialog::ApiKey { .. } => 2,
             Dialog::Trust { .. } => 2,
             Dialog::Settings(_) => 3,
-            Dialog::AddDirectory(_) => 2,
+            Dialog::Transfer(_) | Dialog::AddDirectory(_) => 2,
             Dialog::ExternalImports(_) => 2,
         }
     }
@@ -755,7 +767,7 @@ impl Dialog<'_> {
     /// The choice focused when the dialog opens: No, on the key dialog.
     fn first_focus(&self) -> usize {
         match self {
-            Dialog::ApiKey { .. } => 1,
+            Dialog::ApiKey { .. } | Dialog::Transfer(_) => 1,
             _ => 0,
         }
     }
@@ -764,6 +776,8 @@ impl Dialog<'_> {
     fn choose(&self, focus: usize) -> Option<Answer> {
         match (self, focus) {
             (Dialog::ApiKey { .. }, focus) => Some(Answer::Approve(focus == 0)),
+            (Dialog::Transfer(_), 0) => Some(Answer::Proceed),
+            (Dialog::Transfer(_), _) => Some(Answer::Erase(quit(0))),
             (Dialog::Trust { .. }, 0) => Some(declined(1)),
             (Dialog::Trust { .. }, _) => Some(Answer::Proceed),
             // Fixing with the assistant submits a Turn, which needs a Provider (ADR 0007).
@@ -784,7 +798,7 @@ impl Dialog<'_> {
             Dialog::ApiKey { .. } | Dialog::ExternalImports(_) => Answer::Approve(false),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
-            Dialog::AddDirectory(_) => Answer::Erase(quit(0)),
+            Dialog::Transfer(_) | Dialog::AddDirectory(_) => Answer::Erase(quit(0)),
         }
     }
 
@@ -797,7 +811,9 @@ impl Dialog<'_> {
             Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
-            Dialog::AddDirectory(_) | Dialog::ExternalImports(_) => Answer::Erase(quit(1)),
+            Dialog::Transfer(_) | Dialog::AddDirectory(_) | Dialog::ExternalImports(_) => {
+                Answer::Erase(quit(1))
+            }
         }
     }
 }
@@ -810,6 +826,16 @@ fn declined(code: u8) -> Answer {
         message: view::declined().into(),
         spare_row: code == 1,
     })
+}
+
+/// The rows a shell that ends with a kept Session prints below what it left on screen: how to
+/// resume it, with Ryuzi's command (fixtures/terminal/exit-paths.json,
+/// sessions/interactive-forks-and-ids-120x40.json). The cursor ends on the row after them.
+fn resume_hint(session: &str) -> Vec<String> {
+    vec![
+        "Resume this session with:".to_owned(),
+        format!("{} --resume {session}", view::COMMAND),
+    ]
 }
 
 fn quit(code: u8) -> Ending {
@@ -881,7 +907,9 @@ struct Shell<'a> {
     shown: String,
     session: String,
     composer: Composer,
+    skills: Option<Skills>,
     conversation: Conversation,
+    export: Option<export::Dialog>,
     /// Run at the first submitted prompt, then gone.
     housekeeping: Option<Housekeeping>,
     queue: std::collections::VecDeque<Effect>,
@@ -937,9 +965,42 @@ impl Shell<'_> {
     /// transcript take keys before the composer, and a paste does not reach the draft they hide:
     /// the key panel takes it. PageUp, PageDown and Ctrl+End move the transcript.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
+        if let Some(mut dialog) = self.export.take() {
+            match dialog.input(input, &self.workspace) {
+                None => self.export = Some(dialog),
+                Some(export::Choice::Result(result)) => self.export_result(dialog.line, result),
+                Some(export::Choice::Clipboard) => {
+                    self.export_clipboard(dialog.line, process::copy_to_clipboard);
+                }
+                Some(export::Choice::Save { path, overwrite }) => {
+                    let result = self.export_to(&path, overwrite);
+                    if !overwrite
+                        && matches!(&result, Err(e) if e.kind() == io::ErrorKind::AlreadyExists)
+                    {
+                        dialog.overwrite(path);
+                        self.export = Some(dialog);
+                    } else {
+                        self.finish_export(dialog.line, &path, result);
+                    }
+                }
+            }
+            return Vec::new();
+        }
+        if let Some(skills) = &self.skills {
+            skills.input(now);
+        }
         match input {
-            Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
-                return Vec::new()
+            Input::Key(key)
+                if self
+                    .conversation
+                    .key(key, (width, height), &mut self.transcript) =>
+            {
+                if let Some(invocation) = self.conversation.take_approved_command() {
+                    if let Some(skills) = &mut self.skills {
+                        skills.check(invocation, true);
+                    }
+                }
+                return Vec::new();
             }
             Input::Key(key @ (Key::PageUp | Key::PageDown | Key::CtrlEnd)) => {
                 self.page(key, width, height);
@@ -956,10 +1017,10 @@ impl Shell<'_> {
             // Esc before any reply content withdraws the Turn and gives its prompt back to the
             // composer.
             Input::Key(Key::Esc) if self.conversation.busy() => {
-                if let Some(prompt) = self.conversation.withdraw(&mut self.transcript) {
-                    if self.composer.draft().is_empty() {
-                        self.composer.restore(&prompt);
-                    }
+                if let Some((prompt, invocation)) = self.conversation.withdraw(&mut self.transcript)
+                {
+                    self.composer
+                        .restore(&prompt, invocation.map(|invocation| invocation.command));
                 }
                 self.drain_queue(now);
                 return Vec::new();
@@ -973,11 +1034,32 @@ impl Shell<'_> {
         {
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
-                Effect::Model { selector, line } if self.queue.is_empty() => self
-                    .conversation
-                    .model(&selector, line, &mut self.transcript),
+                Effect::Clear(line) | Effect::Export { line, .. }
+                    if self.conversation.busy()
+                        || self.checking_skills()
+                        || !self.queue.is_empty() =>
+                {
+                    self.transcript.push(Entry::Submitted {
+                        line,
+                        result: vec!["Wait for the current operation to finish.".into()],
+                    })
+                }
+                Effect::Export { line, filename } => self.export(line, &filename),
+                Effect::Model { selector, line }
+                    if self.queue.is_empty()
+                        && !self.checking_skills()
+                        && !self.conversation.operation_pending() =>
+                {
+                    self.conversation
+                        .model(&selector, line, &mut self.transcript)
+                }
                 Effect::Submit(_)
+                | Effect::SubmitCommand(_)
+                | Effect::ReloadSkills(_)
                 | Effect::Effort { .. }
+                | Effect::Compact { .. }
+                | Effect::Context { .. }
+                | Effect::Memory
                 | Effect::AccountCommand(_)
                 | Effect::Login { .. }
                 | Effect::Logout { .. }
@@ -1000,23 +1082,47 @@ impl Shell<'_> {
         effects
     }
 
+    fn checking_skills(&self) -> bool {
+        self.skills.as_ref().is_some_and(|skills| skills.pending)
+    }
+
     fn drain_queue(&mut self, now: Instant) {
-        while !self.conversation.busy() && !self.conversation.modal() {
+        while !self.conversation.busy() && !self.conversation.modal() && !self.checking_skills() {
             let Some(effect) = self.queue.pop_front() else {
                 break;
             };
             match effect {
                 Effect::Submit(prompt) => {
-                    self.scroll = 0;
-                    self.housekeep();
+                    self.begin_submission();
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
                 Effect::Effort { level, line } => {
                     self.conversation.effort(&level, line, &mut self.transcript)
                 }
+                Effect::Compact { line, args } => {
+                    self.conversation.compact(line, &args, &mut self.transcript)
+                }
+                Effect::Context { line, all } => {
+                    let count = self.skills.as_ref().map_or(0, |skills| {
+                        skills.catalog.reloadable_prompts().values().sum()
+                    });
+                    self.conversation
+                        .context(line, all, count, &mut self.transcript)
+                }
+                Effect::Memory => self.conversation.show_memory(),
                 Effect::AccountCommand(line) => self
                     .conversation
                     .account_command(line, &mut self.transcript),
+                Effect::SubmitCommand(invocation) => {
+                    if let Some(skills) = &mut self.skills {
+                        skills.check(invocation, false);
+                    }
+                }
+                Effect::ReloadSkills(line) => {
+                    if let Some(skills) = &mut self.skills {
+                        skills.reload(line);
+                    }
+                }
                 Effect::Login { provider, line } => {
                     self.conversation
                         .login(&provider, line, &mut self.transcript)
@@ -1034,11 +1140,144 @@ impl Shell<'_> {
         }
     }
 
+    fn clear(&mut self, line: String) -> bool {
+        let opened = sessions::open(
+            &cli::Reopen::New,
+            Opener::Shell,
+            true,
+            &self.workspace,
+            None,
+        )
+        .and_then(|mut opened| {
+            opened.recorder.protect(self.conversation.credential_mask());
+            opened
+                .recorder
+                .bind_recipient(self.conversation.recipient(true).as_deref());
+            opened.recorder.command(&line, &[])?;
+            Ok(opened)
+        });
+        match opened {
+            Ok(opened) => {
+                self.session = opened.id;
+                self.conversation.clear(opened.recorder);
+                self.transcript.clear();
+                self.transcript.push(Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                });
+                self.scroll = 0;
+                true
+            }
+            Err(error) => {
+                self.transcript.push(Entry::Submitted {
+                    line,
+                    result: vec![format!("Couldn't clear conversation: {error}")],
+                });
+                false
+            }
+        }
+    }
+
+    fn export(&mut self, line: String, filename: &str) {
+        if filename.is_empty() {
+            let mask = self.conversation.credential_mask();
+            self.export = Some(export::Dialog::new(line, &self.transcript, mask));
+            return;
+        }
+        match export::path(&self.workspace, filename) {
+            Ok(path) => {
+                let result = self.export_to(&path, false);
+                self.finish_export(line, &path, result);
+            }
+            Err(error) => self.export_result(line, export::failed(&error)),
+        }
+    }
+
+    fn export_content(&self) -> String {
+        let model = self.conversation.model_label();
+        let mask = self.conversation.credential_mask();
+        view::export(&self.shown, model.as_deref(), &self.transcript, mask)
+    }
+
+    fn export_to(&self, path: &Path, overwrite: bool) -> io::Result<()> {
+        export::save(path, &self.export_content(), overwrite)
+    }
+
+    fn export_clipboard(&mut self, line: String, copy: impl FnOnce(&str) -> io::Result<()>) {
+        let result = match copy(&self.export_content()) {
+            Ok(()) => "Conversation copied to clipboard.".to_owned(),
+            Err(error) => export::failed(&error),
+        };
+        self.export_result(line, result);
+    }
+
+    fn finish_export(&mut self, line: String, path: &Path, result: io::Result<()>) {
+        let result = match result {
+            Ok(()) => format!("Conversation exported to {}", path.display()),
+            Err(error) => export::failed(&error),
+        };
+        self.export_result(line, result);
+    }
+
+    fn export_result(&mut self, line: String, result: String) {
+        let mask = self.conversation.credential_mask();
+        let line = view::export_text(&line, mask);
+        let result = vec![view::export_text(&result, mask)];
+        self.conversation.command(&line, &result);
+        self.transcript.push(Entry::Submitted { line, result });
+        self.scroll = 0;
+    }
+
+    fn begin_submission(&mut self) {
+        self.scroll = 0;
+        self.housekeep();
+    }
+
     /// Runs the housekeeping of the first submitted line, once.
     fn housekeep(&mut self) {
         if let Some(housekeeping) = self.housekeeping.take() {
             housekeeping();
         }
+    }
+
+    /// Replaces the catalog and reports the name changes since the previous load.
+    fn refresh_skills(&mut self, fresh: Catalog, line: Option<String>, now: Instant) {
+        let Some(skills) = &mut self.skills else {
+            return;
+        };
+        let result = line.map(|line| Entry::Submitted {
+            line,
+            result: vec![Self::reload_result(&skills.catalog, &fresh)],
+        });
+        if fresh != skills.catalog {
+            self.composer.set_catalog(fresh.clone(), now);
+            skills.catalog = fresh;
+        }
+        self.transcript.extend(result);
+    }
+
+    fn reload_result(old: &Catalog, fresh: &Catalog) -> String {
+        let old = old.reloadable_prompts();
+        let new = fresh.reloadable_prompts();
+        let count: usize = new.values().sum();
+        let added: usize = new
+            .iter()
+            .filter(|(name, _)| !old.contains_key(*name))
+            .map(|(_, count)| count)
+            .sum();
+        let removed: usize = old
+            .iter()
+            .filter(|(name, _)| !new.contains_key(*name))
+            .map(|(_, count)| count)
+            .sum();
+        let changes = match (added, removed) {
+            (0, 0) => "none added or removed".to_owned(),
+            (added, 0) => format!("{added} added"),
+            (0, removed) => format!("{removed} removed"),
+            (added, removed) => format!("{added} added, {removed} removed"),
+        };
+        let noun = if count == 1 { "skill" } else { "skills" };
+        format!("Reloaded skills: {count} {noun} available ({changes}).")
     }
 
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
@@ -1059,13 +1298,66 @@ impl Shell<'_> {
     /// Takes the running Turn's events at `now`, reporting whether any were taken.
     fn tick(&mut self, now: Instant) -> bool {
         let took = self.conversation.poll(now, &mut self.transcript);
+        while let Some(update) = self.skills.as_mut().and_then(Skills::update) {
+            match update {
+                Update::Catalog(fresh, line) => self.refresh_skills(fresh, line, now),
+                Update::Checked {
+                    invocation,
+                    transfer,
+                    expanded,
+                } => {
+                    if transfer {
+                        self.conversation.answer_command_transfer(expanded.is_ok());
+                    }
+                    match expanded {
+                        Ok((metadata, body)) => {
+                            self.begin_submission();
+                            self.conversation.submit_command(
+                                invocation,
+                                metadata,
+                                body,
+                                now,
+                                &mut self.transcript,
+                            );
+                        }
+                        Err(CommandRefusal::Missing) => {
+                            self.transcript.extend(
+                                self.composer
+                                    .unknown_command(invocation.typed(), &invocation.args),
+                            );
+                        }
+                        Err(CommandRefusal::Replaced) => {
+                            self.transcript.extend(Composer::replaced_command(
+                                invocation.typed(),
+                                &invocation.args,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
         self.drain_queue(now);
         took
+    }
+
+    /// The shell's ending when the user exits: status 0, and how to resume the Session once its
+    /// journal keeps it; a Session that kept nothing gets no hint (fixtures/terminal/exit-paths.json).
+    fn exit(&self) -> Ending {
+        Ending {
+            message: match self.conversation.session_kept() {
+                true => resume_hint(&self.session),
+                false => Vec::new(),
+            },
+            ..quit(0)
+        }
     }
 
     /// Runs the composer until it exits.
     fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
+        // On launch the restored entries have never been printed on the classic
+        // screen. Switching renderers later keeps the current transcript position.
+        drawing.printed = 0;
         loop {
             // Keys read in one batch, such as text typed in one write, are drawn once, after the
             // last: the menu a '/' would open is not drawn for a whole command line, and a
@@ -1099,7 +1391,18 @@ impl Shell<'_> {
                             Effect::BackslashReturn => {
                                 let _ = profile::record_backslash_return();
                             }
-                            Effect::Exit => return Ok(quit(0)),
+                            Effect::Exit => return Ok(self.exit()),
+                            Effect::Clear(line) => {
+                                if self.clear(line) {
+                                    drawing.shown = None;
+                                    if matches!(drawing.screen, Screen::Classic(_)) {
+                                        terminal::write("\x1b[2J\x1b[H")?;
+                                        drawing =
+                                            self.open(console, Renderer::Classic, drawing.message)?;
+                                        drawing.printed = 0;
+                                    }
+                                }
+                            }
                             Effect::Switch(target, command) => {
                                 self.composer.set_renderer(target);
                                 drawing = self.switch(console, drawing, target, &command)?;
@@ -1108,7 +1411,13 @@ impl Shell<'_> {
                             Effect::Transcript(_)
                             | Effect::Submit(_)
                             | Effect::Effort { .. }
+                            | Effect::Compact { .. }
+                            | Effect::Context { .. }
+                            | Effect::Memory
                             | Effect::AccountCommand(_)
+                            | Effect::Export { .. }
+                            | Effect::SubmitCommand(_)
+                            | Effect::ReloadSkills(_)
                             | Effect::Login { .. }
                             | Effect::Logout { .. }
                             | Effect::Model { .. }
@@ -1219,6 +1528,17 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> (Shown, Frame<'_>) {
+        let (panel, panel_cursor, panel_inverse) = match &self.export {
+            Some(dialog) => {
+                let (rows, cursor) = dialog.rows(width);
+                (Some(rows), cursor, None)
+            }
+            None => (
+                self.conversation.panel_at(width, height),
+                self.conversation.panel_cursor(width, height),
+                self.conversation.panel_inverse(),
+            ),
+        };
         let shown = Shown {
             size: (width, height),
             transcript: self.transcript.len(),
@@ -1236,9 +1556,9 @@ impl Shell<'_> {
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
-            panel: self.conversation.panel_at(width, height),
-            panel_cursor: self.conversation.panel_cursor(width, height),
-            panel_inverse: self.conversation.panel_inverse(),
+            panel,
+            panel_cursor,
+            panel_inverse,
             detailed: self.conversation.detailed(),
             scroll: self.scroll,
             group: self.conversation.group(Instant::now(), width),
@@ -1315,6 +1635,7 @@ impl Shell<'_> {
                 // New transcript entries are printed above the frame, a blank row after each.
                 let printed: Vec<String> = self.transcript[drawing.printed..]
                     .iter()
+                    .filter(|entry| !matches!(entry, Entry::Summary(_)))
                     .flat_map(|entry| {
                         let mut rows = entry.rows(width);
                         rows.push(String::new());

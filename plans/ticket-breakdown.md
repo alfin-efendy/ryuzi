@@ -70,6 +70,9 @@ C tickets characterize contracts; P tickets deliver or certify behavior. Numberi
 | [P25: Allow a scoped network tool operation](../.scratch/full-product/issues/39-allow-a-scoped-network-tool-operation.md) | F08, F09 | P20 |
 | [P26: Restore history, files or both](../.scratch/full-product/issues/40-restore-history-files-or-both.md) | F06, F08 | P22 |
 | [P27: Inspect and change the effective Action policy](../.scratch/full-product/issues/41-inspect-and-change-the-effective-action-policy.md) | F08, F09 | P20 |
+| [P51: Track a Session task list with TodoWrite](../.scratch/full-product/issues/65-track-a-session-task-list-with-todowrite.md) | F02, F06, F08 | P20 |
+| [P52: Collect answers with AskUserQuestion](../.scratch/full-product/issues/66-collect-answers-with-ask-user-question.md) | F02, F05, F08 | P20 |
+| [P53: Discover deferred tools with ToolSearch](../.scratch/full-product/issues/67-discover-deferred-tools-with-tool-search.md) | F05, F08, F09 | P20 |
 
 ## M5: contribute commands and communicate with peers
 
@@ -96,6 +99,8 @@ C tickets characterize contracts; P tickets deliver or certify behavior. Numberi
 | [P41: Continue a remotely owned Session](../.scratch/full-product/issues/55-continue-a-remotely-owned-session.md) | F12, F14 | P36 |
 | [P42: Inspect account, quota and organizational policy](../.scratch/full-product/issues/56-inspect-account-quota-and-organizational-policy.md) | F09, F14 | — |
 | [P43: Request a hosted review, gateway or sharing operation](../.scratch/full-product/issues/57-request-a-hosted-review-gateway-or-sharing-operation.md) | F14 | — |
+| [P54: Run and stop a bounded Workflow](../.scratch/full-product/issues/68-run-and-stop-a-bounded-workflow.md) | F05, F08, F12 | P35 |
+| [P55: Coordinate Tasks across agent teams](../.scratch/full-product/issues/69-coordinate-tasks-across-agent-teams.md) | F06, F08, F12 | P35, P36 |
 
 ## M7: deliver and certify what actually works
 

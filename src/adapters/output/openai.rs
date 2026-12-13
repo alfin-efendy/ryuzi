@@ -393,13 +393,21 @@ fn request_body(
             push_user_parts(&mut messages, &mut user_parts);
         }
         match message {
-            Message::User(prompt) => {
-                let first = std::mem::take(&mut first_prompt);
-                let content = if first && !context.reminders.is_empty() {
-                    format!("{}\n\n{prompt}", context.reminders.join("\n\n"))
-                } else {
-                    prompt.clone()
+            Message::Summary(text) => messages.push(json!({"role":"user","content":text})),
+            Message::User(prompt)
+            | Message::ExpandedPrompt {
+                metadata: prompt, ..
+            } => {
+                let body = match message {
+                    Message::ExpandedPrompt { body, .. } => Some(body.as_str()),
+                    _ => None,
                 };
+                let (first, content) = crate::adapters::output::plain_prompt(
+                    prompt,
+                    body,
+                    &mut first_prompt,
+                    &context.reminders,
+                );
                 messages.push(json!({"role": "user", "content": content}));
                 if let Some(environment) = context.environment.as_ref().filter(|_| first) {
                     messages.push(json!({"role": "system", "content": environment}));

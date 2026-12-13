@@ -7,6 +7,8 @@
 pub mod bash;
 mod read;
 pub mod search;
+pub mod web_fetch;
+pub mod web_search;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,7 +40,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs, in the comparator's order (fixtures/authorization/bash-default-deny-print.json).
-pub const TOOLS: [ToolSpec; 6] = [
+pub const TOOLS: [ToolSpec; 8] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -70,6 +72,16 @@ pub const TOOLS: [ToolSpec; 6] = [
         description: "Reads a file and returns its lines, each numbered from 1, or a picture as \
                       an image. Give offset and limit to read part of a long file.",
         schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"offset":{"type":"integer","minimum":0,"description":"The first line to read, counted from 1"},"limit":{"type":"integer","exclusiveMinimum":0,"description":"How many lines to read"}},"required":["file_path"],"additionalProperties":false}"#,
+    },
+    ToolSpec {
+        name: "WebFetch",
+        description: "Fetches a web page and asks a helper model to answer a prompt about it. Supply a URL and say what to extract. Use offset to read on when the result names an offset.",
+        schema: r#"{"type":"object","properties":{"url":{"type":"string","format":"uri","description":"The URL to fetch"},"prompt":{"type":"string","description":"What to extract from the page"},"offset":{"type":"integer","minimum":0,"description":"The character offset to read from"}},"required":["url","prompt"],"additionalProperties":false}"#,
+    },
+    ToolSpec {
+        name: "WebSearch",
+        description: "Searches the web through Anthropic. Provide a query and optionally one domain filter.",
+        schema: r#"{"type":"object","properties":{"query":{"type":"string","minLength":1},"allowed_domains":{"type":"array","items":{"type":"string"}},"blocked_domains":{"type":"array","items":{"type":"string"}}},"required":["query"],"additionalProperties":false}"#,
     },
     ToolSpec {
         name: "Write",
@@ -167,16 +179,27 @@ const DONT_ASK_GUIDANCE: &str = "You may try other tools that fit the task in an
                                  decide.";
 
 /// Cancels a running Action.
-#[derive(Debug, Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+#[derive(Clone, Default)]
+pub struct Cancel {
+    cancelled: Arc<AtomicBool>,
+    interrupt: Option<super::retry::Interrupt>,
+}
 
 impl Cancel {
+    pub fn with_interrupt(interrupt: super::retry::Interrupt) -> Self {
+        Self {
+            interrupt: Some(interrupt),
+            ..Self::default()
+        }
+    }
+
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.cancelled.store(true, Ordering::SeqCst);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.cancelled.load(Ordering::SeqCst)
+            || self.interrupt.as_ref().is_some_and(|stop| stop.is_set())
     }
 }
 
@@ -242,12 +265,23 @@ pub trait Effects {
     fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String>;
     /// What a Grep search finds, or the search program's message when it refuses.
     fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String>;
+    /// A page requested by an allowed WebFetch Action.
+    fn fetch(
+        &mut self,
+        _fetch: &web_fetch::Fetch<'_>,
+        _results: Option<&Path>,
+        _cancel: &Cancel,
+    ) -> web_fetch::Fetched {
+        web_fetch::Fetched::Error("WebFetch is unavailable.".into())
+    }
 }
 
 /// The files a tool's read attaches after its result, behind a port: a child folder's instruction
 /// file and the rules whose paths cover the file read (ADR 0026; fixtures/context/
 /// ancestor-local-user-print.json and imports-and-rules-print.json).
 pub trait Attachments {
+    /// Forget files attached by Reads in the previous Session.
+    fn clear_session(&mut self);
     /// The files a read of `path` attaches that were not attached before, each with its text.
     fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)>;
 }
@@ -261,6 +295,13 @@ pub enum Report {
         grant: Grant,
         shell: Option<ShellRun>,
         change: Option<Change>,
+    },
+    /// The search completed. A provider may answer without a server-side search.
+    Searched { grant: Grant, requests: u64 },
+    /// WebFetch received a page and reported its response metadata.
+    Fetched {
+        grant: Grant,
+        receipt: web_fetch::Receipt,
     },
     /// The call was denied: it is listed among the run's permission denials.
     Denied,
@@ -458,6 +499,15 @@ impl Effects for Box<dyn Effects + Send> {
     fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String> {
         (**self).search(query)
     }
+
+    fn fetch(
+        &mut self,
+        fetch: &web_fetch::Fetch<'_>,
+        results: Option<&Path>,
+        cancel: &Cancel,
+    ) -> web_fetch::Fetched {
+        (**self).fetch(fetch, results, cancel)
+    }
 }
 
 /// What a running Turn reports about its calls.
@@ -546,6 +596,8 @@ impl Judgement {
         }
         TOOLS
             .into_iter()
+            // Both web tools accept direct calls. Their schemas are deferred in the measured requests.
+            .filter(|tool| !is_web_tool(tool.name))
             .filter(|tool| !self.policy.disables(tool.name))
             .filter(|tool| tool.name != "Bash" || shell)
             .collect()
@@ -600,12 +652,18 @@ pub struct Actions<E: Effects> {
     effects: E,
     read: Vec<PathBuf>,
     proposed: Option<(String, Change)>,
+    session_directories: Vec<PathBuf>,
     attachments: Option<Box<dyn Attachments + Send>>,
+    tool_results: Option<PathBuf>,
     root_granted: bool,
     timeouts: Timeouts,
     interactive: bool,
     session: Option<(String, PathBuf)>,
     tasks: Vec<Started>,
+}
+
+pub fn is_web_tool(name: &str) -> bool {
+    matches!(name, "WebFetch" | "WebSearch")
 }
 
 /// A background command's end: its notice, the prompt it sends when no Turn runs, and the
@@ -637,7 +695,9 @@ impl<E: Effects> Actions<E> {
             effects,
             read: Vec::new(),
             proposed: None,
+            session_directories: Vec::new(),
             attachments: None,
+            tool_results: None,
             root_granted: false,
             timeouts: Timeouts::default(),
             interactive: false,
@@ -738,6 +798,35 @@ impl<E: Effects> Actions<E> {
     /// Attaches what `attachments` finds after each read that runs.
     pub fn attach_with(&mut self, attachments: Box<dyn Attachments + Send>) {
         self.attachments = Some(attachments);
+    }
+
+    pub fn keep_tool_results_in(&mut self, folder: Option<PathBuf>) {
+        self.tool_results = folder;
+    }
+
+    /// A folder approved at launch or during a Turn. Configured folders survive a clear.
+    pub fn grant_directory(&mut self, directory: PathBuf) -> bool {
+        if judged(&self.judgement).places.add(directory.clone()) {
+            self.session_directories.push(directory);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Drops read state and grants that belonged to the previous Session.
+    pub fn clear_session(&mut self) {
+        self.read.clear();
+        if let Some(attachments) = &mut self.attachments {
+            attachments.clear_session();
+        }
+        let mut judged = judged(&self.judgement);
+        judged.policy.clear_session();
+        judged
+            .places
+            .working
+            .retain(|directory| !self.session_directories.contains(directory));
+        self.session_directories.clear();
     }
 
     /// The files the read `call` that ran attaches, each with its text.
@@ -958,6 +1047,14 @@ impl<E: Effects> Actions<E> {
             }
             (Ask::Command(part), _) => lasting_rule(part).map_or(Offer::Nothing, Offer::Rule),
             (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
+            (Ask::WebSearch(_), _) => Offer::Rule(Rule {
+                tool: call.name.clone(),
+                content: None,
+            }),
+            (Ask::WebFetch { host, .. }, _) => Offer::Rule(Rule {
+                tool: call.name.clone(),
+                content: Some(format!("domain:{host}")),
+            }),
             // In acceptEdits, a read an ask rule matches asks with Yes and No only
             // (webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.afterAcceptEdits).
             (Ask::Rule, _) if reading && self.mode() == Mode::AcceptEdits => Offer::Nothing,
@@ -993,9 +1090,10 @@ impl<E: Effects> Actions<E> {
                     .places
                     .root()
                     .is_some_and(|root| permission::same_path(root, dir));
+                drop(judged);
                 let added = match primary {
                     true => !std::mem::replace(&mut self.root_granted, true),
-                    false => judged.places.add(dir.clone()),
+                    false => self.grant_directory(dir.clone()),
                 };
                 (Grant::Rule(Source::Session), added.then(|| dir.clone()))
             }
@@ -1051,6 +1149,22 @@ impl<E: Effects> Actions<E> {
         self.judged().offered(shell)
     }
 
+    /// Available tools whose schemas are counted separately from the main request.
+    pub fn deferred(&self) -> Vec<ToolSpec> {
+        TOOLS
+            .into_iter()
+            .filter(|tool| is_web_tool(tool.name) && self.available(tool.name))
+            .collect()
+    }
+
+    fn available(&self, name: &str) -> bool {
+        let judged = self.judged();
+        judged.places.root().is_some()
+            && TOOLS.iter().any(|tool| tool.name == name)
+            && !judged.policy.disables(name)
+            && (name != "Bash" || self.effects.has_shell())
+    }
+
     /// The decision for `call` before any effect. A Write or an Edit reads its file to propose
     /// its change, which its input checks look at first ([`Actions::propose`]): a call they refuse
     /// is refused before the ask and allow decision (fixtures/authorization/
@@ -1063,7 +1177,7 @@ impl<E: Effects> Actions<E> {
     /// before the deny rules by static reading of the comparator's bundle, chunk-apeq4vjx.js).
     pub fn check(&mut self, call: &ToolUse) -> Check {
         let name = call.name.as_str();
-        if !self.offered().iter().any(|tool| tool.name == name) {
+        if !self.available(name) {
             let text = match TOOLS.iter().any(|tool| tool.name == name) {
                 true => format!(
                     "<tool_use_error>Error: No such tool available: {name}. {name} is disabled \
@@ -1144,6 +1258,15 @@ impl<E: Effects> Actions<E> {
             ("Bash", Some(command), _) => decide(Call::Bash(command)),
             ("Write" | "Edit", _, Some(path)) => decide(Call::Edit { tool: name, path }),
             ("Read", _, Some(path)) => self.read_decision(path),
+            ("WebSearch", ..) if web_search::Search::parse(call).is_some() => {
+                decide(Call::WebSearch)
+            }
+            ("WebFetch", ..) => {
+                let Some(fetch) = web_fetch::Fetch::parse(call) else {
+                    return invalid();
+                };
+                decide(Call::WebFetch(fetch.host()))
+            }
             ("Glob", ..) if call.text("pattern").is_some() => {
                 self.read_decision(&self.glob_target(call).0)
             }
@@ -1167,6 +1290,78 @@ impl<E: Effects> Actions<E> {
             }
             Decision::Deny(denial) => denied(denial),
         }
+    }
+
+    fn run_web_fetch(
+        &mut self,
+        call: &ToolUse,
+        grant: Grant,
+        cancel: &Cancel,
+        summarize: impl FnOnce(&str) -> Result<Reply, TurnError>,
+    ) -> (ToolResult, Report) {
+        let fetch = web_fetch::Fetch::parse(call).expect("the checked WebFetch input");
+        let (text, error) = match self
+            .effects
+            .fetch(&fetch, self.tool_results.as_deref(), cancel)
+        {
+            web_fetch::Fetched::Page(page) => {
+                let (prompt, note) = match fetch.summary(&page.text) {
+                    Ok(summary) => summary,
+                    Err(notice) => {
+                        return (
+                            ToolResult::ran(&call.id, notice, None),
+                            Report::Ran {
+                                grant,
+                                shell: None,
+                                change: None,
+                            },
+                        );
+                    }
+                };
+                if cancel.is_cancelled() {
+                    return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
+                let reply = summarize(&prompt);
+                if cancel.is_cancelled() {
+                    return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
+                match reply {
+                    Ok(reply) => {
+                        return (
+                            ToolResult::ran(
+                                &call.id,
+                                format!("{}{note}{}", reply.text, page.saved),
+                                None,
+                            ),
+                            Report::Fetched {
+                                grant,
+                                receipt: page.receipt,
+                            },
+                        );
+                    }
+                    Err(TurnError::Interrupted) => {
+                        return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                    }
+                    Err(_) => (
+                        "The helper Model could not summarize the page.".into(),
+                        Some(true),
+                    ),
+                }
+            }
+            web_fetch::Fetched::Notice(text) => (text, None),
+            web_fetch::Fetched::Error(text) => (text, Some(true)),
+            web_fetch::Fetched::Cancelled => {
+                return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+            }
+        };
+        (
+            ToolResult::ran(&call.id, text, error),
+            Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            },
+        )
     }
 
     /// Runs `call`, which was allowed under `grant`, until it ends or `cancel` is set.
@@ -1709,6 +1904,7 @@ fn denial_text(tool: &str, denial: &Denial) -> String {
         Denial::Command(command) => {
             format!("Permission to use Bash with command {command} has been denied.")
         }
+        Denial::Domain(host) => format!("WebFetch denied access to domain:{host}."),
         Denial::Path => "<tool_use_error>File is in a directory that is denied by your \
                          permission settings.</tool_use_error>"
             .to_owned(),
@@ -1776,7 +1972,7 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             "Ryuzi requested permissions to read from {}, but you haven't granted it yet.",
             path.display()
         ),
-        Ask::Rule | Ask::Command(_) => {
+        Ask::Rule | Ask::WebSearch(_) | Ask::WebFetch { .. } | Ask::Command(_) => {
             format!("Ryuzi requested permissions to use {tool}, but you haven't granted it yet.")
         }
     }
@@ -1839,6 +2035,24 @@ pub struct Turn {
     pub stopped: bool,
 }
 
+pub enum TurnRequest<'a> {
+    Conversation(&'a [Message]),
+    Helper(HelperRequest<'a>),
+}
+
+#[derive(Clone, Copy)]
+pub enum HelperRequest<'a> {
+    WebFetch(&'a str),
+    WebSearch(&'a web_search::Search<'a>),
+}
+
+/// The actual responder determines which server tools are available, including
+/// when a Combo has failed over to a different Provider.
+pub struct TurnResponse {
+    pub provider: String,
+    pub reply: Reply,
+}
+
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
 /// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
 /// runs or refuses it, reports it to `observe`, and sends the results with the next request,
@@ -1860,7 +2074,7 @@ pub struct Turn {
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
-    send: &mut dyn FnMut(&[Message]) -> Result<Reply, TurnError>,
+    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<TurnResponse, TurnError>,
     ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
     observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
@@ -1877,7 +2091,7 @@ pub fn run_turn<E: Effects>(
     let mut denials = Vec::new();
     let mut total: Option<Reply> = None;
     loop {
-        let reply = send(&wire)?;
+        let TurnResponse { provider, reply } = send(TurnRequest::Conversation(&wire))?;
         let calls: Vec<ToolUse> = reply
             .content
             .iter()
@@ -1929,9 +2143,28 @@ pub fn run_turn<E: Effects>(
             }
             let mut run = |actions: &mut Actions<E>, grant| {
                 observe(Step::Running);
-                actions.run(call, grant, cancel)
+                if call.name == "WebSearch" {
+                    web_search::run(call, grant, cancel, |request| {
+                        send(TurnRequest::Helper(request)).map(|response| response.reply)
+                    })
+                } else if call.name == "WebFetch" {
+                    actions.run_web_fetch(call, grant, cancel, |prompt| {
+                        send(TurnRequest::Helper(HelperRequest::WebFetch(prompt)))
+                            .map(|response| response.reply)
+                    })
+                } else {
+                    actions.run(call, grant, cancel)
+                }
             };
-            let (answered, report) = match actions.check(call) {
+            let check = if call.name == "WebSearch" && provider != "anthropic" {
+                Check::Refuse(
+                    ToolResult::not_run(&call.id, "WebSearch is available only through Anthropic."),
+                    Report::Refused,
+                )
+            } else {
+                actions.check(call)
+            };
+            let (answered, report) = match check {
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
                 Check::Ask(question) => match ask(call, &question) {
@@ -2020,6 +2253,32 @@ pub fn run_turn<E: Effects>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run_turn<E: Effects>(
+        actions: &mut Actions<E>,
+        messages: &[Message],
+        send: &mut dyn FnMut(&[Message]) -> Result<Reply, TurnError>,
+        ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
+        observe: &mut dyn FnMut(Step<'_>),
+        cancel: &Cancel,
+        record: &mut dyn FnMut(&Message) -> Result<(), String>,
+    ) -> Result<Turn, TurnError> {
+        super::run_turn(
+            actions,
+            messages,
+            &mut |request| match request {
+                TurnRequest::Conversation(messages) => send(messages).map(|reply| TurnResponse {
+                    provider: "anthropic".into(),
+                    reply,
+                }),
+                TurnRequest::Helper(_) => unreachable!("no helper requests in these tests"),
+            },
+            ask,
+            observe,
+            cancel,
+            record,
+        )
+    }
     use crate::domain::action::Outcome;
     use crate::domain::permission::{Launch, SourceSettings};
     use crate::domain::turn::{Timeline, Usage};
@@ -2037,6 +2296,7 @@ mod tests {
         links: Vec<(PathBuf, PathBuf)>,
         running: Vec<String>,
         ended: std::collections::VecDeque<String>,
+        page: Option<web_fetch::Page>,
     }
 
     impl Effects for &mut Memory {
@@ -2107,6 +2367,18 @@ mod tests {
         fn search(&mut self, _: &LineQuery) -> Result<Vec<FileHits>, String> {
             Ok(Vec::new())
         }
+
+        fn fetch(
+            &mut self,
+            _: &web_fetch::Fetch<'_>,
+            _: Option<&Path>,
+            _: &Cancel,
+        ) -> web_fetch::Fetched {
+            self.page.clone().map_or_else(
+                || web_fetch::Fetched::Error("WebFetch is unavailable.".into()),
+                web_fetch::Fetched::Page,
+            )
+        }
     }
 
     fn places() -> Places {
@@ -2114,6 +2386,68 @@ mod tests {
             working: vec![PathBuf::from(r"D:\p\ws")],
             home: None,
         }
+    }
+
+    #[test]
+    fn webfetch_cancellation_discards_a_dispatched_helper_summary() {
+        let mut effects = Memory {
+            page: Some(web_fetch::Page {
+                text: "Page contents.".into(),
+                saved: String::new(),
+                receipt: web_fetch::Receipt {
+                    bytes: 14,
+                    status: "200 OK".into(),
+                },
+            }),
+            ..Memory::default()
+        };
+        let policy = Policy::new(&Launch::default(), &[], true);
+        let mut actions = Actions::new(policy, places(), &mut effects);
+        let fetch = call(
+            "toolu_fetch",
+            "WebFetch",
+            r#"{"url":"https://example.invalid/","prompt":"Read it."}"#,
+        );
+        let cancel = Cancel::default();
+        let (result, report) = actions.run_web_fetch(&fetch, Grant::Mode, &cancel, |prompt| {
+            assert!(prompt.contains("Page contents."));
+            assert!(prompt.contains("Request: Read it."));
+            cancel.cancel();
+            Ok(reply(
+                vec![Content::Text("Late summary.".into())],
+                "end_turn",
+            ))
+        });
+        assert_eq!(report, Report::Rejected);
+        assert_eq!(result.tool_use_id, fetch.id);
+        assert_eq!(result.outcome, Outcome::NotRun);
+        assert_eq!(result.content, REJECTED);
+    }
+
+    #[test]
+    fn clear_releases_child_instructions_for_the_next_read() {
+        use crate::adapters::output::instructions::{Loaded, ReadAttachments};
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("clear-attachments");
+        let root = &scratch.0;
+        std::fs::create_dir(root.join("child")).unwrap();
+        std::fs::write(root.join("child/AGENTS.md"), "Remember this.").unwrap();
+        let mut effects = Memory::default();
+        let mut actions = Actions::new(
+            Policy::default(),
+            Places {
+                working: vec![root.clone()],
+                home: None,
+            },
+            &mut effects,
+        );
+        actions.attach_with(Box::new(ReadAttachments::new(root, &Loaded::default())));
+        let read = call("read", "Read", r#"{"file_path":"child/notes.txt"}"#);
+        let first = actions.after_read(&read);
+        assert_eq!(first.len(), 1);
+        assert!(actions.after_read(&read).is_empty());
+        actions.clear_session();
+        assert_eq!(actions.after_read(&read), first);
     }
 
     fn call(id: &str, name: &str, input: &str) -> ToolUse {
@@ -3667,6 +4001,29 @@ mod tests {
             drop(actions);
             assert_eq!(memory.commands.len(), ran, "{answer:?}");
         }
+    }
+
+    #[test]
+    fn clear_drops_only_the_previous_sessions_scope_grants() {
+        let mut base = places();
+        let configured = PathBuf::from(r"D:\q\configured");
+        let outside = PathBuf::from(r"D:\q\granted");
+        let temporary = PathBuf::from(r"D:\q\temporary");
+        base.working.push(configured.clone());
+        let read = call("read", "Read", r#"{"file_path":"D:\\q\\granted\\a.txt"}"#);
+        let bash = call("bash", "Bash", r#"{"command":"echo marker"}"#);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), base, &mut memory);
+        actions.accept(&Offer::Directory(configured.clone()));
+        actions.accept(&Offer::Directory(temporary.clone()));
+        actions.accept(&Offer::ReadFolder(outside));
+        actions.accept(&Offer::Rule(Rule::parse("Bash(echo marker)").unwrap()));
+        assert!(matches!(actions.check(&read), Check::Run(_)));
+        actions.clear_session();
+        assert!(actions.places().working.contains(&configured));
+        assert!(!actions.places().working.contains(&temporary));
+        assert!(matches!(actions.check(&read), Check::Ask(_)));
+        assert!(matches!(actions.check(&bash), Check::Run(_)));
     }
 
     /// A path inside the workspace that leads outside through a link or a junction is judged by

@@ -6,6 +6,10 @@ publish = false
 
 [dependencies]
 base64 = "0.22.1"
+url = "2.5.9"
+idna = "1.1.0"
+# UTS #46 mapping for domain globs before comparing them with parsed host labels.
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 form_urlencoded = "1.2.2"
 ring = "0.17.14"
 crossterm = "0.28.1"
@@ -34,3 +38,22 @@ unicode-width = "0.2.0"
 # Graphemes, for cutting the header's path by whole clusters; already built for ratatui.
 unicode-segmentation = "1.13.3"
 time = { version = "0.3.53", features = ["parsing"] }
+flate2 = "1.1.11"
+brotli-decompressor = "6.4.2"
+http = "1.6.0"
+htmd = "0.7.0"
+# Bounded decoding for WebFetch responses with Content-Encoding: compress.
+oxiarc-lzw = "0.4.2"
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5.5.0"
+# The volume and file index distinguish hard links from separate prompt files.
+winapi-util = "0.1.11"
+
+[target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))'.dependencies]
+# Exclusive publication on volumes without hard links.
+rustix = { version = "1.1.6", features = ["fs"] }
+
+[dev-dependencies]
+rcgen = "0.13.2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

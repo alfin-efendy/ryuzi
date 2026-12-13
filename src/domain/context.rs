@@ -323,6 +323,8 @@ pub fn system_blocks(mode: &str, options: &SystemOptions) -> Vec<SystemBlock> {
 /// The default carries nothing, as a request without a workspace does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Context {
+    /// The final instruction asks for a summary and is outside the reusable conversation.
+    pub compacting: bool,
     pub system: Vec<SystemBlock>,
     pub reminders: Vec<String>,
     pub environment: Option<String>,
@@ -347,6 +349,7 @@ impl Context {
             reminders.push(attribution_reminder());
         }
         Context {
+            compacting: false,
             system,
             reminders,
             environment: Some(environment_text(environment)),
@@ -537,6 +540,48 @@ fn trim(text: &str) -> &str {
     text.trim_matches(super::turn::is_whitespace)
 }
 
+/// Retain the visible prose and one complete summary. Strip private analysis
+/// outside that summary. Malformed or ambiguous replies cannot replace history.
+pub fn summary_message(reply: &str, transcript: Option<&Path>) -> Option<String> {
+    let (before, rest) = reply.split_once("<summary>")?;
+    let (summary, after) = rest.split_once("</summary>")?;
+    let summary = summary.trim();
+    let contains_tag = |text: &str| {
+        ["<analysis>", "</analysis>", "<summary>", "</summary>"]
+            .iter()
+            .any(|tag| text.contains(tag))
+    };
+    if summary.is_empty() || contains_tag(summary) {
+        return None;
+    }
+    let mut removed = false;
+    let mut visible = |text: &str| {
+        if let Some((prefix, analysis)) = text.split_once("<analysis>") {
+            let (hidden, suffix) = analysis.split_once("</analysis>")?;
+            if removed || [prefix, hidden, suffix].into_iter().any(contains_tag) {
+                return None;
+            }
+            removed = true;
+            Some(format!("{prefix}{suffix}"))
+        } else {
+            (!contains_tag(text)).then(|| text.to_owned())
+        }
+    };
+    let before = visible(before)?;
+    let after = visible(after)?;
+    let prose = format!("{before}Summary:\n{summary}{after}");
+    let prose = prose.trim();
+    let location = transcript.map_or_else(String::new, |path| {
+        format!("\n\nFull transcript: {}", path.display())
+    });
+    Some(format!(
+        "Earlier turns were condensed to make room for the rest of this Session.\n\n\
+         <system-reminder><tools-used-before-summary></tools-used-before-summary></system-reminder>\n\n\
+         {prose}{location}\n\n\
+         Continue the work without recapping. The most recent messages follow verbatim."
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,6 +610,40 @@ mod tests {
             with_directory("no platform", Path::new(r"D:\p\a")),
             "no platform"
         );
+    }
+
+    #[test]
+    fn compaction_keeps_visible_prose_around_one_summary_but_discards_analysis() {
+        let text = summary_message(
+            "Preamble <analysis>Private.</analysis> Here is the answer:\n<summary>Quote `<summary` here.</summary> Done.",
+            None,
+        ).unwrap();
+        assert!(
+            text.contains("Preamble  Here is the answer:\nSummary:\nQuote `<summary` here. Done.")
+        );
+        assert!(!text.contains("Private."));
+        let tail = summary_message(
+            "<summary>Result</summary> A. <analysis>Hidden.</analysis> B.",
+            None,
+        )
+        .unwrap();
+        assert!(tail.contains("Summary:\nResult A.  B."));
+        assert!(!tail.contains("Hidden."));
+        for invalid in [
+            "No summary.",
+            "<summary> </summary>",
+            "<summary>Partial",
+            "<summary>First</summary><summary>Second</summary>",
+            "<analysis><summary>Private.</summary></analysis>",
+            "<analysis>Missing close. <summary>Text</summary>",
+            "<summary>Outer <summary>Inner</summary></summary>",
+            "<summary>Before <analysis>hidden</analysis></summary>",
+            "<summary>Text</summary></summary>",
+            "<summary>Text</summary><analysis>Hidden",
+            "Start <analysis>Private <summary>Example</summary></analysis> <summary>Real</summary>",
+        ] {
+            assert!(summary_message(invalid, None).is_none(), "{invalid}");
+        }
     }
 
     #[test]

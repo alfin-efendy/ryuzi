@@ -53,18 +53,24 @@ fn main() -> ExitCode {
             plugin_dirs,
         }) => match open_workspace() {
             Some(opening) => {
-                // A `--resume` value that is not a UUID is a title or a picker's search term,
-                // P14's.
-                if matches!(&reopen, Reopen::Resume(value) if !session::is_uuid(value)) {
+                // A `--resume` value that is not a UUID is a picker's search term in the shell,
+                // which is not measured.
+                if matches!(reopen.source(), Reopen::Resume(value) if !session::is_uuid(value)) {
                     return cli::unsupported();
                 }
                 // The Session is found, and its journal's lock taken, before the console opens:
-                // `--continue` with no shell Session in the project, an unknown ID and a Session
-                // another process writes end the launch with one line
-                // (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8).
-                let opened = match session::open(&reopen, Opener::Shell, opening.workspace()) {
+                // `--continue` with no shell Session in the project, an unknown ID, a
+                // `--session-id` the project holds and a Session another process writes end the
+                // launch with one line, the console named
+                // (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8;
+                // interactive-forks-and-ids-120x40.json, launch 5).
+                let workspace = opening.workspace();
+                let opened = match session::open(&reopen, Opener::Shell, true, workspace, None) {
                     Ok(opened) => opened,
-                    Err(refusal) => return cli::refuse(&refusal, 1),
+                    Err(refusal) => {
+                        tui::name_console();
+                        return cli::refuse(&refusal, 1);
+                    }
                 };
                 // The shell has the build's Providers even without a key, as the comparator
                 // shows a configured model before any login. Saved credentials are read at
@@ -91,14 +97,14 @@ fn main() -> ExitCode {
                 antigravity.effort = effort.clone();
                 let providers: Vec<Arc<dyn Provider>> =
                     vec![anthropic, openai, Arc::new(antigravity)];
-                let chat = Chat::new(providers, Box::new(Protected::open()));
+                let chat = Chat::new(providers, Box::new(Protected::open()))
+                    .with_anthropic_fetch_model(Anthropic::fetch_model(|name| env::var(name).ok()));
                 let models = tui::Models {
                     effort,
                     option: model,
                     environment: env::var("ANTHROPIC_MODEL").ok(),
                 };
-                tui::run(
-                    opening,
+                let launched = tui::Launched {
                     slash_commands,
                     chat,
                     models,
@@ -106,7 +112,8 @@ fn main() -> ExitCode {
                     permissions,
                     opened,
                     plugin_dirs,
-                )
+                };
+                tui::run(opening, launched)
             }
             None => cli::unsupported(),
         },
@@ -177,7 +184,7 @@ fn main() -> ExitCode {
             let mut actions = print_actions(&options.permissions, trusted);
             let offered = actions.offered();
             let offers_bash = offered.iter().any(|tool| tool.name == "Bash");
-            let (context, attachments) = instructions::session(
+            let (context, attachments, _) = instructions::session(
                 "print",
                 &workspace,
                 &system,
@@ -293,7 +300,7 @@ fn main() -> ExitCode {
                                     process::interrupt_on_console_events(console);
                                 };
                                 Ok(print::Configured {
-                                    recipient: print::recipient(&chat, &provider, key_source, var),
+                                    recipient: session::recipient(&chat, &provider, var, false),
                                     key_source,
                                     max_turns: options.limits.max_turns.filter(|&n| n > 0),
                                     fallback: match print::fallback(
@@ -432,6 +439,13 @@ fn main() -> ExitCode {
             }
             cli::refuse(&message, status)
         }
+        Ok(Invocation::ShellRefused { message }) => {
+            if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+                return cli::unsupported();
+            }
+            tui::name_console();
+            cli::refuse(&message, 1)
+        }
         Ok(Invocation::Cloud) if !io::stdout().is_terminal() => {
             cli::refuse(cli::CLOUD_NEEDS_TERMINAL, 1)
         }
@@ -542,30 +556,41 @@ fn headless_chat(
     account: Option<&str>,
 ) -> Result<Chat, String> {
     let saved = Protected::open();
-    let key = |provider: &str, env: Option<Credential>| -> Result<Option<Credential>, String> {
-        if requested != Some(provider) {
-            return Ok(env);
+    let environment = [
+        (
+            Anthropic::PROVIDER,
+            "ANTHROPIC_API_KEY",
+            anthropic.credential(),
+        ),
+        (OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
+    ];
+    let environment: Vec<_> = environment
+        .into_iter()
+        .filter(|(provider, _, _)| requested != Some(*provider) || account.is_none())
+        .filter_map(|(provider, variable, key)| Some((provider, variable, key?)))
+        .collect();
+    let has_environment = |provider| environment.iter().any(|(id, _, _)| *id == provider);
+    let key = |provider| {
+        if requested != Some(provider) || has_environment(provider) {
+            return Ok(None);
         }
-        if let Some(label) = account {
-            return saved.named(provider, label).map(Some).map_err(|e| e.0);
+        match account {
+            Some(label) => saved.named(provider, label).map(Some).map_err(|e| e.0),
+            None => saved.load(provider).map_err(|e| e.0),
         }
-        if env.is_some() {
-            return Ok(env);
-        }
-        saved.load(provider).map_err(|e| e.0)
     };
     let mut store = Memory::default();
-    if let Some(credential) = key(Anthropic::PROVIDER, anthropic.credential())? {
+    if let Some(credential) = key(Anthropic::PROVIDER)? {
         store = store.with(Anthropic::PROVIDER, credential);
     }
     let mut providers: Vec<Arc<dyn Provider>> = vec![anthropic];
-    if let Some(credential) = key(OpenAi::PROVIDER, openai.credential())? {
+    if let Some(credential) = key(OpenAi::PROVIDER)? {
         store = store.with(OpenAi::PROVIDER, credential);
         providers.push(openai);
-    } else if requested == Some("combo") {
+    } else if requested == Some("combo") || has_environment(OpenAi::PROVIDER) {
         providers.push(openai);
     }
-    if let Some(credential) = key(Antigravity::ID, None)? {
+    if let Some(credential) = key(Antigravity::ID)? {
         store = store.with(Antigravity::ID, credential);
         providers.push(antigravity);
     } else if requested == Some("combo") {
@@ -580,7 +605,11 @@ fn headless_chat(
             store = store.with(OpenCode::ID, Credential::api_key("public"));
         }
     }
-    let mut chat = Chat::new(providers, Box::new(store));
+    let mut chat = Chat::new(providers, Box::new(store))
+        .with_anthropic_fetch_model(Anthropic::fetch_model(|name| env::var(name).ok()));
+    for (provider, variable, key) in environment {
+        chat.use_environment(provider, variable, key);
+    }
     let _ = chat.login_all();
     Ok(chat)
 }

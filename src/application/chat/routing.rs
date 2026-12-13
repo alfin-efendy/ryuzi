@@ -94,7 +94,7 @@ impl Chat {
                     account: account(&t.provider, t.account.as_deref()),
                     provider,
                     model: t.model.clone(),
-                    key,
+                    key: key.track_rotation(&self.credential_mask),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -104,6 +104,10 @@ impl Chat {
             id: first.model.clone(),
         };
         let catalog = first.provider.connect(&first.key)?;
+        for destination in &destinations {
+            self.credential_mask
+                .include(destination.provider.id(), &destination.key);
+        }
         self.access.retain(|(p, _)| *p != model.provider);
         self.access.push((model.provider.clone(), catalog));
         self.session.choose(model.clone());
@@ -129,6 +133,12 @@ impl Chat {
 }
 
 impl ComboRun {
+    /// Helpers may only use the account that received the last Turn.
+    pub(super) fn responder(&self, provider: &str) -> Option<(Arc<dyn Provider>, Credential)> {
+        let d = self.destinations.get(self.last.load(Ordering::Acquire))?;
+        (d.provider.id() == provider).then(|| (d.provider.clone(), d.key.clone()))
+    }
+
     pub(super) fn includes(&self, provider: &str, id: &str) -> bool {
         self.combo
             .targets
@@ -248,6 +258,12 @@ impl ComboRun {
 }
 
 impl Attempts {
+    pub(super) fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
+        let slot = self.current.load(Ordering::Acquire).checked_sub(1)?;
+        let (_, destination) = self.routes.get(slot)?;
+        Some((&*destination.provider, &destination.key, &destination.model))
+    }
+
     pub(super) fn first(&self) -> (Arc<dyn Provider>, Credential, String) {
         let d = &self.routes[0].1;
         (d.provider.clone(), d.key.clone(), d.model.clone())

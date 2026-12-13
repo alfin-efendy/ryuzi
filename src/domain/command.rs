@@ -5,7 +5,8 @@
 //! user-commands-120x40.json, project-commands-120x40.json). The description column is laid out
 //! in the TUI (`menu::column`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use super::fuzzy::{self, Pattern, Text};
 
@@ -35,6 +36,16 @@ pub struct Command {
     pub origin: Origin,
     /// Listed only in the fullscreen renderer.
     pub fullscreen_only: bool,
+    pub file: Option<PromptFile>,
+}
+
+/// A prompt contribution can be invoked only while its file remains available to the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptFile {
+    pub path: PathBuf,
+    pub skill: bool,
+    pub user_invocable: bool,
+    pub model_invocable: bool,
 }
 
 /// How the menu lists a command.
@@ -49,9 +60,23 @@ pub enum Listing {
 }
 
 impl Command {
+    /// Whether this is the same menu entry after a catalog refresh.
+    pub fn same_entry(&self, other: &Command) -> bool {
+        self.name == other.name
+            && self.origin == other.origin
+            && match (&self.file, &other.file) {
+                (Some(old), Some(new)) => old.path == new.path && old.skill == new.skill,
+                (None, None) => true,
+                _ => false,
+            }
+    }
+
     /// How the menu lists the command: the built-in hidden ones of [`HIDDEN`] and [`UNLISTED`]
     /// as the comparator lists them (ADR 0038), every other as listed.
     pub fn listing(&self) -> Listing {
+        if self.file.as_ref().is_some_and(|file| !file.user_invocable) {
+            return Listing::Never;
+        }
         let name = self.name.as_str();
         match self.origin {
             Origin::Local if HIDDEN.iter().any(|(hidden, _)| *hidden == name) => Listing::Exact,
@@ -177,7 +202,7 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("init", "Initialize a new AGENTS.md file with codebase documentation", &[], "", Origin::Prompt),
     ("keybindings", "Open your keyboard shortcuts file", &[], "", Origin::Local),
     ("mcp", "Manage MCP servers", &[], "[reconnect|enable|disable (<server>|all)]", Origin::Local),
-    ("memory", "Edit AGENTS.md files and memory settings", &[], "", Origin::Local),
+    ("memory", "Inspect loaded instruction files", &[], "", Origin::Local),
     ("mobile", "Show QR code to download the hosted mobile app", &["ios", "android"], "", Origin::Local),
     ("model", "Switch model", &[], "[model]", Origin::Local),
     ("plugin", "Manage Ryuzi plugins", &["plugins", "marketplace"], "", Origin::Local),
@@ -233,6 +258,7 @@ pub fn built_ins() -> Vec<Command> {
             hint: (!hint.is_empty()).then(|| hint.into()),
             origin,
             fullscreen_only: name == "scroll-speed",
+            file: None,
         })
         .collect()
 }
@@ -246,28 +272,43 @@ pub struct Found {
 
 /// The commands a launch offers, in registry order: the user's, the project's, then the
 /// built-in ones.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalog {
     all: Vec<Command>,
+    /// Model-invocable files counted by /reload-skills, before menu precedence.
+    reloadable_prompts: HashMap<String, usize>,
     /// The commands the current renderer offers.
     commands: Vec<Command>,
 }
 
 impl Catalog {
-    /// The catalog of `user` and `project` commands and the built-in ones. A project command
-    /// whose name a user command has is not offered, and neither is a fullscreen-only command in
-    /// the classic renderer.
+    /// The catalog keeps one contributed prompt per name. Directory skills have precedence,
+    /// then the user's source, then the project folders in the order they were read.
     pub fn new(user: Vec<Command>, project: Vec<Command>, classic: bool) -> Catalog {
-        let names: HashSet<String> = user.iter().map(|command| command.name.clone()).collect();
-        let mut all = user;
+        let mut names = HashSet::new();
+        let mut all: Vec<_> = user.into_iter().chain(project).collect();
+        let mut reloadable_prompts = HashMap::new();
+        for command in &all {
+            if command
+                .file
+                .as_ref()
+                .is_some_and(|file| file.model_invocable)
+            {
+                *reloadable_prompts.entry(command.name.clone()).or_default() += 1;
+            }
+        }
+        // Directory skills load before legacy commands. Within each group the user
+        // and then the nearest project folders have precedence.
+        all.sort_by_key(|command| !command.file.as_ref().is_some_and(|file| file.skill));
+        all.retain(|command| names.insert(command.name.clone()));
         all.extend(
-            project
-                .into_iter()
-                .filter(|command| !names.contains(&command.name)),
+            built_ins().into_iter().filter(|command| {
+                command.origin != Origin::Prompt || !names.contains(&command.name)
+            }),
         );
-        all.extend(built_ins());
         let mut catalog = Catalog {
             all,
+            reloadable_prompts,
             commands: Vec::new(),
         };
         catalog.set_classic(classic);
@@ -276,8 +317,33 @@ impl Catalog {
 
     /// The catalog with the commands and skills of the launch's plugins added after the others.
     pub fn with_plugins(mut self, commands: Vec<Command>) -> Catalog {
-        self.all.extend(commands.iter().cloned());
-        self.commands.extend(commands);
+        let mut names: HashSet<_> = self
+            .all
+            .iter()
+            .map(|command| command.name.clone())
+            .collect();
+        let reserved: HashSet<_> = self
+            .all
+            .iter()
+            .flat_map(|command| {
+                std::iter::once(command.name.as_str())
+                    .chain(command.aliases.iter().map(String::as_str))
+            })
+            .collect();
+        let added: Vec<_> = commands
+            .into_iter()
+            .filter_map(|mut command| {
+                if !names.insert(command.name.clone()) {
+                    return None;
+                }
+                command
+                    .aliases
+                    .retain(|alias| !reserved.contains(alias.as_str()));
+                Some(command)
+            })
+            .collect();
+        self.all.extend(added.iter().cloned());
+        self.commands.extend(added);
         self
     }
 
@@ -289,6 +355,10 @@ impl Catalog {
             .filter(|command| !(classic && command.fullscreen_only))
             .cloned()
             .collect();
+    }
+
+    pub fn reloadable_prompts(&self) -> &HashMap<String, usize> {
+        &self.reloadable_prompts
     }
 
     pub fn get(&self, index: usize) -> &Command {
@@ -321,9 +391,10 @@ impl Catalog {
     /// The command named `name`, or one of whose aliases it is, in the same case: a filter ignores
     /// case, but a name typed with the menu closed does not (evidence 72a1d676, case120).
     pub fn find(&self, name: &str) -> Option<&Command> {
-        self.commands
-            .iter()
-            .find(|command| command.name == name || command.aliases.iter().any(|a| a == name))
+        self.commands.iter().find(|command| {
+            command.file.as_ref().is_none_or(|file| file.user_invocable)
+                && (command.name == name || command.aliases.iter().any(|a| a == name))
+        })
     }
 
     /// The commands that match `query`, best first.
@@ -637,6 +708,58 @@ mod tests {
             hint: None,
             origin: Origin::User,
             fullscreen_only: false,
+            file: None,
+        }
+    }
+
+    #[test]
+    fn counts_include_contributions_shadowed_by_skill_and_source_precedence() {
+        let contribution = |path: &str, origin, skill, model_invocable| Command {
+            origin,
+            file: Some(PromptFile {
+                path: path.into(),
+                skill,
+                user_invocable: true,
+                model_invocable,
+            }),
+            ..user("probe", "Probe contribution.")
+        };
+        let user_command = contribution("user/commands/probe.md", Origin::User, false, true);
+        let user_skill = contribution("user/skills/probe/SKILL.md", Origin::User, true, false);
+        let near_skill = contribution("near/skills/probe/SKILL.md", Origin::Project, true, true);
+        let far_skill = contribution("far/skills/probe/SKILL.md", Origin::Project, true, true);
+        let near_command = contribution("near/commands/probe.md", Origin::Project, false, true);
+
+        for (user, project, winner, count) in [
+            (
+                vec![user_command.clone()],
+                vec![near_command.clone()],
+                &user_command,
+                2,
+            ),
+            (
+                vec![user_command.clone()],
+                vec![near_skill.clone(), far_skill.clone()],
+                &near_skill,
+                3,
+            ),
+            (
+                vec![user_command.clone(), user_skill.clone()],
+                vec![near_skill.clone()],
+                &user_skill,
+                2,
+            ),
+            (
+                vec![],
+                vec![near_command.clone(), near_skill.clone(), far_skill.clone()],
+                &near_skill,
+                3,
+            ),
+        ] {
+            let catalog = Catalog::new(user, project, false);
+            assert_eq!(catalog.find("probe"), Some(winner));
+            assert_eq!(catalog.reloadable_prompts()["probe"], count);
+            assert_eq!(names(&catalog, &catalog.search("probe")), ["probe"]);
         }
     }
 

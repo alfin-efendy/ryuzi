@@ -2,10 +2,15 @@
 
 use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, Ipv6Addr, TcpStream};
+use std::net::{IpAddr, Ipv6Addr, TcpStream, ToSocketAddrs};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
 use crate::application::retry::Interrupt;
+use crate::application::tools::Cancel;
 use native_tls::{HandshakeError, TlsConnector};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,12 +60,7 @@ impl Endpoint {
         };
         let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
         let (host, port) = host_port(authority)?;
-        if !host.starts_with('[')
-            && (host.is_empty()
-                || !host
-                    .bytes()
-                    .all(|ch| ch.is_ascii_alphanumeric() || b"-._".contains(&ch)))
-        {
+        if !host.starts_with('[') && !crate::domain::permission::supported_host_name(host) {
             return None;
         }
         Some(Endpoint {
@@ -229,6 +229,15 @@ impl Response {
 
     /// The body, with any chunked transfer coding removed.
     pub fn body(self) -> Box<dyn BufRead> {
+        self.read(false)
+    }
+
+    /// The body of a response from [`page`]: its chunk lines keep the page head's limit.
+    pub fn page_body(self) -> Box<dyn BufRead> {
+        self.read(true)
+    }
+
+    fn read(self, page: bool) -> Box<dyn BufRead> {
         let chunked = self
             .header("transfer-encoding")
             .is_some_and(|coding| coding.eq_ignore_ascii_case("chunked"));
@@ -240,6 +249,7 @@ impl Response {
                 inner: self.reader,
                 left: 0,
                 done: false,
+                page,
             }))
         } else if let Some(length) = length {
             Box::new(self.reader.take(length))
@@ -866,6 +876,7 @@ pub fn discovery(
         headers,
         body,
         proxy.as_ref(),
+        None,
         |peer| connect_discovery(peer, &stop),
     );
     if result.is_err() {
@@ -882,7 +893,7 @@ fn request_via(
     connected: &mut dyn FnMut(&TcpStream),
     proxy: Option<&Endpoint>,
 ) -> Result<Response, Failure> {
-    request_with(endpoint, target, headers, body, proxy, |peer| {
+    request_with(endpoint, target, headers, body, proxy, None, |peer| {
         let socket = TcpStream::connect((peer.hostname(), peer.port))?;
         connected(&socket);
         Ok(Box::new(socket))
@@ -895,6 +906,7 @@ fn request_with(
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
     proxy: Option<&Endpoint>,
+    page_tls: Option<&TlsConnector>,
     connect: impl FnOnce(&Endpoint) -> io::Result<Box<dyn Wire>>,
 ) -> Result<Response, Failure> {
     if !target.starts_with('/')
@@ -913,9 +925,14 @@ fn request_with(
     }
     if endpoint.scheme == Scheme::Https {
         if proxy.is_some() {
-            tunnel(&mut stream, endpoint).map_err(Failure::Exchange)?;
+            tunnel(&mut stream, endpoint, page_tls.is_some()).map_err(Failure::Exchange)?;
         }
-        stream = tls(endpoint, stream).map_err(Failure::Exchange)?;
+        stream = if let Some(connector) = page_tls {
+            tls_with(endpoint, stream, connector)
+        } else {
+            tls(endpoint, stream)
+        }
+        .map_err(Failure::Exchange)?;
     }
 
     let absolute;
@@ -925,12 +942,28 @@ fn request_with(
     } else {
         target
     };
-    exchange(stream, endpoint, target, headers, body).map_err(Failure::Exchange)
+    let response = exchange(stream, endpoint, target, headers, body, page_tls.is_some())
+        .map_err(Failure::Exchange)?;
+    if page_tls.is_none() && (300..400).contains(&response.status) && response.status != 304 {
+        return Err(Failure::Exchange(invalid(format!(
+            "HTTP redirects are not supported (HTTP {})",
+            response.status
+        ))));
+    }
+    Ok(response)
 }
 
 fn tls(endpoint: &Endpoint, stream: Box<dyn Wire>) -> io::Result<Box<dyn Wire>> {
     let connector =
         TlsConnector::new().map_err(|error| invalid(format!("TLS setup failed: {error}")))?;
+    tls_with(endpoint, stream, &connector)
+}
+
+fn tls_with(
+    endpoint: &Endpoint,
+    stream: Box<dyn Wire>,
+    connector: &TlsConnector,
+) -> io::Result<Box<dyn Wire>> {
     let stream = connector
         .connect(endpoint.hostname(), stream)
         .map_err(|error| match error {
@@ -940,7 +973,7 @@ fn tls(endpoint: &Endpoint, stream: Box<dyn Wire>) -> io::Result<Box<dyn Wire>> 
     Ok(Box::new(stream))
 }
 
-fn tunnel(stream: &mut dyn Wire, endpoint: &Endpoint) -> io::Result<()> {
+fn tunnel(stream: &mut dyn Wire, endpoint: &Endpoint, page: bool) -> io::Result<()> {
     let authority = endpoint.authority();
     write!(
         stream,
@@ -949,7 +982,7 @@ fn tunnel(stream: &mut dyn Wire, endpoint: &Endpoint) -> io::Result<()> {
     stream.flush()?;
 
     let mut reader = BufReader::new(stream);
-    let (status, _) = read_head(&mut reader)?;
+    let (status, _) = response_head(&mut reader, page)?;
     if !(200..300).contains(&status) {
         return Err(invalid(format!("proxy refused CONNECT with HTTP {status}")));
     }
@@ -967,6 +1000,7 @@ fn exchange(
     target: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
+    page: bool,
 ) -> io::Result<Response> {
     let method = if body.is_some() { "POST" } else { "GET" };
     let mut head = format!("{method} {target} HTTP/1.1\r\n");
@@ -976,6 +1010,8 @@ fn exchange(
     head.push_str(&format!("Host: {}\r\n", endpoint.host_header()));
     if let Some(body) = body {
         head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    } else if page {
+        head.push_str("Connection: keep-alive\r\n");
     } else {
         head.push_str("Connection: close\r\n");
     }
@@ -987,12 +1023,7 @@ fn exchange(
     stream.flush()?;
 
     let mut reader = BufReader::new(stream);
-    let (status, headers) = read_head(&mut reader)?;
-    if (300..400).contains(&status) && status != 304 {
-        return Err(invalid(format!(
-            "HTTP redirects are not supported (HTTP {status})"
-        )));
-    }
+    let (status, headers) = response_head(&mut reader, page)?;
     Ok(Response {
         status,
         headers,
@@ -1000,10 +1031,159 @@ fn exchange(
     })
 }
 
+const PAGE_POLL: Duration = Duration::from_millis(100);
+
+/// Reuses the HTTP framing and proxy policy without allowing the transport to follow redirects.
+pub fn page(
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    tls: &TlsConnector,
+    clock: &PageClock,
+    var: impl Fn(&str) -> Option<String>,
+) -> Result<Response, Failure> {
+    let proxy = proxy_for(endpoint, var).map_err(Failure::Connect)?;
+    request_with(
+        endpoint,
+        target,
+        headers,
+        None,
+        proxy.as_ref(),
+        Some(tls),
+        |peer| {
+            let socket = clock.connect(peer)?;
+            socket.set_read_timeout(Some(PAGE_POLL))?;
+            socket.set_write_timeout(Some(PAGE_POLL))?;
+            Ok(Box::new(PageSocket {
+                socket,
+                clock: clock.clone(),
+            }))
+        },
+    )
+}
+
+/// A single deadline for a fetch and its redirects, and an idle timeout at each I/O operation.
+#[derive(Clone)]
+pub struct PageClock {
+    pub silence: Duration,
+    deadline: Instant,
+    cancel: Cancel,
+    timed_out: Arc<AtomicBool>,
+}
+
+impl PageClock {
+    pub fn new(deadline: Instant, silence: Duration, cancel: Cancel) -> Self {
+        Self {
+            silence,
+            deadline,
+            cancel,
+            timed_out: Arc::default(),
+        }
+    }
+
+    pub fn idle_timeout(&self) -> bool {
+        self.timed_out.load(Ordering::Relaxed)
+    }
+
+    fn check(&self, idle: Instant) -> io::Result<()> {
+        if self.cancel.is_cancelled() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        let now = Instant::now();
+        if now >= idle || now >= self.deadline {
+            self.timed_out.store(true, Ordering::Relaxed);
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(())
+    }
+
+    fn connect(&self, endpoint: &Endpoint) -> io::Result<TcpStream> {
+        let until = self.deadline.min(Instant::now() + self.silence);
+        self.check(until)?;
+        let hostname = endpoint.hostname().to_owned();
+        let port = endpoint.port;
+        let cancel = self.cancel.clone();
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new().spawn(move || {
+            let connect = || {
+                let mut error = io::Error::new(io::ErrorKind::NotFound, "no addresses found");
+                for address in (hostname.as_str(), port).to_socket_addrs()? {
+                    let remaining = until.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() || cancel.is_cancelled() {
+                        break;
+                    }
+                    match TcpStream::connect_timeout(&address, remaining) {
+                        Ok(socket) => return Ok(socket),
+                        Err(why) => error = why,
+                    }
+                }
+                Err(error)
+            };
+            let _ = send.send(connect());
+        })?;
+        loop {
+            self.check(until)?;
+            match receive.recv_timeout(PAGE_POLL) {
+                Ok(result) => return result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(io::ErrorKind::ConnectionAborted.into());
+                }
+            }
+        }
+    }
+
+    fn io<T>(&self, mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+        let idle = Instant::now() + self.silence;
+        loop {
+            self.check(idle)?;
+            match operation() {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) => {}
+                result => return result,
+            }
+        }
+    }
+}
+
+struct PageSocket {
+    socket: TcpStream,
+    clock: PageClock,
+}
+
+impl Read for PageSocket {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.clock.io(|| self.socket.read(buf))
+    }
+}
+
+impl Write for PageSocket {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.clock.io(|| self.socket.write(buf))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.clock.io(|| self.socket.flush())
+    }
+}
+
 type Headers = Vec<(String, String)>;
 
-fn read_head(reader: &mut impl BufRead) -> io::Result<(u16, Headers)> {
-    let status_line = read_line(reader)?;
+const MAX_PAGE_HEAD: u64 = 64 * 1024;
+
+fn response_head(reader: &mut impl BufRead, page: bool) -> io::Result<(u16, Headers)> {
+    if page {
+        read_head(&mut reader.take(MAX_PAGE_HEAD), true)
+    } else {
+        read_head(reader, false)
+    }
+}
+
+fn read_head(reader: &mut impl BufRead, page: bool) -> io::Result<(u16, Headers)> {
+    let status_line = read_line(reader, page)?;
     let mut parts = status_line.split_whitespace();
     let status = match (parts.next(), parts.next()) {
         (Some("HTTP/1.0" | "HTTP/1.1"), Some(code)) if code.len() == 3 => code.parse().ok(),
@@ -1012,7 +1192,7 @@ fn read_head(reader: &mut impl BufRead) -> io::Result<(u16, Headers)> {
     .ok_or_else(|| invalid("invalid HTTP status line"))?;
     let mut headers = Vec::new();
     loop {
-        let line = read_line(reader)?;
+        let line = read_line(reader, page)?;
         if line.is_empty() {
             break;
         }
@@ -1024,9 +1204,14 @@ fn read_head(reader: &mut impl BufRead) -> io::Result<(u16, Headers)> {
 }
 
 /// One line without its CRLF or LF; an error at the end of the stream.
-fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
+fn read_line(reader: &mut impl BufRead, page: bool) -> io::Result<String> {
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
+    let read = if page {
+        reader.take(MAX_PAGE_HEAD).read_line(&mut line)?
+    } else {
+        reader.read_line(&mut line)?
+    };
+    if read == 0 || (page && !line.ends_with('\n')) {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     let end = line.trim_end_matches(['\r', '\n']).len();
@@ -1044,6 +1229,7 @@ struct Chunked<R> {
     /// Bytes left in the current chunk.
     left: u64,
     done: bool,
+    page: bool,
 }
 
 impl<R: BufRead> Read for Chunked<R> {
@@ -1052,13 +1238,13 @@ impl<R: BufRead> Read for Chunked<R> {
             return Ok(0);
         }
         if self.left == 0 {
-            let line = read_line(&mut self.inner)?;
+            let line = read_line(&mut self.inner, self.page)?;
             let size = line.split(';').next().unwrap_or("").trim();
             self.left = u64::from_str_radix(size, 16)
                 .map_err(|_| invalid(format!("not a chunk size: {line:?}")))?;
             if self.left == 0 {
                 // The last chunk; trailers, if any, end with an empty line.
-                while !read_line(&mut self.inner)?.is_empty() {}
+                while !read_line(&mut self.inner, self.page)?.is_empty() {}
                 self.done = true;
                 return Ok(0);
             }
@@ -1073,7 +1259,7 @@ impl<R: BufRead> Read for Chunked<R> {
         self.left -= read as u64;
         if self.left == 0 {
             // Each chunk's data ends with CRLF.
-            read_line(&mut self.inner)?;
+            read_line(&mut self.inner, self.page)?;
         }
         Ok(read)
     }
@@ -1673,7 +1859,7 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
             .build()
             .unwrap();
         let stream = connector.connect(endpoint.hostname(), socket).unwrap();
-        let response = exchange(Box::new(stream), &endpoint, "/models", &[], None).unwrap();
+        let response = exchange(Box::new(stream), &endpoint, "/models", &[], None, false).unwrap();
         let mut body = String::new();
         response.body().read_to_string(&mut body).unwrap();
         assert_eq!(body, "{}");
@@ -1687,10 +1873,26 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
             inner: &wire[..],
             left: 0,
             done: false,
+            page: false,
         });
         let mut text = String::new();
         body.read_to_string(&mut text).unwrap();
         assert_eq!(text, "hello, world");
+    }
+
+    #[test]
+    fn provider_responses_can_have_headers_larger_than_the_webfetch_head_limit() {
+        let value = "x".repeat(65_537);
+        let head = format!("HTTP/1.1 200 OK\r\nX-Example: {value}\r\n\r\n");
+        let (status, headers) = response_head(&mut head.as_bytes(), false).unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(headers, vec![("X-Example".into(), value)]);
+        assert_eq!(
+            response_head(&mut head.as_bytes(), true)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::UnexpectedEof,
+        );
     }
 
     #[test]
@@ -1700,8 +1902,30 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
             inner: &wire[..],
             left: 0,
             done: false,
+            page: false,
         };
         let mut text = Vec::new();
         assert!(body.read_to_end(&mut text).is_err());
+    }
+
+    #[test]
+    fn a_page_body_keeps_the_head_limit_on_its_chunk_lines() {
+        let wire = format!("5;x={}\r\nhello\r\n0\r\n\r\n", "x".repeat(65_537));
+        let response = || Response {
+            status: 200,
+            headers: vec![("Transfer-Encoding".into(), "chunked".into())],
+            reader: BufReader::new(Box::new(io::Cursor::new(wire.clone().into_bytes()))),
+        };
+        let mut text = String::new();
+        response().body().read_to_string(&mut text).unwrap();
+        assert_eq!(text, "hello");
+        assert_eq!(
+            response()
+                .page_body()
+                .read_to_end(&mut Vec::new())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::UnexpectedEof,
+        );
     }
 }

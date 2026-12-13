@@ -87,6 +87,7 @@ fn sends_context_and_tools_and_reports_completed_blocks_with_request_id() {
     let mut request = request();
     request.tools.push(TOOLS[0]);
     request.context = Context {
+        compacting: false,
         system: vec![SystemBlock {
             text: "System.".into(),
             cached: false,

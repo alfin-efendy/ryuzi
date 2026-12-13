@@ -36,3 +36,25 @@ pub mod settings;
 mod sse;
 pub mod temporary;
 pub mod tools;
+mod web_fetch;
+
+/// User content for Providers that take a single text prompt, including reminders
+/// only at the first prompt. The literal slash invocation stays in the transcript.
+fn plain_prompt(
+    text: &str,
+    body: Option<&str>,
+    first: &mut bool,
+    reminders: &[String],
+) -> (bool, String) {
+    let first = std::mem::take(first);
+    let prompt = match body {
+        Some(body) => format!("{text}\n{body}"),
+        None => text.to_owned(),
+    };
+    let text = if first && !reminders.is_empty() {
+        format!("{}\n\n{prompt}", reminders.join("\n\n"))
+    } else {
+        prompt
+    };
+    (first, text)
+}

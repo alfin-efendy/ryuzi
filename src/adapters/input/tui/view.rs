@@ -15,7 +15,7 @@ use super::draft::{self, Draft};
 use super::markdown;
 use super::menu::Menu;
 use super::wrap;
-use crate::application::chat::Billing;
+use crate::application::chat::{Billing, CredentialMask};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
 pub const PRODUCT: &str = "Ryuzi";
@@ -500,6 +500,8 @@ const NOTICE: &str = "∷ ";
 /// An entry of the transcript above the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
+    /// The manually compacted context is visible in the detailed transcript only.
+    Summary(String),
     /// A notice, drawn after [`NOTICE`] (fixtures/discovery/unknown-command.json).
     Notice(String),
     /// A row drawn as it is.
@@ -533,6 +535,10 @@ impl Entry {
     /// 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
+            Entry::Summary(summary) => summary
+                .lines()
+                .flat_map(|line| wrap::hard(line, width))
+                .collect(),
             Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
                 .into_iter()
                 .enumerate()
@@ -581,6 +587,58 @@ fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> 
             0 => format!("  ⎿ \u{a0}{row}"),
             _ => format!("     {row}"),
         })
+}
+
+/// The Session's header and visible transcript at the file export's fixed width.
+pub fn export(
+    workspace: &str,
+    model: Option<&str>,
+    transcript: &[Entry],
+    mask: &CredentialMask,
+) -> String {
+    const WIDTH: usize = 80;
+    let redact = |text: &str| export_text(text, mask);
+    let mut rows = header(WIDTH, &redact(workspace), model.map(redact).as_deref());
+    rows.push(String::new());
+    for entry in transcript {
+        let entry = match entry {
+            Entry::Summary(_) => continue,
+            Entry::Notice(text) => Entry::Notice(redact(text)),
+            Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| redact(row)).collect()),
+            Entry::Submitted { line, result } => Entry::Submitted {
+                line: redact(line),
+                result: result.iter().map(|row| redact(row)).collect(),
+            },
+            Entry::Answered { row, result } => Entry::Answered {
+                row: redact(row),
+                result: result.iter().map(|row| redact(row)).collect(),
+            },
+            Entry::Reply(text) => Entry::Reply(redact(text)),
+        };
+        rows.push(String::new());
+        rows.extend(
+            entry
+                .rows(WIDTH)
+                .iter()
+                .map(|row| row.trim_end().to_owned()),
+        );
+    }
+    while rows.last().is_some_and(String::is_empty) {
+        rows.pop();
+    }
+    rows.join("\n")
+}
+
+/// Removes terminal control characters and masks credential-like text before wrapping it.
+pub fn export_text(text: &str, mask: &CredentialMask) -> String {
+    use crate::domain::secret;
+
+    let plain: String = text
+        .chars()
+        .filter(|&ch| matches!(ch, '\n' | '\t') || !ch.is_control())
+        .collect();
+    secret::exported(&mask.redact(&plain))
 }
 
 /// The command echoed after '❯' and an ordinary space, and the result of /tui naming the
@@ -857,6 +915,9 @@ impl Frame<'_> {
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
         for entry in self.transcript {
+            if matches!(entry, Entry::Summary(_)) && !self.detailed {
+                continue;
+            }
             above.push(String::new());
             if let Entry::Submitted { .. } = entry {
                 prompts.push(above.len());
@@ -1001,6 +1062,14 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .skip_while(|row| row.is_empty())
             .cloned()
             .collect();
+    }
+    if frame.detailed {
+        let (mut rows, _) = frame.above(width);
+        let skip = rows.len().saturating_sub(height.saturating_sub(3));
+        rows.drain(..skip);
+        rows.push(rule(width));
+        rows.push(DETAILED_FOOTER.into());
+        return rows;
     }
     let mut rows = Vec::new();
     if let Some(spinner) = &frame.spinner {

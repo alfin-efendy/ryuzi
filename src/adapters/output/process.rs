@@ -5,6 +5,18 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// The user explicitly selected the clipboard in the export dialog.
+#[cfg(windows)]
+pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    clipboard_win::set_clipboard_string(text)
+        .map_err(|error| std::io::Error::other(error.to_string()))
+}
+
+#[cfg(not(windows))]
+pub fn copy_to_clipboard(_: &str) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -45,7 +57,9 @@ pub fn platform() -> &'static str {
 }
 
 #[cfg(windows)]
-pub use windows::{gone, host_name, interrupt_on_console_events, local_time, started};
+pub use windows::{
+    gone, host_name, interrupt_on_console_events, local_file_stamp, local_time, started,
+};
 
 #[cfg(windows)]
 mod windows {
@@ -161,12 +175,23 @@ mod windows {
         }
     }
 
-    /// The local hour and minute.
-    pub fn local_time() -> (u16, u16) {
+    fn local_system_time() -> [u16; 8] {
         let mut time = [0u16; 8];
         // SAFETY: SYSTEMTIME is eight WORDs, and the array is valid for writes.
         unsafe { GetLocalTime(&mut time) };
-        (time[4], time[5])
+        time
+    }
+
+    /// The local hour and minute.
+    pub fn local_time() -> (u16, u16) {
+        let [_, _, _, _, hour, minute, ..] = local_system_time();
+        (hour, minute)
+    }
+
+    /// The local date and time used in an export's default file name.
+    pub fn local_file_stamp() -> String {
+        let [year, month, _, day, hour, minute, second, _] = local_system_time();
+        format!("{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}")
     }
 }
 
@@ -203,6 +228,13 @@ pub fn host_name() -> String {
 pub fn local_time() -> (u16, u16) {
     let minutes = now_ms() / 60_000;
     (((minutes / 60) % 24) as u16, (minutes % 60) as u16)
+}
+
+/// The UTC date and time where the local time zone is not read.
+#[cfg(not(windows))]
+pub fn local_file_stamp() -> String {
+    let iso = iso_time(now_ms());
+    format!("{}-{}", &iso[..10], iso[11..19].replace(':', ""))
 }
 
 /// The local time as h:mm AM/PM.

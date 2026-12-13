@@ -1,0 +1,44 @@
+{
+  "ticket": "P17",
+  "entry": "Inspect loaded memory, count context and compact explicitly, including after restart",
+  "seams": [
+    "S3",
+    "S4"
+  ],
+  "gates": [
+    "D0",
+    "M1",
+    "M2"
+  ],
+  "predecessors": [
+    "P14",
+    "P16"
+  ],
+  "builtOn": "P14 on 2acdbfc and P16 available on 5491bb9.",
+  "evidence": {
+    "F06": [
+      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md",
+      "fixtures/context/compact-120x40.json"
+    ],
+    "F07": [
+      "docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md",
+      "fixtures/context/memory-and-context-120x40.json",
+      "fixtures/context/compact-120x40.json",
+      "docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md"
+    ]
+  },
+  "clearedBy": "Owner acceptance of the scoped branch work on 2026-12-13.",
+  "conditions": {
+    "scope": "Use a controlled receiver. Reject incomplete summaries, exclude local command records and preserve workspace and transfer boundaries. Read-only inspection with measured or labeled local counts. See ADR 0055 for display differences."
+  },
+  "checks": [
+    "tests/terminal_compaction.rs",
+    "src/application/chat/tests.rs",
+    "src/application/session.rs",
+    "src/adapters/input/tui/memory.rs"
+  ],
+  "differential": ".scratch/full-product/evidence/P17.md",
+  "unverified": [
+    "Automatic compaction, editing, hosted subscription counts and Windows Terminal."
+  ]
+}
