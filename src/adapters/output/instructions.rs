@@ -108,17 +108,7 @@ pub fn session(
             }))
         }
     };
-    let environment = Environment {
-        working: working.to_path_buf(),
-        repository: files::repository_root(working).is_some(),
-        additional: additional.to_vec(),
-        platform: match env::consts::OS {
-            "windows" => "win32",
-            "macos" => "darwin",
-            os => os,
-        }
-        .to_owned(),
-    };
+    let environment = environment(working, additional);
     let git = git::status(working);
     let sources = loaded
         .as_ref()
@@ -134,6 +124,21 @@ pub fn session(
         .as_ref()
         .map(|loaded| ReadAttachments::new(working, loaded));
     (context, attachments, loaded.unwrap_or_default().sources)
+}
+
+/// The working directories advertised for a Session.
+pub fn environment(working: &Path, additional: &[PathBuf]) -> Environment {
+    Environment {
+        working: working.to_path_buf(),
+        repository: files::repository_root(working).is_some(),
+        additional: additional.to_vec(),
+        platform: match env::consts::OS {
+            "windows" => "win32",
+            "macos" => "darwin",
+            os => os,
+        }
+        .to_owned(),
+    }
 }
 
 /// Whether the environment variable `name` is set to a true value: 1, true, yes or on.
@@ -235,6 +240,7 @@ pub struct ReadAttachments {
     working: PathBuf,
     scoped: Vec<ScopedRule>,
     sent: Vec<PathBuf>,
+    initial: usize,
 }
 
 impl ReadAttachments {
@@ -243,6 +249,7 @@ impl ReadAttachments {
         ReadAttachments {
             working: working.to_path_buf(),
             scoped: loaded.scoped.clone(),
+            initial: loaded.sources.len(),
             sent: loaded
                 .sources
                 .iter()
@@ -253,6 +260,10 @@ impl ReadAttachments {
 }
 
 impl Attachments for ReadAttachments {
+    fn clear_session(&mut self) {
+        self.sent.truncate(self.initial);
+    }
+
     fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
         let found = attached_by_read(path, &self.working, &self.scoped, &self.sent);
         self.sent.extend(found.iter().map(|(path, _)| path.clone()));

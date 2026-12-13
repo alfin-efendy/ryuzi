@@ -16,7 +16,7 @@ use crate::application::tools::web_fetch::{Fetch, Fetched, Page, Receipt, TRUNCA
 use crate::application::tools::Cancel;
 
 const MAX_BODY: u64 = 10 * 1024 * 1024;
-const MAX_HTML: usize = 1024 * 1024;
+const MAX_HTML_UNITS: usize = 1024 * 1024;
 const MAX_CACHE: usize = 50 * 1024 * 1024;
 const HEADERS: &[(&str, &str)] = &[
     ("Accept", "text/markdown, text/html, */*"),
@@ -361,18 +361,7 @@ fn page_content(
     let mut saved = String::new();
     let mut saved_path = None;
     let text = if media_type == "text/html" {
-        let text = String::from_utf8_lossy(&bytes);
-        if text.len() <= MAX_HTML {
-            html_markdown(&text)?
-        } else {
-            let mut units = text.encode_utf16();
-            let excerpt: Vec<_> = units.by_ref().take(MAX_HTML).collect();
-            let mut markdown = html_markdown(&String::from_utf16_lossy(&excerpt))?;
-            if units.next().is_some() {
-                markdown.push_str(TRUNCATION_MARKER);
-            }
-            markdown
-        }
+        converted_html(&bytes)?
     } else {
         if let Some(folder) = results.filter(|_| !cancel.is_cancelled()) {
             let extension = match media_type.as_str() {
@@ -402,6 +391,22 @@ fn page_content(
         },
         saved_path,
     ))
+}
+
+/// The reference converts the decoded JavaScript string, capped before Markdown.
+/// The ASCII payload in webfetch-limits-print has one byte per UTF-16 unit.
+fn converted_html(bytes: &[u8]) -> io::Result<String> {
+    let text = String::from_utf8_lossy(bytes);
+    if text.len() <= MAX_HTML_UNITS {
+        return html_markdown(&text);
+    }
+    let mut units = text.encode_utf16();
+    let excerpt: Vec<_> = units.by_ref().take(MAX_HTML_UNITS).collect();
+    let mut markdown = html_markdown(&String::from_utf16_lossy(&excerpt))?;
+    if units.next().is_some() {
+        markdown.push_str(TRUNCATION_MARKER);
+    }
+    Ok(markdown)
 }
 
 fn html_markdown(html: &str) -> io::Result<String> {
@@ -498,6 +503,15 @@ mod tests {
                 ) => {}
             result => panic!("expected the client to close the connection, got {result:?}"),
         }
+    }
+
+    #[test]
+    fn the_html_limit_counts_decoded_utf16_units_before_conversion() {
+        let full = "🌱".repeat(MAX_HTML_UNITS / 2);
+        assert_eq!(converted_html(full.as_bytes()).unwrap(), full);
+        let longer = format!("{full}end");
+        let result = converted_html(longer.as_bytes()).unwrap();
+        assert_eq!(result.strip_suffix(TRUNCATION_MARKER), Some(full.as_str()));
     }
 
     #[test]

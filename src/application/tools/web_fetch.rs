@@ -53,9 +53,7 @@ impl<'a> Fetch<'a> {
             return None;
         }
         if url.scheme() == "https"
-            && matches!(url.host(), Some(Host::Domain(host)) if !host.bytes().all(|ch| {
-                ch.is_ascii_alphanumeric() || b"-._".contains(&ch)
-            }))
+            && matches!(url.host(), Some(Host::Domain(host)) if !crate::domain::permission::supported_host_name(host))
         {
             return None;
         }

@@ -143,7 +143,7 @@ const BUILT_INS: [(&str, &str); 62] = [
     ("/login", "Switch Provider accounts"),
     ("/logout", "Sign out from your Provider account"),
     ("/mcp", "Manage MCP servers"),
-    ("/memory", "Edit AGENTS.md files and memory settings"),
+    ("/memory", "Inspect loaded instruction files"),
     ("/mobile", "Show QR code to download the hosted mobile app"),
     ("/model", "Switch model"),
     ("/output-style", "List output styles or switch to one"),

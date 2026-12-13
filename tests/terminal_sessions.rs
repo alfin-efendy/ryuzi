@@ -727,3 +727,52 @@ fn a_reopened_export_masks_a_key_the_new_process_no_longer_has() {
     assert!(!exported.contains(OLD));
     assert!(exported.contains("Echoed credential <token>."));
 }
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_new_text_export_in_the_profile_cannot_replace_profile_state() {
+    let probe = Probe::new();
+    let workspace = probe.dir("workspace");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Profile export reply.");
+    let mut idle = vec![wait_for("ready", &format!("{PRODUCT} v{VERSION}"))];
+    idle.extend(exit_by_ctrl_c_twice());
+    assert_eq!(
+        probe
+            .launch_with(&[], &workspace, SIZE, &idle, &environment(&mock))
+            .exit_code(),
+        0
+    );
+    assert!(!probe.profile.join("session-binding.key").exists());
+    let existing = probe.profile.join("keep.txt");
+    fs::write(&existing, "Unchanged.").unwrap();
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Export this answer."),
+        keys("ask", &["Enter"]),
+        wait_for("reply", "Profile export reply."),
+        text("new text", "/export ../profile/notes.txt"),
+        keys("save", &["Enter"]),
+        wait_for("saved", "Conversation exported to"),
+        text("dialog", "/export"),
+        keys("choose", &["Enter"]),
+        wait_for("destination", "Export conversation"),
+        keys("file", &["Down", "Enter"]),
+        wait_for("filename", "File name"),
+        keys("start", &["Home"]),
+        keys("erase", &["Delete"; 65]),
+        text("existing text", "../profile/keep.txt"),
+        keys("submit", &["Enter"]),
+        wait_for("confirm", "Overwrite this file?"),
+        keys("overwrite", &["Down", "Enter"]),
+        wait_for("refused", "choose a file outside Ryuzi's profile"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &environment(&mock));
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(mock.finish().len(), 1);
+    assert!(fs::read_to_string(probe.profile.join("notes.txt"))
+        .unwrap()
+        .contains("Profile export reply."));
+    assert_eq!(fs::read_to_string(existing).unwrap(), "Unchanged.");
+}

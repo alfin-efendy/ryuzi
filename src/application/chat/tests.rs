@@ -24,6 +24,23 @@ impl Chat {
 fn short_keys_are_masked_only_where_the_text_names_a_credential() {
     let mask = CredentialMask::default();
     mask.include("openai", &Credential::api_key("ollama"));
+    mask.include("openai", &Credential::api_key("setup"));
+    assert_eq!(
+        mask.redact("Follow basic setup for this project."),
+        "Follow basic setup for this project."
+    );
+    assert_eq!(
+        mask.redact("Authorization: Basic setup"),
+        "Authorization: Basic <token>"
+    );
+    assert_eq!(
+        mask.redact(r#"{"apiKey": "setup"}"#),
+        r#"{"apiKey": "<token>"}"#
+    );
+    assert_eq!(
+        mask.redact("?api_key=setup&lang=en"),
+        "?api_key=<token>&lang=en"
+    );
     mask.include("anthropic", &Credential::api_key("x"));
     assert_eq!(
         mask.redact("Which ollama model is next?"),

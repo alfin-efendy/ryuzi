@@ -239,6 +239,8 @@ pub trait Effects {
 /// file and the rules whose paths cover the file read (ADR 0026; fixtures/context/
 /// ancestor-local-user-print.json and imports-and-rules-print.json).
 pub trait Attachments {
+    /// Forget files attached by Reads in the previous Session.
+    fn clear_session(&mut self);
     /// The files a read of `path` attaches that were not attached before, each with its text.
     fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)>;
 }
@@ -443,9 +445,22 @@ impl<E: Effects> Actions<E> {
         self.tool_results = folder;
     }
 
+    /// A folder approved at launch or during a Turn. Configured folders survive a clear.
+    pub fn grant_directory(&mut self, directory: PathBuf) -> bool {
+        if self.places.add(directory.clone()) {
+            self.session_directories.push(directory);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Drops read state and grants that belonged to the previous Session.
     pub fn clear_session(&mut self) {
         self.read.clear();
+        if let Some(attachments) = &mut self.attachments {
+            attachments.clear_session();
+        }
         self.policy.clear_session();
         self.places
             .working
@@ -523,8 +538,7 @@ impl<E: Effects> Actions<E> {
                 (Grant::Rule(Source::Local), None)
             }
             Offer::Directory(dir) => {
-                let added = self.places.add(dir.clone()).then(|| dir.clone());
-                self.session_directories.extend(added.iter().cloned());
+                let added = self.grant_directory(dir.clone()).then(|| dir.clone());
                 (Grant::Rule(Source::Session), added)
             }
             Offer::AcceptEdits => {
@@ -1553,6 +1567,32 @@ mod tests {
             working: vec![PathBuf::from(r"D:\p\ws")],
             home: None,
         }
+    }
+
+    #[test]
+    fn clear_releases_child_instructions_for_the_next_read() {
+        use crate::adapters::output::instructions::{Loaded, ReadAttachments};
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("clear-attachments");
+        let root = &scratch.0;
+        std::fs::create_dir(root.join("child")).unwrap();
+        std::fs::write(root.join("child/AGENTS.md"), "Remember this.").unwrap();
+        let mut effects = Memory::default();
+        let mut actions = Actions::new(
+            Policy::default(),
+            Places {
+                working: vec![root.clone()],
+                home: None,
+            },
+            &mut effects,
+        );
+        actions.attach_with(Box::new(ReadAttachments::new(root, &Loaded::default())));
+        let read = call("read", "Read", r#"{"file_path":"child/notes.txt"}"#);
+        let first = actions.after_read(&read);
+        assert_eq!(first.len(), 1);
+        assert!(actions.after_read(&read).is_empty());
+        actions.clear_session();
+        assert_eq!(actions.after_read(&read), first);
     }
 
     fn call(id: &str, name: &str, input: &str) -> ToolUse {

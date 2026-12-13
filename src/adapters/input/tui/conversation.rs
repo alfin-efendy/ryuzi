@@ -1394,7 +1394,7 @@ impl Conversation {
 
     fn install_recorder(&mut self, mut recorder: Recorder) {
         recorder.protect(self.credential_mask());
-        recorder.bind_recipient(self.recipient(true).as_deref());
+        recorder.bind_recipient(self.recipient(false).as_deref());
         if let Some((actions, _)) = &self.actions {
             actions
                 .lock()
@@ -1408,10 +1408,22 @@ impl Conversation {
     pub fn clear(&mut self, recorder: Recorder) {
         self.chat.restore(Vec::new());
         if let Some((actions, _)) = &self.actions {
-            actions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clear_session();
+            let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
+            actions.clear_session();
+            let places = actions.places();
+            if self
+                .places
+                .as_ref()
+                .is_some_and(|old| old.working != places.working)
+            {
+                if let Some((root, additional)) = places.working.split_first() {
+                    self.chat
+                        .set_environment(&crate::adapters::output::instructions::environment(
+                            root, additional,
+                        ));
+                }
+                self.places = Some(places.clone());
+            }
         }
         self.install_recorder(recorder);
         self.placeholder = None;
@@ -1439,6 +1451,9 @@ impl Conversation {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             journal.protect(self.credential_mask());
+            if !journal.kept() {
+                journal.bind_recipient(self.recipient(true).as_deref());
+            }
             let _ = record(&mut journal);
         }
     }

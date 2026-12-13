@@ -12,7 +12,8 @@ use crate::domain::command::{Catalog, Command, Origin};
 use commands::watch::Watch;
 
 /// The source selected in the composer, with the exact name and arguments the user entered.
-pub(super) struct Invocation {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invocation {
     pub command: Command,
     pub args: String,
     pub line: String,

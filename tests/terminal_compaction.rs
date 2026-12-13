@@ -290,7 +290,7 @@ fn compact_changes_future_requests_and_survives_a_restart() {
         assert!(messages[0]["content"]
             .as_str()
             .unwrap()
-            .contains("Summary:\nShort version."));
+            .contains("Here you go.  Summary:\nShort version. End note."));
         assert!(messages[0]["content"]
             .as_str()
             .unwrap()
@@ -313,8 +313,6 @@ fn compact_changes_future_requests_and_survives_a_restart() {
             "Second prompt.",
             "Keep the outcome.",
             "Scratch data.",
-            "Here you go.",
-            "End note.",
             "Other project only.",
             "/compact",
         ] {
@@ -330,7 +328,7 @@ fn compact_changes_future_requests_and_survives_a_restart() {
     let kept = fs::read_to_string(root.join(journal)).unwrap();
     assert!(
         kept.contains("First prompt.")
-            && kept.contains("Short version.")
+            && kept.contains(r"Here you go.  Summary:\nShort version. End note.")
             && kept.contains("/compact Keep the outcome.")
     );
     assert!(!kept.contains("Scratch data."));

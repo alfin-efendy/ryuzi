@@ -577,6 +577,15 @@ impl Policy {
     }
 }
 
+/// ASCII host names understood by the HTTP transport, after URL normalization.
+/// Bracketed IP literals are handled separately by the endpoint parser.
+pub fn supported_host_name(host: &str) -> bool {
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|ch| ch.is_ascii_alphanumeric() || b"-._".contains(&ch))
+}
+
 /// WebFetch rules use host labels, with no port (webfetch-domain-wildcards-print.json).
 fn domain_matches(pattern: &str, host: &str) -> bool {
     let Some(pattern) = pattern.strip_prefix("domain:") else {

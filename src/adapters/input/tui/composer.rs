@@ -20,6 +20,7 @@ use super::draft::{self, Draft};
 use super::keys::{Input, Key};
 use super::mentions::{self, Token};
 use super::menu::{self, Item, Menu};
+use super::skills::Invocation;
 use super::view::Entry;
 use crate::domain::agent::Agent;
 use crate::domain::command::{self, Catalog, Command, Found, Listing, Origin};
@@ -96,11 +97,7 @@ pub enum Effect {
         filename: String,
     },
     /// Submits a Markdown contribution after checking its source is still available.
-    SubmitCommand {
-        command: Command,
-        args: String,
-        line: String,
-    },
+    SubmitCommand(Invocation),
     ReloadSkills(String),
     /// `/login <provider>`, typed as `line`.
     Login {
@@ -994,11 +991,11 @@ impl Composer {
             return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
-            _ if command.file.is_some() => Effect::SubmitCommand {
+            _ if command.file.is_some() => Effect::SubmitCommand(Invocation {
                 command: command.clone(),
                 args: args.to_owned(),
                 line: line.clone(),
-            },
+            }),
             ("memory", _) => Effect::Memory,
             ("context", args) => Effect::Context {
                 line: line.clone(),
@@ -2048,7 +2045,7 @@ mod tests {
         let effects = press(&mut composer, Key::Enter, start);
         assert!(
             effects.iter().any(|effect| matches!(
-                effect, Effect::SubmitCommand { command: selected, .. } if selected == &command
+                effect, Effect::SubmitCommand(Invocation { command: selected, .. }) if selected == &command
             )),
             "{effects:?}"
         );
@@ -2057,7 +2054,7 @@ mod tests {
         let effects = press(&mut composer, Key::Enter, start);
         assert!(
             effects.iter().any(|effect| matches!(
-                effect, Effect::SubmitCommand { command: selected, .. } if selected == &skill
+                effect, Effect::SubmitCommand(Invocation { command: selected, .. }) if selected == &skill
             )),
             "{effects:?}"
         );
@@ -2074,7 +2071,7 @@ mod tests {
         let effects = press(&mut composer, Key::Enter, start);
         assert!(
             effects.iter().any(|effect| matches!(
-                effect, Effect::SubmitCommand { command: selected, .. } if selected == &command
+                effect, Effect::SubmitCommand(Invocation { command: selected, .. }) if selected == &command
             )),
             "{effects:?}"
         );

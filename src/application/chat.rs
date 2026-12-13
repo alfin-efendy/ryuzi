@@ -557,6 +557,12 @@ impl Chat {
         self.context = Arc::new(context);
     }
 
+    /// Update the environment when Session-only working directories are released.
+    pub fn set_environment(&mut self, environment: &crate::domain::context::Environment) {
+        Arc::make_mut(&mut self.context).environment =
+            Some(crate::domain::context::environment_text(environment));
+    }
+
     /// Uses `credential`, from the environment variable `variable`, for `provider` in this
     /// process: before a saved one, and never saved.
     pub fn use_environment(&mut self, provider: &str, variable: &str, credential: Credential) {

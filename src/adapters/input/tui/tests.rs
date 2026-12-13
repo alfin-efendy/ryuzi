@@ -172,7 +172,7 @@ fn a_withdrawn_skill_cannot_rebind_to_a_same_named_command() {
 
     let (provider, release) = anthropic().gated(&["Reply."]);
     let provider = provider.shared();
-    let mut chat = chat(&[provider.clone()]);
+    let mut chat = chat(std::slice::from_ref(&provider));
     chat.login("anthropic").unwrap();
     let mut boot = Boot::default();
     let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0);

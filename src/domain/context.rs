@@ -393,7 +393,8 @@ fn trim(text: &str) -> &str {
     text.trim_matches(super::turn::is_whitespace)
 }
 
-/// Only the summary is retained. A truncated or malformed response cannot replace history.
+/// Retain the visible prose and one complete summary. Strip private analysis
+/// outside that summary. Malformed or ambiguous replies cannot replace history.
 pub fn summary_message(reply: &str, transcript: Option<&Path>) -> Option<String> {
     let (before, rest) = reply.split_once("<summary>")?;
     let (summary, after) = rest.split_once("</summary>")?;
@@ -403,24 +404,33 @@ pub fn summary_message(reply: &str, transcript: Option<&Path>) -> Option<String>
             .iter()
             .any(|tag| text.contains(tag))
     };
-    if summary.is_empty() || contains_tag(summary) || contains_tag(after) {
+    if summary.is_empty() || contains_tag(summary) {
         return None;
     }
-    if let Some((prefix, analysis)) = before.split_once("<analysis>") {
-        let (hidden, suffix) = analysis.split_once("</analysis>")?;
-        if [prefix, hidden, suffix].into_iter().any(contains_tag) {
-            return None;
+    let mut removed = false;
+    let mut visible = |text: &str| {
+        if let Some((prefix, analysis)) = text.split_once("<analysis>") {
+            let (hidden, suffix) = analysis.split_once("</analysis>")?;
+            if removed || [prefix, hidden, suffix].into_iter().any(contains_tag) {
+                return None;
+            }
+            removed = true;
+            Some(format!("{prefix}{suffix}"))
+        } else {
+            (!contains_tag(text)).then(|| text.to_owned())
         }
-    } else if contains_tag(before) {
-        return None;
-    }
+    };
+    let before = visible(before)?;
+    let after = visible(after)?;
+    let prose = format!("{before}Summary:\n{summary}{after}");
+    let prose = prose.trim();
     let location = transcript.map_or_else(String::new, |path| {
         format!("\n\nFull transcript: {}", path.display())
     });
     Some(format!(
         "Earlier turns were condensed to make room for the rest of this Session.\n\n\
          <system-reminder><tools-used-before-summary></tools-used-before-summary></system-reminder>\n\n\
-         Summary:\n{summary}{location}\n\n\
+         {prose}{location}\n\n\
          Continue the work without recapping. The most recent messages follow verbatim."
     ))
 }
@@ -430,15 +440,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compaction_accepts_one_complete_summary_among_prose_and_discards_the_rest() {
+    fn compaction_keeps_visible_prose_around_one_summary_but_discards_analysis() {
         let text = summary_message(
             "Preamble <analysis>Private.</analysis> Here is the answer:\n<summary>Quote `<summary` here.</summary> Done.",
             None,
         ).unwrap();
-        assert!(text.contains("Summary:\nQuote `<summary` here.\n"));
-        for hidden in ["Preamble", "Private.", "Here is", "Done."] {
-            assert!(!text.contains(hidden));
-        }
+        assert!(
+            text.contains("Preamble  Here is the answer:\nSummary:\nQuote `<summary` here. Done.")
+        );
+        assert!(!text.contains("Private."));
+        let tail = summary_message(
+            "<summary>Result</summary> A. <analysis>Hidden.</analysis> B.",
+            None,
+        )
+        .unwrap();
+        assert!(tail.contains("Summary:\nResult A.  B."));
+        assert!(!tail.contains("Hidden."));
         for invalid in [
             "No summary.",
             "<summary> </summary>",
@@ -449,6 +466,8 @@ mod tests {
             "<summary>Outer <summary>Inner</summary></summary>",
             "<summary>Before <analysis>hidden</analysis></summary>",
             "<summary>Text</summary></summary>",
+            "<summary>Text</summary><analysis>Hidden",
+            "Start <analysis>Private <summary>Example</summary></analysis> <summary>Real</summary>",
         ] {
             assert!(summary_message(invalid, None).is_none(), "{invalid}");
         }

@@ -151,14 +151,22 @@ fn credential_field(field: &str) -> bool {
     let field = field.to_ascii_lowercase();
     matches!(
         field.as_str(),
-        "authorization" | "api_key" | "api-key" | "x-api-key" | "access_token" | "refresh_token"
+        "authorization"
+            | "api_key"
+            | "apikey"
+            | "api-key"
+            | "x-api-key"
+            | "access_token"
+            | "accesstoken"
+            | "refresh_token"
+            | "refreshtoken"
     ) || field.ends_with("_api_key")
 }
 
 /// A short configured value is only a match as the value of a named credential field or an
 /// authorization scheme. An identifier or a fragment of a longer value is ordinary text.
 fn credential_value(text: &str, at: usize, end: usize) -> bool {
-    if !text[end..].starts_with(|c: char| c.is_whitespace() || "\"',;)]}".contains(c))
+    if !text[end..].starts_with(|c: char| c.is_whitespace() || "\"',;)]}&#".contains(c))
         && end != text.len()
     {
         return false;
@@ -166,10 +174,24 @@ fn credential_value(text: &str, at: usize, end: usize) -> bool {
     let prefix = text[..at].trim_end_matches([' ', '\t']);
     if prefix.len() != at {
         let scheme = prefix.rsplit(|c: char| !c.is_ascii_alphabetic()).next();
-        if scheme.is_some_and(|scheme| {
-            scheme.eq_ignore_ascii_case("bearer") || scheme.eq_ignore_ascii_case("basic")
-        }) {
-            return true;
+        if let Some(scheme) = scheme {
+            if scheme.eq_ignore_ascii_case("bearer") {
+                return true;
+            }
+            if scheme.eq_ignore_ascii_case("basic") {
+                return prefix[..prefix.len() - scheme.len()]
+                    .trim_end()
+                    .strip_suffix(':')
+                    .is_some_and(|name| {
+                        name.trim_end()
+                            .rsplit(char::is_whitespace)
+                            .next()
+                            .is_some_and(|s| {
+                                s.eq_ignore_ascii_case("authorization")
+                                    || s.eq_ignore_ascii_case("proxy-authorization")
+                            })
+                    });
+            }
         }
     }
     let prefix = prefix

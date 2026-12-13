@@ -52,7 +52,7 @@ use conversation::{Conversation, Pin, Save, SaveRule, SharedActions};
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
-use skills::{Invocation, Skills, Update};
+use skills::{Skills, Update};
 pub use terminal::name_console;
 use terminal::{Console, Event};
 use view::{DraftView, Entry, Frame};
@@ -331,7 +331,7 @@ fn session<P: Profile>(
     let mut left_out = Vec::new();
     for folder in requested_folders(&workspace, home.as_deref(), &launch.permissions) {
         match ask(console, &Dialog::AddDirectory(&folder))? {
-            Answer::Approve(true) => added.push(folder.to_string_lossy().into_owned()),
+            Answer::Approve(true) => added.push(folder),
             Answer::Approve(false) | Answer::Proceed => left_out.push(folder.display().to_string()),
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
@@ -342,7 +342,7 @@ fn session<P: Profile>(
         terminal::write(&format!("{}\r\n", view::starting_without(&left_out)))?;
     }
     let permissions = permission::Launch {
-        directories: added,
+        directories: Vec::new(),
         ..launch.permissions
     };
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
@@ -379,7 +379,10 @@ fn session<P: Profile>(
     let actions = shell_actions(&workspace, &permissions);
     let (additional, shell) = actions
         .lock()
-        .map(|shared| {
+        .map(|mut shared| {
+            for directory in added {
+                shared.grant_directory(directory);
+            }
             let shell = shared.offered().iter().any(|tool| tool.name == "Bash");
             (shared.places().working[1..].to_vec(), shell)
         })
@@ -938,7 +941,7 @@ impl Shell<'_> {
                         .model(&selector, line, &mut self.transcript)
                 }
                 Effect::Submit(_)
-                | Effect::SubmitCommand { .. }
+                | Effect::SubmitCommand(_)
                 | Effect::ReloadSkills(_)
                 | Effect::Effort { .. }
                 | Effect::Compact { .. }
@@ -986,20 +989,9 @@ impl Shell<'_> {
                 Effect::AccountCommand(line) => self
                     .conversation
                     .account_command(line, &mut self.transcript),
-                Effect::SubmitCommand {
-                    command,
-                    args,
-                    line,
-                } => {
+                Effect::SubmitCommand(invocation) => {
                     if let Some(skills) = &mut self.skills {
-                        skills.check(
-                            Invocation {
-                                command,
-                                args,
-                                line,
-                            },
-                            false,
-                        );
+                        skills.check(invocation, false);
                     }
                 }
                 Effect::ReloadSkills(line) => {
@@ -1287,7 +1279,7 @@ impl Shell<'_> {
                             | Effect::Memory
                             | Effect::AccountCommand(_)
                             | Effect::Export { .. }
-                            | Effect::SubmitCommand { .. }
+                            | Effect::SubmitCommand(_)
                             | Effect::ReloadSkills(_)
                             | Effect::Login { .. }
                             | Effect::Logout { .. }

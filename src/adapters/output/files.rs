@@ -82,25 +82,30 @@ fn publish_without_link(stage: &Path, destination: &Path) -> std::io::Result<()>
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn publish_without_link(stage: &Path, destination: &Path) -> std::io::Result<()> {
-    let mut source = fs::File::open(stage)?;
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(source.metadata()?.permissions().mode());
-    }
-    let mut out = options.open(destination)?;
-    let result = std::io::copy(&mut source, &mut out).and_then(|_| out.sync_all());
-    drop(out);
-    if result.is_err() {
-        let _ = fs::remove_file(destination);
-    }
-    result
+    use rustix::fs::{renameat_with, RenameFlags, CWD};
+    renameat_with(CWD, stage, CWD, destination, RenameFlags::NOREPLACE)?;
+    Ok(())
 }
 
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple"
+)))]
+fn publish_without_link(_: &Path, _: &Path) -> std::io::Result<()> {
+    // Without a no-replace rename, copying to the final path can expose a partial file.
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple"
+))]
 #[test]
 fn publish_new_on_a_volume_without_hard_links_never_replaces_existing_files() {
     use crate::adapters::output::profile::tests::Scratch;

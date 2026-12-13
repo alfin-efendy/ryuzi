@@ -436,7 +436,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     if !reopened.history.is_empty()
         && run.chat.active().is_some()
         && !crate::adapters::output::journal::matches_recipient(
-            &reopened,
+            reopened,
             run.recipient.as_deref(),
             false,
         )

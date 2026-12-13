@@ -20,4 +20,12 @@ The review baseline was `557c85f`. Its 19 print Session tests passed. New checks
 
 All checks used isolated test directories and a loopback Provider or in-memory doubles. The runs used `cargo test -j 2 --locked` and passed 14 focused unit checks, all 20 tests in `--test sessions`, and all six tests in the explicit `--test terminal_sessions -- --ignored` conhost lane.
 
-The checks did not use the host clipboard, a physical FAT/exFAT volume, or a live subscription. End-to-end refresh is represented by a rotated grant in the outgoing-credential test. Provider acceptance of earlier tool-use messages whose signed thinking was removed remains unverified. No throughput benchmark was run. Picker naming of forks, profile-destination and symlink export behavior, comparator usage/cost, and an exact byte comparison of the full comparator export remain outside these checks.
+The checks did not use the host clipboard, a physical FAT/exFAT volume, or a live subscription. End-to-end refresh is represented by a rotated grant in the outgoing-credential test. Provider acceptance of earlier tool-use messages whose signed thinking was removed remains unverified. No throughput benchmark was run. Picker naming of forks, symlink export behavior, comparator usage/cost, and an exact byte comparison of the full comparator export remain outside these checks.
+
+## Combined review
+
+The empty-shell probe reproduced creation of the 32-byte binding key before any record. The [profile export test](../../../tests/terminal_sessions.rs) now checks that an idle launch creates no key, a new named text export under the profile succeeds and even a confirmed overwrite leaves existing profile content alone. The shared print assertions permit the specific binding key only when the expected journal also exists. The [Session checks](../../../tests/sessions.rs) check its size, per-Session binding and the response to a damaged key.
+
+Follow-up cases cover ordinary words after “basic”, named JSON fields, query assignments and actual authorization headers. The [context test](../../../tests/terminal_context.rs) compares the advertised working directories before and after clear. It keeps the settings folder and drops a folder approved at launch. A new [Actions test](../../../src/application/tools.rs) reads the same child twice, clears the Session and receives the child's instructions again.
+
+The fallback for publication uses a no-replace rename on Windows, Linux, Android and Apple targets. Platforms without this implementation fail the fallback instead of exposing a partial file. Only Windows ran here.

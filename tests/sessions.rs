@@ -478,11 +478,9 @@ fn environment_recipient_is_scoped_to_one_session_and_rebound_for_its_fork() {
         ]
     );
     let child_contents = fs::read(&child_path).unwrap();
-    fs::write(
-        profile.config().join("session-binding.key"),
-        b"malformed key",
-    )
-    .unwrap();
+    let key = profile.config().join("session-binding.key");
+    assert_eq!(fs::metadata(&key).unwrap().len(), 32);
+    fs::write(key, b"malformed key").unwrap();
     let denied = profile.answer(
         profile.ws_a(),
         &["--resume", &child_id, "-p", "Denied."],

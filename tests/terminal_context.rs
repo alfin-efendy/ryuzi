@@ -285,7 +285,12 @@ fn the_shell_environment_names_the_settings_and_accepted_add_dir_folders() {
         text("prompt", "Reply with one line."),
         keys("send", &["Enter"]),
         wait_for("reply", "Mock reply."),
-        sleep("after reply", 1500),
+        text("new session", "/clear"),
+        keys("clear", &["Enter"]),
+        wait_for("cleared", "❯ /clear"),
+        text("prompt again", "Check again."),
+        keys("send again", &["Enter"]),
+        wait_for("new reply", "Mock reply."),
         keys("ctrl-c-1", &["Ctrl+C"]),
         keys("ctrl-c-2", &["Ctrl+C"]),
         wait_exit("exit"),
@@ -306,7 +311,10 @@ fn the_shell_environment_names_the_settings_and_accepted_add_dir_folders() {
         .filter(|record| record["type"].str() == "request")
         .map(|record| Json::parse(record["bodyUtf8"].str()))
         .collect();
-    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies.len(), 2);
+    let reset = bodies[1]["messages"].array()[1]["content"].array()[0]["text"].str();
+    assert!(reset.contains(&extra.display().to_string()), "{reset}");
+    assert!(!reset.contains(&outside_arg), "{reset}");
     assert_eq!(roles(&bodies[0]), ["user", "system"]);
     let environment = bodies[0]["messages"].array()[1]["content"].array()[0]["text"]
         .str()

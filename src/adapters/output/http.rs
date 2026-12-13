@@ -57,12 +57,7 @@ impl Endpoint {
         };
         let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
         let (host, port) = host_port(authority)?;
-        if !host.starts_with('[')
-            && (host.is_empty()
-                || !host
-                    .bytes()
-                    .all(|ch| ch.is_ascii_alphanumeric() || b"-._".contains(&ch)))
-        {
+        if !host.starts_with('[') && !crate::domain::permission::supported_host_name(host) {
             return None;
         }
         Some(Endpoint {

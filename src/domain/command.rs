@@ -202,7 +202,7 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("init", "Initialize a new AGENTS.md file with codebase documentation", &[], "", Origin::Prompt),
     ("keybindings", "Open your keyboard shortcuts file", &[], "", Origin::Local),
     ("mcp", "Manage MCP servers", &[], "[reconnect|enable|disable (<server>|all)]", Origin::Local),
-    ("memory", "Edit AGENTS.md files and memory settings", &[], "", Origin::Local),
+    ("memory", "Inspect loaded instruction files", &[], "", Origin::Local),
     ("mobile", "Show QR code to download the hosted mobile app", &["ios", "android"], "", Origin::Local),
     ("model", "Switch model", &[], "[model]", Origin::Local),
     ("plugin", "Manage Ryuzi plugins", &["plugins", "marketplace"], "", Origin::Local),

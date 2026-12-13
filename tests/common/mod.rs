@@ -168,7 +168,8 @@ impl FreshDirs {
 /// `entries` of a profile directory without the Session journal of one print run (P13,
 /// fixtures/sessions/print-create.json): `{prefix}projects/`, the working directory's project
 /// folder and one `{sessionId}.jsonl` in it, and `prefix` itself when the journal was all it
-/// held. Fails when the projects folder holds anything else.
+/// held. An environment-backed Session can also leave its profile binding key (ADR 0055).
+/// Without a journal no such key is exempt. Reject all other additions.
 pub fn without_journal(entries: &[String], prefix: &str) -> Vec<String> {
     let projects = format!("{prefix}projects/");
     let journal: Vec<&String> = entries
@@ -183,9 +184,10 @@ pub fn without_journal(entries: &[String], prefix: &str) -> Vec<String> {
         journal.len() == 3 && files.count() == 1,
         "not the journal of one Session: {journal:?}"
     );
+    let binding = format!("{prefix}session-binding.key");
     let kept: Vec<String> = entries
         .iter()
-        .filter(|entry| !entry.starts_with(&projects))
+        .filter(|entry| !entry.starts_with(&projects) && **entry != binding)
         .cloned()
         .collect();
     match kept.as_slice() {

@@ -162,7 +162,8 @@ fn read_text(path: &Path) -> Option<String> {
         return None;
     }
     Some(
-        String::from_utf8_lossy(&bytes)
+        std::str::from_utf8(&bytes)
+            .ok()?
             .trim_start_matches('\u{FEFF}')
             .replace("\r\n", "\n"),
     )
@@ -268,11 +269,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_contributions_use_replacement_characters_for_malformed_utf8() {
+    fn malformed_utf8_cannot_be_submitted_as_an_altered_prompt() {
         let scratch = super::super::profile::tests::Scratch::new("command-utf8");
         let file = scratch.0.join("prompt.md");
         fs::write(&file, b"Probe \xff\r\n").unwrap();
-        assert_eq!(read_text(&file).as_deref(), Some("Probe \u{fffd}\n"));
+        assert!(read_text(&file).is_none());
     }
 
     #[test]
