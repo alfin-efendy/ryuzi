@@ -2954,9 +2954,9 @@ mod tests {
 
     /// A Write over an existing file the Session never read is refused with the read-first text
     /// where the Session may not read the file without asking, as outside the working directories
-    /// in the default mode, even once the user said Yes; nothing is written. P22's branch refuses
-    /// it before the prompt (its unread_refused, after the static reading of the comparator's
-    /// bundle and evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc).
+    /// in the default mode; nothing is written. P22's rule refuses it before the prompt (its
+    /// unread_refused, after the static reading of the comparator's bundle and evidence
+    /// 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc; P22.json condition (4)).
     #[test]
     fn a_write_over_an_unread_file_it_may_not_read_is_refused() {
         let file = PathBuf::from(r"D:\p\other\unread.txt");
@@ -2968,18 +2968,17 @@ mod tests {
             "Write",
             r#"{"file_path": "D:\\p\\other\\unread.txt", "content": "new\n"}"#,
         );
-        assert!(matches!(actions.check(&write), Check::Ask(_)));
-        let (result, report) =
-            actions.run(&write, Grant::Rule(Source::Session), &Cancel::default());
         assert_eq!(
-            result,
-            ToolResult::not_run(
-                "t1",
-                "<tool_use_error>File has not been read yet. Read it first before writing to \
-                 it.</tool_use_error>"
+            actions.check(&write),
+            Check::Refuse(
+                ToolResult::not_run(
+                    "t1",
+                    "<tool_use_error>File has not been read yet. Read it first before writing \
+                     to it.</tool_use_error>"
+                ),
+                Report::Refused
             )
         );
-        assert_eq!(report, Report::Refused);
         drop(actions);
         assert_eq!(memory.files[&file], b"old\n");
     }

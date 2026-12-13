@@ -4742,7 +4742,7 @@ fn tool_call(id: &str, name: &str, input: serde_json::Value) -> Content {
 
 /// The Read prompt's rows from its rule to its hint on a screen `width` columns wide: the call's
 /// rows `call` between the dashed rules, the choices as drawn, and the blank rows around the call
-/// when `margins`. The hint leaves out ' · Tab to amend' (P20).
+/// when `margins`. Yes has focus, so the hint offers ' · Tab to amend' (P20-amend.json).
 fn read_prompt_layout(
     width: usize,
     call: &[String],
@@ -4757,7 +4757,7 @@ fn read_prompt_layout(
     rows.extend(margins.then(String::new));
     rows.push(" Do you want to proceed?".to_owned());
     rows.extend(choices.iter().cloned());
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows.extend([String::new(), " Esc to cancel · Tab to amend".to_owned()]);
     rows
 }
 
@@ -4814,8 +4814,8 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
 /// (fixtures/authorization/write-over-and-edit-failures-120x40.json, edit-write-remaining-120x40.json):
 /// the title, the file named from the workspace, a blank row, the `preview` between dashed rules,
 /// a blank row, the question and the choices, each further row of a choice six cells in, with
-/// `focus` on a choice from 0. Choice 2 leaves out ' (shift+tab)' and the hint ' · Tab to amend'
-/// (P20: neither key is offered yet).
+/// `focus` on a choice from 0. Choice 2 leaves out ' (shift+tab)', which is not offered yet; the
+/// hint offers ' · Tab to amend' while Yes or No has focus (P20-amend.json).
 fn file_prompt(
     title: &str,
     file: &str,
@@ -4842,7 +4842,11 @@ fn file_prompt(
             });
         }
     }
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    let hint = match focus == 0 || focus + 1 == choices.len() {
+        true => " Esc to cancel · Tab to amend",
+        false => " Esc to cancel",
+    };
+    rows.extend([String::new(), hint.to_owned()]);
     rows
 }
 
@@ -5631,8 +5635,8 @@ fn long_edit(id: &str) -> Content {
 /// The screen of a file prompt taller than the screen, as the comparator draws it at 120x40: the
 /// `preview` rows that fit, then the dashed rule, the question and the choices, and ' ↑ {more}
 /// more lines' in place of the blank row above the hint (evidence
-/// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). Choice 2 leaves out ' (shift+tab)'
-/// and the hint ' · Tab to amend' (P20: neither key is offered yet).
+/// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). Choice 2 leaves out ' (shift+tab)',
+/// which is not offered yet; Yes has focus, so the hint offers ' · Tab to amend' (P20-amend.json).
 fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String> {
     let mut rows = preview;
     rows.extend([
@@ -5643,7 +5647,7 @@ fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String>
         format!("   2. {ACCEPT_EDITS}"),
         "   3. No".to_owned(),
         format!(" ↑ {more} more lines"),
-        " Esc to cancel".to_owned(),
+        " Esc to cancel · Tab to amend".to_owned(),
     ]);
     rows
 }
