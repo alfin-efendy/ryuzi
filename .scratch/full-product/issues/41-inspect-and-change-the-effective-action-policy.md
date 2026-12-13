@@ -87,3 +87,19 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - In fa23514c's ad-later-1, the comparator did not exit on a Ctrl+C pair 811 ms apart, and the harness stopped it. Ryuzi exited on a pair 790 ms apart.
     - In ad-session-w-1, the harness sent Ryuzi's Ctrl+C pair 1911 ms apart, and then stopped it.
     - In notsaved-2, with the machine loaded by other lanes, Ryuzi drew each step one key late. It did not exit on a Ctrl+C pair 782 ms apart.
+- 2026-12-13, wave 10 fix round 2, resumed after the restarts. The interrupted run had committed `270c194` and `dc7fe3f`. This run reviewed both and rechecked `dc7fe3f`, whose code is `270c194`'s.
+  - Evidence `c4a0146d-4732-4f67-92f4-7cbbbecc0d03` checked `dc7fe3f` with both products under the same conditions and fresh probe roots (comparator hash checked before the first and after the last probe). Each clearance's `differential` records the results:
+    - The four print tool cases match on the wire, two runs each.
+    - Print p1-p4 match.
+    - Ryuzi's /add-dir refusal into a closed stdout reader exits 0 with nothing on stderr, three runs of each form.
+    - ad-session-w's tool results match, and so does its Bash prompt with choice 2, apart from ' · Tab to amend'.
+    - adcheck, notsaved, the order-* files, ad-later's update message and ad-default3's environment lines match as recorded.
+  - Tests of `dc7fe3f`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
+    - `cargo test --locked --no-fail-fast`: 679 passed, 6 failed, 111 ignored. The six are P08 and P10 unit tests in src/adapters/input/tui/tests.rs that wait a fixed 30 or 50 ms before reading the screen. This branch does not change them, and all 90 TUI unit tests passed on a rerun.
+    - The ignored tests:
+      - The untimed binaries ran unlocked under load from other lanes. All passed apart from 2 of 19 in terminal_discovery and 2 of 6 in terminal_model.
+      - The terminal_discovery tests read a row before it was drawn. A rerun passed 19 of 19, and the item is queued in [P04's ticket](19-discover-and-dismiss-a-command-or-mention.md).
+      - In the terminal_model tests (P06's), the harness sent the Ctrl+C pair 1227 and 800 ms apart, so the shell did not exit.
+      - terminal_composer, terminal_default_renderer, terminal_exit and terminal_model then ran under the serial lock, from 13:26:46 to 13:35:52, and passed 8/8, 20/20, 6/6 and 6/6.
+  - Evidence `fa23514c-4c3a-4abd-aa93-1e613cf23625`, which the interrupted run captured, has no INDEX.md or REDACTIONS.md and was not redacted: the host name is in 102 files, and the account name and home path are in three shell snapshots. This run did not change it (D9). The clearances keep citing it, and `c4a0146d` repeats its checks.

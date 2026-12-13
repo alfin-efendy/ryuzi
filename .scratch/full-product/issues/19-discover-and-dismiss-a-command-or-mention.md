@@ -24,6 +24,11 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P03: Edit a draft and 
 
 - [x] Filter and invoke a supported alias/argument; dismissal restores the draft and focus. An unavailable command cannot be invoked through a stale selection.
 - [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] Queued by [P27](41-inspect-and-change-the-effective-action-policy.md) on 2026-12-13 (wave 10 fix round 2), evidence `c4a0146d-4732-4f67-92f4-7cbbbecc0d03` (logs/test-ignored-unlocked.log and logs/test-discovery-rerun.log). On branch `p27/w10-p27-permissions-panel-add-dir` at `dc7fe3f`, the machine was loaded by other lanes, and an unlocked `cargo test --locked --test terminal_discovery -- --ignored` failed two of 19 tests on an intermediate frame:
+  - `folder_suggestions_from_the_mention_list`: '80x24 f7a: row 17' read '' where '    + alpine\' was awaited.
+  - `the_menu_and_mention_keys_in_the_default_renderer`: 'mention keys 80x24 alp6 up2: row 18' read '    + alpha.txt' where '  ❯ + alpha.txt' was awaited.
+
+  A rerun passed 19 of 19. Nothing in P27's diff touches the mention list or these tests. Find which state each step reads before the row it asserts, and make it wait for that state.
 
 Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C03](03-characterize-command-and-mention-discovery.md). A track being open or partially measured is not clearance for this slice.
 
