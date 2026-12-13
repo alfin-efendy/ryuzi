@@ -374,13 +374,16 @@ pub enum Added {
         moved: Option<String>,
         ignored: Option<(PathBuf, Unloadable)>,
     },
-    /// The marketplace of this name was already added from this folder; nothing changed.
+    /// The marketplace was already on disk and was declared again in user settings
+    /// (static reading of the comparator's bundle, chunk-5kccqwjz.js).
     Again(String),
 }
 
 /// Adds the directory marketplace at `source`, relative to `workspace`: it is recorded in
 /// `known_marketplaces.json` and then declared in the user settings, and the profile gains an
-/// empty `marketplaces` folder. An unreadable `known_marketplaces.json` refuses before anything
+/// empty `marketplaces` folder. Adding the same folder again leaves the marketplace record
+/// alone but still orders the user settings by schema (measured on 2026-12-14, ticket 42).
+/// An unreadable `known_marketplaces.json` refuses before anything
 /// is written; a folder without a marketplace manifest, or one whose manifest the schema or the
 /// name rules refuse, after the `marketplaces` folder is made (evidence
 /// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17; evidence
@@ -427,22 +430,25 @@ pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal>
     let before = known
         .get(&name)
         .and_then(|entry| Some(entry.get("source")?.get("path")?.as_str()?.to_owned()));
-    if before.as_deref() == Some(path.as_str()) {
-        return Ok(Added::Again(name));
-    }
+    let again = before.as_deref() == Some(path.as_str());
     let user = settings::user_settings_file().ok_or_else(no_profile)?;
-    let entry = json!({
-        "source": {"source": "directory", "path": path},
-        "installLocation": path,
-        "lastUpdated": process::iso_time(process::now_ms()),
-    });
-    known.insert(name.clone(), entry);
-    write_json(&known_file, &known).map_err(refusal)?;
+    if !again {
+        let entry = json!({
+            "source": {"source": "directory", "path": path},
+            "installLocation": path,
+            "lastUpdated": process::iso_time(process::now_ms()),
+        });
+        known.insert(name.clone(), entry);
+        write_json(&known_file, &known).map_err(refusal)?;
+    }
     let unloadable =
         settings::add_marketplace(&user, &name, &path).map_err(|error| match error.kind() {
             io::ErrorKind::InvalidData => Refusal::UserSettings(user.clone()),
             _ => refusal(error),
         })?;
+    if again {
+        return Ok(Added::Again(name));
+    }
     Ok(Added::New {
         name,
         path,
@@ -483,6 +489,8 @@ pub enum Installed {
 /// marketplace the user added that offers it) at `scope` in `workspace`: a copy goes to
 /// `cache/{market}/{plugin}/{version}` (`plugin::cache_folder`), `installed_plugins.json` records
 /// it, and the scope's settings file enables it. Every refusal comes before anything is written.
+/// A nonempty manifest version wins over the marketplace entry's version, even when it is
+/// only whitespace (measured on 2026-12-14, ticket 42).
 /// An `installed_plugins.json` that is not a JSON object whose `plugins` is an object is kept as
 /// `installed_plugins.unreadable.{date}.{digest}.kept` and replaced by one with only this install
 /// (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B; 658ce079-33e2-4c9d-bda6-35eca8539af4,
@@ -537,11 +545,11 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
             && (scope == Scope::User
                 || record.get("projectPath").and_then(Value::as_str) == Some(project.as_str()))
     };
-    // The plugin's version: its manifest's, unless that is blank, else its entry's (evidence
+    // The plugin's version: its manifest's, unless that is empty, else its entry's (evidence
     // 1f29efce-6959-4b90-8109-ce8517823f23: g10, g11).
     let version = read_json(&root.join(MANIFEST_FOLDER).join("plugin.json"))
         .and_then(|manifest| Some(manifest.get("version")?.as_str()?.to_owned()))
-        .filter(|version| !version.trim().is_empty())
+        .filter(|version| !version.is_empty())
         .or(entry.version);
     let record = installed
         .get("plugins")

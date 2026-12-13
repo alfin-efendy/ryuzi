@@ -696,7 +696,8 @@ fn set_version(dirs: &FreshDirs, version: Option<&str>) {
 /// Batch B of evidence 2d8470be-a9e6-41ba-8299-52f8784963d2 (cases b01 to b05 and b13): an
 /// install's copy is at `cache/{market}/{plugin}/{version}`, each part one plain folder name, so a
 /// version that names parent folders stays inside the cache. The record keeps the version as the
-/// manifest gives it, and a plugin without one is at `unknown`.
+/// manifest gives it, and a plugin without one is at `unknown`. Two spaces and a tab each count
+/// as a version (measured on 2026-12-14, ticket 42).
 #[test]
 fn an_install_copies_the_plugin_inside_the_cache() {
     let cases = [
@@ -708,6 +709,8 @@ fn an_install_copies_the_plugin_inside_the_cache() {
         ),
         (Some(".."), "-", ".."),
         (Some("../../x/y"), "..-..-x-y", "../../x/y"),
+        (Some("\t"), "-", "\t"),
+        (Some("  "), "--", "  "),
         (None, "unknown", "unknown"),
     ];
     for (version, folder, recorded) in cases {
@@ -1478,7 +1481,7 @@ fn an_install_names_an_entry_folder_it_cannot_read() {
 
 /// Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (f02) and 1f29efce-6959-4b90-8109-ce8517823f23
 /// (g10 to g14, g19): a repeated install names the command that records a changed version; the
-/// version is the manifest's unless it is blank, else the entry's, and the folder keeps a final
+/// version is the manifest's unless it is empty, else the entry's, and the folder keeps a final
 /// separator.
 #[test]
 #[cfg(windows)]
@@ -1541,7 +1544,7 @@ fn a_repeated_install_names_a_changed_version() {
     set_version(&dirs, None);
     assert_eq!(cli(&dirs, &INSTALL, &[]), again(&root(&dirs), "user", ""));
 
-    // g11, g14: a blank version is none, so the install records unknown.
+    // g11, g14: an empty version is none, so the install records unknown.
     let dirs = FreshDirs::new();
     write_market(&dirs.workspace);
     set_version(&dirs, Some(""));
@@ -1611,6 +1614,57 @@ fn marketplace_add_writes_the_settings_in_the_schemas_order() {
     assert_eq!(
         names(&settings),
         ["enabledPlugins", "extraKnownMarketplaces"]
+    );
+}
+
+/// A repeated install leaves the settings alone, but adding the same marketplace again puts
+/// enabledPlugins first (measured on 2026-12-14, ticket 42, i04 and h13).
+#[test]
+fn repeated_marketplace_add_orders_settings_after_an_install() {
+    let dirs = FreshDirs::new();
+    add_and_install(&dirs, "user");
+    let user = dirs.dir("config").join("settings.json");
+    let before = fs::read_to_string(&user).unwrap();
+    assert_eq!(
+        names(&Json::parse(&before)),
+        ["extraKnownMarketplaces", "enabledPlugins"]
+    );
+    cli(&dirs, &INSTALL, &[]);
+    assert_eq!(fs::read_to_string(&user).unwrap(), before);
+    assert_eq!(
+        cli(&dirs, &ADD, &[]),
+        "Adding marketplace…√ Marketplace 'c10-market' already on disk — declared in user \
+         settings\n"
+    );
+    let settings = Json::parse(&fs::read_to_string(&user).unwrap());
+    assert_eq!(
+        names(&settings),
+        ["enabledPlugins", "extraKnownMarketplaces"]
+    );
+    assert_eq!(
+        settings["enabledPlugins"],
+        Json::parse(&before)["enabledPlugins"]
+    );
+}
+
+/// A repeated add puts extraKnownMarketplaces before theme (measured on 2026-12-14,
+/// ticket 42, i03).
+#[test]
+fn repeated_marketplace_add_orders_settings_with_a_theme() {
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    let user = dirs.dir("config").join("settings.json");
+    fs::write(&user, r#"{"theme":"dark"}"#).unwrap();
+    cli(&dirs, &ADD, &[]);
+    let before = Json::parse(&fs::read_to_string(&user).unwrap());
+    assert_eq!(names(&before), ["theme", "extraKnownMarketplaces"]);
+    cli(&dirs, &ADD, &[]);
+    let settings = Json::parse(&fs::read_to_string(&user).unwrap());
+    assert_eq!(names(&settings), ["extraKnownMarketplaces", "theme"]);
+    assert_eq!(settings["theme"].str(), "dark");
+    assert_eq!(
+        settings["extraKnownMarketplaces"],
+        before["extraKnownMarketplaces"]
     );
 }
 
