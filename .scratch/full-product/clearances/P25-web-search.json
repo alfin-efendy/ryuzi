@@ -1,0 +1,41 @@
+{
+  "ticket": "P25",
+  "entry": "Explicitly permitted Anthropic WebSearch in print and the shell",
+  "seams": [
+    "S1",
+    "S2",
+    "S3",
+    "S4"
+  ],
+  "gates": [
+    "D0",
+    "M2"
+  ],
+  "predecessors": [
+    "P20"
+  ],
+  "builtOn": "P20 available on 5491bb9.",
+  "evidence": {
+    "F08": [
+      "docs/adr/0053-require-explicit-permission-for-anthropic-web-search.md",
+      "fixtures/authorization/web-tools-print.json"
+    ],
+    "F09": [
+      "fixtures/authorization/web-tools-120x40.json",
+      "fixtures/authorization/web-prompt-choices-120x40.json"
+    ]
+  },
+  "clearedBy": "Owner acceptance of the scoped branch work on 2026-12-13.",
+  "conditions": {
+    "scope": "Only the Anthropic responder can send the isolated query. Require explicit permission. Compare with a controlled receiver."
+  },
+  "checks": [
+    "tests/tool_loop.rs",
+    "tests/terminal_web_search.rs",
+    "src/application/chat/tests.rs"
+  ],
+  "differential": ".scratch/full-product/evidence/P25-web-search.md",
+  "unverified": [
+    "Live services, subscription requests and Windows Terminal."
+  ]
+}

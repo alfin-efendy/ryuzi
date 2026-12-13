@@ -14,11 +14,11 @@ Requires gates: D0, M3, M4
 
 Predecessors: P28
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P28: Install and remove a project-owned plugin](42-install-and-remove-a-project-owned-plugin.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: None for the recorded entries ([P29](../clearances/P29.json)). Other entries require separate clearance.
 
 ## Delivery
 
@@ -42,3 +42,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 - Review follow-up on 2026-12-13. The watcher and discovery both used recursive enumeration in that follow-up. The [reload checks](../../../tests/terminal_skill_reload.rs) cover a command three directories deep and require transfer approval before a second endpoint receives the expanded prompt on resume. The local invocation and its Provider-facing expansion are separate from local command records.
 
 - Fresh S2 and S5 comparison with Claude Code 2.1.337 on Windows conhost verified the selected origin, expanded Provider blocks, explicit and live reload, refusal after deletion and refusal with slash commands disabled. The live watcher uses the measured depth of two directories, while explicit reload and returning from idle can discover deeper commands. Reload counts include eligible same-name files before menu precedence. Ryuzi rejects stale or disabled selections even when the reference still uses a cached entry. [Comparison, reproduction and remaining differences](../evidence/P29.md).
+
+### 2026-12-13 branch acceptance
+
+The owner accepted the scope recorded in [P29](../clearances/P29.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.

@@ -3375,3 +3375,81 @@ fn print_websearch_refuses_ambiguous_or_malformed_filters_before_dispatch() {
             .contains("InputValidationError"));
     }
 }
+
+#[test]
+fn websearch_requires_a_personal_allow_and_honors_ask_and_deny() {
+    for (source, permission, allowed) in [
+        ("project", r#"{"allow":["WebSearch"]}"#, false),
+        (
+            "user",
+            r#"{"allow":["WebSearch"],"ask":["WebSearch"]}"#,
+            false,
+        ),
+        (
+            "local",
+            r#"{"allow":["WebSearch"],"deny":["WebSearch"]}"#,
+            false,
+        ),
+        ("local", r#"{"allow":["WebSearch"]}"#, true),
+        ("user", r#"{"allow":["WebSearch"]}"#, true),
+    ] {
+        let run = ToolRun::new(
+            &["-p", "Search.", "--output-format", "json"],
+            &Setup {
+                settings: vec![(source, format!(r#"{{"permissions":{permission}}}"#))],
+                trusted: true,
+                ..Setup::default()
+            },
+            |_| {
+                vec![websearch(
+                    r#"{"query":"birds","blocked_domains":["example.net"]}"#,
+                )]
+            },
+        );
+        let bodies = run.bodies();
+        assert_eq!(
+            bodies.len(),
+            if allowed { 3 } else { 2 },
+            "{source} {permission}"
+        );
+        if allowed {
+            assert_eq!(
+                bodies[1]["tools"].array()[0]["blocked_domains"],
+                Json::parse(r#"["example.net"]"#)
+            );
+            assert!(run.tool_results(2)[0]["content"]
+                .str()
+                .contains("Mock reply."));
+        }
+    }
+}
+
+#[test]
+fn websearch_server_error_returns_a_correlated_tool_error_even_with_text() {
+    let reply=[
+        r#"{"type":"message_start","message":{"id":"msg_search_error","role":"assistant","content":[]}}"#,
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":{"type":"web_search_tool_result_error","error_code":"unavailable"}}}"#,
+        r#"{"type":"content_block_stop","index":0}"#,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":"Unverified reply."}}"#,
+        r#"{"type":"content_block_stop","index":1}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}"#,
+        r#"{"type":"message_stop"}"#,
+    ].iter().map(|data|format!("event: {}\ndata: {data}\n\n",Json::parse(data)["type"].str())).collect::<String>();
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Search.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebSearch",
+        ],
+        &Setup::default(),
+        |_| vec![websearch(r#"{"query":"birds"}"#), reply.clone()],
+    );
+    assert_eq!(run.bodies().len(), 3);
+    let result = &run.tool_results(2)[0];
+    assert_eq!(result["is_error"], Json::Bool(true));
+    assert_eq!(result["tool_use_id"].str(), "toolu_search");
+    assert!(!result["content"].str().contains("Unverified reply."));
+}

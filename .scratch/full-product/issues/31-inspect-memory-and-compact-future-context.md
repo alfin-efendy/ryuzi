@@ -14,16 +14,16 @@ Requires gates: D0, M1, M2
 
 Predecessors: P14, P16
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P14: Continue a named Session, or keep it transient](28-continue-a-named-session-or-keep-it-transient.md); [P16: Build context from the permitted workspace](30-build-context-from-the-permitted-workspace.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: None for the recorded entries ([P17](../clearances/P17.json)). Other entries require separate clearance.
 
 ## Delivery
 
-- [ ] Compare the next request before/after compaction and after restart. Workspace files and transfer restrictions remain intact; another workspace's memory is absent.
-- [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [x] Compare the next request before/after compaction and after restart. Workspace files and transfer restrictions remain intact; another workspace's memory is absent.
+- [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C06](06-characterize-session-lifecycle.md), [C07](07-characterize-workspace-context.md). A track being open or partially measured is not clearance for this slice.
 
@@ -40,3 +40,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 - The memory panel inspects the sources loaded at launch. It does not edit files, toggle automatic memory or launch a folder. The context report uses Ryuzi's own sections and tools. Anthropic API-key access uses count_tokens. Other routes show local estimates. Exact grid layout, tool-by-tool counts, count caching, automatic compaction, editor actions, subscription endpoints, Windows Terminal and a fresh comparator run remain unverified. Owner clearance and integration remain pending.
 
 - Review follow-up on 2026-12-13. [Chat checks](../../../src/application/chat/tests.rs) separate the initial command from the protected first prompt after a transfer. An explicit context command can precede a prompt at launch or restart. It never authorizes another helper. [Classic view checks](../../../src/adapters/input/tui/tests.rs) toggle summary visibility with Ctrl+O, and the memory report now uses the loaded source path directly.
+
+### 2026-12-13 branch acceptance
+
+The [paired comparison](../evidence/P17.md) covers plain and instructed compaction, malformed output, empty history, restart and context inspection. The shell now keeps empty compaction local and reuses counts for unchanged sections, files and tools. The owner accepted the scope recorded in [P17](../clearances/P17.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.

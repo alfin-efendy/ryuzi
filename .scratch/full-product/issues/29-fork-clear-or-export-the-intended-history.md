@@ -14,11 +14,11 @@ Requires gates: D0, M1, M2
 
 Predecessors: P14
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); [P14: Continue a named Session, or keep it transient](28-continue-a-named-session-or-keep-it-transient.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: None for the recorded entries ([P15](../clearances/P15.json)). Other entries require separate clearance.
 
 ## Delivery
 
@@ -66,3 +66,7 @@ The [print Session tests](../../../tests/sessions.rs) and [shell Session tests](
 Windows denied `CreateWindowStationW` with error 5 for the private station, including a request limited to clipboard access and desktop creation. The probe stopped before any Windows clipboard calls. Native transfer remains unverified for both products.
 
 A separate Ryuzi executable built from the same source replaced only `clipboard-win` with a recording dependency. On inbox conhost with a fresh profile and the loopback Provider, submitted a prompt with a dummy credential, opened `/export` and confirmed the focused clipboard destination. The recorded bytes matched the subsequent file export through the end of the copied transcript. The file then included the visible successful copy command and its result. Both outputs masked the dummy credential. In separate fresh profiles, Esc cancelled without a transfer, and a recording dependency that returned an error produced an export refusal without reporting success. Evidence `67ff935a-f64c-4a45-8aac-0fad40695c14`.
+
+### 2026-12-13 branch acceptance
+
+The owner accepted the scope recorded in [P15](../clearances/P15.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.

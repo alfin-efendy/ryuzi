@@ -1,0 +1,38 @@
+{
+  "ticket": "P25",
+  "entry": "Interactive WebFetch approval, refusal, remembered domain and receipt",
+  "seams": [
+    "S1",
+    "S2",
+    "S4"
+  ],
+  "gates": [
+    "D0",
+    "M2"
+  ],
+  "predecessors": [
+    "P20"
+  ],
+  "builtOn": "P20 available on 5491bb9.",
+  "evidence": {
+    "F08": [
+      "docs/adr/0042-fetch-without-the-hosted-domain-check.md",
+      "fixtures/authorization/web-tools-120x40.json"
+    ],
+    "F09": [
+      "fixtures/authorization/web-prompt-choices-120x40.json",
+      "fixtures/settings/webfetch-read-ask-prompt-120x40.json"
+    ]
+  },
+  "clearedBy": "Owner acceptance of the scoped branch work on 2026-12-13.",
+  "conditions": {
+    "scope": "Controlled TLS receiver without hosted checks. Respect redirects, permissions and time limits."
+  },
+  "checks": [
+    "tests/tool_loop.rs"
+  ],
+  "differential": ".scratch/full-product/waves/p25-webfetch-differential.md",
+  "unverified": [
+    "Live services, complete renderer coverage and Windows Terminal."
+  ]
+}

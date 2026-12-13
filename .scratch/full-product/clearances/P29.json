@@ -1,0 +1,39 @@
+{
+  "ticket": "P29",
+  "entry": "Interactive discovery, collision precedence, selection and reload of skills and prompt commands",
+  "seams": [
+    "S2",
+    "S5"
+  ],
+  "gates": [
+    "D0",
+    "M3",
+    "M4"
+  ],
+  "predecessors": [
+    "P28"
+  ],
+  "builtOn": "P28 on 10cf7d8, brought into the branch at 16c2eda.",
+  "evidence": {
+    "F03": [
+      "fixtures/discovery/skills-120x40.json"
+    ],
+    "F10": [
+      "docs/adr/0046-keep-the-comparators-extension-vocabulary-under-ryuzis-names.md",
+      "fixtures/extensions/skill-command-added-while-running-120x40.json",
+      "fixtures/extensions/slash-skill-and-command-print.json"
+    ]
+  },
+  "clearedBy": "Owner acceptance of the scoped branch work on 2026-12-13.",
+  "conditions": {
+    "scope": "Use project-owned contributions. Count available entries and revalidate stale or disabled selections before expansion."
+  },
+  "checks": [
+    "tests/terminal_skill_reload.rs",
+    "tests/terminal_discovery.rs"
+  ],
+  "differential": ".scratch/full-product/evidence/P29.md",
+  "unverified": [
+    "Precise watch timing, comparator-only bundled contributions and Windows Terminal."
+  ]
+}

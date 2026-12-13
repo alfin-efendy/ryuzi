@@ -1302,3 +1302,22 @@ fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
     );
     assert!(f.anthropic.requests().is_empty());
 }
+
+#[test]
+fn websearch_never_switches_providers_to_send_a_query() {
+    let mut f = fixture();
+    f.chat.login("openai").unwrap();
+    let outgoing = f.chat.submit("First prompt.").unwrap();
+    let request = HelperRequest::WebSearch(Search {
+        query: "garden birds",
+        domains: None,
+    });
+    let helper = outgoing.helper(request).unwrap();
+    assert_eq!(helper.recipient(), "openai");
+    assert!(matches!(
+        helper.send(&Interrupt::default()),
+        Err(TurnError::Invalid(_))
+    ));
+    assert!(f.anthropic.requests().is_empty());
+    assert!(f.openai.requests().is_empty());
+}
