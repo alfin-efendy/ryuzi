@@ -91,6 +91,7 @@ fn short_keys_are_masked_in_flags_fields_and_authorization_examples() {
             r#"curl -H 'Authorization: bearer x'"#,
             r#"curl -H 'Authorization: bearer <token>'"#,
         ),
+        ("Authorization: Token x", "Authorization: Token <token>"),
         ("Bearer x.", "Bearer <token>."),
         ("Bearer x/", "Bearer <token>/"),
         ("Bearer x.more", "Bearer x.more"),
@@ -106,6 +107,10 @@ fn short_keys_are_masked_in_flags_fields_and_authorization_examples() {
         (
             "Bearer instruments belong here.",
             "Bearer instruments belong here.",
+        ),
+        (
+            r#"Our article is titled "Bearer instruments"."#,
+            r#"Our article is titled "Bearer instruments"."#,
         ),
         ("tool --api-key 'x extra'", "tool --api-key 'x extra'"),
         (r#"password="x extra""#, r#"password="x extra""#),
@@ -124,6 +129,10 @@ fn short_keys_are_masked_in_flags_fields_and_authorization_examples() {
         })
         .collect();
     assert!(mismatches.is_empty(), "{mismatches:#?}");
+    assert_eq!(
+        mask.redact_field("Authorization", "Token x"),
+        "Token <token>"
+    );
     assert_eq!(mask.redact_field("password", "x"), "<token>");
     assert_eq!(mask.redact_field("token", "x"), "<token>");
     assert_eq!(mask.redact_field("token", "x extra"), "x extra");

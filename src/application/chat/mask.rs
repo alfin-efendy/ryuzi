@@ -251,7 +251,7 @@ fn credential_value(text: &str, at: usize, end: usize, authorization: bool) -> b
         return credential_field(flag) && value_ends(suffix, quote);
     }
     let bearer = word.eq_ignore_ascii_case("bearer");
-    if !bearer && !word.eq_ignore_ascii_case("basic") {
+    if !bearer && !word.eq_ignore_ascii_case("basic") && !word.eq_ignore_ascii_case("token") {
         return false;
     }
 
@@ -261,9 +261,6 @@ fn credential_value(text: &str, at: usize, end: usize, authorization: bool) -> b
             .is_some_and(|(_, field)| authorization_field(field))
     {
         return value_ends(suffix, scheme_quote.or(quote));
-    }
-    if bearer && scheme_quote.is_some() {
-        return value_ends(suffix, scheme_quote);
     }
     // A bare scheme can stand on its own line in an example. In a sentence it may be prose.
     bearer

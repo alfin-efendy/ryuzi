@@ -51,7 +51,7 @@ pub fn contributions(
     contributions_with(workspace, data_dir, active, None)
 }
 
-/// Resolves the same-name directory contributions without walking unrelated subtrees.
+/// Resolves the same-name contributions without reading unrelated prompt bodies.
 pub fn named(
     workspace: &Path,
     data_dir: Option<&Path>,

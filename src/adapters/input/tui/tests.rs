@@ -1561,6 +1561,11 @@ fn export_keeps_dotted_identifiers_and_masks_web_tokens() {
     for text in [
         "key_management_service.encryption_keys.rotation_policy",
         "money_transfer_service.process_payment.validate_amount",
+        "library.eyewitness_reports.editorial_reviews.process_records",
+        "service.eyecare_team.encryption_keys.rotation_policy",
+        "eyecare_team.encryption_keys.rotation_policy",
+        "service.eyJSONParser.encryption_keys.rotation_policy",
+        "library.eyJournal_reports.editorial_reviews.process_records",
     ] {
         assert_eq!(view::export_text(text, &mask), text);
     }
@@ -1570,6 +1575,8 @@ fn export_keeps_dotted_identifiers_and_masks_web_tokens() {
         "Before <jwt>. After."
     );
     assert_eq!(view::export_text(&format!("id-{jwt}"), &mask), "id-<jwt>");
+    let spaced = "eyAiYWxnIjogIkhTMjU2IiB9.eyJzdWIiOiJmaXh0dXJlIn0.fixtureSignature";
+    assert_eq!(view::export_text(spaced, &mask), "<jwt>");
     let two_parts = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0";
     assert_eq!(
         view::export_text(&format!("Before {two_parts}. After."), &mask),
@@ -1578,7 +1585,7 @@ fn export_keeps_dotted_identifiers_and_masks_web_tokens() {
 }
 
 #[test]
-fn export_keeps_prose_and_masks_authorization_values() {
+fn export_keeps_prose_about_bearer_and_basic() {
     let mask = Default::default();
     for text in [
         "Bonds are bearer instruments.",
@@ -1587,6 +1594,22 @@ fn export_keeps_prose_and_masks_authorization_values() {
     ] {
         assert_eq!(view::export_text(text, &mask), text);
     }
+}
+
+#[test]
+fn empty_authorization_values_do_not_consume_the_following_line() {
+    let mask = Default::default();
+    for text in [
+        "Authorization: Bearer\nThe response is empty.",
+        "Proxy-Authorization: Basic\nThe response is empty.",
+    ] {
+        assert_eq!(view::export_text(text, &mask), text);
+    }
+}
+
+#[test]
+fn export_masks_header_values_with_or_without_json_whitespace() {
+    let mask = Default::default();
     for (text, expected) in [
         (
             r#"curl -H "Authorization: Bearer abcdefgh""#,
@@ -1595,6 +1618,31 @@ fn export_keeps_prose_and_masks_authorization_values() {
         (
             r#"{"authorization":"bearer abcdefgh"}"#,
             r#"{"authorization":"bearer <token>"}"#,
+        ),
+        (
+            r#"{"Authorization": "Bearer abcdefgh"}"#,
+            r#"{"Authorization": "Bearer <token>"}"#,
+        ),
+        (
+            r#"{"Proxy-Authorization" : "Basic dXNlcjpwYXNz"}"#,
+            r#"{"Proxy-Authorization" : "Basic <token>"}"#,
+        ),
+        (
+            "Authorization: Token example1234",
+            "Authorization: Token <token>",
+        ),
+        ("Authorization: example1234", "Authorization: <token>"),
+        (
+            "Authorization: Digest username=\"fixture\", response=\"example\"\nNext line.",
+            "Authorization: Digest <token>\nNext line.",
+        ),
+        (
+            r#"curl -H 'Authorization: Digest username="fixture", response="example"' path"#,
+            r#"curl -H 'Authorization: Digest <token>' path"#,
+        ),
+        (
+            r#"{"Authorization": "Digest username=\"fixture\", response=\"example\"", "ok":true}"#,
+            r#"{"Authorization": "Digest <token>", "ok":true}"#,
         ),
         (
             "Proxy-Authorization: Basic dXNlcjpwYXNz",

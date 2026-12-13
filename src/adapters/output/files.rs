@@ -228,6 +228,9 @@ fn walk_markdown(
     inside.push(real);
     for entry in entries {
         if *remaining == 0 {
+            // This extra entry proves the root exceeds the limit. Publishing a prefix
+            // would make selection depend on the filesystem's enumeration order.
+            found.clear();
             break;
         }
         *remaining -= 1;
@@ -236,23 +239,24 @@ fn walk_markdown(
         };
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        let tail = target.and_then(|target| target.strip_prefix(&name)?.strip_prefix(':'));
-        let stem = name
-            .strip_suffix(".md")
-            .filter(|stem| target.is_none_or(|target| target == *stem));
-        if target.is_some() && tail.is_none() && stem.is_none() {
-            continue;
-        }
         if path.is_dir() {
-            if depth > 0 && (target.is_none() || tail.is_some()) {
+            if depth > 0 {
                 parts.push(name);
-                walk_markdown(&path, depth - 1, tail, parts, inside, remaining, found);
+                walk_markdown(&path, depth - 1, target, parts, inside, remaining, found);
                 parts.pop();
             }
-        } else if let Some(stem) = stem {
-            let mut named = parts.clone();
-            named.push(stem.to_owned());
-            found.push((named, path));
+        } else if let Some(stem) = name.strip_suffix(".md") {
+            // Count the same paths toward the limit in both modes. Only collect matching files
+            // for a named lookup so callers can revalidate without reading unrelated prompts.
+            if target.is_none_or(|target| {
+                parts.iter().try_fold(target, |tail, part| {
+                    tail.strip_prefix(part)?.strip_prefix(':')
+                }) == Some(stem)
+            }) {
+                let mut named = parts.clone();
+                named.push(stem.to_owned());
+                found.push((named, path));
+            }
         }
     }
     inside.pop();
@@ -458,6 +462,45 @@ mod tests {
         assert!(status.success(), "mklink /J {link:?} {target:?}");
     }
 
+    #[test]
+    fn markdown_lookup_uses_the_same_walk_budget_as_discovery() {
+        let scratch = super::super::profile::tests::Scratch::new("markdown-lookup-budget");
+        for sub in ["first", "second"] {
+            let folder = scratch.0.join(sub);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("deploy.md"), "Probe command.").unwrap();
+        }
+
+        let walk = |target, mut budget| {
+            let mut found = Vec::new();
+            walk_markdown(
+                &scratch.0,
+                64,
+                target,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut budget,
+                &mut found,
+            );
+            found
+        };
+        assert!(walk(None, 3).is_empty(), "partial command root");
+        let discovered = walk(None, 4);
+        assert_eq!(discovered.len(), 2);
+        for target in ["first:deploy", "second:deploy"] {
+            let expected: Vec<_> = discovered
+                .iter()
+                .filter(|(parts, _)| parts.join(":") == target)
+                .cloned()
+                .collect();
+            assert!(
+                walk(Some(target), 3).is_empty(),
+                "partial lookup for {target}"
+            );
+            assert_eq!(walk(Some(target), 4), expected, "{target}");
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn markdown_walk_shares_an_entry_budget_across_linked_folders() {
@@ -483,8 +526,10 @@ mod tests {
             &mut found,
         );
         assert_eq!(remaining, 0);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].0[1], "linked");
+        assert!(
+            found.is_empty(),
+            "a partial root must never supply a command"
+        );
     }
 
     #[cfg(windows)]

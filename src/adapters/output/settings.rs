@@ -118,7 +118,7 @@ pub fn enabled_plugins(
     data_dir: Option<&Path>,
 ) -> Vec<(Scope, Vec<(String, bool)>)> {
     [
-        (Scope::User, data_dir.map(|dir| dir.join("settings.json"))),
+        (Scope::User, data_dir.map(user_settings_file_in)),
         (Scope::Project, scope_file(Scope::Project, workspace)),
         (Scope::Local, scope_file(Scope::Local, workspace)),
     ]
@@ -390,7 +390,11 @@ fn set_tui(settings: &mut Map<String, Value>, renderer: Renderer) {
 
 /// The user settings file, `settings.json` in the global data directory.
 pub fn user_settings_file() -> Option<PathBuf> {
-    Some(profile::data_dir()?.join("settings.json"))
+    profile::data_dir().as_deref().map(user_settings_file_in)
+}
+
+fn user_settings_file_in(data_dir: &Path) -> PathBuf {
+    data_dir.join("settings.json")
 }
 
 /// The project settings file of `workspace`, relative to it.

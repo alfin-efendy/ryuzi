@@ -50,8 +50,8 @@ const DETECTIONS: [Rule; 13] = [
 const EXPORT_MASKS: [Rule; 14] = [
     export_service,
     export_web_token,
+    export_authorization,
     export_bearer,
-    export_basic,
     anthropic_key,
     project_key,
     sk_key,
@@ -115,41 +115,96 @@ fn export_service(chars: &[char], at: usize) -> Option<(usize, String)> {
     None
 }
 
+/// A dotted identifier in prose can have the same segment lengths as a web token.
+/// Require a Base64URL JSON object for its header. A dash may introduce the token.
 fn export_web_token(chars: &[char], at: usize) -> Option<(usize, String)> {
-    if let Some(token) = json_web_token(chars, at) {
-        return Some(token);
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+
+    if !word_start(chars, at) || !(starts(chars, at, "ey") || starts(chars, at, "ew")) {
+        return None;
     }
-    let (mut end, _) = web_token_seen(chars, at)?;
-    while chars.get(end) == Some(&'.') {
-        let length = run(chars, end + 1, key);
-        if length == 0 {
-            break;
+    let head = at + run(chars, at, key);
+    if chars.get(head) != Some(&'.') {
+        return web_token_seen(chars, at).map(|(end, _)| (end, TOKEN.into()));
+    }
+    let payload = run(chars, head + 1, key);
+    if payload == 0 {
+        return None;
+    }
+    let encoded: String = chars[at..head].iter().collect();
+    let decoded = URL_SAFE_NO_PAD.decode(encoded).ok()?;
+    if !serde_json::from_slice::<serde_json::Value>(&decoded)
+        .ok()?
+        .is_object()
+    {
+        return None;
+    }
+    let end = head + 1 + payload;
+    if chars.get(end) == Some(&'.') {
+        let signature = run(chars, end + 1, key);
+        if signature > 0 {
+            return Some((end + 1 + signature, "<jwt>".into()));
         }
-        end += 1 + length;
     }
     Some((end, TOKEN.into()))
 }
 
-/// Removes the trailing space and optional quote before a header value or name.
-fn before_header_quote(chars: &[char]) -> &[char] {
-    let end = chars.iter().rposition(|c| !space(*c)).map_or(0, |i| i + 1);
-    match &chars[..end] {
-        [prefix @ .., '\'' | '"'] => prefix,
-        _ => &chars[..end],
+/// Authorization headers and JSON fields end at the line boundary.
+fn export_authorization(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if at > 0 && key(chars[at - 1]) {
+        return None;
     }
-}
-
-fn authorization_scheme(chars: &[char], at: usize) -> bool {
-    let [field @ .., ':'] = before_header_quote(&chars[..at]) else {
-        return false;
-    };
-    let field = before_header_quote(field)
-        .rsplit(|c| !key(*c))
-        .next()
-        .unwrap_or_default();
-    ["Authorization", "Proxy-Authorization"]
+    let field = ["Authorization", "Proxy-Authorization"]
         .into_iter()
-        .any(|name| name.len() == field.len() && starts_folded(field, 0, name))
+        .find(|field| starts_folded(chars, at, field))?;
+    let spaces = |i| run(chars, i, |c| matches!(c, ' ' | '\t'));
+    let quote = |i: usize| chars.get(i).copied().filter(|c| matches!(c, '"' | '\''));
+    let mut pos = at + field.len();
+    let quoted_field = quote(pos).is_some();
+    pos += usize::from(quoted_field);
+    pos += spaces(pos);
+    if chars.get(pos) != Some(&':') {
+        return None;
+    }
+    pos += 1;
+    pos += spaces(pos);
+    let value_quote = quote(pos);
+    pos += usize::from(value_quote.is_some());
+    pos += spaces(pos);
+    // Digest parameters can contain spaces, commas and quoted fields.
+    if starts_folded(chars, pos, "Digest") && spaces(pos + 6) > 0 {
+        let value = pos + 6 + spaces(pos + 6);
+        let delimiter = value_quote.or_else(|| {
+            if quoted_field {
+                None
+            } else {
+                at.checked_sub(1).and_then(quote)
+            }
+        });
+        let mut end = value;
+        let mut escaped = false;
+        while let Some(&c) = chars.get(end) {
+            if matches!(c, '\r' | '\n') || !escaped && Some(c) == delimiter {
+                break;
+            }
+            escaped = !escaped && c == '\\';
+            end += 1;
+        }
+        return (end > value).then(|| (end, scheme_replacement(chars, at, value)));
+    }
+    for scheme in ["Bearer", "Basic", "Token"] {
+        if starts_folded(chars, pos, scheme) {
+            let after = pos + scheme.len();
+            if spaces(after) > 0 {
+                pos = after + spaces(after);
+            } else if !chars.get(after).is_some_and(|c| bearer_char(*c)) {
+                return None;
+            }
+            break;
+        }
+    }
+    let (units, end) = bearer_units(chars, pos, true);
+    (units > 0).then(|| (end, scheme_replacement(chars, at, pos)))
 }
 
 fn scheme_replacement(chars: &[char], at: usize, value: usize) -> String {
@@ -159,24 +214,12 @@ fn scheme_replacement(chars: &[char], at: usize, value: usize) -> String {
 }
 
 fn export_bearer(chars: &[char], at: usize) -> Option<(usize, String)> {
-    let value = bearer_value(chars, at, usize::MAX)?;
-    let end = if authorization_scheme(chars, at) {
-        let (units, end) = bearer_units(chars, value, true);
-        (units > 0).then_some(end)?
-    } else {
-        bearer_seen(chars, at)?.0
-    };
-    Some((end, scheme_replacement(chars, at, value)))
-}
-
-fn export_basic(chars: &[char], at: usize) -> Option<(usize, String)> {
-    if !starts_folded(chars, at, "Basic") || !authorization_scheme(chars, at) {
+    let value = bearer_value(chars, at, 512)?;
+    if chars[at..value].contains(&'\n') {
         return None;
     }
-    let spaces = run(chars, at + 5, space);
-    let value = at + 5 + spaces;
-    let length = run(chars, value, basic_char);
-    (spaces > 0 && length > 0).then(|| (value + length, scheme_replacement(chars, at, value)))
+    let (end, _) = bearer_seen(chars, at)?;
+    Some((end, scheme_replacement(chars, at, value)))
 }
 
 /// Whether `text` holds secret-like text.

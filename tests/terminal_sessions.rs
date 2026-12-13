@@ -16,8 +16,8 @@ use std::path::Path;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    assert_restored, assert_screen, exit_by_ctrl_c_twice, keys, row, substitute, text, tree,
-    wait_exit, wait_for, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
+    assert_restored, assert_screen, cell_width, exit_by_ctrl_c_twice, keys, resize, row,
+    substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -312,7 +312,7 @@ fn the_classic_exit_hint_follows_the_footer_after_a_blank_row() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn exports_and_clear_act_on_the_selected_history() {
     let probe = Probe::new();
-    let workspace = probe.dir("ws-a");
+    let workspace = probe.dir(r"home\ws-a");
     probe.seed_profile(&[&workspace]);
     const RELAY_KEY: &str = "test-relay-credential-p15-opaque";
     let reply = format!("reply:Alpha reply. Echoed relay credential {RELAY_KEY}.");
@@ -332,6 +332,11 @@ fn exports_and_clear_act_on_the_selected_history() {
     let dest = workspace.join("dialog.txt");
     fs::write(&dest, b"Before the confirmed overwrite.").unwrap();
     let result = |path: &Path| format!("Conversation exported to {}", path.display());
+    let subfolder = workspace.join("sub").join("conv.md");
+    // Leave enough room for the complete absolute receipt even under a long test root.
+    let width = SIZE
+        .0
+        .max(5 + result(&subfolder).chars().map(cell_width).sum::<usize>());
     let token = format!("AKIA{}", "1".repeat(16));
     let prompt = format!("Alpha topic. {token}");
     let enter = |label, draft| [text(label, draft), keys("submit", &["Enter"])];
@@ -347,8 +352,10 @@ fn exports_and_clear_act_on_the_selected_history() {
     steps.push(wait_for("export result", &first_result));
     steps.extend(enter("repeat export", "/export conv.txt"));
     steps.push(wait_for("existing file", "the file already exists"));
+    // The file export uses 80 columns, regardless of the live console width.
+    steps.push(resize("file width", 80, SIZE.1));
+    steps.push(resize("restore width", width, SIZE.1));
     steps.extend(enter("export subfolder", "/export sub/conv.md"));
-    let subfolder = workspace.join("sub").join("conv.md");
     steps.push(wait_for("subfolder saved", &result(&subfolder)));
     steps.extend(enter("export dialog", "/export"));
     steps.extend([
@@ -393,9 +400,9 @@ fn exports_and_clear_act_on_the_selected_history() {
     steps.extend(exit_by_ctrl_c_twice());
     let mut env = environment(&mock).to_vec();
     env.push(("ANTHROPIC_API_KEY", RELAY_KEY.into()));
-    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &env);
+    let capture = probe.launch_with(&[], &workspace, (width, SIZE.1), &steps, &env);
     assert_eq!(capture.exit_code(), 0);
-    assert_eq!(row(capture.screen("destination"), 33), "▔".repeat(120));
+    assert_eq!(row(capture.screen("destination"), 33), "▔".repeat(width));
     assert_eq!(
         row(capture.screen("destination"), 34),
         "  Export conversation"
@@ -424,7 +431,7 @@ fn exports_and_clear_act_on_the_selected_history() {
     }));
     assert_eq!(stamp.len(), 17);
     let overwrite = capture.screen("overwrite dialog");
-    assert_eq!(row(overwrite, 30), "▔".repeat(120));
+    assert_eq!(row(overwrite, 30), "▔".repeat(width));
     assert_eq!(row(overwrite, 31), "  Overwrite this file?");
     assert_eq!(row(overwrite, 34), format!("  {}", dest.display()));
     assert_eq!(row(overwrite, 36), "  ❯ No, change the name");
@@ -460,14 +467,16 @@ fn exports_and_clear_act_on_the_selected_history() {
     assert_eq!(exported, expected.join("\n"));
 
     let subcopy = fs::read_to_string(subfolder).unwrap();
-    let first_rows = if result_row.chars().count() <= 80 {
-        result_row
-    } else {
-        format!(
-            "  ⎿ \u{a0}Conversation exported to\n     {}",
-            workspace.join("conv.txt").display()
-        )
-    };
+    let narrow = capture.screen("file width");
+    let start = (0..SIZE.1)
+        .find(|i| row(narrow, *i) == "❯ /export conv")
+        .expect("first export at file width");
+    let first_rows = (start + 1..SIZE.1)
+        .map(|i| row(narrow, i))
+        .take_while(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(first_rows.starts_with("  ⎿ \u{a0}Conversation exported to"));
     let expected_subcopy = format!(
         "{exported}\n\n❯ /export conv\n{first_rows}\n\n❯ /export conv.txt\n\
          {}\n     overwrite it",

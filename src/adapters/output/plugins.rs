@@ -72,7 +72,7 @@ fn load_with(
             }
         }
     }
-    let folder = data_dir.map(|dir| dir.join("plugins"));
+    let folder = data_dir.map(plugins_dir);
     let read_file = |name: &str| read_object(&folder.as_ref()?.join(name));
     let installed = read_file("installed_plugins.json")
         .and_then(|installed| installed.get("plugins")?.as_object().cloned())
@@ -230,8 +230,8 @@ fn read_object(file: &Path) -> Option<Map<String, Value>> {
 }
 
 /// The profile's `plugins` folder.
-fn plugins_dir() -> Option<PathBuf> {
-    Some(profile::data_dir()?.join("plugins"))
+fn plugins_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("plugins")
 }
 
 /// The first install record's copy, from a plugin's records in `installed_plugins.json`, if it is
@@ -386,7 +386,10 @@ pub enum Added {
 /// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17; evidence
 /// 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d).
 pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal> {
-    let folder = plugins_dir().ok_or_else(no_profile)?;
+    let folder = profile::data_dir()
+        .as_deref()
+        .map(plugins_dir)
+        .ok_or_else(no_profile)?;
     let known_file = folder.join("known_marketplaces.json");
     let mut known = known_marketplaces(&known_file)?;
     fs::create_dir_all(folder.join("marketplaces")).map_err(refusal)?;
@@ -485,7 +488,10 @@ pub enum Installed {
 /// (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B; 658ce079-33e2-4c9d-bda6-35eca8539af4,
 /// groups c and d).
 pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installed, Refusal> {
-    let folder = plugins_dir().ok_or_else(no_profile)?;
+    let folder = profile::data_dir()
+        .as_deref()
+        .map(plugins_dir)
+        .ok_or_else(no_profile)?;
     let (name, market) = match name::operand(operand) {
         Operand::Unbacked(kind) => {
             let skills = skills_folder().unwrap_or_default();
