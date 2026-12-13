@@ -81,8 +81,9 @@ pub(super) fn run(
         Err(TurnError::Interrupted) => return rejected(),
         _ => return failure(),
     };
-    let text=format!(
-        "Web search results for query: \"{}\"\n\n{}\n\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
+    let text = format!(
+        "Web search results for query: \"{}\"\n\n{}\n\n\nREMINDER: You MUST include the sources \
+         above in your response to the user using markdown hyperlinks.",
         search.query, reply.text
     );
     (
@@ -92,4 +93,31 @@ pub(super) fn run(
             requests: reply.usage.web_search_requests,
         },
     )
+}
+
+#[test]
+fn cancelling_a_dispatched_search_refuses_its_result() {
+    use crate::domain::action::Outcome;
+    use crate::domain::permission::Source;
+
+    let call = ToolUse {
+        id: "toolu_search".into(),
+        name: "WebSearch".into(),
+        input: serde_json::json!({"query":"garden birds"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    };
+    let cancel = Cancel::default();
+    let (result, report) = run(&call, Grant::Rule(Source::Session), &cancel, |request| {
+        assert!(
+            matches!(request, HelperRequest::WebSearch(search) if search.query == "garden birds")
+        );
+        cancel.cancel();
+        Err(TurnError::Interrupted)
+    });
+    assert_eq!(report, Report::Rejected);
+    assert_eq!(result.tool_use_id, call.id);
+    assert_eq!(result.outcome, Outcome::NotRun);
+    assert!(!Cancel::default().is_cancelled());
 }

@@ -12,11 +12,13 @@
 mod common;
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use common::fetch::FetchReceiver;
 use common::json::{quote, Json};
 use common::mock::{tool_use_script, MockProvider};
 use common::FreshDirs;
@@ -2755,82 +2757,48 @@ fn print_denies_webfetch_without_a_matching_rule() {
     assert_eq!(results[0]["is_error"], Json::Bool(true));
 }
 
-struct FetchReceiver {
-    listener: std::net::TcpListener,
-    config: std::sync::Arc<rustls::ServerConfig>,
-    cert: Vec<u8>,
-}
-
-impl FetchReceiver {
-    fn new() -> Self {
-        let rcgen::CertifiedKey { cert, key_pair } =
-            rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
-        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(key_pair.serialize_der());
-        let config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert.der().clone()], key.into())
-            .unwrap();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        Self {
-            listener,
-            config: config.into(),
-            cert: cert.pem().into_bytes(),
-        }
-    }
-
-    fn url(&self, scheme: &str, path: &str) -> String {
-        format!("{scheme}://{}{path}", self.listener.local_addr().unwrap())
-    }
-
-    fn receive(
-        self,
-        respond: impl Fn(&str, &mut dyn std::io::Write) + Send + 'static,
-        count: usize,
-    ) -> std::thread::JoinHandle<Vec<String>> {
-        std::thread::spawn(move || {
-            use std::io::{BufRead, BufReader, ErrorKind, Write};
-            self.listener.set_nonblocking(true).unwrap();
-            let end = std::time::Instant::now() + Duration::from_secs(15);
-            let mut requests = Vec::new();
-            while requests.len() < count {
-                let socket = match self.listener.accept() {
-                    Ok((socket, _)) => socket,
-                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                        assert!(std::time::Instant::now() < end, "received {requests:?}");
-                        std::thread::sleep(Duration::from_millis(10));
-                        continue;
-                    }
-                    Err(error) => panic!("could not accept fixture connection: {error}"),
-                };
-                socket.set_nonblocking(false).unwrap();
-                socket
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                socket
-                    .set_write_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let tls = rustls::ServerConnection::new(self.config.clone()).unwrap();
-                let mut stream = BufReader::new(rustls::StreamOwned::new(tls, socket));
-                let mut request = String::new();
-                loop {
-                    let mut line = String::new();
-                    assert_ne!(stream.read_line(&mut line).unwrap(), 0);
-                    if line == "\r\n" {
-                        break;
-                    }
-                    request.push_str(&line);
-                }
-                respond(&request, stream.get_mut());
-                let _ = stream.get_mut().flush();
-                requests.push(request);
-            }
-            assert_eq!(
-                self.listener.accept().unwrap_err().kind(),
-                ErrorKind::WouldBlock
-            );
-            requests
-        })
-    }
+#[test]
+fn print_webfetch_refuses_an_invalid_hostname_before_dispatch() {
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let setup = Setup {
+        env: vec![(
+            "HTTPS_PROXY",
+            format!("http://{}", proxy.local_addr().unwrap()),
+        )],
+        ..Setup::default()
+    };
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| {
+            vec![webfetch_script(
+                "toolu_fetch_invalid",
+                "https://a%24b.example.invalid/",
+                "Read it.",
+            )]
+        },
+    );
+    assert!(
+        run.output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.output.stderr)
+    );
+    assert_eq!(run.bodies().len(), 2);
+    let result = &run.tool_results(1)[0];
+    assert_eq!(result["is_error"], Json::Bool(true));
+    assert!(result["content"].str().contains("InputValidationError"));
+    proxy.set_nonblocking(true).unwrap();
+    assert_eq!(
+        proxy.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
 
 fn fetch_setup(cert: &[u8]) -> Setup {
@@ -2848,6 +2816,196 @@ fn fetch_setup(cert: &[u8]) -> Setup {
 fn webfetch_script(id: &str, url: &str, prompt: &str) -> String {
     let input = serde_json::json!({"url": url, "prompt": prompt}).to_string();
     tool_use_script(id, id, "WebFetch", &input)
+}
+
+#[test]
+fn print_webfetch_applies_the_domain_rule_fixtures_before_transport() {
+    let documents = [
+        include_str!("../fixtures/settings/webfetch-domain-rules-print.json"),
+        include_str!("../fixtures/settings/webfetch-domain-wildcards-print.json"),
+    ];
+    for document in documents {
+        let fixture: serde_json::Value = serde_json::from_str(document).unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let outcome = case["outcome"].as_str().unwrap();
+            // The TLS fixture below answers with TLS. The cleartext-only receiver is separate.
+            if outcome == "tlsFailed" {
+                continue;
+            }
+            let receiver = FetchReceiver::new();
+            let target = receiver.url("https", "/c09.txt");
+            let port = target.split('/').nth(2).unwrap().split(':').nth(1).unwrap();
+            let url = match case["url"].as_str() {
+                Some("localhost") => target.replace("127.0.0.1", "localhost"),
+                Some("dotless") => target.replace("127.0.0.1", "c09host"),
+                Some("httpIp") => receiver.url("http", "/c09.txt"),
+                _ => target.clone(),
+            };
+            let mut setup = fetch_setup(&receiver.cert);
+            setup.trusted = case["trusted"].as_bool().unwrap_or(true);
+            for source in ["user", "project", "local"] {
+                if let Some(permissions) = case["files"].get(source) {
+                    setup.settings.push((
+                        source,
+                        serde_json::json!({"permissions": permissions})
+                            .to_string()
+                            .replace("{pagePort}", port),
+                    ));
+                }
+            }
+            let mut argv = vec!["-p", "Fetch the page.", "--output-format", "json"];
+            if let Some(args) = case["caseArguments"].as_array() {
+                argv.extend(args.iter().map(|arg| arg.as_str().unwrap()));
+            }
+            let mut receiver = Some(receiver);
+            let fetched = outcome == "fetched";
+            let server = fetched.then(|| receiver.take().unwrap().receive(|_, stream| {
+                stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nheron").unwrap();
+            }, 1));
+            let run = ToolRun::new(&argv, &setup, |_| {
+                vec![webfetch_script("toolu_fetch_rule", &url, "Read it.")]
+            });
+            assert!(run.output.status.success(), "{name}");
+            let count = if fetched { 3 } else { 2 };
+            assert_eq!(run.bodies().len(), count, "{name}");
+            let result = &run.tool_results(count - 1)[0];
+            let expected = match outcome {
+                "fetched" => "Mock reply.".into(),
+                "notGranted" => "Ryuzi requested permissions to use WebFetch, but you haven't granted it yet.".into(),
+                "denied" => format!("WebFetch denied access to domain:{}.", case["host"].as_str().unwrap_or("127.0.0.1")),
+                "dotlessRefused" => "WebFetch cannot fetch localhost or other hostnames without a dot. To reach a local server, use Bash with curl instead.".into(),
+                other => panic!("unrecognized outcome {other}"),
+            };
+            assert_eq!(result["content"].str(), expected, "{name}");
+            assert_eq!(
+                result.get("is_error"),
+                (!fetched).then_some(&Json::Bool(true)),
+                "{name}"
+            );
+            assert_eq!(
+                run.result()["permission_denials"].array().len(),
+                usize::from(matches!(outcome, "notGranted" | "denied")),
+                "{name}"
+            );
+            if let Some(server) = server {
+                assert!(
+                    server.join().unwrap()[0].starts_with("GET /c09.txt "),
+                    "{name}"
+                );
+            } else {
+                receiver.unwrap().assert_idle();
+            }
+            let stderr = String::from_utf8_lossy(&run.output.stderr);
+            if case["stderrUtf8"]
+                .as_str()
+                .is_some_and(|line| !line.is_empty())
+            {
+                assert!(stderr.contains("Ignoring 1 permissions.allow entry from .ryuzi/settings.json: this workspace has not been trusted."), "{stderr}");
+            }
+            for (source, expected) in &setup.settings {
+                assert_eq!(
+                    fs::read_to_string(settings_file(&run.dirs, source)).unwrap(),
+                    *expected,
+                    "{name}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn print_webfetch_ignores_an_unavailable_extra_ca_file() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    let setup = Setup {
+        env: vec![
+            ("NO_PROXY", "127.0.0.1".into()),
+            ("SSL_CERT_FILE", "../not-found.pem".into()),
+        ],
+        ..Setup::default()
+    };
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| {
+            vec![webfetch_script(
+                "toolu_fetch_no_ca",
+                &format!("https://{address}/"),
+                "Read it.",
+            )]
+        },
+    );
+    let result = &run.tool_results(1)[0];
+    assert_eq!(result["is_error"], Json::Bool(true));
+    assert_eq!(
+        result["content"].str(),
+        format!("connect ECONNREFUSED {address}")
+    );
+    assert_eq!(run.bodies().len(), 2);
+}
+
+#[test]
+fn print_webfetch_upgrades_http_before_contacting_a_cleartext_server() {
+    use std::io::Read;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/page.html", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        std::time::Instant::now() < until,
+                        "the client did not connect"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("could not accept the fixture connection: {error}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut first = [0];
+        stream.read_exact(&mut first).unwrap();
+        stream
+            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
+        first[0]
+    });
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch(domain:127.0.0.1)",
+        ],
+        &Setup {
+            env: vec![("NO_PROXY", "127.0.0.1".into())],
+            ..Setup::default()
+        },
+        |_| vec![webfetch_script("toolu_fetch_cleartext", &url, "Read it.")],
+    );
+    assert_eq!(server.join().unwrap(), 0x16, "TLS handshake content type");
+    assert_eq!(run.bodies().len(), 2);
+    let result = &run.tool_results(1)[0];
+    assert_eq!(result["is_error"], Json::Bool(true));
+    assert!(result["content"].str().starts_with("TLS handshake failed:"));
 }
 
 #[test]
@@ -3023,26 +3181,152 @@ fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
 }
 
 #[test]
-fn print_webfetch_stops_at_a_redirect_to_a_different_port() {
-    let changed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let other = format!("https://{}/page.html", changed.local_addr().unwrap());
+fn print_webfetch_follows_only_the_recorded_same_origin_redirects() {
+    let changed_port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let receiver = FetchReceiver::new();
-    let url = receiver.url("https", "/start");
-    let redirecting_url = receiver.url("https", "/same");
+    let paths = [
+        "/redir-same",
+        "/redir-other-host",
+        "/redir-other-port",
+        "/redir-empty",
+        "/chain/10",
+        "/chain/11",
+    ];
+    let url = |path| receiver.url("https", path);
+    let urls = paths.map(url);
+    let origin = url("");
+    let port = origin.rsplit_once(':').unwrap().1;
+    let other_host = format!("https://127.0.0.2:{port}/page.html");
+    let other_port = format!("https://{}/page.html", changed_port.local_addr().unwrap());
+    let mut setup = fetch_setup(&receiver.cert);
+    setup.env.retain(|(name, _)| *name != "HTTPS_PROXY");
+    setup.env.extend([
+        (
+            "HTTPS_PROXY",
+            format!("http://{}", proxy.local_addr().unwrap()),
+        ),
+        ("ANTHROPIC_SMALL_FAST_MODEL", "fixture-helper".into()),
+    ]);
+    setup.scripts_for_main_model = true;
+    let destinations = (other_host, other_port);
+    let server = receiver.receive(move |request, stream| {
+        let target = request.split_ascii_whitespace().nth(1).unwrap();
+        let location = match target {
+            "/redir-same" => Some("/page.html".into()),
+            "/redir-other-host" => Some(destinations.0.clone()),
+            "/redir-other-port" => Some(destinations.1.clone()),
+            target if target.starts_with("/chain/") && target != "/chain/0" => {
+                let n = target[7..].parse::<usize>().unwrap();
+                Some(format!("/chain/{}", n - 1))
+            }
+            _ => None,
+        };
+        if let Some(location) = location {
+            write!(stream, "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n").unwrap();
+        } else if target == "/redir-empty" {
+            stream.write_all(b"HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n").unwrap();
+        } else {
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nheron").unwrap();
+        }
+    }, 27);
+    let fixture = common::fixture("authorization/webfetch-limits-print.json");
+    let results = fixture["cases"][0]["expect"]["toolResults"].array();
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| {
+            urls.iter()
+                .zip(results)
+                .map(|(url, result)| {
+                    webfetch_script(result["tool_use_id"].str(), url, "Summarize the page.")
+                })
+                .collect()
+        },
+    );
+    assert_eq!(run.bodies().len(), 9);
+    for (result, index) in results.iter().zip([2, 3, 4, 5, 7, 8]) {
+        let actual = run.tool_results(index).pop().unwrap();
+        let expected = result["content"].str().replace("{pagePort}", port).replace(
+            "{pagePort+1}",
+            &changed_port.local_addr().unwrap().port().to_string(),
+        );
+        assert_eq!(actual["tool_use_id"], result["tool_use_id"]);
+        assert_eq!(actual["content"].str(), expected);
+        assert_eq!(actual.get("is_error"), result.get("is_error"));
+    }
+    let mut expected_paths: Vec<_> = [
+        "/redir-same",
+        "/page.html",
+        "/redir-other-host",
+        "/redir-other-port",
+        "/redir-empty",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    expected_paths.extend(
+        (0..=10)
+            .rev()
+            .chain((1..=11).rev())
+            .map(|n| format!("/chain/{n}")),
+    );
+    let requests = server.join().unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|request| request.split_ascii_whitespace().nth(1).unwrap())
+            .collect::<Vec<_>>(),
+        expected_paths
+    );
+    for untouched in [proxy, changed_port] {
+        untouched.set_nonblocking(true).unwrap();
+        assert_eq!(
+            untouched.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
+fn print_webfetch_returns_the_recorded_non_page_results_without_a_summary() {
+    let receiver = FetchReceiver::new();
+    let urls = [
+        receiver
+            .url("https", "/page.html")
+            .replace("127.0.0.1", "localhost"),
+        receiver
+            .url("https", "/page.html")
+            .replace("127.0.0.1", "ryuziprobe"),
+        receiver.url("https", "/missing.html"),
+        receiver.url("https", "/error500"),
+        "ftp://127.0.0.1/page.html".to_owned(),
+    ];
     let setup = fetch_setup(&receiver.cert);
-    let destination = other.clone();
+    let fixture = common::fixture("authorization/webfetch-limits-print.json");
+    let outcomes = fixture["cases"][1]["expect"]["toolResults"].array();
+    // The unavailable-port case is covered separately, alongside the extra CA fallback.
+    let results = [
+        &outcomes[0],
+        &outcomes[1],
+        &outcomes[2],
+        &outcomes[3],
+        &outcomes[5],
+    ];
     let server = receiver.receive(
-        move |request, stream| {
-            let location = if request.starts_with("GET /start ") {
-                "/same"
+        |request, stream| {
+            let status = if request.starts_with("GET /missing.html ") {
+                "404 Not Found"
             } else {
-                &destination
+                "500 Internal Server Error"
             };
-            write!(
-                stream,
-                "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n"
-            )
-            .unwrap();
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n").unwrap();
         },
         2,
     );
@@ -3056,87 +3340,100 @@ fn print_webfetch_stops_at_a_redirect_to_a_different_port() {
             "WebFetch",
         ],
         &setup,
-        |_| vec![webfetch_script("toolu_fetch_redirect", &url, "Read it.")],
+        |_| {
+            urls.iter()
+                .zip(results)
+                .map(|(url, result)| {
+                    webfetch_script(result["tool_use_id"].str(), url, "Summarize the page.")
+                })
+                .collect()
+        },
     );
+    assert_eq!(run.bodies().len(), 6);
+    for (i, result) in results.into_iter().enumerate() {
+        let actual = run.tool_results(i + 1).pop().unwrap();
+        assert_eq!(actual["tool_use_id"], result["tool_use_id"]);
+        assert_eq!(actual["content"], result["content"]);
+        assert_eq!(actual.get("is_error"), result.get("is_error"));
+    }
     let requests = server.join().unwrap();
-    assert!(requests[0].starts_with("GET /start "));
-    assert!(requests[1].starts_with("GET /same "));
-    changed.set_nonblocking(true).unwrap();
-    assert_eq!(
-        changed.accept().unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
-    );
-    assert_eq!(run.bodies().len(), 2);
-    let results = run.tool_results(1);
-    assert!(results[0]["content"]
-        .str()
-        .starts_with("REDIRECT DETECTED:"));
-    assert!(results[0]["content"]
-        .str()
-        .contains(&format!("Original URL: {redirecting_url}\n")));
-    assert!(results[0]["content"].str().contains(&other));
-    assert_ne!(results[0].get("is_error"), Some(&Json::Bool(true)));
+    assert!(requests[0].starts_with("GET /missing.html "));
+    assert!(requests[1].starts_with("GET /error500 "));
 }
 
 #[test]
-fn print_webfetch_times_out_incomplete_responses() {
-    for (variable, expected) in [
-        (
-            "RYUZI_WEBFETCH_DEADLINE_MS",
-            "Fetch did not complete within the 0.5s deadline",
-        ),
-        (
-            "RYUZI_WEBFETCH_SILENCE_MS",
-            "No data for 0.5s. The site or this network isn't answering.",
-        ),
-    ] {
-        let receiver = FetchReceiver::new();
-        let url = receiver.url("https", "/silent");
-        let mut setup = fetch_setup(&receiver.cert);
-        setup.env.push((variable, "500".into()));
-        let server = receiver.receive(
-            |_, stream| {
-                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\none").unwrap();
-                stream.flush().unwrap();
-                std::thread::sleep(Duration::from_secs(1));
-            },
-            1,
-        );
-        let run = ToolRun::new(
-            &[
-                "-p",
-                "Fetch.",
-                "--output-format",
-                "json",
-                "--allowedTools",
-                "WebFetch",
-            ],
-            &setup,
-            |_| vec![webfetch_script("toolu_fetch_silent", &url, "Read it.")],
-        );
-        assert!(server.join().unwrap()[0].starts_with("GET /silent "));
-        assert_eq!(run.bodies().len(), 2);
-        let results = run.tool_results(1);
-        assert_eq!(results[0]["is_error"], Json::Bool(true));
-        assert_eq!(results[0]["content"].str(), expected);
-    }
+fn print_webfetch_does_not_summarize_an_incomplete_page() {
+    let receiver = FetchReceiver::new();
+    let url = receiver.url("https", "/incomplete");
+    let setup = fetch_setup(&receiver.cert);
+    let server = receiver.receive(
+        |_, stream| {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\none")
+                .unwrap();
+            stream.conn.send_close_notify();
+        },
+        1,
+    );
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| vec![webfetch_script("toolu_fetch_incomplete", &url, "Read it.")],
+    );
+    assert!(server.join().unwrap()[0].starts_with("GET /incomplete "));
+    assert_eq!(run.bodies().len(), 2);
+    let result = &run.tool_results(1)[0];
+    assert_eq!(result["is_error"], Json::Bool(true));
+    assert!(!result["content"].str().is_empty());
 }
 
 #[test]
 fn print_webfetch_saves_binary_results_under_the_session() {
-    for persist in [true, false] {
-        const BYTES: &[u8] = &[1, 2, 3, 0xff];
+    for (media, extension, bytes, size, persist) in [
+        (
+            "application/octet-stream",
+            "bin",
+            vec![1, 2, 3, 0xff],
+            "4 bytes",
+            true,
+        ),
+        (
+            "application/octet-stream",
+            "bin",
+            (0..=255).cycle().take(4096).collect(),
+            "4KB",
+            true,
+        ),
+        ("image/png", "png", hex(PNG), "96 bytes", true),
+        (
+            "application/octet-stream",
+            "bin",
+            vec![1, 2, 3, 0xff],
+            "4 bytes",
+            false,
+        ),
+    ] {
         let receiver = FetchReceiver::new();
-        let url = receiver.url("https", "/page.bin");
+        let target = format!("/page.{extension}");
+        let url = receiver.url("https", &target);
         let setup = fetch_setup(&receiver.cert);
+        let body = bytes.clone();
         let server = receiver.receive(
-            |_, stream| {
+            move |_, stream| {
                 write!(
                     stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",
-                    BYTES.len(),
-                ).unwrap();
-                stream.write_all(BYTES).unwrap();
+                    "HTTP/1.1 200 OK\r\nContent-Type: {media}\r\nContent-Length: {}\r\n\r\n",
+                    body.len(),
+                )
+                .unwrap();
+                stream.write_all(&body).unwrap();
             },
             1,
         );
@@ -3154,7 +3451,7 @@ fn print_webfetch_saves_binary_results_under_the_session() {
         let run = ToolRun::new(&args, &setup, |_| {
             vec![webfetch_script("toolu_fetch_binary", &url, "Read it.")]
         });
-        assert!(server.join().unwrap()[0].starts_with("GET /page.bin "));
+        assert!(server.join().unwrap()[0].starts_with(&format!("GET {target} ")));
         let bodies = run.bodies();
         assert_eq!(bodies.len(), 3);
         assert_eq!(bodies[1]["model"].str(), MODEL);
@@ -3166,8 +3463,10 @@ fn print_webfetch_saves_binary_results_under_the_session() {
             continue;
         }
         let (summary, saved) = result
-            .split_once("\n\n[Binary content (application/octet-stream, 4 bytes) also saved to ")
-            .unwrap();
+            .split_once(&format!(
+                "\n\n[Binary content ({media}, {size}) also saved to "
+            ))
+            .unwrap_or_else(|| panic!("unexpected result for {target}: {result}"));
         assert_eq!(summary, "Mock reply.");
         let path = Path::new(saved.strip_suffix(']').unwrap());
         let directory = path.parent().unwrap();
@@ -3177,8 +3476,8 @@ fn print_webfetch_saves_binary_results_under_the_session() {
             directory.parent().unwrap().file_name().unwrap(),
             run.result()["session_id"].str()
         );
-        assert_eq!(path.extension().unwrap(), "bin");
-        assert_eq!(fs::read(path).unwrap(), BYTES);
+        assert_eq!(path.extension().unwrap(), extension);
+        assert_eq!(fs::read(path).unwrap(), bytes);
     }
 }
 
@@ -3265,10 +3564,13 @@ fn websearch(input: &str) -> String {
 }
 
 #[test]
-fn print_websearch_needs_explicit_consent_even_in_bypass_mode() {
+fn print_websearch_needs_explicit_consent_in_every_permission_mode() {
     for flags in [
         &[][..],
         &["--permission-mode", "bypassPermissions"],
+        &["--permission-mode", "dontAsk"],
+        &["--permission-mode", "plan"],
+        &["--permission-mode", "acceptEdits"],
         &["--allowedTools", "WebFetch"],
     ] {
         let mut argv = vec!["-p", "Search.", "--output-format", "json"];
@@ -3280,10 +3582,15 @@ fn print_websearch_needs_explicit_consent_even_in_bypass_mode() {
         assert_eq!(run.result()["permission_denials"].array().len(), 1);
         let result = &run.tool_results(1)[0];
         assert_eq!(result["is_error"], Json::Bool(true));
-        assert_eq!(
-            result["content"].str(),
+        let expected = if flags.contains(&"dontAsk") {
+            "Permission to use WebSearch has been denied because Ryuzi is running in don't ask mode. \
+             You may try other tools that fit the task in an ordinary way, but do not try to get \
+             around this denial. If the task cannot be done without this action, stop and tell \
+             the user what you were trying to do and why it needs this permission, and let them decide."
+        } else {
             "Ryuzi requested permissions to use WebSearch, but you haven't granted it yet."
-        );
+        };
+        assert_eq!(result["content"].str(), expected, "{flags:?}");
     }
 }
 
@@ -3340,13 +3647,11 @@ fn print_websearch_is_an_isolated_anthropic_request_and_returns_sources() {
     let results = run.tool_results(2);
     assert_eq!(results[0]["tool_use_id"].str(), "toolu_search");
     let answer = results[0]["content"].str();
-    assert!(
-        answer.contains("A garden visitor.")
-            && answer.contains("Heron")
-            && answer.contains("https://example.org/birds"),
-        "{answer}"
-    );
-    assert!(!answer.contains("opaque-page"));
+    assert_eq!(answer, concat!(
+        "Web search results for query: \"garden birds\"\n\nA garden visitor.\n\n",
+        "Links: [{\"title\":\"Heron\",\"url\":\"https://example.org/birds\"}]\n\n\n",
+        "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
+    ));
     assert!(run.result()["permission_denials"].array().is_empty());
 }
 
@@ -3417,9 +3722,10 @@ fn websearch_requires_a_personal_allow_and_honors_ask_and_deny() {
                 bodies[1]["tools"].array()[0]["blocked_domains"],
                 Json::parse(r#"["example.net"]"#)
             );
-            assert!(run.tool_results(2)[0]["content"]
-                .str()
-                .contains("Mock reply."));
+            assert_eq!(run.tool_results(2)[0]["content"].str(), concat!(
+                "Web search results for query: \"birds\"\n\nMock reply.\n\n\n",
+                "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
+            ));
         }
     }
 }

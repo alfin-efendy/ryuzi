@@ -96,7 +96,8 @@ fn main() -> ExitCode {
                 antigravity.effort = effort.clone();
                 let providers: Vec<Arc<dyn Provider>> =
                     vec![anthropic, openai, Arc::new(antigravity)];
-                let chat = Chat::new(providers, Box::new(Protected::open()));
+                let chat = Chat::new(providers, Box::new(Protected::open()))
+                    .with_anthropic_fetch_model(Anthropic::fetch_model(|name| env::var(name).ok()));
                 let models = tui::Models {
                     effort,
                     option: model,
@@ -598,7 +599,8 @@ fn headless_chat(
             store = store.with(OpenCode::ID, Credential::api_key("public"));
         }
     }
-    let mut chat = Chat::new(providers, Box::new(store));
+    let mut chat = Chat::new(providers, Box::new(store))
+        .with_anthropic_fetch_model(Anthropic::fetch_model(|name| env::var(name).ok()));
     for (provider, variable, key) in environment {
         chat.use_environment(provider, variable, key);
     }

@@ -24,6 +24,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Context;
+use crate::domain::model::{Offer, SelectedModel};
 use crate::domain::session::Message;
 use crate::domain::turn::{
     reminder, Answer, Block, Connection, Event, Limit, Part, Reply, Timeline, TurnError, Usage,
@@ -83,6 +84,28 @@ pub struct Anthropic {
 impl Anthropic {
     /// The Provider's ID (ADR 0020), as `<provider-id>::<model-id>` names it (ADR 0001).
     pub const PROVIDER: &str = "anthropic";
+
+    /// Resolves a configured WebFetch helper on this Provider alone (ADR 0042).
+    pub fn fetch_model(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+        let selector = [
+            "ANTHROPIC_SMALL_FAST_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        ]
+        .into_iter()
+        .filter_map(var)
+        .find(|id| !id.trim().is_empty())?;
+        SelectedModel::parse(selector.trim())
+            .resolve(
+                Some(Self::PROVIDER),
+                &[Offer {
+                    provider: Self::PROVIDER,
+                    models: None,
+                    connected: true,
+                }],
+            )
+            .ok()
+            .map(|model| model.id)
+    }
 
     /// The adapter as `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS`
     /// configure it, looked up by `var`; an empty value counts as unset. The shell's Provider

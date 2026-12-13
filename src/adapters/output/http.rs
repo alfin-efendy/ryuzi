@@ -207,6 +207,7 @@ pub struct Response {
     pub status: u16,
     headers: Vec<(String, String)>,
     reader: BufReader<Box<dyn Wire>>,
+    page: bool,
 }
 
 impl Response {
@@ -231,6 +232,7 @@ impl Response {
                 inner: self.reader,
                 left: 0,
                 done: false,
+                page: self.page,
             }))
         } else if let Some(length) = length {
             Box::new(self.reader.take(length))
@@ -433,7 +435,7 @@ fn request_with(
     }
     if endpoint.scheme == Scheme::Https {
         if proxy.is_some() {
-            tunnel(&mut stream, endpoint).map_err(Failure::Exchange)?;
+            tunnel(&mut stream, endpoint, page_tls.is_some()).map_err(Failure::Exchange)?;
         }
         stream = if let Some(connector) = page_tls {
             tls_with(endpoint, stream, connector)
@@ -481,7 +483,7 @@ fn tls_with(
     Ok(Box::new(stream))
 }
 
-fn tunnel(stream: &mut dyn Wire, endpoint: &Endpoint) -> io::Result<()> {
+fn tunnel(stream: &mut dyn Wire, endpoint: &Endpoint, page: bool) -> io::Result<()> {
     let authority = endpoint.authority();
     write!(
         stream,
@@ -490,7 +492,7 @@ fn tunnel(stream: &mut dyn Wire, endpoint: &Endpoint) -> io::Result<()> {
     stream.flush()?;
 
     let mut reader = BufReader::new(stream);
-    let (status, _) = read_head(&mut reader)?;
+    let (status, _) = response_head(&mut reader, page)?;
     if !(200..300).contains(&status) {
         return Err(invalid(format!("proxy refused CONNECT with HTTP {status}")));
     }
@@ -531,15 +533,12 @@ fn exchange(
     stream.flush()?;
 
     let mut reader = BufReader::new(stream);
-    let (status, headers) = if page {
-        read_head(&mut (&mut reader).take(64 * 1024))?
-    } else {
-        read_head(&mut reader)?
-    };
+    let (status, headers) = response_head(&mut reader, page)?;
     Ok(Response {
         status,
         headers,
         reader,
+        page,
     })
 }
 
@@ -552,8 +551,9 @@ pub fn page(
     headers: &[(&str, &str)],
     tls: &TlsConnector,
     clock: &PageClock,
+    var: impl Fn(&str) -> Option<String>,
 ) -> Result<Response, Failure> {
-    let proxy = proxy_for(endpoint, |key| env::var(key).ok()).map_err(Failure::Connect)?;
+    let proxy = proxy_for(endpoint, var).map_err(Failure::Connect)?;
     request_with(
         endpoint,
         target,
@@ -683,8 +683,18 @@ impl Write for PageSocket {
 
 type Headers = Vec<(String, String)>;
 
-fn read_head(reader: &mut impl BufRead) -> io::Result<(u16, Headers)> {
-    let status_line = read_line(reader)?;
+const MAX_PAGE_HEAD: u64 = 64 * 1024;
+
+fn response_head(reader: &mut impl BufRead, page: bool) -> io::Result<(u16, Headers)> {
+    if page {
+        read_head(&mut reader.take(MAX_PAGE_HEAD), true)
+    } else {
+        read_head(reader, false)
+    }
+}
+
+fn read_head(reader: &mut impl BufRead, page: bool) -> io::Result<(u16, Headers)> {
+    let status_line = read_line(reader, page)?;
     let mut parts = status_line.split_whitespace();
     let status = match (parts.next(), parts.next()) {
         (Some("HTTP/1.0" | "HTTP/1.1"), Some(code)) if code.len() == 3 => code.parse().ok(),
@@ -693,7 +703,7 @@ fn read_head(reader: &mut impl BufRead) -> io::Result<(u16, Headers)> {
     .ok_or_else(|| invalid("invalid HTTP status line"))?;
     let mut headers = Vec::new();
     loop {
-        let line = read_line(reader)?;
+        let line = read_line(reader, page)?;
         if line.is_empty() {
             break;
         }
@@ -705,9 +715,14 @@ fn read_head(reader: &mut impl BufRead) -> io::Result<(u16, Headers)> {
 }
 
 /// One line without its CRLF or LF; an error at the end of the stream.
-fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
+fn read_line(reader: &mut impl BufRead, page: bool) -> io::Result<String> {
     let mut line = String::new();
-    if reader.take(64 * 1024).read_line(&mut line)? == 0 || !line.ends_with('\n') {
+    let read = if page {
+        reader.take(MAX_PAGE_HEAD).read_line(&mut line)?
+    } else {
+        reader.read_line(&mut line)?
+    };
+    if read == 0 || (page && !line.ends_with('\n')) {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     let end = line.trim_end_matches(['\r', '\n']).len();
@@ -725,6 +740,7 @@ struct Chunked<R> {
     /// Bytes left in the current chunk.
     left: u64,
     done: bool,
+    page: bool,
 }
 
 impl<R: BufRead> Read for Chunked<R> {
@@ -733,13 +749,13 @@ impl<R: BufRead> Read for Chunked<R> {
             return Ok(0);
         }
         if self.left == 0 {
-            let line = read_line(&mut self.inner)?;
+            let line = read_line(&mut self.inner, self.page)?;
             let size = line.split(';').next().unwrap_or("").trim();
             self.left = u64::from_str_radix(size, 16)
                 .map_err(|_| invalid(format!("not a chunk size: {line:?}")))?;
             if self.left == 0 {
                 // The last chunk; trailers, if any, end with an empty line.
-                while !read_line(&mut self.inner)?.is_empty() {}
+                while !read_line(&mut self.inner, self.page)?.is_empty() {}
                 self.done = true;
                 return Ok(0);
             }
@@ -754,7 +770,7 @@ impl<R: BufRead> Read for Chunked<R> {
         self.left -= read as u64;
         if self.left == 0 {
             // Each chunk's data ends with CRLF.
-            read_line(&mut self.inner)?;
+            read_line(&mut self.inner, self.page)?;
         }
         Ok(read)
     }
@@ -1119,10 +1135,26 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
             inner: &wire[..],
             left: 0,
             done: false,
+            page: false,
         });
         let mut text = String::new();
         body.read_to_string(&mut text).unwrap();
         assert_eq!(text, "hello, world");
+    }
+
+    #[test]
+    fn provider_responses_can_have_headers_larger_than_the_webfetch_head_limit() {
+        let value = "x".repeat(65_537);
+        let head = format!("HTTP/1.1 200 OK\r\nX-Example: {value}\r\n\r\n");
+        let (status, headers) = response_head(&mut head.as_bytes(), false).unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(headers, vec![("X-Example".into(), value)]);
+        assert_eq!(
+            response_head(&mut head.as_bytes(), true)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::UnexpectedEof,
+        );
     }
 
     #[test]
@@ -1132,6 +1164,7 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
             inner: &wire[..],
             left: 0,
             done: false,
+            page: false,
         };
         let mut text = Vec::new();
         assert!(body.read_to_end(&mut text).is_err());

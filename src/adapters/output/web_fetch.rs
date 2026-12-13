@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use htmd::options::{HeadingStyle, Options};
@@ -41,24 +42,20 @@ pub(super) struct Pages {
     ttl: Duration,
     deadline: Duration,
     silence: Duration,
+    ca_file: Option<PathBuf>,
+    tls: OnceLock<Result<TlsConnector, String>>,
 }
 
 impl Pages {
-    pub(super) fn new(var: &impl Fn(&str) -> Option<String>) -> Self {
-        let duration = |key, default| {
-            Duration::from_millis(
-                var(key)
-                    .and_then(|value| value.parse::<u32>().ok())
-                    .filter(|&value| value != 0)
-                    .map_or(default, u64::from),
-            )
-        };
+    pub(super) fn new(ca_file: Option<PathBuf>) -> Self {
         Self {
             cached: VecDeque::new(),
             results: None,
-            ttl: duration("RYUZI_WEBFETCH_CACHE_TTL_MS", 900_000),
-            deadline: duration("RYUZI_WEBFETCH_DEADLINE_MS", 300_000),
-            silence: duration("RYUZI_WEBFETCH_SILENCE_MS", 30_000),
+            ttl: Duration::from_secs(15 * 60),
+            deadline: Duration::from_secs(5 * 60),
+            silence: Duration::from_secs(30),
+            ca_file,
+            tls: OnceLock::new(),
         }
     }
 
@@ -67,6 +64,16 @@ impl Pages {
         fetch: &Fetch<'_>,
         results: Option<&Path>,
         cancel: &Cancel,
+    ) -> Fetched {
+        self.fetch_with(fetch, results, cancel, |key| std::env::var(key).ok())
+    }
+
+    fn fetch_with(
+        &mut self,
+        fetch: &Fetch<'_>,
+        results: Option<&Path>,
+        cancel: &Cancel,
+        var: impl Fn(&str) -> Option<String>,
     ) -> Fetched {
         if cancel.is_cancelled() {
             return Fetched::Cancelled;
@@ -88,7 +95,7 @@ impl Pages {
             self.cached.push_back(page);
             return Fetched::Page(content);
         }
-        let result = self.download(fetch, results, cancel);
+        let result = self.download(fetch, results, cancel, var);
         if let Fetched::Page(content) = &result {
             let page = Cached {
                 url: fetch.original.to_owned(),
@@ -107,7 +114,13 @@ impl Pages {
         result
     }
 
-    fn download(&self, fetch: &Fetch<'_>, results: Option<&Path>, cancel: &Cancel) -> Fetched {
+    fn download(
+        &self,
+        fetch: &Fetch<'_>,
+        results: Option<&Path>,
+        cancel: &Cancel,
+        var: impl Fn(&str) -> Option<String>,
+    ) -> Fetched {
         if fetch.url.scheme() != "https" {
             return Fetched::Error(format!("Unsupported protocol {}:", fetch.url.scheme()));
         }
@@ -124,22 +137,24 @@ impl Pages {
                     .into(),
             );
         }
-        let tls = match page_tls() {
+        let tls = match self.tls.get_or_init(|| page_tls(self.ca_file.as_deref())) {
             Ok(tls) => tls,
-            Err(error) => return Fetched::Error(error),
+            Err(error) => return Fetched::Error(error.clone()),
         };
         let end = Instant::now() + self.deadline;
         let clock = PageClock::new(end, self.silence, cancel.clone());
         let mut url = fetch.url.clone();
         for redirects in 0..=10 {
-            let endpoint =
-                Endpoint::parse(&url[..Position::BeforePath]).expect("the validated HTTPS origin");
+            let Some(endpoint) = Endpoint::parse(&url[..Position::BeforePath]) else {
+                return Fetched::Error("Invalid HTTPS origin.".into());
+            };
             let response = match http::page(
                 &endpoint,
                 &url[Position::BeforePath..],
                 HEADERS,
-                &tls,
+                tls,
                 &clock,
+                &var,
             ) {
                 Ok(response) => response,
                 Err(failure) => {
@@ -193,10 +208,13 @@ impl Pages {
                 ));
             }
             return match page_content(response, results, cancel) {
-                Ok(_) if cancel.is_cancelled() || Instant::now() >= end => {
+                Ok((_, saved)) if cancel.is_cancelled() || Instant::now() >= end => {
+                    if let Some(path) = saved {
+                        let _ = std::fs::remove_file(path);
+                    }
                     failed(String::new(), cancel, &clock, end, self.deadline)
                 }
-                Ok(page) => Fetched::Page(page),
+                Ok((page, _)) => Fetched::Page(page),
                 Err(error) => failed(error.to_string(), cancel, &clock, end, self.deadline),
             };
         }
@@ -204,27 +222,21 @@ impl Pages {
     }
 }
 
-fn page_tls() -> Result<TlsConnector, String> {
+fn page_tls(ca_file: Option<&Path>) -> Result<TlsConnector, String> {
     let mut builder = TlsConnector::builder();
-    // Honor an explicitly configured CA bundle with platform verification still enabled.
-    if let Some(path) = std::env::var_os("SSL_CERT_FILE") {
-        let certs = std::fs::read_to_string(path)
-            .map_err(|why| format!("Could not read SSL_CERT_FILE: {why}"))?;
+    // Usable extra roots supplement the platform's trust store.
+    if let Some(certs) = ca_file.and_then(|path| std::fs::read_to_string(path).ok()) {
         const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
         const END: &str = "-----END CERTIFICATE-----";
-        let mut blocks = certs.split(BEGIN).skip(1).peekable();
-        if blocks.peek().is_none() {
-            return Err("SSL_CERT_FILE does not contain a PEM certificate.".into());
-        }
-        for block in blocks {
-            let (body, _) = block
-                .split_once(END)
-                .ok_or("SSL_CERT_FILE contains an incomplete PEM certificate.")?;
+        for (body, _) in certs
+            .split(BEGIN)
+            .skip(1)
+            .filter_map(|block| block.split_once(END))
+        {
             let pem = format!("{BEGIN}{body}{END}\n");
-            builder.add_root_certificate(
-                Certificate::from_pem(pem.as_bytes())
-                    .map_err(|why| format!("Invalid SSL_CERT_FILE: {why}"))?,
-            );
+            if let Ok(certificate) = Certificate::from_pem(pem.as_bytes()) {
+                builder.add_root_certificate(certificate);
+            }
         }
     }
     builder
@@ -290,16 +302,23 @@ fn too_large() -> io::Error {
     io::Error::other(format!("maxContentLength size of {MAX_BODY} exceeded"))
 }
 
-fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> io::Result<Page> {
+fn page_content(
+    response: Response,
+    results: Option<&Path>,
+    cancel: &Cancel,
+) -> io::Result<(Page, Option<PathBuf>)> {
     if matches!(response.status, 204 | 205) {
-        return Ok(Page {
-            text: String::new(),
-            saved: String::new(),
-            receipt: Receipt {
-                bytes: 0,
-                status: response.status,
+        return Ok((
+            Page {
+                text: String::new(),
+                saved: String::new(),
+                receipt: Receipt {
+                    bytes: 0,
+                    status: status(response.status),
+                },
             },
-        });
+            None,
+        ));
     }
     let length = response
         .header("transfer-encoding")
@@ -319,7 +338,7 @@ fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> 
         .header("content-encoding")
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let status = response.status;
+    let status = status(response.status);
     let wire = bounded(response.body())?;
     if length.is_some_and(|length| length != wire.len() as u64) {
         return Err(io::ErrorKind::UnexpectedEof.into());
@@ -332,11 +351,15 @@ fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> 
                 other => io::Error::new(io::ErrorKind::InvalidData, other),
             })?,
         "deflate" => bounded(flate2::read::ZlibDecoder::new(wire.as_slice()))?,
-        "br" => bounded(brotli::Decompressor::new(wire.as_slice(), 8192))?,
+        "br" => bounded(brotli_decompressor::Decompressor::new(
+            wire.as_slice(),
+            8192,
+        ))?,
         // Treat other encodings as raw bytes, like an unencoded response.
         _ => wire,
     };
     let mut saved = String::new();
+    let mut saved_path = None;
     let text = if media_type == "text/html" {
         let text = String::from_utf8_lossy(&bytes);
         if text.len() <= MAX_HTML {
@@ -361,19 +384,24 @@ fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> 
                 _ => None,
             };
             if let Some(extension) = extension {
-                saved = save_binary(folder, &media_type, extension, &bytes)?;
+                let (note, path) = save_binary(folder, &media_type, extension, &bytes)?;
+                saved = note;
+                saved_path = Some(path);
             }
         }
         String::from_utf8_lossy(&bytes).into_owned()
     };
-    Ok(Page {
-        text,
-        saved,
-        receipt: Receipt {
-            bytes: bytes.len(),
-            status,
+    Ok((
+        Page {
+            text,
+            saved,
+            receipt: Receipt {
+                bytes: bytes.len(),
+                status,
+            },
         },
-    })
+        saved_path,
+    ))
 }
 
 fn html_markdown(html: &str) -> io::Result<String> {
@@ -402,7 +430,7 @@ fn save_binary(
     media_type: &str,
     extension: &str,
     bytes: &[u8],
-) -> io::Result<String> {
+) -> io::Result<(String, PathBuf)> {
     std::fs::create_dir_all(folder)?;
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -420,8 +448,143 @@ fn save_binary(
         size @ 0..=1023 => format!("{size} bytes"),
         size => format!("{}KB", size.div_ceil(1024)),
     };
-    Ok(format!(
+    let note = format!(
         "\n\n[Binary content ({media_type}, {size}) also saved to {}]",
         path.display()
-    ))
+    );
+    Ok((note, path))
+}
+
+#[cfg(test)]
+#[path = "../../../tests/common/fetch.rs"]
+mod fetch_fixture;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::action::ToolUse;
+    use fetch_fixture::{FetchReceiver, FetchStream};
+
+    fn action(url: String) -> ToolUse {
+        ToolUse {
+            id: "toolu_fetch".into(),
+            name: "WebFetch".into(),
+            input: serde_json::json!({"url": url, "prompt": "Read it."})
+                .as_object()
+                .unwrap()
+                .clone(),
+        }
+    }
+
+    fn pages(peer: &FetchReceiver) -> Pages {
+        let pages = Pages::new(None);
+        let connector = TlsConnector::builder()
+            .add_root_certificate(Certificate::from_pem(&peer.cert).unwrap())
+            .build()
+            .unwrap();
+        assert!(pages.tls.set(Ok(connector)).is_ok());
+        pages
+    }
+
+    fn disconnected(stream: &mut FetchStream) {
+        match stream.read(&mut [0]) {
+            Ok(0) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::ConnectionAborted
+                ) => {}
+            result => panic!("expected the client to close the connection, got {result:?}"),
+        }
+    }
+
+    #[test]
+    fn webfetch_times_out_incomplete_and_silent_responses() {
+        for (partial, expected) in [
+            (true, "Fetch did not complete within the 1s deadline"),
+            (
+                false,
+                "No data for 1s. The site or this network isn't answering.",
+            ),
+        ] {
+            let peer = FetchReceiver::new();
+            let call = action(peer.url("https", "/silent"));
+            let mut pages = pages(&peer);
+            if partial {
+                pages.deadline = Duration::from_secs(1);
+            } else {
+                pages.silence = Duration::from_secs(1);
+            }
+            let server = peer.receive(
+                move |_, stream| {
+                    if partial {
+                        stream
+                            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\none")
+                            .unwrap();
+                        stream.flush().unwrap();
+                    }
+                    disconnected(stream);
+                },
+                1,
+            );
+            let fetch = Fetch::parse(&call).unwrap();
+            let result = pages.fetch_with(&fetch, None, &Cancel::default(), |_| None);
+            assert!(matches!(result, Fetched::Error(error) if error == expected));
+            assert!(server.join().unwrap()[0].starts_with("GET /silent "));
+            assert!(pages.cached.is_empty());
+        }
+    }
+
+    #[test]
+    fn webfetch_cancellation_closes_the_active_page_connection() {
+        let peer = FetchReceiver::new();
+        let call = action(peer.url("https", "/active"));
+        let fetch = Fetch::parse(&call).unwrap();
+        let mut pages = pages(&peer);
+        let cancel = Cancel::default();
+        let (arrived, waiting) = std::sync::mpsc::channel();
+        let server = peer.receive(
+            move |_, stream| {
+                arrived.send(()).unwrap();
+                disconnected(stream);
+            },
+            1,
+        );
+        std::thread::scope(|scope| {
+            let pending = scope.spawn(|| pages.fetch_with(&fetch, None, &cancel, |_| None));
+            waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+            cancel.cancel();
+            assert!(matches!(pending.join().unwrap(), Fetched::Cancelled));
+        });
+        assert!(server.join().unwrap()[0].starts_with("GET /active "));
+        assert!(pages.cached.is_empty());
+    }
+
+    #[test]
+    fn webfetch_expires_cached_pages_and_invalidates_them_with_the_session() {
+        let peer = FetchReceiver::new();
+        let call = action(peer.url("https", "/cached"));
+        let fetch = Fetch::parse(&call).unwrap();
+        let mut pages = pages(&peer);
+        assert_eq!(pages.ttl, Duration::from_secs(900));
+        let server = peer.receive(|_, stream| {
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 6\r\n\r\ncached").unwrap();
+        }, 3);
+        let fetch_from = |pages: &mut Pages, folder: &str| {
+            let result =
+                pages.fetch_with(&fetch, Some(Path::new(folder)), &Cancel::default(), |_| {
+                    None
+                });
+            assert!(matches!(result, Fetched::Page(page) if page.text == "cached"));
+        };
+        fetch_from(&mut pages, "first");
+        fetch_from(&mut pages, "first");
+        pages.cached[0].expires = Instant::now();
+        fetch_from(&mut pages, "first");
+        fetch_from(&mut pages, "second");
+        fetch_from(&mut pages, "second");
+        assert_eq!(server.join().unwrap().len(), 3);
+    }
 }

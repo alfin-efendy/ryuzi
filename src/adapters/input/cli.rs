@@ -395,6 +395,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             &format[OUTPUT_FORMAT_EQUALS.len()..],
         ),
         Some(args) if args.iter().any(|arg| matches!(*arg, "-p" | "--print")) => print(args),
+        Some(args) if let Some(web) = interactive_with_web_grants(args) => web,
         // An unknown option before operands, which the diagnostic does not mention.
         Some([option, operands @ ..])
             if is_unknown_option(option)
@@ -653,19 +654,12 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             // A variadic option: every following word that is not an option is a value.
             "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools" => {
                 let allow = matches!(word, "--allowedTools" | "--allowed-tools");
-                let mut values = vec![];
-                while let Some(value) = words.next_if(|value| !value.starts_with('-')) {
-                    values.push(value);
-                }
-                if values.is_empty() {
-                    let signature = if allow {
-                        ALLOWED_TOOLS
-                    } else {
-                        DISALLOWED_TOOLS
-                    };
-                    return Err(UsageError::MissingValue(signature));
-                }
-                let rules = values.iter().flat_map(|value| Rule::list(value));
+                let signature = if allow {
+                    ALLOWED_TOOLS
+                } else {
+                    DISALLOWED_TOOLS
+                };
+                let rules = tool_rules(&mut words, signature)?;
                 match allow {
                     true => permissions.allow.extend(rules),
                     false => permissions.deny.extend(rules),
@@ -858,6 +852,66 @@ fn directories<'a>(
         true => Err(UsageError::MissingValue(ADD_DIR)),
         false => Ok(values),
     }
+}
+
+fn tool_rules<'a>(
+    words: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
+    signature: &'static str,
+) -> Result<Vec<Rule>, UsageError> {
+    let first = words
+        .next_if(|value| !value.starts_with('-'))
+        .ok_or(UsageError::MissingValue(signature))?;
+    let mut rules = Rule::list(first);
+    while let Some(value) = words.next_if(|value| !value.starts_with('-')) {
+        rules.extend(Rule::list(value));
+    }
+    Ok(rules)
+}
+
+/// The default shell with named web grants (fixtures/authorization/web-tools-120x40.json).
+fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
+    if !args
+        .iter()
+        .any(|arg| matches!(*arg, "--allowedTools" | "--allowed-tools"))
+    {
+        return None;
+    }
+    let mut permissions = Launch::default();
+    let mut words = args.iter().copied().peekable();
+    while let Some(word) = words.next() {
+        match word {
+            "--allowedTools" | "--allowed-tools" => match tool_rules(&mut words, ALLOWED_TOOLS) {
+                Ok(rules) => permissions.allow.extend(rules),
+                Err(error) => return Some(Err(error)),
+            },
+            "--permission-mode" if words.next() == Some("default") => {
+                permissions.mode = Some(Mode::Default);
+            }
+            _ => return None,
+        }
+    }
+    if permissions.allow.is_empty()
+        || permissions
+            .allow
+            .iter()
+            .any(|rule| match rule.tool.as_str() {
+                "WebSearch" => rule.content.is_some(),
+                "WebFetch" => rule
+                    .content
+                    .as_deref()
+                    .is_some_and(|value| !value.starts_with("domain:")),
+                _ => true,
+            })
+    {
+        return None;
+    }
+    Some(Ok(Invocation::Interactive {
+        slash_commands: true,
+        model: None,
+        permissions,
+        reopen: Reopen::New,
+        plugin_dirs: Vec::new(),
+    }))
 }
 
 /// An interactive launch with only `--permission-mode` and `--add-dir`, in any order and with at

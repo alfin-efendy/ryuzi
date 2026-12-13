@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 base64 = "0.22.1"
 url = "2.5.9"
+idna = "1.1.0"
 form_urlencoded = "1.2.2"
 ring = "0.17.14"
 crossterm = "0.28.1"
@@ -26,7 +27,7 @@ unicode-width = "0.2.0"
 unicode-segmentation = "1.13.3"
 time = { version = "0.3.53", features = ["parsing"] }
 flate2 = "1.1.11"
-brotli = "9.1.5"
+brotli-decompressor = "6.4.2"
 http = "1.6.0"
 htmd = "0.7.0"
 # Bounded decoding for WebFetch responses with Content-Encoding: compress.

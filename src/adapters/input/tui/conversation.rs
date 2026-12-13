@@ -358,17 +358,11 @@ impl Running {
                 self.call = None;
             }
             Report::Fetched { receipt, .. } => {
-                let reason = http::StatusCode::from_u16(receipt.status)
-                    .ok()
-                    .and_then(|status| status.canonical_reason())
-                    .unwrap_or_default();
-                let status = format!("{} {reason}", receipt.status);
                 transcript.push(Entry::Rows(vec![
                     format!("● {}", call.web_title()),
                     format!(
                         "  ⎿ \u{a0}Received {} bytes ({})",
-                        receipt.bytes,
-                        status.trim_end()
+                        receipt.bytes, receipt.status,
                     ),
                 ]));
                 self.call = None;
@@ -2870,15 +2864,23 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             let Ask::WebFetch { host, .. } = &prompt.question.ask else {
                 unreachable!("a WebFetch approval needs a host");
             };
-            rows.extend([
-                " Fetch".to_owned(),
-                format!(" Ryuzi wants to fetch content from {host}"),
-                String::new(),
-                "╌".repeat(width),
-                format!(" url: {}", text("url")),
-                format!(" prompt: {}", text("prompt")),
-                "╌".repeat(width),
-            ]);
+            rows.push(" Fetch".to_owned());
+            rows.extend(wrap::hard(
+                &format!(" Ryuzi wants to fetch content from {host}"),
+                width,
+            ));
+            rows.extend([String::new(), "╌".repeat(width)]);
+            rows.extend(wrap::hard(&format!(" url: {}", text("url")), width));
+            let mut shown = String::from(" prompt: ");
+            for ch in text("prompt").replace("\r\n", "\n").chars() {
+                if ch != '\n' && ch.is_control() {
+                    shown.extend(ch.escape_default());
+                } else {
+                    shown.push(ch);
+                }
+            }
+            rows.extend(wrap::hard(&shown, width));
+            rows.push("╌".repeat(width));
             if let Ask::WebFetch {
                 rule: Some((rule, source)),
                 ..
@@ -2968,6 +2970,40 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
         rows.extend([String::new(), " Esc to cancel".to_owned()]);
     }
     rows
+}
+
+#[test]
+fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
+    let url = format!("https://example.invalid/{}", "x".repeat(120));
+    let prompt = Prompt {
+        call: ToolUse {
+            id: "toolu_fetch".into(),
+            name: "WebFetch".into(),
+            input: serde_json::json!({"url": url, "prompt": "First line\r\nSecond\tline\u{1b}."})
+                .as_object()
+                .unwrap()
+                .clone(),
+        },
+        question: Question {
+            ask: Ask::WebFetch {
+                host: "example.invalid".into(),
+                rule: None,
+            },
+            offer: Offer::Nothing,
+        },
+        focus: 0,
+        past: 0,
+        drawn: false,
+        reply: std::sync::mpsc::channel().0,
+    };
+    let rows = permission_rows(&prompt, 56);
+    assert!(rows.iter().all(|row| wrap::cells(row) <= 56), "{rows:?}");
+    assert!(
+        rows.iter().all(|row| !row.chars().any(char::is_control)),
+        "{rows:?}"
+    );
+    assert!(rows.iter().any(|row| row == " prompt: First line"));
+    assert!(rows.iter().any(|row| row == r"Second\tline\u{1b}."));
 }
 
 /// The key panel: Ryuzi's own, in the pattern of the login menu, with one bullet for each

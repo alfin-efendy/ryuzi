@@ -582,7 +582,20 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
     let Some(pattern) = pattern.strip_prefix("domain:") else {
         return false;
     };
-    let pattern = pattern.trim_end_matches('.').to_ascii_lowercase();
+    let unicode_host;
+    let (pattern, host) = if pattern.is_ascii() {
+        (pattern.to_ascii_lowercase(), host)
+    } else {
+        // Match in Unicode so a wildcard inside a label can match the decoded host.
+        let (pattern, pattern_valid) = idna::domain_to_unicode(pattern);
+        let (normalized_host, host_valid) = idna::domain_to_unicode(host);
+        if pattern_valid.is_err() || host_valid.is_err() {
+            return false;
+        }
+        unicode_host = normalized_host;
+        (pattern, unicode_host.as_str())
+    };
+    let pattern = pattern.trim_end_matches('.');
     if pattern == "*" {
         return true;
     }
@@ -1049,6 +1062,37 @@ mod tests {
         SourceSettings {
             allow: rules.iter().map(|text| rule(text)).collect(),
             ..SourceSettings::default()
+        }
+    }
+
+    #[test]
+    fn webfetch_denies_unicode_domains_before_bypass_or_allow() {
+        for (pattern, host) in [
+            ("bücher.example", "xn--bcher-kva.example"),
+            ("BÜCHER。example.", "xn--bcher-kva.example"),
+            ("*.bücher.example", "nested.xn--bcher-kva.example"),
+            ("bücher.*", "xn--bcher-kva.example"),
+            ("büch*.example", "xn--bcher-kva.example"),
+        ] {
+            let user = SourceSettings {
+                deny: vec![rule(&format!("WebFetch(domain:{pattern})"))],
+                ..allow(&["WebFetch"])
+            };
+            for mode in [Mode::Default, Mode::BypassPermissions] {
+                let policy = policy(
+                    Launch {
+                        mode: Some(mode),
+                        ..Launch::default()
+                    },
+                    &[(Source::User, user.clone())],
+                    true,
+                );
+                assert_eq!(
+                    policy.decide_web_fetch(host),
+                    Decision::Deny(Denial::Domain(host.into())),
+                    "{pattern}"
+                );
+            }
         }
     }
 

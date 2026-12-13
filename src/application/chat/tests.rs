@@ -1285,6 +1285,14 @@ fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
             continue;
         }
         assert_eq!(reply.unwrap().model, "anthropic-default");
+        let search = Search {
+            query: "garden birds",
+            domains: None,
+        };
+        let helper = outgoing.helper(HelperRequest::WebSearch(&search)).unwrap();
+        assert_eq!(helper.recipient(), "anthropic");
+        assert_eq!(helper.model, "anthropic-default");
+        assert_eq!(helper.credential.secret(), "b");
         outgoing
             .continue_with(
                 outgoing.messages(),
