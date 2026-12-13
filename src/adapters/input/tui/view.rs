@@ -1523,6 +1523,78 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_is_drawn_as_the_comparator_draws_its_whitespace_and_markdown() {
+        // fixtures/terminal/reply-line-end-spaces.json, reply-tab-before-line-break.json and
+        // reply-line-before-block.json (evidence 2ddffa4d-be82-41a8-aff7-575e14bfb49e) and
+        // reply-wrap-and-markdown.json (evidence c163aac2-2a56-458d-a677-1011dc014155), every
+        // variant at 120x40 and 80x24: the echo's rows, a blank row, the reply's rows, a blank
+        // row and the completion row. The screen shows no U+200D, no U+FE0F (joined.rs writes a
+        // space the selector joins without it, as the comparator's writer does) and not the
+        // second emoji of a sequence a joiner makes, so both sides are compared without them.
+        // Narrowed: the comparator's '…' where a joiner sequence fills a row's last two cells
+        // (P03-wrap-cells.json), and the blank row the comparator's screen shows after a full row
+        // that ends a long word with a space U+0301 joins. On the same host Ryuzi's frame has no
+        // such row and conhost, giving the mark a cell of its own, pushes the row's last cell
+        // onto the next row (P03's differential, joined-space-before-long-word-120 and -80-a).
+        let fixtures = [
+            include_str!("../../../../fixtures/terminal/reply-line-end-spaces.json"),
+            include_str!("../../../../fixtures/terminal/reply-tab-before-line-break.json"),
+            include_str!("../../../../fixtures/terminal/reply-line-before-block.json"),
+            include_str!("../../../../fixtures/terminal/reply-wrap-and-markdown.json"),
+        ];
+        let seen = |row: &str| {
+            row.replace("\u{200d}\u{1f4bb}", "")
+                .replace(['\u{200d}', '\u{fe0f}'], "")
+        };
+        for fixture in fixtures {
+            let fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
+            for variant in fixture["variants"].as_array().unwrap() {
+                let name = variant["variant"].as_str().unwrap();
+                let width = variant["size"]["columns"].as_u64().unwrap() as usize;
+                let mut rows: Vec<(u64, String)> = variant["rows"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .map(|(row, text)| (row.parse().unwrap(), text.as_str().unwrap().to_owned()))
+                    .collect();
+                rows.sort();
+                let rows: Vec<String> = rows.into_iter().map(|(_, text)| text).collect();
+                let (completion, rows) = rows.split_last().unwrap();
+                assert!(completion.starts_with("✻ "), "{name}");
+                assert_eq!(rows.last().map(String::as_str), Some(""), "{name}");
+                let blank = rows.iter().position(String::is_empty).unwrap();
+                let (echo, reply) = (&rows[..blank], &rows[blank + 1..rows.len() - 1]);
+                let prompt = variant["promptUtf8"].as_str().unwrap_or("Show the reply.");
+                let submitted = Entry::Submitted {
+                    line: prompt.into(),
+                    result: Vec::new(),
+                };
+                assert_eq!(trimmed(&submitted, width), echo, "{name}");
+                let mut expected: Vec<String> = reply.iter().map(|row| seen(row)).collect();
+                if name.starts_with("joined-space-before-long-word") {
+                    while let Some(at) = (1..expected.len())
+                        .find(|&at| expected[at].is_empty() && expected[at - 1].contains('\u{301}'))
+                    {
+                        expected.remove(at);
+                    }
+                }
+                let text = variant["replyUtf8"].as_str().unwrap();
+                let drawn: Vec<String> = trimmed(&Entry::Reply(text.into()), width)
+                    .iter()
+                    .map(|row| seen(row))
+                    .collect();
+                assert_eq!(drawn.len(), expected.len(), "{name}: {drawn:#?}");
+                for (at, (drawn, expected)) in drawn.iter().zip(&expected).enumerate() {
+                    if name.starts_with("zwj-end") && expected.ends_with('…') {
+                        continue;
+                    }
+                    assert_eq!(drawn, expected, "{name}: reply row {at}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_dialog_path_breaks_by_cells() {
         // The comparator's trust dialog at 120x40 (evidence 694b6f36-cf78-48de-b5e2-598987e0358d,
         // case trust-cjk): the path breaks at 118 cells by whole characters, a wide one that does
