@@ -997,8 +997,7 @@ impl Chat {
         self.session.cancel()
     }
 
-    /// [`Chat::submit_with`] with nothing attached; print mode attaches a prompt's files to its
-    /// request itself.
+    /// [`Chat::submit_with`] with nothing attached.
     pub fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
         self.submit_with(prompt, &Mentioned::default())
     }

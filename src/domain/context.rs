@@ -430,7 +430,8 @@ impl Count {
 }
 
 impl Attachment {
-    /// The reminder that the tool was called, with its input as compact JSON.
+    /// The reminder that the tool was called, with its input as compact JSON, in Ryuzi's own
+    /// words (ADR 0025).
     pub fn call(&self) -> String {
         let path = self.path.display().to_string();
         let input = match self.reading {
@@ -453,7 +454,7 @@ impl Attachment {
         ))
     }
 
-    /// The reminder that holds the tool's result.
+    /// The reminder that holds the tool's result, in Ryuzi's own words as well.
     pub fn result(&self) -> String {
         reminder(&format!(
             "The {} tool returned:\n{}",
@@ -517,72 +518,101 @@ pub fn size_text(bytes: u64) -> String {
     format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
 }
 
-/// The mentions of a prompt in order: an '@' at the start or after whitespace, then the
-/// characters up to the next whitespace (file-mentions-print.json), or a path in double quotes,
-/// which may hold spaces; a '#' ends the path, and the lines it names follow it
-/// (fixtures/discovery/mention-breadth-120x40.json).
+/// The most mentions of one prompt that are read (static reading of the comparator's bundle).
+const MOST_MENTIONS: usize = 100;
+
+/// The mentions of a prompt as the comparator finds them (measured in print mode 2026-12-14,
+/// ticket 30, and read in its bundle, chunk-apeq4vjx.js): first each path in double quotes, which
+/// may hold spaces and names its lines inside the quotes, then each '@' word, the characters up
+/// to the next whitespace without those after its last letter, digit or underscore, so that
+/// '@notes.txt,' and '@src\' name 'notes.txt' and 'src'. The '@' is at the start or follows
+/// whitespace or one of '。、？！'. A mention written twice counts once; the same file written
+/// two ways is two mentions.
 pub fn mentions(prompt: &str) -> Vec<Mention> {
-    let mut found = Vec::new();
-    let mut previous: Option<char> = None;
-    for (at, c) in prompt.char_indices() {
-        let starts = c == '@' && previous.is_none_or(char::is_whitespace);
-        previous = Some(c);
-        if !starts {
-            continue;
-        }
-        let rest = &prompt[at + 1..];
-        let word =
-            |text: &str| -> String { text.chars().take_while(|c| !c.is_whitespace()).collect() };
-        let quoted = rest
+    let opens = |at: usize| {
+        prompt[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|before| super::turn::is_whitespace(before) || "。、？！".contains(before))
+    };
+    let ats = || prompt.match_indices('@').map(|(at, _)| at);
+    let mut texts: Vec<String> = Vec::new();
+    let mut end = 0;
+    for at in ats() {
+        let quoted = prompt[at + 1..]
             .strip_prefix('"')
             .and_then(|inner| inner.split_once('"'));
-        let (path, suffix) = match quoted {
-            Some((path, after)) => (path.to_owned(), word(after)),
-            None => {
-                let typed = word(rest);
-                match typed.split_once('#') {
-                    Some((path, lines)) => (path.to_owned(), format!("#{lines}")),
-                    None => (typed, String::new()),
-                }
-            }
+        let Some((inner, _)) = quoted.filter(|(inner, _)| !inner.is_empty()) else {
+            continue;
         };
-        if !path.is_empty() {
-            found.push(Mention {
-                path,
-                lines: named_lines(&suffix),
-            });
+        // An agent is mentioned by its label in quotes, which is no path.
+        if at >= end && opens(at) && !inner.ends_with(" (agent)") {
+            texts.push(inner.to_owned());
+            end = at + inner.len() + 3;
         }
     }
-    found
+    let mut end = 0;
+    for at in ats() {
+        if at < end || !opens(at) {
+            continue;
+        }
+        let word: Vec<char> = prompt[at + 1..]
+            .chars()
+            .take_while(|c| !super::turn::is_whitespace(*c))
+            .collect();
+        end = at + 1 + word.iter().map(|c| c.len_utf8()).sum::<usize>();
+        let named = |c: &char| c.is_ascii_alphanumeric() || *c == '_';
+        let Some(last) = word.iter().rposition(named) else {
+            continue;
+        };
+        if word[0] != '"' {
+            texts.push(word[..=last].iter().collect());
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    texts
+        .into_iter()
+        .filter(|text| seen.insert(text.clone()))
+        .take(MOST_MENTIONS)
+        .map(|text| {
+            let (path, lines) = named_lines(&text);
+            Mention { path, lines }
+        })
+        .collect()
 }
 
-/// The first and last line a mention's suffix names: '#L' and a line or a range 'first-last',
-/// then anything after another '#'; or the same without the 'L' when no other '#' follows. One
-/// line is a range of one. After the 'L' the numbers are kept as written, whatever their order
-/// and however long (measured 2026-12-14; ticket 30); without it a 0 or a last line before the
-/// first names no lines (static reading of the comparator's bundle, chunk-apeq4vjx.js).
-fn named_lines(suffix: &str) -> Option<(f64, f64)> {
-    let rest = suffix.strip_prefix('#')?;
-    let (rest, marked) = match rest.strip_prefix('L') {
-        Some(rest) => (rest, true),
-        None => (rest, false),
-    };
-    let range = match rest.split_once('#') {
-        Some(_) if !marked => return None,
-        Some((range, _)) => range,
-        None => rest,
+/// The path of a mention's text and the first and last line it names: after the path's '#',
+/// 'L' and a line or a range 'first-last', then anything after one more '#'; or the same without
+/// the 'L' when no other '#' follows. One line is a range of one. After the 'L' the numbers are
+/// kept as written, whatever their order and however long (measured 2026-12-14; ticket 30);
+/// without it a 0 or a last line before the first names no lines. A text that starts with '#',
+/// or holds more '#' than that, is a path as a whole (static reading of the comparator's bundle,
+/// chunk-apeq4vjx.js).
+fn named_lines(text: &str) -> (String, Option<(f64, f64)>) {
+    let whole = || (text.to_owned(), None);
+    let Some((path, rest)) = text.split_once('#').filter(|(path, _)| !path.is_empty()) else {
+        return whole();
     };
     let number = |text: &str| match text.bytes().all(|byte| byte.is_ascii_digit()) {
         true => text.parse::<f64>().ok(),
         false => None,
     };
-    let (first, last) = match range.split_once('-') {
-        Some((first, last)) => (number(first)?, number(last)?),
-        None => (number(range)?, number(range)?),
+    let range = |text: &str| match text.split_once('-') {
+        Some((first, last)) => Some((number(first)?, number(last)?)),
+        None => Some((number(text)?, number(text)?)),
     };
-    (marked || (first != 0.0 && first <= last)).then_some((first, last))
+    let lines = match rest.split_once('#') {
+        None => match rest.strip_prefix('L') {
+            Some(marked) => range(marked),
+            None => range(rest).filter(|(first, last)| *first != 0.0 && first <= last),
+        },
+        Some((marked, tail)) => match (marked.strip_prefix('L').and_then(range), tail) {
+            (Some(lines), tail) if !tail.contains('#') => Some(lines),
+            _ => return whole(),
+        },
+    };
+    (path.to_owned(), lines)
 }
-
 /// `text` without the whitespace the comparator's trim removes at either end.
 fn trim(text: &str) -> &str {
     text.trim_matches(super::turn::is_whitespace)
@@ -766,14 +796,42 @@ mod tests {
                 .map(|mention| mention.path)
                 .collect()
         };
+        // Measured 2026-12-14 (ticket 30): a mention ends at its last letter, digit or
+        // underscore, and the quoted paths come first.
         assert_eq!(
             paths("@a.txt and @..\\b.txt, not x@y.z or @"),
-            ["a.txt", "..\\b.txt,"]
+            ["a.txt", "..\\b.txt"]
         );
         assert!(mentions("no mention").is_empty());
         assert_eq!(
-            paths("look at @\"my notes.txt\" and @src\\ please"),
-            ["my notes.txt", "src\\"]
+            paths("look at @src\\ and @notes.txt. and @\"my notes.txt\" please"),
+            ["my notes.txt", "src", "notes.txt"]
+        );
+        assert_eq!(paths("(@a.txt) x。@b.txt @..\\ @данные"), ["b.txt"]);
+        assert_eq!(paths("@\"данные\" @\"reviewer (agent)\""), ["данные"]);
+    }
+
+    /// Measured 2026-12-14 (ticket 30): a mention written twice is one, the same file written
+    /// two ways or with other lines is not, and a quoted path equals the same path unquoted.
+    #[test]
+    fn a_repeated_mention_counts_once() {
+        let found = |prompt: &str| -> Vec<(String, Option<(f64, f64)>)> {
+            mentions(prompt)
+                .into_iter()
+                .map(|mention| (mention.path, mention.lines))
+                .collect()
+        };
+        let whole = |path: &str| (path.to_owned(), None);
+        assert_eq!(found("@a.txt and @a.txt, @\"a.txt\""), [whole("a.txt")]);
+        assert_eq!(found("@src and @src\\"), [whole("src")]);
+        assert_eq!(
+            found("@a.txt @.\\a.txt @A.TXT @a.txt#L2-3 @a.txt#L2-3"),
+            [
+                whole("a.txt"),
+                whole(".\\a.txt"),
+                whole("A.TXT"),
+                ("a.txt".to_owned(), Some((2.0, 3.0)))
+            ]
         );
     }
 
@@ -787,8 +845,16 @@ mod tests {
         assert_eq!(lines("@notes.txt#L2-4#tail"), Some((2.0, 4.0)));
         assert_eq!(lines("@notes.txt#2-4#tail"), None);
         assert_eq!(lines("@notes.txt#section"), None);
-        assert_eq!(lines("@\"my notes.txt\"#L3"), Some((3.0, 3.0)));
+        assert_eq!(lines("@notes.txt#L2-4, x"), Some((2.0, 4.0)));
+        // Measured 2026-12-14 (ticket 30): a quoted path names its lines inside the quotes, and
+        // what follows the closing quote is not read.
+        assert_eq!(lines("@\"my notes.txt\"#L3"), None);
+        assert_eq!(lines("@\"my notes.txt#L3\""), Some((3.0, 3.0)));
+        assert_eq!(mentions("@\"my notes.txt#L3\"")[0].path, "my notes.txt");
         assert_eq!(lines("@notes.txt"), None);
+        // Static reading: with more '#' than a range and one tail, the whole text is the path.
+        assert_eq!(mentions("@a.txt#2-4#tail")[0].path, "a.txt#2-4#tail");
+        assert_eq!(mentions("@a.txt#L2#x#y")[0].path, "a.txt#L2#x#y");
     }
 
     /// The comment of 2026-12-14 under ticket 30: after the 'L' the comparator keeps the numbers
@@ -808,7 +874,9 @@ mod tests {
             lines(&format!("@a.txt#L1-{}", "9".repeat(400))),
             Some((1.0, f64::INFINITY))
         );
-        assert_eq!(lines("@a.txt#L5-"), None);
+        // Measured 2026-12-14 (ticket 30): the mention ends at the 5, so '#L5-' names line 5.
+        assert_eq!(lines("@a.txt#L5-"), Some((5.0, 5.0)));
+        assert_eq!(lines("@a.txt#L5-x"), None);
         assert_eq!(lines("@a.txt#L-5"), None);
         assert_eq!(lines("@a.txt#0"), None);
         assert_eq!(lines("@a.txt#5-2"), None);
@@ -835,6 +903,7 @@ mod tests {
         );
     }
 
+    /// The wording is the comparator's, measured 2026-12-14 (ticket 30).
     #[test]
     fn an_attachment_is_called_as_the_tool_that_reads_it() {
         let file = |reading| Attachment {

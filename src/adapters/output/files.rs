@@ -5,12 +5,14 @@
 //! index is git's tracked files and its untracked files that are not ignored; otherwise a walk
 //! of the Workspace, hidden files included and version-control folders left out.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 use super::instructions::normalize;
 use crate::application::tools::{numbered, past_the_end};
@@ -443,19 +445,53 @@ const BINARY: [&str; 40] = [
     "sqlite",
 ];
 
-/// What the mentions of `prompt` attach, resolved against `working`: each file once, as the Read
-/// tool returns it or the lines a mention names; each folder once, as its sorted entry names; the
-/// notices for files too large to attach; and the shell's row for each, which names the path as
-/// typed (fixtures/discovery/mention-submit-120x40.json, mention-breadth-120x40.json and
-/// mention-file-kinds-120x40.json). A missing path and a file that is not text are left out
-/// without notice or row; a path outside `working` is attached like any other (ADR 0026).
+/// What the mentions of `prompt` attach, resolved against `working`: each mention's file, as the
+/// Read tool returns it or the lines the mention names; each folder, as its sorted entry names;
+/// the notices for files too large to attach; and the shell's row for each, which names the path
+/// as typed, a folder with a separator after it (fixtures/discovery/mention-submit-120x40.json,
+/// mention-breadth-120x40.json and mention-file-kinds-120x40.json). A file that two mentions
+/// spell differently, or name with other lines, is attached for each (measured in print mode
+/// 2026-12-14; ticket 30). A missing path and a file that is not text are left out without
+/// notice or row; a path outside `working` is attached like any other (ADR 0026).
 pub fn attachments(prompt: &str, working: &Path) -> Mentioned {
+    attachments_unless(prompt, working, &|_, _| false)
+}
+
+/// The files a run's earlier prompts attached whole, each with the time it was last modified
+/// then. A later prompt's mention of one that has not changed since attaches nothing, with or
+/// without lines; a file attached only by its lines, and a folder, are attached again (measured
+/// in print mode with two stream-json user records 2026-12-14; ticket 30).
+#[derive(Default)]
+pub struct Seen(RefCell<HashMap<PathBuf, Option<SystemTime>>>);
+
+impl Seen {
+    /// [`attachments`] without the files attached whole before and unchanged since.
+    pub fn attachments(&self, prompt: &str, working: &Path) -> Mentioned {
+        let modified = |metadata: &fs::Metadata| metadata.modified().ok();
+        let mentioned = attachments_unless(prompt, working, &|path, metadata| {
+            self.0.borrow().get(path) == Some(&modified(metadata))
+        });
+        for file in &mentioned.attached {
+            if file.reading == Reading::Whole {
+                let metadata = fs::metadata(&file.path).ok();
+                self.0
+                    .borrow_mut()
+                    .insert(file.path.clone(), metadata.as_ref().and_then(modified));
+            }
+        }
+        mentioned
+    }
+}
+
+/// [`attachments`] without the files that `skip` names by path and metadata.
+fn attachments_unless(
+    prompt: &str,
+    working: &Path,
+    skip: &dyn Fn(&Path, &fs::Metadata) -> bool,
+) -> Mentioned {
     let mut mentioned = Mentioned::default();
     for mention in context::mentions(prompt) {
         let path = normalize(&working.join(&mention.path));
-        if mentioned.attached.iter().any(|file| file.path == path) {
-            continue;
-        }
         let Ok(metadata) = fs::metadata(&path) else {
             continue;
         };
@@ -468,14 +504,21 @@ pub fn attachments(prompt: &str, working: &Path) -> Mentioned {
                 .map(|entry| entry.file_name().to_string_lossy().into_owned())
                 .collect();
             names.sort();
+            let separator = match mention.path.ends_with(['/', '\\']) {
+                true => String::new(),
+                false => MAIN_SEPARATOR.to_string(),
+            };
             mentioned
                 .rows
-                .push(format!("Listed directory {}", mention.path));
+                .push(format!("Listed directory {}{separator}", mention.path));
             mentioned.attached.push(Attachment {
                 path,
                 reading: Reading::Folder,
                 numbered: names.join("\n"),
             });
+            continue;
+        }
+        if skip(&path, &metadata) {
             continue;
         }
         let binary = path
@@ -573,19 +616,22 @@ mod tests {
         fs::write(working.join("empty.txt"), "").unwrap();
         fs::write(working.join("blob.bin"), "text in a binary name").unwrap();
         fs::write(working.join("big.txt"), "x".repeat(300_000)).unwrap();
+        // The quoted path comes first, a mention written twice counts once, and the same file
+        // spelled another way is attached again (measured in print mode 2026-12-14; ticket 30).
         let mentioned = attachments(
-            "@src\\ @notes.txt#L2-4 @\"my notes.txt\" @empty.txt @blob.bin @big.txt @nosuch \
-             @notes.txt#L2-4",
+            "@src\\ @notes.txt#L2-4, @\"my notes.txt\" @empty.txt @blob.bin @big.txt @nosuch \
+             @notes.txt#L2-4 @.\\empty.txt",
             &working,
         );
         assert_eq!(
             mentioned.rows,
             [
+                "Read my notes.txt (2 lines)",
                 "Listed directory src\\",
                 "Read notes.txt (3 lines)",
-                "Read my notes.txt (2 lines)",
                 "Read empty.txt (1 line)",
                 "Referenced big.txt (not read: too large, 293KB)",
+                "Read .\\empty.txt (1 line)",
             ]
         );
         let attached: Vec<(PathBuf, Reading, &str)> = mentioned
@@ -596,6 +642,11 @@ mod tests {
         assert_eq!(
             attached,
             [
+                (
+                    working.join("my notes.txt"),
+                    Reading::Whole,
+                    "1\tone\n2\ttwo\n3\t"
+                ),
                 (working.join("src"), Reading::Folder, "app\nlib.rs"),
                 (
                     working.join("notes.txt"),
@@ -606,9 +657,9 @@ mod tests {
                     "2\tnote line 2\n3\tnote line 3\n4\tnote line 4"
                 ),
                 (
-                    working.join("my notes.txt"),
+                    working.join("empty.txt"),
                     Reading::Whole,
-                    "1\tone\n2\ttwo\n3\t"
+                    crate::application::tools::numbered("", None, None).as_str()
                 ),
                 (
                     working.join("empty.txt"),

@@ -103,17 +103,16 @@ pub struct Configured<P> {
 
 impl<P: FnOnce()> Configured<P> {
     /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the
-    /// request from the Session's history and the prompt; the housekeeping runs before the first
-    /// request.
+    /// request from the Session's history, the files the prompt's mentions `attached` and the
+    /// prompt; the files join the history with it, so a later request of the run carries them
+    /// too (measured with two stream-json user records 2026-12-14; ticket 30). The housekeeping
+    /// runs before the first request.
     fn submit(&mut self, prompt: &str, attached: Vec<Attachment>) -> Result<Outgoing, Denied> {
-        let mut outgoing = self.chat.submit(prompt)?;
-        if !attached.is_empty() {
-            let messages = &mut outgoing.request.messages;
-            messages.insert(
-                messages.len().saturating_sub(1),
-                Message::Attached(attached),
-            );
-        }
+        let mentioned = Mentioned {
+            attached,
+            ..Mentioned::default()
+        };
+        let outgoing = self.chat.submit_with(prompt, &mentioned)?;
         if let Some(prepare) = self.prepare.take() {
             prepare();
         }
@@ -412,6 +411,7 @@ pub fn run<P: FnOnce(), E: Effects>(
             plugins,
             started,
             &options.limits,
+            attach,
         );
     }
     let prompt = read_input(options.prompt.as_deref());
@@ -836,7 +836,9 @@ fn failure_usage() -> String {
 /// Answers the user records on stdin as stream-json records: the first record in a Turn of its
 /// own, then the records queued behind it in one more Turn, each Turn's request carrying the
 /// Session's exchanges before it. A line that is not JSON ends the run before any Turn; no record
-/// at all ends it without output.
+/// at all ends it without output. The files a record's mentions name are attached before it as
+/// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30).
+#[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects>(
     notices: &[String],
     configured: Result<Configured<P>, Unconfigured>,
@@ -845,6 +847,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
     plugins: &Inventory,
     started: Instant,
     limits: &cli::TurnOptions,
+    attach: &Attach<'_>,
 ) -> ExitCode {
     let prompts = match records::read_prompts(&read_stdin()) {
         Ok(prompts) => prompts,
@@ -885,11 +888,16 @@ fn answer_records<P: FnOnce(), E: Effects>(
     );
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
-        let outgoing = match run.submit(&prompt, Vec::new()) {
+        let mentioned = attach(&prompt);
+        if index == 0 {
+            run.chat
+                .set_context(context.clone().with_notices(&mentioned.notices));
+        }
+        let outgoing = match run.submit(&prompt, mentioned.attached.clone()) {
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
-        if let Err(code) = record_prompt(&mut session, &[], &prompt, &outgoing) {
+        if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt, &outgoing) {
             return code;
         }
         records.init(&actions, run.key_source);

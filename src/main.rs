@@ -320,7 +320,8 @@ fn main() -> ExitCode {
                     }
                 },
             };
-            let attach = |prompt: &str| files::attachments(prompt, &workspace);
+            let seen = files::Seen::default();
+            let attach = |prompt: &str| seen.attachments(prompt, &workspace);
             print::run(
                 options, &notices, configured, actions, context, &plugins, &attach,
             )

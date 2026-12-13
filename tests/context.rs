@@ -32,7 +32,7 @@ const ATTRIBUTION: &str = "<system-reminder>\nCommit and pull request attributio
 /// How Ryuzi's git context reminder starts.
 const GIT_CONTEXT: &str = "<system-reminder>\nThe repository as it was when this conversation \
                            started";
-/// How a mention's Read result starts, and its Read call.
+/// How a mention's Read result starts, and its Read call, in Ryuzi's own wording (ADR 0025).
 const READ_RESULT: &str = "<system-reminder>\nThe Read tool returned:\n";
 const READ_CALL: &str = "<system-reminder>\nThe Read tool was called with this input: ";
 /// Ryuzi's labels for the source kinds (ADR 0025), as the reminder writes them.
@@ -1838,6 +1838,358 @@ fn a_mention_comes_before_the_instruction_and_git_reminders() {
         assert!(marked(&blocks(&messages[2])[0]), "{name}");
         for message in &messages[..2] {
             assert!(!blocks(message).iter().any(marked), "{name}");
+        }
+    }
+}
+
+/// What a mention case attaches: the tool, the file or folder in the probe folder, what follows
+/// the path in a Read's input, and the result under the reminder's heading.
+type Attached = (&'static str, &'static str, &'static str, &'static str);
+
+/// Print mode's mentions as measured on the comparator on 2026-12-14 (the comment of that date
+/// under ticket 30; no fixture): one run per case with text output and one with stream-json
+/// output, the request read at the mock. A file, a folder, a line range with and without the 'L',
+/// a quoted path and a file outside the workspace are attached as a call the Model did not make:
+/// a user message with string content, Ryuzi's reminder of the call with its input, then its
+/// reminder of the result as the first block of the prompt's message (the reminders' wording
+/// stays Ryuzi's own under ADR 0025; the tool, the input and the result are the comparator's). A
+/// missing file attaches nothing. A mention ends at its last letter, digit or
+/// underscore, so a comma or a full stop after it is not part of the path; lines are read from
+/// inside a quoted path, never from what follows the closing quote; and '(' before the '@' makes
+/// no mention. Stream-json output prints system/init, assistant and result/success and no record
+/// for the attachment.
+#[test]
+#[cfg(windows)]
+fn print_mode_mentions_attach_what_the_comparator_attaches() {
+    let notes: String = (1..=6).map(|n| format!("note line {n}\n")).collect();
+    let whole = "1\tnote line 1\n2\tnote line 2\n3\tnote line 3\n4\tnote line 4\n5\tnote line \
+                 5\n6\tnote line 6\n7\t";
+    let three = "3\tnote line 3\n4\tnote line 4\n5\tnote line 5";
+    let range = ",\"offset\":3,\"limit\":3";
+    let spaced = "1\tspaced line 1\n2\tspaced line 2\n3\t";
+    let listing = ".hidden\napp\nlib.rs";
+    let notes_txt = "workspace/notes.txt";
+    let cases: Vec<(&str, &str, Option<Attached>)> = vec![
+        ("a file", "@notes.txt", Some(("Read", notes_txt, "", whole))),
+        (
+            "a folder",
+            "@src",
+            Some(("Bash", "workspace/src", "", listing)),
+        ),
+        (
+            "a folder with its separator",
+            "@src\\",
+            Some(("Bash", "workspace/src", "", listing)),
+        ),
+        (
+            "a line range with the L",
+            "@notes.txt#L3-5",
+            Some(("Read", notes_txt, range, three)),
+        ),
+        (
+            "a line range without the L",
+            "@notes.txt#3-5",
+            Some(("Read", notes_txt, range, three)),
+        ),
+        (
+            "a quoted path with a space",
+            "@\"a b.txt\"",
+            Some(("Read", "workspace/a b.txt", "", spaced)),
+        ),
+        (
+            "lines after a quoted path's closing quote",
+            "@\"a b.txt\"#L2",
+            Some(("Read", "workspace/a b.txt", "", spaced)),
+        ),
+        (
+            "lines inside a quoted path",
+            "@\"a b.txt#L2\"",
+            Some((
+                "Read",
+                "workspace/a b.txt",
+                ",\"offset\":2,\"limit\":1",
+                "2\tspaced line 2",
+            )),
+        ),
+        ("a missing file", "@nosuch.txt", None),
+        (
+            "a file outside the working directory",
+            "@..\\outside.txt",
+            Some((
+                "Read",
+                "outside.txt",
+                "",
+                "1\toutside line one\n2\toutside line two\n3\t",
+            )),
+        ),
+        (
+            "a comma after the mention",
+            "@notes.txt, then",
+            Some(("Read", notes_txt, "", whole)),
+        ),
+        (
+            "a full stop after a line range",
+            "@notes.txt#L3-5.",
+            Some(("Read", notes_txt, range, three)),
+        ),
+        ("a bracket before the mention", "(@notes.txt) then", None),
+    ];
+    let files = [
+        (notes_txt, notes),
+        (
+            "workspace/a b.txt",
+            "spaced line 1\nspaced line 2\n".to_owned(),
+        ),
+        ("workspace/src/lib.rs", "pub fn probe() {}\n".to_owned()),
+        ("workspace/src/.hidden", "hidden\n".to_owned()),
+        ("workspace/src/app/main.rs", "fn main() {}\n".to_owned()),
+        (
+            "outside.txt",
+            "outside line one\noutside line two\n".to_owned(),
+        ),
+    ];
+    for (name, mention, attached) in cases {
+        for stream in [false, true] {
+            let name = format!("{name}, {}", if stream { "stream-json" } else { "text" });
+            let prompt = format!("Look at {mention} please");
+            let mut case = Case::new(&files);
+            case.argv = vec!["-p".into(), prompt.clone()];
+            if stream {
+                case = case.args(&["--output-format", "stream-json", "--verbose"]);
+            }
+            let run = crate::run(&case);
+            assert_eq!(run.stderr(), "", "{name}");
+            assert_eq!(run.output.status.code(), Some(0), "{name}");
+            assert_eq!(run.requests.len(), 1, "{name}");
+            let stdout = run.stdout();
+            if stream {
+                let kinds: Vec<String> = stdout
+                    .lines()
+                    .map(Json::parse)
+                    .map(|record| match record.get("subtype") {
+                        Some(subtype) => format!("{}/{}", record["type"].str(), subtype.str()),
+                        None => record["type"].str().to_owned(),
+                    })
+                    .collect();
+                assert_eq!(
+                    kinds,
+                    ["system/init", "assistant", "result/success"],
+                    "{name}"
+                );
+                for text in ["note line", "spaced line", "outside line", "lib.rs"] {
+                    assert!(!stdout.contains(text), "{name}: {stdout}");
+                }
+            } else {
+                assert_eq!(stdout, "Mock reply.\n", "{name}");
+            }
+            let body = &run.bodies()[0];
+            let messages = body["messages"].array();
+            let Some((tool, path, rest, result)) = attached else {
+                assert_eq!(roles(body), ["user", "system"], "{name}");
+                assert_eq!(kinds(&messages[0]), ["attribution", &prompt], "{name}");
+                continue;
+            };
+            assert_eq!(roles(body), ["user", "user", "system"], "{name}");
+            let path = run.path(path);
+            let input = match tool {
+                "Bash" => format!(
+                    "{{\"command\":{},\"description\":{}}}",
+                    quote(&format!("ls '{path}'")),
+                    quote(&format!("Lists files in {path}"))
+                ),
+                _ => format!("{{\"file_path\":{}{rest}}}", quote(&path)),
+            };
+            assert_eq!(
+                messages[0]["content"],
+                Json::String(format!(
+                    "<system-reminder>\nThe {tool} tool was called with this input: \
+                     {input}\n</system-reminder>"
+                )),
+                "{name}"
+            );
+            let blocks = blocks(&messages[1]);
+            assert_eq!(blocks.len(), 3, "{name}: {blocks:?}");
+            assert_eq!(
+                blocks[0]["text"].str(),
+                format!(
+                    "<system-reminder>\nThe {tool} tool returned:\n{result}\n\
+                     </system-reminder>"
+                ),
+                "{name}"
+            );
+            assert!(blocks[1]["text"].str().starts_with(ATTRIBUTION), "{name}");
+            assert_eq!(blocks[2]["text"].str(), prompt, "{name}");
+        }
+    }
+}
+
+/// A case of two user records: its name, the records' mentions, whether their content is text
+/// blocks and not a string, what the first attaches and what the second does.
+type RecordCase = (
+    &'static str,
+    [&'static str; 2],
+    bool,
+    Attached,
+    Option<Attached>,
+);
+
+/// Mentions in stream-json user records, as measured on the comparator on 2026-12-14 (the
+/// comment of that date under ticket 30; no fixture). A record's mention is attached as a prompt
+/// argument's is, whether its content is a string or text blocks, and the next request keeps
+/// it. A later record's mention of a file that an earlier one attached whole attaches nothing,
+/// with or without lines; a file attached by its lines only, and a folder, are attached again,
+/// the call as a message of its own before the record's. No record is printed for an attachment.
+#[test]
+#[cfg(windows)]
+fn stream_json_records_attach_their_mentions() {
+    let notes: String = (1..=6).map(|n| format!("note line {n}\n")).collect();
+    let files = [
+        ("workspace/notes.txt", notes),
+        ("workspace/src/lib.rs", "pub fn probe() {}\n".to_owned()),
+    ];
+    let two = "2\tnote line 2\n3\tnote line 3";
+    let whole = "1\tnote line 1\n2\tnote line 2\n3\tnote line 3\n4\tnote line 4\n5\tnote line \
+                 5\n6\tnote line 6\n7\t";
+    let range = ",\"offset\":2,\"limit\":2";
+    let cases: [RecordCase; 5] = [
+        (
+            "the whole file, then its lines",
+            ["@notes.txt", "@notes.txt#L2-3"],
+            false,
+            ("Read", "workspace/notes.txt", "", whole),
+            None,
+        ),
+        (
+            "the whole file twice, in text blocks",
+            ["@notes.txt", "@notes.txt"],
+            true,
+            ("Read", "workspace/notes.txt", "", whole),
+            None,
+        ),
+        (
+            "lines, then the whole file",
+            ["@notes.txt#L2-3", "@notes.txt"],
+            false,
+            ("Read", "workspace/notes.txt", range, two),
+            Some(("Read", "workspace/notes.txt", "", whole)),
+        ),
+        (
+            "the same lines twice",
+            ["@notes.txt#L2-3", "@notes.txt#L2-3"],
+            false,
+            ("Read", "workspace/notes.txt", range, two),
+            Some(("Read", "workspace/notes.txt", range, two)),
+        ),
+        (
+            "a folder twice",
+            ["@src", "@src"],
+            false,
+            ("Bash", "workspace/src", "", "lib.rs"),
+            Some(("Bash", "workspace/src", "", "lib.rs")),
+        ),
+    ];
+    for (name, mentions, in_blocks, first, second) in cases {
+        let prompts = mentions.map(|mention| format!("Look at {mention} please"));
+        let mut case = Case::new(&files);
+        case.argv = [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ]
+        .map(String::from)
+        .to_vec();
+        case.stdin = prompts
+            .iter()
+            .map(|prompt| {
+                let content = match in_blocks {
+                    true => format!("[{{\"type\":\"text\",\"text\":{}}}]", quote(prompt)),
+                    false => quote(prompt),
+                };
+                format!(
+                    "{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":{content}}}}}\n"
+                )
+            })
+            .collect();
+        let run = crate::run(&case);
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.output.status.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let stdout = run.stdout();
+        let records: Vec<String> = stdout
+            .lines()
+            .map(|line| Json::parse(line)["type"].str().to_owned())
+            .collect();
+        assert_eq!(
+            records,
+            ["system", "assistant", "result"].repeat(2),
+            "{name}"
+        );
+        assert!(!stdout.contains("note line"), "{name}: {stdout}");
+        // The call's reminder and the result's, for what a mention attaches.
+        let reminders = |(tool, path, rest, result): Attached| {
+            let path = run.path(path);
+            let input = match tool {
+                "Bash" => format!(
+                    "{{\"command\":{},\"description\":{}}}",
+                    quote(&format!("ls '{path}'")),
+                    quote(&format!("Lists files in {path}"))
+                ),
+                _ => format!("{{\"file_path\":{}{rest}}}", quote(&path)),
+            };
+            (
+                format!(
+                    "<system-reminder>\nThe {tool} tool was called with this input: \
+                     {input}\n</system-reminder>"
+                ),
+                format!(
+                    "<system-reminder>\nThe {tool} tool returned:\n{result}\n\
+                     </system-reminder>"
+                ),
+            )
+        };
+        let bodies = run.bodies();
+        let (call, result) = reminders(first);
+        let opening = bodies[0]["messages"].array();
+        assert_eq!(roles(&bodies[0]), ["user", "user", "system"], "{name}");
+        assert_eq!(opening[0]["content"], Json::String(call), "{name}");
+        let blocks = blocks(&opening[1]);
+        assert_eq!(blocks.len(), 3, "{name}: {blocks:?}");
+        assert_eq!(blocks[0]["text"].str(), result, "{name}");
+        assert_eq!(blocks[2]["text"].str(), prompts[0], "{name}");
+        // The second request keeps the first prompt's messages and adds the second's.
+        let later = bodies[1]["messages"].array();
+        assert_eq!(later[..2], opening[..2], "{name}");
+        let last = crate::blocks(later.last().unwrap());
+        assert_eq!(last.last().unwrap()["text"].str(), prompts[1], "{name}");
+        match second {
+            None => {
+                assert_eq!(
+                    roles(&bodies[1]),
+                    ["user", "user", "system", "assistant", "user"],
+                    "{name}"
+                );
+                assert_eq!(last.len(), 1, "{name}: {last:?}");
+            }
+            Some(attached) => {
+                let (call, result) = reminders(attached);
+                assert_eq!(
+                    roles(&bodies[1]),
+                    ["user", "user", "system", "assistant", "user", "user"],
+                    "{name}"
+                );
+                assert_eq!(later[4]["content"], Json::String(call), "{name}");
+                assert_eq!(last.len(), 2, "{name}: {last:?}");
+                // The comparator ends this block with one more line feed, which Ryuzi's request
+                // does not have yet (open under ticket 30, 2026-12-14).
+                assert_eq!(
+                    last[0]["text"].str().trim_end_matches('\n'),
+                    result,
+                    "{name}"
+                );
+            }
         }
     }
 }
