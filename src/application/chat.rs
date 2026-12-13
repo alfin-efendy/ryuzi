@@ -323,6 +323,7 @@ pub struct Outgoing {
     attempts: Option<Attempts>,
     provider: Arc<dyn Provider>,
     credential: Credential,
+    anthropic_fetch_model: Option<String>,
     pub request: Request,
 }
 
@@ -346,34 +347,15 @@ impl Outgoing {
         };
         let model = if matches!(request, HelperRequest::WebFetch(_)) && provider.id() == "anthropic"
         {
-            [
-                "ANTHROPIC_SMALL_FAST_MODEL",
-                "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-            ]
-            .into_iter()
-            .filter_map(|key| std::env::var(key).ok())
-            .find(|id| !id.trim().is_empty())
-            .and_then(|id| {
-                SelectedModel::parse(id.trim())
-                    .resolve(
-                        Some(provider.id()),
-                        &[Offer {
-                            provider: provider.id(),
-                            models: None,
-                            connected: true,
-                        }],
-                    )
-                    .ok()
-            })
-            .map_or_else(|| model.to_owned(), |selected| selected.id)
+            self.anthropic_fetch_model.as_deref().unwrap_or(model)
         } else {
-            model.to_owned()
+            model
         };
         Some(Helper {
             request,
             provider,
             credential,
-            model,
+            model: model.to_owned(),
         })
     }
 
@@ -531,6 +513,7 @@ impl CredentialMask {
 /// The chat's Providers, its credentials, the Providers the user has access to with their
 /// catalogs, and the Session.
 pub struct Chat {
+    anthropic_fetch_model: Option<String>,
     credential_mask: CredentialMask,
     inspection_cache: inspection::Cache,
     subscriptions: Vec<(String, Billing)>,
@@ -554,6 +537,7 @@ pub struct Chat {
 impl Chat {
     pub fn new(providers: Vec<Arc<dyn Provider>>, store: Box<dyn CredentialStore>) -> Chat {
         Chat {
+            anthropic_fetch_model: None,
             credential_mask: Default::default(),
             inspection_cache: Default::default(),
             subscriptions: Vec::new(),
@@ -568,6 +552,12 @@ impl Chat {
             tools: Vec::new(),
             context: Arc::default(),
         }
+    }
+
+    /// A Provider-owned helper override already resolved by the launch adapter (ADR 0042).
+    pub fn with_anthropic_fetch_model(mut self, model: Option<String>) -> Self {
+        self.anthropic_fetch_model = model;
+        self
     }
 
     pub fn credential_mask(&self) -> &CredentialMask {
@@ -1010,6 +1000,7 @@ impl Chat {
             attempts,
             provider,
             credential,
+            anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             request: Request {
                 model: model_id.unwrap_or(model.id),
                 messages,
@@ -1036,6 +1027,7 @@ impl Chat {
             attempts: None,
             provider,
             credential,
+            anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),

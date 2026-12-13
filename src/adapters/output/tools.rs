@@ -31,7 +31,7 @@ impl Local {
     /// The machine's effects, with the bash `var` lets it find.
     pub fn new(var: impl Fn(&str) -> Option<String>, console_interrupts: bool) -> Local {
         Local {
-            pages: Pages::new(&var),
+            pages: Pages::new(var("SSL_CERT_FILE").map(PathBuf::from)),
             bash: find_bash(var),
             console_interrupts,
         }

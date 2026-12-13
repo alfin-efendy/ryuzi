@@ -1,6 +1,7 @@
 // Each test crate uses its own part of these helpers.
 #![allow(dead_code)]
 
+pub mod fetch;
 pub mod help;
 pub mod json;
 pub mod mock;

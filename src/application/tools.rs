@@ -1250,21 +1250,6 @@ pub struct Turn {
     pub stopped: bool,
 }
 
-/// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
-/// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
-/// runs or refuses it, reports it to `observe`, and sends the results with the next request,
-/// followed by a system message naming any working directory an answer added. The history keeps
-/// each call as the reply gives it ([`kept`]). A call that needs approval is put to `ask`. A call
-/// the user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the
-/// same reply gets the cancellation without running, and the Turn stops there without another
-/// request.
-/// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
-/// stopped for another reason ends the Turn with [`MISSING`] for each.
-///
-/// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
-/// reply's blocks before any of its calls runs, which records each call's start, and each call's
-/// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
-/// any further call or request.
 pub enum TurnRequest<'a> {
     Conversation(&'a [Message]),
     Helper(HelperRequest<'a>),
@@ -1283,6 +1268,21 @@ pub struct TurnResponse {
     pub reply: Reply,
 }
 
+/// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
+/// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
+/// runs or refuses it, reports it to `observe`, and sends the results with the next request,
+/// followed by a system message naming any working directory an answer added. The history keeps
+/// each call as the reply gives it ([`kept`]). A call that needs approval is put to `ask`. A call
+/// the user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the
+/// same reply gets the cancellation without running, and the Turn stops there without another
+/// request.
+/// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
+/// stopped for another reason ends the Turn with [`MISSING`] for each.
+///
+/// Each message the Turn adds goes to `record` as soon as it is complete (ADR 0010, part 4): a
+/// reply's blocks before any of its calls runs, which records each call's start, and each call's
+/// result as soon as it has one. A message that cannot be recorded ends the Turn there, before
+/// any further call or request.
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],

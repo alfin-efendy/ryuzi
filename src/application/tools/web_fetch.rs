@@ -1,6 +1,6 @@
 //! A WebFetch Action and the text it sends to the helper Model (ADR 0042).
 
-use url::Url;
+use url::{Host, Url};
 
 use crate::domain::action::ToolUse;
 
@@ -30,11 +30,11 @@ pub struct Page {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Receipt {
     pub bytes: usize,
-    pub status: u16,
+    pub status: String,
 }
 
 impl<'a> Fetch<'a> {
-    pub(super) fn parse(call: &'a ToolUse) -> Option<Self> {
+    pub(crate) fn parse(call: &'a ToolUse) -> Option<Self> {
         let original = call.text("url")?;
         let (scheme, rest) = original.split_once("://")?;
         if original.chars().any(char::is_control) || original.contains('\\') {
@@ -50,6 +50,13 @@ impl<'a> Fetch<'a> {
         };
         let mut url = Url::parse(target).ok()?;
         if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+            return None;
+        }
+        if url.scheme() == "https"
+            && matches!(url.host(), Some(Host::Domain(host)) if !host.bytes().all(|ch| {
+                ch.is_ascii_alphanumeric() || b"-._".contains(&ch)
+            }))
+        {
             return None;
         }
         url.set_fragment(None);
