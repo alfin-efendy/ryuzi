@@ -341,6 +341,22 @@ impl Running {
         };
         match report {
             Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Fetched { receipt, .. } => {
+                let reason = http::StatusCode::from_u16(receipt.status)
+                    .ok()
+                    .and_then(|status| status.canonical_reason())
+                    .unwrap_or_default();
+                let status = format!("{} {reason}", receipt.status);
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.fetch_title()),
+                    format!(
+                        "  ⎿ \u{a0}Received {} bytes ({})",
+                        receipt.bytes,
+                        status.trim_end()
+                    ),
+                ]));
+                self.call = None;
+            }
             // A refused Read leaves its summary row and the interruption, without its file
             // (fixtures/authorization/read-outside-prompt-120x40.json, cases[0]).
             Report::Rejected if call.tool == "Read" => {

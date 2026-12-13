@@ -23,7 +23,7 @@ Blocked by: Open entries beyond the [scoped print WebFetch contract](../clearanc
 ## Delivery
 
 - [x] A fixture receiver sees only the authorized request. A denied or changed destination receives nothing and an incomplete response exceeding its deadline is an error.
-- [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [x] Compare the recorded print WebFetch entry and its negative paths at [S1 and S4](../spec.md#testing-decisions-acceptance-seams). The [paired report](../waves/p25-webfetch-differential.md) records remaining differences and unverified conditions.
 
 Contract tracks: [C08](08-characterize-action-authorization.md), [C09](09-characterize-settings-and-policy.md). A track being open or partially measured is not clearance for this slice.
 
@@ -37,3 +37,5 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 - 2026-12-13, implementation checks on the P25 branch. The executable suite records the HTTP-to-TLS upgrade, headers, helper request, cache reuse, a denied rule, a same-origin redirect that ends at a different port, timeout, binary bytes saved under the Session and an oversized body. The changed port received no connection and the incomplete response sent no helper request. The fixture expectations informed these checks. A fresh paired comparator run and the other conditions in the [clearance](../clearances/P25.json) remain unverified.
 
 - Review follow-up on 2026-12-13. The [executable checks](../../../tests/tool_loop.rs) exercise a qualified Anthropic helper selector, a compressed page with the advertised compress encoding, independent deadlines and idle limits, and transient binary results. The [recorded entry](../clearances/P25.json) covers the print contract of ADR 0042 only. The interactive path is present on this branch. Its approval, cancellation and transcript comparison remain pending separately. The cache is invalidated on a change of Session result folder.
+
+- 2026-12-13, [paired WebFetch comparison](../waves/p25-webfetch-differential.md). Evidence `71bf1736-a17a-4074-ac77-9b84b8c84194` records 25 print case pairs. The unauthorized requests and redirect destinations were untouched, and expired deadlines sent no helper request. Evidence `33161f9c-dcd4-4b4a-8e6c-64827a7f2e42` records the six interactive approval and receipt cases for separate review.
