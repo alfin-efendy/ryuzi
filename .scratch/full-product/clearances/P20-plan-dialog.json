@@ -1,0 +1,24 @@
+{
+  "ticket": "P20",
+  "entry": "Interactive plan mode under ADR 0041's owner edit (D53): 'Ready to code?' without auto mode (plan-dialog-no-auto-120x40, plan-dialog-no-auto-outcomes-120x40), the plan file names (plan-ctrlg-and-names-120x40), plan-mode-120x40 and C08's new plan-dialog cases.",
+  "seam": "S2 and S3",
+  "conditions": "Not delivered in this cycle; this record states why, so the entry stays blocked on its own remainder. What wave 10 delivers that the entry needs: the plan footer '  ⏸ plan mode on (shift+tab to cycle)' at start and in the cycle, and nothing drawn for the row-35 auto-mode notice (P20-default-mode-and-cycle.json).",
+  "evidence": {
+    "F08": ["fixtures/authorization/plan-dialog-no-auto-120x40.json", "fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json", "fixtures/authorization/plan-ctrlg-and-names-120x40.json", "fixtures/authorization/plan-mode-120x40.json", "docs/adr/0041-ask-and-approve-plans-without-the-hosted-check-or-auto-mode.md"]
+  },
+  "gates": ["D0"],
+  "predecessors": [],
+  "testName": "",
+  "read": ["fixtures/authorization/plan-dialog-no-auto-120x40.json", "fixtures/authorization/plan-mode-120x40.json"],
+  "tests": [],
+  "source": [],
+  "unverified": {
+    "exitPlanMode": "the dialog answers the Model's ExitPlanMode call, a deferred tool: the comparator names it in a deferred-tools list in the messages and loads it through ToolSearch, not in the tools array. Ryuzi offers only the tools it runs (P20.json, narrowed.toolsOffered); the deferred-tools list and ToolSearch are built by no ticket yet (under .scratch/full-product/issues only the C tickets 05, 06, 08 and 11 and this ticket name ToolSearch), a gap in the ticket breakdown that blocks this entry and is named to the Decide phase in wave 10's fix round.",
+    "planContext": "plan mode's instructions, the plan_mode attachment, the plan file in the profile's plans folder, the plan-naming request (a JSON request to the small model) and the '## Exited Plan Mode' system text are not built; each is provider-facing content that needs its own record against plan-mode-120x40.json's requests.",
+    "askInPlanMode": "with auto mode disabled the comparator asks for plan mode's calls with the default mode's prompts (C08 entry 28, plan-dialog-no-auto-outcomes-120x40.json's w10-e4-ask), while ADR 0041 says a two-choice prompt 'until a measurement says otherwise'. C08 raised the difference to the owner in wave 10, and the decision is open. ADR 0041's two-choice prompt is not built. The shell's plan mode asks with the default mode's prompts, as entry 28 measured, since it decides calls as the default mode does (P20-default-mode-and-cycle.json, narrowed.planMode; restated 2026-12-13 in wave 10's fix round: this record said neither prompt was built, though a Bash call in plan mode already got the default prompt, and a Write was refused).",
+    "fileNames": "the plan file names need Ryuzi's own project-owned word lists (D53), which no ticket has written yet."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)",
+  "differential": "Wave 10's fix round: evidence 9aa31747-216a-4aae-9142-8dec722d4cc9 (checked bee082e) compared plan mode's ask for a Write only (P20-default-mode-and-cycle.json's differential). Earlier: evidence 4b11ba33-bbce-49d0-b2f8-0e71b9078923 (case cycle, checked 8b800ae) covers only the plan footer reached by Shift+Tab. Nothing of the plan dialog was probed, because it is not delivered (see unverified)."
+}

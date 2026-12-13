@@ -249,11 +249,12 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         Some(["--resume" | "-r", id]) if !id.is_empty() && !id.starts_with('-') => {
             shell(Reopen::Resume(id.to_string()))
         }
-        // The shell starts in the default mode only. Plan mode's start is characterized
-        // (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its two-choice prompt,
-        // plan file and dialog are not delivered, so it is refused until they are; a start in
-        // acceptEdits, dontAsk or bypassPermissions has no fixture
-        // (prompt-digits-and-mode-cycle-120x40.json covers only the default start).
+        // On the shell's command line only the default mode is accepted. The shell does start
+        // in its settings' defaultMode (acceptEdits, plan or dontAsk; tui.rs), but a start mode
+        // given by this flag (flag-over-user in
+        // fixtures/settings/permission-default-mode-and-bypass-120x40.json) is not delivered and
+        // is refused as an unsupported invocation (P20-default-mode-and-cycle.json,
+        // narrowed.flagStart).
         Some(["--permission-mode", mode]) => match permission_mode(mode)? {
             Mode::Default => Ok(Invocation::Interactive {
                 slash_commands: true,

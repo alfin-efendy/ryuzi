@@ -421,8 +421,10 @@ impl Composer {
             Key::Meta('d') => draft.delete_word_after(),
             Key::MetaBackspace => draft.delete_word_before(),
             Key::MetaEnter => draft.insert("\n"),
-            // meta-p opens the model picker, which waits for the Active Model (ADR 0018).
+            // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
+            // shell takes Shift+Tab before the composer, for the mode cycle.
             Key::Tab
+            | Key::BackTab
             | Key::CtrlHome
             | Key::CtrlEnd
             | Key::PageUp

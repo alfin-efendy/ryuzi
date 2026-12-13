@@ -41,7 +41,7 @@ use crate::domain::agent;
 use crate::domain::command::Catalog;
 use crate::domain::context::SystemOptions;
 use crate::domain::mention;
-use crate::domain::permission::{self, Places, Policy, Rule};
+use crate::domain::permission::{self, Mode, Places, Policy, Rule};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
@@ -212,10 +212,10 @@ struct Launched {
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
 /// the open (trusted) Workspace, judged against it, the folders the settings files and the
-/// accepted `--add-dir` folders add, and the home directory, with Git Bash and the local files. The shell starts in the default mode, whatever a `defaultMode` setting says, as
-/// `cli` refuses another mode on the command line: plan mode's start is characterized
-/// (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its prompt, plan file and dialog
-/// are not delivered, and a start in acceptEdits, dontAsk or bypassPermissions has no fixture.
+/// accepted `--add-dir` folders add, and the home directory, with Git Bash and the local files.
+/// The shell starts in the mode print mode would start in, `--permission-mode default` or the
+/// settings' `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json), as
+/// [`interactive_start`] allows it.
 fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
     let sources = settings::permission_settings(workspace);
     let sources: Vec<_> = sources
@@ -233,8 +233,18 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
     let effects: Box<dyn Effects + Send> =
         Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
     let mut policy = Policy::new(launch, &sources, true);
-    policy.mode = permission::Mode::Default;
+    policy.mode = interactive_start(policy.mode);
     Arc::new(Mutex::new(Actions::new(policy, places, effects)))
+}
+
+/// The mode the shell starts in for the start mode `mode`: bypassPermissions needs the
+/// comparator's consent dialog first, which is not delivered, so the shell starts in the default
+/// mode instead; every other mode starts as given.
+fn interactive_start(mode: Mode) -> Mode {
+    match mode {
+        Mode::BypassPermissions => Mode::Default,
+        mode => mode,
+    }
 }
 
 /// The folders `--add-dir` names that the launch asks about: each existing folder outside the
@@ -857,6 +867,10 @@ impl Shell<'_> {
                 self.page(key, width, height);
                 return Vec::new();
             }
+            Input::Key(Key::BackTab) => {
+                self.conversation.cycle_mode();
+                return Vec::new();
+            }
             Input::Paste(text) if self.conversation.modal() => {
                 self.conversation.paste(&text);
                 return Vec::new();
@@ -1118,7 +1132,11 @@ impl Shell<'_> {
                 .with_placeholder(self.conversation.placeholder()),
             menu: self.composer.menu(),
             notice: self.composer.notice(),
-            footer: self.composer.footer().or_else(|| self.interrupt_hint()),
+            footer: self
+                .composer
+                .footer()
+                .or_else(|| self.mode_footer())
+                .or_else(|| self.interrupt_hint()),
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
@@ -1158,6 +1176,26 @@ impl Shell<'_> {
         }
         (self.conversation.busy() && self.composer.draft().is_empty())
             .then_some("  esc to interrupt")
+    }
+
+    /// The footer of a mode other than the default one, with the interrupt hint while a Turn runs
+    /// with an empty draft (fixtures/authorization/mode-cycle-no-auto-120x40.json,
+    /// settings/permission-default-mode-and-bypass-120x40.json,
+    /// terminal/classic-stream-and-esc-120x40.json). The default mode's footer names the '?'
+    /// shortcuts, which Ryuzi does not have, so it stays as it was.
+    fn mode_footer(&self) -> Option<&'static str> {
+        let busy = self.conversation.busy() && self.composer.draft().is_empty();
+        Some(match (self.conversation.mode(), busy) {
+            (Mode::Default | Mode::BypassPermissions, _) => return None,
+            (Mode::AcceptEdits, false) => "  ⏵⏵ accept edits on (shift+tab to cycle)",
+            (Mode::AcceptEdits, true) => {
+                "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt"
+            }
+            (Mode::Plan, false) => "  ⏸ plan mode on (shift+tab to cycle)",
+            (Mode::Plan, true) => "  ⏸ plan mode on (shift+tab to cycle) · esc to interrupt",
+            (Mode::DontAsk, false) => "  ⏵⏵ don't ask on (shift+tab to cycle)",
+            (Mode::DontAsk, true) => "  ⏵⏵ don't ask on (shift+tab to cycle) · esc to interrupt",
+        })
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,

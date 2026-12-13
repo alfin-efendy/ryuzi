@@ -30,7 +30,7 @@ use crate::domain::action::{Content, Outcome, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
-use crate::domain::permission::{self, Places, Rule};
+use crate::domain::permission::{self, Mode, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
@@ -106,6 +106,9 @@ pub struct Conversation {
     journal: Option<SharedRecorder>,
     /// Reads what a submitted prompt's mentions attach; none attaches nothing.
     attach: Option<Attach>,
+    /// The permission mode the footer shows and the next Turn's Actions run in; a running Turn
+    /// holds the Actions, so a change reaches them when the next Turn starts.
+    mode: Mode,
 }
 
 /// Background provider work that can be dismissed without saving a late result.
@@ -152,6 +155,8 @@ struct Running {
     thinking: Option<Thinking>,
     /// When the block after a thinking block started, and how long the thinking took to then.
     thought: Option<(Instant, Duration)>,
+    /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
+    said: Option<String>,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
@@ -320,6 +325,7 @@ impl Running {
             phase,
             started: now,
             loaded: Vec::new(),
+            declined: None,
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
@@ -348,6 +354,12 @@ impl Running {
                 ]));
                 self.call = None;
             }
+            // After calls refused with the user's words, the group counts them all and names the
+            // first one's target (fixtures/authorization/bash-prompt-amend-120x40.json, Esc).
+            Report::Rejected if call.phase != Phase::Running && call.declined.is_some() => {
+                transcript.push(Entry::Rows(call.refused_after_declined()));
+                self.call = None;
+            }
             Report::Rejected => {
                 let head = match call.phase {
                     Phase::Running => "No result recorded for 1 call",
@@ -355,6 +367,13 @@ impl Running {
                 };
                 transcript.push(Entry::Rows(call.stopped(head)));
                 self.call = None;
+            }
+            // A call refused with the user's words stays in its group, which the next call's
+            // rows count; the Turn goes on (bash-prompt-amend-120x40.json, the steps).
+            Report::Declined => {
+                let target = call.target();
+                call.declined.get_or_insert((target, 0)).1 += 1;
+                call.phase = Phase::Declined;
             }
             Report::Denied | Report::Refused => {
                 transcript.push(Entry::Rows(call.not_run()));
@@ -366,8 +385,16 @@ impl Running {
     /// A call that ran collapses to one row naming what ran, once the reply after it ends
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json: 'Ran 1 shell command'), with a
     /// row under it for each file a read attached (fixtures/context/
-    /// interactive-instruction-layouts-120x40.json: '⎿  Loaded child\CLAUDE.md', ADR 0026).
+    /// interactive-instruction-layouts-120x40.json: '⎿  Loaded child\CLAUDE.md', ADR 0026), and
+    /// the words the user added to its Yes as a prompt row
+    /// (fixtures/authorization/bash-prompt-amend-120x40.json, the Yes case). A call refused with
+    /// the user's words and followed by no other call leaves its not-run rows then (not
+    /// measured).
     fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
+        if let Some(call) = self.call.take_if(|call| call.phase == Phase::Declined) {
+            transcript.push(Entry::Rows(call.not_run()));
+            return;
+        }
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
             let row = call.ran();
             match call.loaded.is_empty() {
@@ -381,6 +408,12 @@ impl Running {
                     );
                     transcript.push(Entry::Rows(rows));
                 }
+            }
+            if let Some(line) = self.said.take() {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                });
             }
         }
     }
@@ -407,10 +440,22 @@ struct Call {
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
     loaded: Vec<String>,
+    /// The calls of the group refused with the user's words: the first one's target, and how
+    /// many.
+    declined: Option<(Option<String>, usize)>,
 }
 
 /// The interruption a call that did not end in a result leaves.
 const INTERRUPTION: &str = "Interrupted · What should Ryuzi do instead?";
+
+/// How many calls of a group the user refused with words: '1 action not run · rejected'
+/// (fixtures/authorization/bash-prompt-amend-120x40.json); the plural is not measured.
+fn not_run_count(count: usize) -> String {
+    match count {
+        1 => "1 action not run · rejected".to_owned(),
+        _ => format!("{count} actions not run · rejected"),
+    }
+}
 
 /// A file a call names, as its rows show it: relative to the working directory when it lies in
 /// it, under '~' when it lies in the home directory, and in full otherwise
@@ -448,6 +493,8 @@ enum Phase {
     Running,
     /// It ran; it collapses once the reply after it ends.
     Ran,
+    /// The user refused it with words; the next call's group counts it.
+    Declined,
 }
 
 impl Call {
@@ -467,15 +514,40 @@ impl Call {
             .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
         let title = match (self.phase, &self.description, reading) {
             (_, _, Some(file)) => format!("Reading {file}"),
-            (Phase::Asking | Phase::Running | Phase::Ran, Some(description), _) => {
-                gerund(description)
-            }
+            (
+                Phase::Asking | Phase::Running | Phase::Ran | Phase::Declined,
+                Some(description),
+                _,
+            ) => gerund(description),
             _ => format!("Running 1 {}…", noun(&self.tool)),
         };
         let mut rows = vec![format!("{blink}{title}")];
+        // The calls refused with the user's words come before the target
+        // (fixtures/authorization/bash-prompt-amend-120x40.json, the second prompt).
+        if let Some((_, count)) = self
+            .declined
+            .as_ref()
+            .filter(|_| self.phase != Phase::Declined)
+        {
+            rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
+        }
         if self.phase != Phase::Streaming {
             rows.extend(self.target().map(|target| format!("  ⎿  {target}")));
         }
+        rows
+    }
+
+    /// The rows a call refused without words leaves after calls of its group were refused with
+    /// them: all the group's calls, the first one's target, the interruption and how many were
+    /// refused with words (bash-prompt-amend-120x40.json, the Esc on the second prompt).
+    fn refused_after_declined(&self) -> Vec<String> {
+        let Some((first, count)) = &self.declined else {
+            return self.stopped("Did not run 1 call");
+        };
+        let mut rows = vec![format!("  Did not run {} calls", count + 1)];
+        rows.extend(first.as_ref().map(|target| format!("  ⎿ \u{a0}{target}")));
+        rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
+        rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
         rows
     }
 
@@ -562,6 +634,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 phase: Phase::Running,
                                 started: Instant::now(),
                                 loaded: Vec::new(),
+                                declined: None,
                             },
                         )),
                         _ => {}
@@ -660,14 +733,15 @@ enum Event {
 }
 
 /// The permission prompt: the call, what it is asked with, the focused choice, how many Downs
-/// past the last choice have not been undone by an Up yet, whether a frame has shown it, and where
-/// the answer goes.
+/// past the last choice have not been undone by an Up yet, whether a frame has shown it, the
+/// words typed while the focused Yes or No is an input (Tab to amend), and where the answer goes.
 struct Prompt {
     call: ToolUse,
     question: Question,
     focus: usize,
     past: usize,
     drawn: bool,
+    amend: Option<String>,
     reply: Sender<Answer>,
 }
 
@@ -704,17 +778,40 @@ impl Prompt {
         choices
     }
 
-    /// Whether the focused choice is the rule's: the comparator's is an input holding the rule's
+    /// Whether choice `index`, from 0, is the rule's input: the comparator's holds the rule's
     /// words, whose cursor cell it draws after them while it has focus (P20 differential, evidence
     /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
     /// not offered yet.
-    fn rule_focused(&self) -> bool {
-        self.is_rule(self.focus)
-    }
-
-    /// Whether choice `index`, from 0, is the rule's input.
     fn is_rule(&self, index: usize) -> bool {
         index == 1 && matches!(self.question.offer, Offer::Rule(_))
+    }
+
+    /// Whether Tab turns choice `index` into an input for the user's words: Yes and No do
+    /// (fixtures/authorization/bash-prompt-amend-120x40.json).
+    fn amendable(&self, index: usize) -> bool {
+        index == 0 || index + 1 == self.choices().len()
+    }
+
+    /// The label of choice `index` while it is an input: its word, a comma, and the words typed
+    /// or the placeholder; and how many cells come before the words.
+    fn amend_label(&self, index: usize, words: &str) -> (String, usize) {
+        let (word, placeholder) = match index {
+            0 => ("Yes", "and tell Ryuzi what to do next"),
+            _ => ("No", "and tell Ryuzi what to do differently"),
+        };
+        let shown = match words.is_empty() {
+            true => placeholder,
+            false => words,
+        };
+        (format!("{word}, {shown}"), word.len() + 2)
+    }
+
+    /// The key hint: Tab to amend is offered while Yes or No has focus and is not an input yet.
+    fn hint(&self) -> &'static str {
+        match self.amend.is_none() && self.amendable(self.focus) {
+            true => " Esc to cancel · Tab to amend",
+            false => " Esc to cancel",
+        }
     }
 }
 
@@ -1089,6 +1186,30 @@ impl Conversation {
             places: None,
             journal: None,
             attach: None,
+            mode: Mode::Default,
+        }
+    }
+
+    /// The permission mode the footer shows.
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Shift+Tab in the composer: the default mode, acceptEdits and plan mode in turn, with no
+    /// auto step and nothing drawn for it (fixtures/authorization/mode-cycle-no-auto-120x40.json,
+    /// ADR 0041's owner edit); dontAsk goes to the default mode and is not offered again
+    /// (fixtures/settings/permission-default-mode-and-bypass-120x40.json). Without a running
+    /// Turn the Actions change at once.
+    pub fn cycle_mode(&mut self) {
+        self.mode = match self.mode {
+            Mode::Default => Mode::AcceptEdits,
+            Mode::AcceptEdits => Mode::Plan,
+            Mode::Plan | Mode::DontAsk | Mode::BypassPermissions => Mode::Default,
+        };
+        if let Some((actions, _)) = self.actions.as_ref().filter(|_| self.running.is_none()) {
+            if let Ok(mut actions) = actions.try_lock() {
+                actions.set_mode(deciding(self.mode));
+            }
         }
     }
 
@@ -1129,9 +1250,11 @@ impl Conversation {
     /// Runs Turns with `actions`, whose tools each prompt's request offers, and saves a
     /// prompt's lasting rule with `save_rule`.
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
-        if let Ok(shared) = actions.lock() {
+        if let Ok(mut shared) = actions.lock() {
             self.chat.offer(shared.offered());
             self.places = Some(shared.places().clone());
+            self.mode = shared.mode();
+            shared.set_mode(deciding(self.mode));
         }
         self.actions = Some((actions, save_rule));
         self
@@ -1317,14 +1440,37 @@ impl Conversation {
             // Down past it must be undone by an Up before Up moves again. Enter or a choice's
             // digit picks it at once; Esc is No
             // (fixtures/authorization/bash-prompt-deny-120x40.json,
-            // prompt-digits-and-mode-cycle-120x40.json).
+            // prompt-digits-and-mode-cycle-120x40.json). Tab turns a focused Yes or No into an
+            // input for the user's words, which takes typed keys, and a second Tab closes it
+            // (bash-prompt-amend-120x40.json); moving the focus closes it too (not measured).
             Some(Panel::Permission(prompt)) => {
                 let count = prompt.choices().len();
+                if let Some(words) = prompt.amend.as_mut() {
+                    match key {
+                        Key::Char(c) => {
+                            words.push(c);
+                            return true;
+                        }
+                        Key::Backspace => {
+                            words.pop();
+                            return true;
+                        }
+                        Key::Tab => {
+                            prompt.amend = None;
+                            return true;
+                        }
+                        Key::Up | Key::Down => prompt.amend = None,
+                        _ => {}
+                    }
+                }
                 match key {
                     Key::Up if prompt.past > 0 => prompt.past -= 1,
                     Key::Up => prompt.focus = (prompt.focus + count - 1) % count,
                     Key::Down if prompt.focus + 1 == count => prompt.past += 1,
                     Key::Down => prompt.focus += 1,
+                    Key::Tab if prompt.amendable(prompt.focus) => {
+                        prompt.amend = Some(String::new());
+                    }
                     Key::Enter => {
                         let focus = prompt.focus;
                         self.answer(focus);
@@ -1335,7 +1481,11 @@ impl Conversation {
                             self.answer(chosen);
                         }
                     }
-                    Key::Esc => self.answer(count - 1),
+                    // Esc is a plain No, words or not (Esc inside an input is not measured).
+                    Key::Esc => {
+                        prompt.amend = None;
+                        self.answer(count - 1);
+                    }
                     _ => {}
                 }
             }
@@ -1448,7 +1598,8 @@ impl Conversation {
     }
 
     /// Answers the open permission prompt with its choice at `index`; a choice that saves a rule
-    /// saves it first.
+    /// saves it first. Words typed into the chosen Yes or No go with the answer; an empty input
+    /// is a plain answer (fixtures/authorization/bash-prompt-amend-120x40.json).
     fn answer(&mut self, index: usize) {
         let Some(Panel::Permission(prompt)) = self.panel.take() else {
             return;
@@ -1458,30 +1609,49 @@ impl Conversation {
             self.panel = Some(Panel::Permission(prompt));
             return;
         };
-        if *answer == Answer::Always {
+        let words = prompt
+            .amend
+            .clone()
+            .filter(|words| index == prompt.focus && !words.is_empty());
+        let answer = match (answer, words) {
+            (Answer::Yes, Some(words)) => Answer::YesWith(words),
+            (Answer::No, Some(words)) => Answer::NoWith(words),
+            (answer, _) => answer.clone(),
+        };
+        if answer == Answer::Always {
             if let (Offer::Rule(rule), Some((_, save))) =
                 (&prompt.question.offer, &mut self.actions)
             {
                 save(rule);
             }
-        }
-        if let Some(call) = self
-            .running
-            .as_mut()
-            .and_then(|running| running.call.as_mut())
-        {
-            if *answer != Answer::No {
-                call.phase = Phase::Running;
+            // The switch the Turn's Actions make; the footer shows it at once.
+            if prompt.question.offer == Offer::AcceptEdits {
+                self.mode = Mode::AcceptEdits;
             }
         }
-        let _ = prompt.reply.send(*answer);
+        if let Some(running) = self.running.as_mut() {
+            if let Answer::YesWith(words) = &answer {
+                running.said = Some(words.clone());
+            }
+            if let Some(call) = running.call.as_mut() {
+                if !matches!(answer, Answer::No | Answer::NoWith(_)) {
+                    call.phase = Phase::Running;
+                }
+            }
+        }
+        let _ = prompt.reply.send(answer);
     }
 
-    /// A paste while a panel is open: the key panel takes it, without its line breaks; the
-    /// others ignore it.
+    /// A paste while a panel is open: the key panel, and a prompt's open input, take it without
+    /// its line breaks; the others ignore it.
     pub fn paste(&mut self, text: &str) {
-        if let Some(Panel::Key { secret, .. }) = &mut self.panel {
-            secret.extend(text.chars().filter(|c| !matches!(c, '\r' | '\n')));
+        let typed = text.chars().filter(|c| !matches!(c, '\r' | '\n'));
+        match &mut self.panel {
+            Some(Panel::Key { secret, .. }) => secret.extend(typed),
+            Some(Panel::Permission(Prompt {
+                amend: Some(words), ..
+            })) => words.extend(typed),
+            _ => {}
         }
     }
 
@@ -1900,6 +2070,13 @@ impl Conversation {
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+                // A mode chosen while the last Turn ran reaches the Actions now.
+                if let Some(actions) = &actions {
+                    actions
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .set_mode(deciding(self.mode));
+                }
                 let journal = self.journal.clone();
                 let attached = mentioned.attached.clone();
                 self.running = Some(start(outgoing, prompt.clone(), attached, actions, journal, now));
@@ -2049,6 +2226,13 @@ impl Conversation {
                 }
                 Event::Delta(Delta::Resent) => running.wait = None,
                 Event::Delta(Delta::ToolStart(tool)) => {
+                    // The calls refused with the user's words stay counted in the next call's
+                    // group.
+                    let declined = running
+                        .call
+                        .take()
+                        .filter(|call| call.phase == Phase::Declined)
+                        .and_then(|call| call.declined);
                     running.call = Some(Call {
                         tool,
                         command: None,
@@ -2057,6 +2241,7 @@ impl Conversation {
                         phase: Phase::Streaming,
                         started: now,
                         loaded: Vec::new(),
+                        declined,
                     });
                 }
                 Event::Delta(Delta::ToolInput(text)) => {
@@ -2073,6 +2258,7 @@ impl Conversation {
                         focus: 0,
                         past: 0,
                         drawn: false,
+                        amend: None,
                         reply,
                     };
                     // A panel the user opened during the Turn, such as /login's, keeps what was
@@ -2401,18 +2587,13 @@ impl Conversation {
     }
 
     /// The cursor cell the open panel draws on a screen `width` columns wide and `height` rows
-    /// high, as its row from the panel's first and its column: after the rule's words while the
-    /// permission prompt's rule choice has focus.
+    /// high, as its row from the panel's first and its column: in the permission prompt's
+    /// focused input.
     pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         let Some(Panel::Permission(prompt)) = self.panel.as_ref() else {
             return None;
         };
-        if !prompt.rule_focused() {
-            return None;
-        }
-        let rows = permission_rows(prompt, width, height);
-        let row = rows.iter().position(|row| row.starts_with(" ❯ 2. "))?;
-        Some((row, wrap::cells(&rows[row])))
+        prompt_cursor(prompt, width, height)
     }
 
     /// The login menu in the pattern of the comparator's login-method menu
@@ -2439,6 +2620,19 @@ impl Conversation {
         }
         rows.extend([String::new(), "  Esc to cancel".into()]);
         rows
+    }
+}
+
+/// The mode the Actions decide the shell's calls in, for the mode its footer shows: plan mode
+/// decides them as the default mode does. With auto mode disabled, which is always Ryuzi's case,
+/// the comparator asks for plan mode's calls with the default mode's prompts
+/// (fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask). Plan mode's own
+/// instructions and dialog are not built (P20-plan-dialog.json), and whether its ask keeps ADR
+/// 0041's two-choice prompt is the owner's open question from C08's wave 10.
+fn deciding(mode: Mode) -> Mode {
+    match mode {
+        Mode::Plan => Mode::Default,
+        mode => mode,
     }
 }
 
@@ -2587,9 +2781,9 @@ fn read_rows(
 /// The permission prompt's rows, in the comparator's layout
 /// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
 /// rule, the tool's title and the call's description, the command between dashed rules, the
-/// question, the numbered choices with the focused one marked, and the key hint. Ryuzi has no
-/// auto-mode choice, so No is choice 3 (ADR 0025), and no amend input yet, so the hint names Esc
-/// only. A file change asks to make the edit to its file; its preview is P22's. A Read shows the
+/// question, the numbered choices with the focused one marked ([`choice_layout`]), and the key
+/// hint, which offers Tab to amend while Yes or No has focus. Ryuzi has no auto-mode choice, so No
+/// is choice 3 (ADR 0025). A file change asks to make the edit to its file; its preview is P22's. A Read shows the
 /// call between dashed rules with no description row
 /// (fixtures/authorization/read-outside-prompt-120x40.json). Two blank rows come first: the
 /// comparator's transcript keeps one blank row above its prompt's rule and scrolls up when it
@@ -2597,11 +2791,9 @@ fn read_rows(
 /// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
 /// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
 /// The Read prompt has no auto-mode choice to leave out, so one blank row comes first. A choice
-/// wider than its column breaks at words: its label starts six cells in, after ' ❯ 2. ', keeps
-/// its rows within the width less one column, and each further row is six spaces in
-/// (fixtures/background/bg-worktree-permission.json, choice2Wrap;
-/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength). The rule's choice
-/// is an input in the comparator, whose wrapping is not measured, so it keeps one row.
+/// wider than its column breaks at words (fixtures/background/bg-worktree-permission.json,
+/// choice2Wrap; settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength;
+/// authorization/prompt-choice-wrap-120x40-80x24.json).
 fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> {
     let call = &prompt.call;
     let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
@@ -2664,21 +2856,113 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     rows.extend(margin.then(String::new));
     rows.push(format!(" {question}"));
     for (index, (label, _)) in prompt.choices().iter().enumerate() {
-        let marker = if index == prompt.focus { '❯' } else { ' ' };
-        let label_rows = match prompt.is_rule(index) {
-            true => vec![label.clone()],
-            false => wrap::hard(label, width.saturating_sub(CHOICE_INDENT + 1)),
-        };
-        for (at, row) in label_rows.iter().enumerate() {
-            let row = row.trim_end_matches(' ');
-            rows.push(match at {
-                0 => format!(" {marker} {}. {row}", index + 1),
-                _ => format!("{}{row}", " ".repeat(CHOICE_INDENT)),
-            });
-        }
+        rows.extend(choice_layout(prompt, index, label, width).0);
     }
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows.extend([String::new(), prompt.hint().to_owned()]);
     rows
+}
+
+/// The rule input's words: what follows 'Yes, and don’t ask again for: '.
+const RULE_LABEL: &str = "Yes, and don\u{2019}t ask again for: ";
+
+/// The rows of choice `index`, whose label is `label`, on a screen `width` columns wide, and the
+/// cursor cell it draws, as a row counted from its first and a column. A label wraps at words in
+/// the label column, from [`CHOICE_INDENT`] cells in to one before the edge, its further rows
+/// [`CHOICE_INDENT`] cells in, a word longer than the column broken at its edge; a focused Yes or
+/// No that Tab made an input shows the words typed or its placeholder, with the cursor cell after
+/// the words or on the placeholder's first cell. The focused rule choice is an input laid out
+/// from the column after [`RULE_LABEL`] to the edge, wrapped there, its further rows starting in
+/// that column, with the cursor cell after the text; a text that exactly fills its last row ends
+/// in '…' there, with no cursor cell
+/// (fixtures/authorization/prompt-choice-wrap-120x40-80x24.json, bash-prompt-amend-120x40.json).
+fn choice_layout(
+    prompt: &Prompt,
+    index: usize,
+    label: &str,
+    width: usize,
+) -> (Vec<String>, Option<(usize, usize)>) {
+    let focused = index == prompt.focus;
+    let marker = if focused { '❯' } else { ' ' };
+    let first = format!(" {marker} {}. ", index + 1);
+    let rule = match &prompt.question.offer {
+        Offer::Rule(rule) if focused && prompt.is_rule(index) => rule.content.as_deref(),
+        _ => None,
+    };
+    if let Some(rule) = rule {
+        let column = CHOICE_INDENT + wrap::cells(RULE_LABEL);
+        let room = width.saturating_sub(column).max(1);
+        let mut lines: Vec<String> = wrap::hard(rule, room)
+            .into_iter()
+            .map(|line| line.trim_end_matches(' ').to_owned())
+            .collect();
+        let last = lines.len() - 1;
+        let full = wrap::cells(&lines[last]) >= room;
+        if full {
+            let kept: String = {
+                let mut graphemes: Vec<&str> =
+                    unicode_segmentation::UnicodeSegmentation::graphemes(
+                        lines[last].as_str(),
+                        true,
+                    )
+                    .collect();
+                graphemes.pop();
+                graphemes.concat()
+            };
+            lines[last] = format!("{kept}…");
+        }
+        let cursor = (!full).then(|| (last, column + wrap::cells(&lines[last])));
+        let rows = lines
+            .iter()
+            .enumerate()
+            .map(|(at, line)| match at {
+                0 => format!("{first}{RULE_LABEL}{line}"),
+                _ => format!("{}{line}", " ".repeat(column)),
+            })
+            .collect();
+        return (rows, cursor);
+    }
+    let (label, before) = match &prompt.amend {
+        Some(words) if focused && prompt.amendable(index) => {
+            let (label, before) = prompt.amend_label(index, words);
+            (label, Some((before, words.is_empty())))
+        }
+        _ => (label.to_owned(), None),
+    };
+    let lines = wrap::hard(&label, width.saturating_sub(CHOICE_INDENT + 1));
+    let rows: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            let line = line.trim_end_matches(' ');
+            match at {
+                0 => format!("{first}{line}"),
+                _ => format!("{}{line}", " ".repeat(CHOICE_INDENT)),
+            }
+        })
+        .collect();
+    // The cursor cell follows the typed text, a space at its end included, which the drawn row
+    // leaves out (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
+    let cursor = before.map(|(before, empty)| match empty {
+        true => (0, CHOICE_INDENT + before),
+        false => (
+            lines.len() - 1,
+            CHOICE_INDENT + wrap::cells(&lines[lines.len() - 1]),
+        ),
+    });
+    (rows, cursor)
+}
+
+/// The cursor cell the permission prompt draws on a screen `width` columns wide and `height` rows
+/// high, as its row from the prompt's first and its column: in its focused input, if it has one.
+fn prompt_cursor(prompt: &Prompt, width: usize, height: usize) -> Option<(usize, usize)> {
+    let choices = prompt.choices();
+    let (label, _) = choices.get(prompt.focus)?;
+    let (_, cursor) = choice_layout(prompt, prompt.focus, label, width);
+    let (row, column) = cursor?;
+    let first = format!(" ❯ {}. ", prompt.focus + 1);
+    let rows = permission_rows(prompt, width, height);
+    let at = rows.iter().position(|shown| shown.starts_with(&first))?;
+    Some((at + row, column))
 }
 
 /// The key panel: Ryuzi's own, in the pattern of the login menu, with one bullet for each
@@ -2872,6 +3156,7 @@ fn start(
         waiting: None,
         thinking: None,
         thought: None,
+        said: None,
     }
 }
 
@@ -2915,4 +3200,176 @@ fn interrupted(line: String, transcript: &mut Vec<Entry>) {
         line,
         result: vec!["Login interrupted".into()],
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::permission::Ask;
+    use std::path::PathBuf;
+
+    /// A Bash prompt for `command` offering `offer`, with `focus` on a choice from 0.
+    fn prompt(command: &str, offer: Offer, focus: usize) -> Prompt {
+        let input = serde_json::json!({
+            "command": command,
+            "description": "Run the long probe command"
+        });
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        let (reply, _) = mpsc::channel();
+        Prompt {
+            call: ToolUse {
+                id: "t1".into(),
+                name: "Bash".into(),
+                input,
+            },
+            question: Question {
+                ask: Ask::Rule,
+                offer,
+            },
+            focus,
+            past: 0,
+            drawn: true,
+            amend: None,
+            reply,
+        }
+    }
+
+    /// The rule '{w1} {w2} *' of prompt-choice-wrap-120x40-80x24.json, its words `w1` and `w2`
+    /// characters long.
+    fn rule(w1: usize, w2: usize) -> (String, String, Offer) {
+        let w1 = format!("c08wrap-{}", "a".repeat(w1 - 8));
+        let w2 = format!("sub-{}", "b".repeat(w2 - 4));
+        let rule = Rule::parse(&format!("Bash({w1} {w2} *)")).unwrap();
+        (w1, w2, Offer::Rule(rule))
+    }
+
+    /// The rows of choice 2, from its first row to the row before choice 3, and the cursor cell
+    /// as a row counted from choice 2's first and a column, on a screen 40 rows high.
+    fn second_choice(prompt: &Prompt, width: usize) -> (Vec<String>, Option<(usize, usize)>) {
+        let rows = permission_rows(prompt, width, 40);
+        let first = rows
+            .iter()
+            .position(|row| row.starts_with("   2. ") || row.starts_with(" ❯ 2. "))
+            .unwrap();
+        let last = rows.iter().position(|row| row.contains("3. ")).unwrap();
+        let cursor = prompt_cursor(prompt, width, 40).map(|(row, column)| (row - first, column));
+        (rows[first..last].to_vec(), cursor)
+    }
+
+    /// fixtures/authorization/prompt-choice-wrap-120x40-80x24.json, the rule cases: unfocused,
+    /// the label wraps at words in the label column six cells in; focused, the rule is an input
+    /// laid out from column 36 to the edge, wrapped there with its cursor cell after the text, a
+    /// word longer than the column broken at its edge, and a text that exactly fills the column
+    /// kept to one row ending in '…' with no cursor cell.
+    #[test]
+    fn the_rule_choice_wraps_as_a_label_and_as_an_input() {
+        let label = "2. Yes, and don\u{2019}t ask again for:";
+        let pad = " ".repeat(36);
+        // rule83 at 120x40: one row either way; the cursor cell is the last column.
+        let (w1, w2, offer) = rule(40, 40);
+        let (rows, cursor) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(rows, [format!("   {label} {w1} {w2} *")]);
+        assert_eq!(cursor, None);
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} *")]);
+        assert_eq!(cursor, Some((0, 119)));
+        // rule84: two rows unfocused; focused it exactly fills the input's column.
+        let (w1, w2, offer) = rule(40, 41);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(
+            rows,
+            [format!("   {label} {w1} {w2}"), "      *".to_owned()]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} …")]);
+        assert_eq!(cursor, None);
+        // rule85: the input wraps '*' to column 36 of a second row.
+        let (w1, w2, offer) = rule(41, 41);
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2}"), format!("{pad}*")]);
+        assert_eq!(cursor, Some((1, 37)));
+        // rule100 at 120 columns.
+        let (w1, w2, offer) = rule(48, 49);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(rows, [format!("   {label} {w1}"), format!("      {w2} *")]);
+        let (rows, cursor) = second_choice(&prompt("x", offer.clone(), 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1}"), format!("{pad}{w2} *")]);
+        assert_eq!(cursor, Some((1, 87)));
+        // rule100 at 80 columns: words alone on their rows unfocused; focused, the 44-cell column
+        // breaks each word too long for it at its edge.
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 80);
+        assert_eq!(
+            rows,
+            [
+                format!("   {label}"),
+                format!("      {w1}"),
+                format!("      {w2} *")
+            ]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 80);
+        assert_eq!(
+            rows,
+            [
+                format!(" ❯ {label} c08wrap-{}", "a".repeat(36)),
+                format!("{pad}{} sub-{}", "a".repeat(4), "b".repeat(35)),
+                format!("{pad}{} *", "b".repeat(10)),
+            ]
+        );
+        assert_eq!(cursor, Some((2, 48)));
+        // rule44 at 80 columns.
+        let (w1, w2, offer) = rule(20, 21);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 80);
+        assert_eq!(
+            rows,
+            [format!("   {label} {w1} {w2}"), "      *".to_owned()]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 80);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} …")]);
+        assert_eq!(cursor, None);
+    }
+
+    /// The same fixture's folder cases: a folder longer than the label column starts on the
+    /// label's first row and breaks at its edge; at 80 columns the label wraps at words around
+    /// the folder (bash80-L30, -L36 and -L44). The folder choice is not an input: no cursor.
+    #[test]
+    fn the_folder_choice_wraps_at_words_and_breaks_a_long_folder() {
+        let label = "2. Yes, and always allow access to";
+        let folder = PathBuf::from(format!(r"D:\{}\ws\{}", "p".repeat(27), "d".repeat(80)));
+        let text = folder.display().to_string();
+        assert_eq!(text.chars().count(), 114);
+        let offer = Offer::Directory(folder);
+        let (rows, cursor) = second_choice(&prompt("mkdir -p x", offer, 1), 120);
+        assert_eq!(
+            rows,
+            [
+                format!(" ❯ {label} {}", &text[..81]),
+                format!("      {} from this project", &text[81..]),
+            ]
+        );
+        assert_eq!(cursor, None);
+        for (root, rows) in [
+            (30, vec![" from", "      this project"]),
+            (36, vec!["", "      from this project"]),
+        ] {
+            let ws = format!(r"D:\{}\ws", "p".repeat(root - 3));
+            let offer = Offer::Directory(PathBuf::from(&ws));
+            let (shown, _) = second_choice(&prompt("mkdir marker", offer, 0), 80);
+            assert_eq!(
+                shown,
+                [format!("   {label} {ws}{}", rows[0]), rows[1].to_owned()]
+            );
+        }
+        let ws = format!(r"D:\{}\ws", "p".repeat(41));
+        let offer = Offer::Directory(PathBuf::from(&ws));
+        let (shown, _) = second_choice(&prompt("mkdir marker", offer, 0), 80);
+        assert_eq!(
+            shown,
+            [
+                format!("   {label}"),
+                format!("      {ws} from this project")
+            ]
+        );
+    }
 }

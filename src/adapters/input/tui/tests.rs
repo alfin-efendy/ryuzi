@@ -3027,8 +3027,9 @@ fn assert_blinking(row: &str, text: &str) {
 }
 
 /// The Bash prompt's rows from its rule to its hint for `mkdir marker` in D:\p\ws, with `focus`
-/// on a choice from 0: the comparator's layout without its auto-mode choice (ADR 0025) and
-/// without the amend hint, which waits for the amend input.
+/// on a choice from 0: the comparator's layout without its auto-mode choice (ADR 0025). The hint
+/// offers Tab to amend while Yes or No has focus
+/// (fixtures/authorization/bash-prompt-amend-120x40.json).
 fn mkdir_prompt(focus: usize) -> Vec<String> {
     let marker = |index| if index == focus { '❯' } else { ' ' };
     let mut rows = vec![
@@ -3050,8 +3051,339 @@ fn mkdir_prompt(focus: usize) -> Vec<String> {
     for (index, label) in choices.iter().enumerate() {
         rows.push(format!(" {} {}. {label}", marker(index), index + 1));
     }
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    let hint = match focus {
+        1 => " Esc to cancel",
+        _ => " Esc to cancel · Tab to amend",
+    };
+    rows.extend([String::new(), hint.to_owned()]);
     rows
+}
+
+/// Types `text` key by key.
+fn type_text(shell: &mut Shell<'_>, text: &str) {
+    for c in text.chars() {
+        shell.key(Key::Char(c));
+    }
+}
+
+/// fixtures/authorization/bash-prompt-amend-120x40.json, the steps: Tab on No turns its row into
+/// an input whose placeholder asks what to do differently, with the cursor cell on its first
+/// character and the hint without Tab. Enter with words refuses the call with them as the reason
+/// and sends the request at once, with no interruption; the next call's group counts the refused
+/// one, and an Esc on its prompt leaves both calls not run.
+#[test]
+fn no_with_words_refuses_the_call_and_the_turn_goes_on() {
+    let mut boot = Boot::default();
+    let first = bash_call(
+        "toolu_c08_080901",
+        "mkdir marker",
+        "Create a marker directory",
+    );
+    let second = bash_call(
+        "toolu_c08_080902",
+        "mkdir marker2",
+        "Create the second marker directory",
+    );
+    let turns = vec![vec![first.clone()], vec![second], text("Second answer.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[26..], mkdir_prompt(0));
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+    shell.key(Key::Tab);
+    let screen = shell.screen();
+    assert_eq!(
+        screen[37],
+        " ❯ 3. No, and tell Ryuzi what to do differently"
+    );
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), [(37, 10)]);
+    type_text(&mut shell, "Use marker2 instead.");
+    assert_eq!(shell.screen()[37], " ❯ 3. No, Use marker2 instead.");
+    assert_eq!(shell.inverse(), [(37, 30)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| {
+        shell
+            .conversation
+            .panel(WIDTH)
+            .is_some_and(|rows| rows.iter().any(|row| row == " mkdir marker2"))
+    });
+    let screen = shell.screen();
+    assert_blinking(&screen[8], "Creating the second marker directory");
+    // The comparator draws a no-break space before the count, here as after the Turn
+    // (differential of wave 10; the fixture writes it as a space).
+    assert_eq!(screen[9], "  ⎿ \u{a0}1 action not run · rejected");
+    assert_eq!(screen[10], "  ⎿  $ mkdir marker2");
+    assert_eq!(screen[35], " ❯ 1. Yes");
+    assert_eq!(screen[39], " Esc to cancel · Tab to amend");
+    let said =
+        "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. \
+                if it was a file edit, the new_string was NOT written to the file). To tell you \
+                how to proceed, the user said:\nUse marker2 instead.";
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![first]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+                "toolu_c08_080901",
+                said
+            ))]),
+        ]
+    );
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=11],
+        [
+            "  Did not run 2 calls",
+            "  ⎿ \u{a0}$ mkdir marker",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+            "  ⎿ \u{a0}1 action not run · rejected",
+        ]
+    );
+    assert!(record.ran().is_empty(), "nothing runs");
+    assert_eq!(record.provider.requests().len(), 2);
+}
+
+/// The same fixture's Yes case: Tab on Yes opens its input and a second Tab closes it; Enter with
+/// words runs the call, sends the words after its result in the same message, and draws them as a
+/// prompt row under the call's row.
+#[test]
+fn yes_with_words_runs_the_call_and_sends_them_after_its_result() {
+    let mut boot = Boot::default();
+    let call = bash_call(
+        "toolu_c08_080901",
+        "mkdir marker",
+        "Create a marker directory",
+    );
+    let turns = vec![vec![call.clone()], text("Amend done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Tab);
+    let screen = shell.screen();
+    assert_eq!(screen[35], " ❯ 1. Yes, and tell Ryuzi what to do next");
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), [(35, 11)]);
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[26..], mkdir_prompt(0));
+    assert_eq!(shell.inverse(), []);
+    shell.key(Key::Tab);
+    // The cursor cell follows a typed space too: after 'Then ' it is the cell after the space
+    // (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
+    type_text(&mut shell, "Then ");
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then");
+    assert_eq!(shell.inverse(), [(35, 16)]);
+    type_text(&mut shell, "report the path.");
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then report the path.");
+    assert_eq!(shell.inverse(), [(35, 32)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir marker"]);
+    let screen = shell.screen();
+    assert_eq!(screen[8], "  Ran 1 shell command");
+    assert_eq!(screen[10], "❯ Then report the path.");
+    assert_eq!(screen[12], "● Amend done.");
+    assert!(screen[14].starts_with("✻ Worked for "), "{:?}", screen[14]);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let result = ToolResult::ran(
+        "toolu_c08_080901",
+        "(Bash completed with no output)",
+        Some(false),
+    );
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(result),
+                Content::Text("Then report the path.".into()),
+            ]),
+        ]
+    );
+}
+
+/// The same fixture's toggle case: Enter on an empty No input is a plain No.
+#[test]
+fn an_empty_amend_on_no_is_a_plain_no() {
+    let mut boot = Boot::default();
+    let call = bash_call(
+        "toolu_c08_080901",
+        "mkdir marker",
+        "Create a marker directory",
+    );
+    let turns = vec![vec![call], text("Second answer.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Tab);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=10],
+        [
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}$ mkdir marker",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+        ]
+    );
+    assert!(record.ran().is_empty());
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+const ACCEPT_EDITS_FOOTER: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
+const PLAN_FOOTER: &str = "  ⏸ plan mode on (shift+tab to cycle)";
+
+/// fixtures/authorization/mode-cycle-no-auto-120x40.json: without auto mode, Shift+Tab in the
+/// composer cycles the default mode, acceptEdits and plan mode, each with its footer, and nothing
+/// is drawn on row 35 on the way back to the default mode (ADR 0041's owner edit, D53). Ryuzi's
+/// default footer stays as it was. The mode the cycle reaches decides the next prompt's calls:
+/// acceptEdits runs a mkdir in the workspace without asking.
+#[test]
+fn shift_tab_cycles_the_modes_without_auto_mode() {
+    let mut boot = Boot::default();
+    let call = bash_call("t1", "mkdir marker", "Create a marker directory");
+    let turns = vec![vec![call], text("Done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    assert_eq!(shell.screen()[39], "");
+    for footer in [ACCEPT_EDITS_FOOTER, PLAN_FOOTER, "", ACCEPT_EDITS_FOOTER] {
+        shell.key(Key::BackTab);
+        let screen = shell.screen();
+        assert_eq!(screen[39], footer);
+        assert_eq!(screen[35], "");
+    }
+    shell.prompt("Create the marker directory.");
+    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert_eq!(record.ran(), ["mkdir marker"]);
+    assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+}
+
+/// fixtures/settings/permission-default-mode-and-bypass-120x40.json: the shell starts in the mode
+/// its settings give, with that mode's footer; from dontAsk the first Shift+Tab goes to the
+/// default mode, and the cycle does not offer dontAsk again.
+#[test]
+fn the_shell_starts_in_its_settings_mode_and_the_cycle_leaves_dont_ask() {
+    for (mode, footer) in [
+        (Mode::AcceptEdits, ACCEPT_EDITS_FOOTER),
+        (Mode::Plan, PLAN_FOOTER),
+        (Mode::DontAsk, "  ⏵⏵ don't ask on (shift+tab to cycle)"),
+    ] {
+        let mut boot = Boot::default();
+        let mut policy = Policy::default();
+        policy.mode = mode;
+        let (mut shell, _) = tool_shell(&mut boot, Vec::new(), policy, None);
+        assert_eq!(shell.screen()[39], footer, "{mode:?}");
+        if mode == Mode::DontAsk {
+            for footer in ["", ACCEPT_EDITS_FOOTER, PLAN_FOOTER, ""] {
+                shell.key(Key::BackTab);
+                assert_eq!(shell.screen()[39], footer);
+            }
+        }
+    }
+}
+
+/// A start in bypassPermissions needs the comparator's consent dialog, which Ryuzi does not draw
+/// yet, so the shell starts in the default mode instead; the other modes start as given.
+#[test]
+fn the_shell_does_not_start_in_bypass_permissions_without_its_consent() {
+    assert_eq!(interactive_start(Mode::BypassPermissions), Mode::Default);
+    for mode in [Mode::Default, Mode::AcceptEdits, Mode::Plan, Mode::DontAsk] {
+        assert_eq!(interactive_start(mode), mode);
+    }
+}
+
+/// fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask: with auto mode
+/// disabled, which is always Ryuzi's case, the comparator asks for a Write in plan mode with the
+/// default mode's prompt, and Esc refuses it before it runs (also the P20 parity check, evidence
+/// c4a9bb08-d078-443d-b1be-6eef96efc524, plan-start-write). The shell's plan mode, from its
+/// settings or from the cycle, decides calls as the default mode does, and its footer stays.
+#[test]
+fn the_shell_asks_for_a_write_in_plan_mode() {
+    for start in [Mode::Plan, Mode::Default] {
+        let mut boot = Boot::default();
+        let input = serde_json::json!({"file_path": r"D:\p\ws\note.txt", "content": "p20 note\n"});
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        let write = Content::ToolUse(ToolUse {
+            id: "toolu_p20_000301".into(),
+            name: "Write".into(),
+            input,
+        });
+        let turns = vec![vec![write], text("Second answer.")];
+        let mut policy = Policy::default();
+        policy.mode = start;
+        let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+        if start == Mode::Default {
+            shell.key(Key::BackTab);
+            shell.key(Key::BackTab);
+        }
+        assert_eq!(shell.screen()[39], PLAN_FOOTER, "{start:?}");
+        shell.enter("Write the note.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+        let screen = shell.screen();
+        assert!(
+            shell.conversation.panel(WIDTH).is_some(),
+            "{start:?}: {screen:#?}"
+        );
+        assert!(
+            screen.iter().any(|row| row == " Create file"),
+            "{screen:#?}"
+        );
+        assert!(screen.iter().any(|row| row == " ❯ 1. Yes"), "{screen:#?}");
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(shell.screen()[39], PLAN_FOOTER, "{start:?}");
+        assert_eq!(record.provider.requests().len(), 1, "{start:?}");
+    }
+}
+
+/// fixtures/authorization/grant-outside-and-repeat-120x40.json, w10-e2-outside: a command whose
+/// target lies outside the working directories offers the folder that holds it, written in full;
+/// choice 2 runs the command and the next request announces that folder after the result.
+#[test]
+fn choice_two_for_a_path_outside_offers_its_folder() {
+    let mut boot = Boot::default();
+    let call = bash_call(
+        "toolu_c08_100201",
+        "mkdir -p ../x",
+        "Create the x directory beside the workspace",
+    );
+    let turns = vec![vec![call], text("Done 1.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("First.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[31], " mkdir -p ../x");
+    assert_eq!(
+        screen[35..],
+        [
+            " ❯ 1. Yes",
+            r"   2. Yes, and always allow access to D:\p from this project",
+            "   3. No",
+            "",
+            " Esc to cancel · Tab to amend",
+        ]
+    );
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir -p ../x"]);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let update = "# Environment update\n - Additional working directories added:\n  - D:\\p";
+    assert_eq!(
+        requests[1].messages.last(),
+        Some(&Message::System(update.into()))
+    );
 }
 
 const REJECTION: &str = "The user doesn't want to proceed with this tool use. The tool use was \
@@ -4187,7 +4519,7 @@ fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
                 format!("      {rest}"),
                 "   3. No".to_owned(),
                 String::new(),
-                " Esc to cancel".to_owned(),
+                " Esc to cancel · Tab to amend".to_owned(),
             ],
             "{length}"
         );
@@ -4213,7 +4545,12 @@ fn read_prompt_rows(path: &str, choices: &[String], margins: bool) -> Vec<String
     rows.extend(margins.then(String::new));
     rows.push(" Do you want to proceed?".to_owned());
     rows.extend(choices.iter().cloned());
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    // Tab to amend is offered while Yes or No has focus (bash-prompt-amend-120x40.json).
+    let hint = match choices.iter().any(|choice| choice.starts_with(" ❯ 2. ")) {
+        true => " Esc to cancel",
+        false => " Esc to cancel · Tab to amend",
+    };
+    rows.extend([String::new(), hint.to_owned()]);
     rows
 }
 
