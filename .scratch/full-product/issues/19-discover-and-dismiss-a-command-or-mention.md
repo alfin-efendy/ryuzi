@@ -24,6 +24,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P03: Edit a draft and 
 
 - [x] Filter and invoke a supported alias/argument; dismissal restores the draft and focus. An unavailable command cannot be invoked through a stale selection.
 - [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] Restate [P04-mention-list.json](../clearances/P04-mention-list.json): its pending 'what a submitted mention sends (the Read, Bash or reference rows and the request)' is now delivered by P16's shell mention attachment (`40fd0bb` on `p16/w10-p16-imports-dialog-mentions-standards`, tests `a_submitted_mention_attaches_the_file_outside_and_inside_git`, `a_submitted_mention_of_a_folder_a_line_range_a_spaced_path_and_an_outside_file` and `a_submitted_mention_of_a_binary_large_empty_or_missing_file`), compared only by the implementer's differential `ce272e4b-d46e-4e69-8b4a-6d66b4d1d9f6` at `c10dd6f`. Restate it after P16's integration, and change the mention-keys '@READ' test's reason from M2 to M6 (agents). Agent mentions (M6) and MCP resource mentions stay unverified.
 
 Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C03](03-characterize-command-and-mention-discovery.md). A track being open or partially measured is not clearance for this slice.
 
