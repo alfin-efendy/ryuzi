@@ -648,6 +648,8 @@ enum Event {
     Answered(Report),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(Vec<String>),
+    /// The journal could not record the prompt, which was not sent; why.
+    Unrecorded(String),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
     End(Result<Option<tools::Turn>, TurnError>),
 }
@@ -1861,10 +1863,12 @@ impl Conversation {
         rows
     }
 
-    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, once
-    /// the journal has recorded it (and, in a reopened Session, what the Session owed it first),
-    /// or refused: with no Model after a launch whose configured Model named none, in that
-    /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
+    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, or
+    /// refused: with no Model after a launch whose configured Model named none, in that error's
+    /// words (ADR 0036). The thread sends it once the journal has recorded it (and, in a reopened
+    /// Session, what the Session owed it first), so that the prompt and its spinner are drawn
+    /// before the journal's first record takes its lock and syncs it, as the comparator draws them
+    /// at once (wave 9 report, finding 1c). A prompt the journal cannot record is not sent.
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
         for text in accounts::billing_warnings(&self.chat.billing_kinds(), self.chat.is_combo()) {
             if !self.warned_billing.contains(&text) {
@@ -1875,24 +1879,10 @@ impl Conversation {
         self.placeholder = None;
         let result = match (self.chat.submit(&prompt), &self.launch_error) {
             (Ok(outgoing), _) => {
-                let recorded = self.journal.as_ref().map_or(Ok(()), |journal| {
-                    let mut journal = journal
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    journal.prompt(&prompt)
-                });
-                match recorded {
-                    Ok(()) => {
-                        let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
-                        let journal = self.journal.clone();
-                        self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
-                        Vec::new()
-                    }
-                    Err(why) => {
-                        self.chat.fail();
-                        vec![format!("The Session could not be recorded: {why}")]
-                    }
-                }
+                let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+                let journal = self.journal.clone();
+                self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
+                Vec::new()
             }
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
             (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
@@ -1909,6 +1899,20 @@ impl Conversation {
             line: prompt,
             result,
         });
+    }
+
+    /// The running Turn's prompt could not be recorded, so it was not sent: the Session drops
+    /// it, and the row under it says why.
+    fn unrecorded(&mut self, why: &str, transcript: &mut [Entry]) {
+        self.running = None;
+        self.chat.fail();
+        let prompt = transcript
+            .iter_mut()
+            .rev()
+            .find(|entry| matches!(entry, Entry::Submitted { .. }));
+        if let Some(Entry::Submitted { result, .. }) = prompt {
+            result.push(format!("The Session could not be recorded: {why}"));
+        }
     }
 
     /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or
@@ -2067,6 +2071,10 @@ impl Conversation {
                     if let Some(call) = &mut running.call {
                         call.loaded.extend(files);
                     }
+                }
+                Event::Unrecorded(why) => {
+                    self.unrecorded(&why, transcript);
+                    return true;
                 }
                 Event::End(result) => break result,
             }
@@ -2269,8 +2277,15 @@ impl Conversation {
         Some(rows)
     }
 
-    /// The open panel's rows on a screen `width` columns wide, from the overline down.
+    /// The open panel's rows on a screen `width` columns wide and 40 rows high, the tests' screen.
+    #[cfg(test)]
     pub fn panel(&self, width: usize) -> Option<Vec<String>> {
+        self.panel_at(width, 40)
+    }
+
+    /// The open panel's rows on a screen `width` columns wide and `height` rows high, from the
+    /// overline down.
+    pub fn panel_at(&self, width: usize, height: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
             Panel::Setup {
                 focus,
@@ -2357,24 +2372,24 @@ impl Conversation {
                 format!(" {} No", if *confirm { " " } else { "❯" }),
                 " Enter to select · Esc to cancel".into(),
             ]),
-            Panel::Permission(prompt) => Some(permission_rows(prompt, width)),
+            Panel::Permission(prompt) => Some(permission_rows(prompt, width, height)),
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
             Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
         }
     }
 
-    /// The cursor cell the open panel draws on a screen `width` columns wide, as its row from the
-    /// panel's first and its column: after the rule's words while the permission prompt's rule
-    /// choice has focus.
-    pub fn panel_cursor(&self, width: usize) -> Option<(usize, usize)> {
+    /// The cursor cell the open panel draws on a screen `width` columns wide and `height` rows
+    /// high, as its row from the panel's first and its column: after the rule's words while the
+    /// permission prompt's rule choice has focus.
+    pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         let Some(Panel::Permission(prompt)) = self.panel.as_ref() else {
             return None;
         };
         if !prompt.rule_focused() {
             return None;
         }
-        let rows = permission_rows(prompt, width);
+        let rows = permission_rows(prompt, width, height);
         let row = rows.iter().position(|row| row.starts_with(" ❯ 2. "))?;
         Some((row, wrap::cells(&rows[row])))
     }
@@ -2410,6 +2425,144 @@ impl Conversation {
 /// indented by.
 const CHOICE_INDENT: usize = 6;
 
+/// The fewest rows a screen has for the Read prompt to keep its blank rows around the call
+/// (authorization/read-prompt-root-lengths-120x40-80x24.json, blankRows, and its static reading).
+const ROOMY_ROWS: usize = 28;
+
+/// The input keys a permission prompt's summary of a call names first, in this order; the others
+/// follow in the input's order (static reading of the comparator's permission dialog).
+const SUMMARY_KEYS: [&str; 19] = [
+    "file_path",
+    "notebook_path",
+    "path",
+    "pattern",
+    "glob",
+    "type",
+    "pages",
+    "offset",
+    "limit",
+    "output_mode",
+    "head_limit",
+    "multiline",
+    "context",
+    "-A",
+    "-B",
+    "-C",
+    "-i",
+    "-n",
+    "-o",
+];
+
+/// A call's input in one line, as the comparator sums it up in a permission prompt: each key as
+/// '{key}: {value}', joined by ', ', [`SUMMARY_KEYS`] first. A string is in double quotes, a quote
+/// in it and the backslashes before a quote escaped; a list or an object is '(value not shown)';
+/// any other value is as JSON writes it. A key that is not a name (an optional '-', a letter, then
+/// up to 39 letters, digits or underscores) is counted in a last '+{n} field(s) not shown'.
+fn input_summary(input: &serde_json::Map<String, serde_json::Value>) -> String {
+    use serde_json::Value;
+    let named = |key: &str| {
+        let key = key.strip_prefix('-').unwrap_or(key);
+        key.starts_with(|first: char| first.is_ascii_alphabetic())
+            && key.len() <= 40
+            && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    let first = SUMMARY_KEYS
+        .iter()
+        .filter_map(|key| input.get_key_value(*key));
+    let (rest, hidden): (Vec<_>, Vec<_>) = input
+        .iter()
+        .filter(|(key, _)| !SUMMARY_KEYS.contains(&key.as_str()))
+        .partition(|(key, _)| named(key));
+    let mut fields: Vec<String> = first
+        .chain(rest)
+        .map(|(key, value)| match value {
+            Value::String(text) => format!("{key}: {}", quoted(text)),
+            Value::Array(_) | Value::Object(_) => format!("{key}: (value not shown)"),
+            value => format!("{key}: {value}"),
+        })
+        .collect();
+    match hidden.len() {
+        0 => {}
+        1 => fields.push("+1 field not shown".to_owned()),
+        count => fields.push(format!("+{count} fields not shown")),
+    }
+    fields.join(", ")
+}
+
+/// `text` in double quotes, as the comparator quotes a value in a summary: a quote in it is
+/// escaped, and a run of backslashes before a quote, the closing one included, is doubled.
+fn quoted(text: &str) -> String {
+    let mut out = String::from('"');
+    let mut slashes = 0;
+    for c in text.chars() {
+        match c {
+            '\\' => slashes += 1,
+            '"' => {
+                out.push_str(&"\\".repeat(slashes * 2));
+                out.push_str("\\\"");
+                slashes = 0;
+            }
+            c => {
+                out.push_str(&"\\".repeat(slashes));
+                out.push(c);
+                slashes = 0;
+            }
+        }
+    }
+    out.push_str(&"\\".repeat(slashes * 2));
+    out.push('"');
+    out
+}
+
+/// The Read prompt's rows for the call: ' Read({line})', its text after the leading space broken
+/// every width less 2 cells, each further row one space in (authorization/read-prompt-root-
+/// lengths-120x40-80x24.json, readRow). The line is the Read renderer's when it draws the input,
+/// one with file_path, offset and limit as numbers, and pages, beside one other key at most:
+/// the path, then ' · pages {pages}', or with an offset or a limit ' · lines {a}-{b}' or
+/// ' · from line {a}', a being the offset and at least 1. Any other input shows its `summary`
+/// (static reading of the comparator's Read renderer and permission dialog).
+fn read_rows(
+    input: &serde_json::Map<String, serde_json::Value>,
+    summary: &str,
+    width: usize,
+) -> Vec<String> {
+    let drawn = input.iter().all(|(key, value)| match key.as_str() {
+        "file_path" | "pages" => value
+            .as_str()
+            .is_some_and(|text| !text.contains(char::is_control)),
+        "offset" | "limit" => value.is_number(),
+        _ => false,
+    }) && (!input.contains_key("pages") || input.len() <= 2);
+    let path = input.get("file_path").and_then(|path| path.as_str());
+    let line = match path {
+        Some(path) if drawn && !path.is_empty() => {
+            let number = |key| {
+                input
+                    .get(key)
+                    .and_then(serde_json::Value::as_f64)
+                    .filter(|n| *n != 0.0)
+            };
+            let pages = input.get("pages").and_then(|pages| pages.as_str());
+            match (pages, number("offset"), number("limit")) {
+                (Some(pages), ..) if !pages.is_empty() => format!("{path} · pages {pages}"),
+                (_, None, None) => path.to_owned(),
+                (_, offset, limit) => {
+                    let first = offset.unwrap_or(1.0).max(1.0);
+                    match limit {
+                        Some(limit) => format!("{path} · lines {first}-{}", first + limit - 1.0),
+                        None => format!("{path} · from line {first}"),
+                    }
+                }
+            }
+        }
+        _ => summary.to_owned(),
+    };
+    wrap::hard(&format!("Read({line})"), width.saturating_sub(2))
+        .into_iter()
+        .map(|row| format!(" {row}"))
+        .collect()
+}
+
 /// The permission prompt's rows, in the comparator's layout
 /// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
 /// rule, the tool's title and the call's description, the command between dashed rules, the
@@ -2428,7 +2581,7 @@ const CHOICE_INDENT: usize = 6;
 /// (fixtures/background/bg-worktree-permission.json, choice2Wrap;
 /// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength). The rule's choice
 /// is an input in the comparator, whose wrapping is not measured, so it keeps one row.
-fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
+fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> {
     let call = &prompt.call;
     let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
     let name = |path: &str| {
@@ -2443,19 +2596,19 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     let mut margin = true;
     let question = match call.name.as_str() {
         "Read" => {
-            // The blank rows around the call are left out once the input's summary,
-            // 'file_path: "{path}"', is as long as the width less 20, counted as the comparator
-            // counts a string's length (settings/webfetch-read-ask-prompt-120x40.json,
-            // readOutsidePrompt.rootLength rule (2), and its static reading).
-            let summary = format!("file_path: \"{}\"", text("file_path"));
-            margin = summary.encode_utf16().count() < width.saturating_sub(20);
+            // The blank rows around the call are left out once the input's summary is as long as
+            // the width less 20, counted as the comparator counts a string's length, and on a
+            // screen of fewer than 28 rows (settings/webfetch-read-ask-prompt-120x40.json,
+            // readOutsidePrompt.rootLength rule (2); authorization/read-prompt-root-lengths-
+            // 120x40-80x24.json, blankRows, and their static reading).
+            let summary = input_summary(&call.input);
+            margin =
+                summary.encode_utf16().count() < width.saturating_sub(20) && height >= ROOMY_ROWS;
             rows.push(" Read file".to_owned());
             rows.extend(margin.then(String::new));
-            rows.extend([
-                "╌".repeat(width),
-                format!(" Read({})", text("file_path")),
-                "╌".repeat(width),
-            ]);
+            rows.push("╌".repeat(width));
+            rows.extend(read_rows(&call.input, &summary, width));
+            rows.push("╌".repeat(width));
             "Do you want to proceed?".to_owned()
         }
         "Bash" => {
@@ -2598,10 +2751,12 @@ pub fn duration(elapsed: Duration) -> String {
     }
 }
 
-/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. With the
-/// shell's `actions`, the thread runs the Turn's tool loop: it asks the shell about each call that
-/// needs approval and waits for the answer, and reports each call as it runs and ends. The Turn's
-/// messages go to `journal` as they come (ADR 0010, part 4).
+/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. The
+/// thread first records the prompt in `journal`, and sends nothing when it cannot, or when the
+/// Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs the Turn's tool loop:
+/// it asks the shell about each call that needs approval and waits for the answer, and reports
+/// each call as it runs and ends. The Turn's messages go to `journal` as they come (ADR 0010,
+/// part 4).
 fn start(
     outgoing: Outgoing,
     prompt: String,
@@ -2614,7 +2769,21 @@ fn start(
     let ended = interrupt.clone();
     let cancel = Cancel::default();
     let stop = cancel.clone();
+    let recorded = prompt.clone();
     thread::spawn(move || {
+        let first = journal.as_ref().map_or(Ok(()), |journal| {
+            journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .prompt(&recorded)
+        });
+        if let Err(why) = first {
+            let _ = send.send(Event::Unrecorded(why));
+            return;
+        }
+        if ended.is_set() {
+            return;
+        }
         let parts = send.clone();
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));

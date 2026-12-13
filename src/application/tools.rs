@@ -521,6 +521,8 @@ impl<E: Effects> Actions<E> {
                 None => invalid(),
             };
         }
+        let (aliased, _) = read_aliases(call);
+        let call = &aliased;
         let path = call
             .text("file_path")
             .map(|path| self.places.resolve(Path::new(path)));
@@ -541,6 +543,16 @@ impl<E: Effects> Actions<E> {
         match decision {
             Decision::Allow(grant) => Check::Run(grant),
             Decision::Ask(ask) => Check::Ask(self.question(call, ask)),
+            // A search in a folder a Read deny rule denies names the folder
+            // (fixtures/context/searches-under-read-deny-print.json, the negative cases).
+            Decision::Deny(Denial::Path) if matches!(name, "Glob" | "Grep") => {
+                let target = match name {
+                    "Glob" => self.glob_target(call).0,
+                    _ => self.search_target(call),
+                };
+                let text = format!("Permission to read {} has been denied.", target.display());
+                Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
+            }
             Decision::Deny(denial) => {
                 let text = denial_text(name, &denial);
                 Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
@@ -709,9 +721,11 @@ impl<E: Effects> Actions<E> {
 
     /// The folder a Glob call lists and the pattern it matches there: an absolute pattern's
     /// folder before its first wildcard and the rest of it, else the `path` given, resolved, or
-    /// the working directory, with the pattern as given (static reading of the comparator's
-    /// bundle, chunk-apeq4vjx.js).
-    fn glob_target(&self, call: &ToolUse) -> (PathBuf, String) {
+    /// the working directory, with the pattern as given, or, when its leading folders repeat the
+    /// end of that folder and are not folders in it, the rest anchored at it; and whether it is
+    /// anchored there (static reading of the comparator's bundle, chunk-apeq4vjx.js;
+    /// fixtures/context/glob-tool-results-more-print.json).
+    fn glob_target(&self, call: &ToolUse) -> (PathBuf, String, bool) {
         let pattern = call.text("pattern").unwrap_or_default();
         if Path::new(pattern).is_absolute() {
             let wildcard = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
@@ -722,10 +736,26 @@ impl<E: Effects> Actions<E> {
                     folder => folder.to_owned(),
                 };
                 let rest = &pattern[at + 1..];
-                return (self.places.resolve(Path::new(&folder)), rest.to_owned());
+                return (
+                    self.places.resolve(Path::new(&folder)),
+                    rest.to_owned(),
+                    false,
+                );
             }
         }
-        (self.search_target(call), pattern.to_owned())
+        let target = self.search_target(call);
+        match search::repeated_folders(pattern, &target) {
+            Some((folders, rest))
+                if !self.effects.is_dir(
+                    &folders
+                        .iter()
+                        .fold(target.clone(), |path, folder| path.join(folder)),
+                ) =>
+            {
+                (target, rest, true)
+            }
+            _ => (target, pattern.to_owned(), false),
+        }
     }
 
     /// The file or folder a Grep call searches, or a Glob call lists: the `path` given, resolved
@@ -793,7 +823,7 @@ impl<E: Effects> Actions<E> {
     /// a folder is refused with the comparator's texts (static reading, chunk-apeq4vjx.js).
     fn run_glob(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
         let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
-        let (target, pattern) = self.glob_target(call);
+        let (target, pattern, at_target) = self.glob_target(call);
         let cwd = self.cwd();
         if let Some(given) = call.text("path").filter(|path| !path.is_empty()) {
             if !self.effects.exists(&target) {
@@ -807,9 +837,19 @@ impl<E: Effects> Actions<E> {
                 return failed(format!("Path is not a directory: {given}"));
             }
         }
+        let base = self.search_base(&target);
+        // A pattern anchored at the folder listed is anchored at the folder the globs are
+        // relative to, through the folders between them.
+        let pattern = match (at_target, target.strip_prefix(&base)) {
+            (true, Ok(between)) if !between.as_os_str().is_empty() => {
+                format!("/{}{pattern}", between.to_string_lossy().replace('\\', "/"))
+            }
+            (true, _) => pattern,
+            (false, _) => search::anchored(&pattern),
+        };
         let query = FileQuery {
-            base: self.search_base(&target),
-            pattern: search::anchored(&pattern),
+            base,
+            pattern,
             target,
         };
         match self.effects.find_files(&query) {
@@ -829,6 +869,8 @@ impl<E: Effects> Actions<E> {
     /// (fixtures/context/grep-tool-results-print.json). A path given that is missing is refused
     /// with the comparator's text (static reading, chunk-apeq4vjx.js).
     fn run_grep(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let (call, note) = read_aliases(call);
+        let call = &call;
         let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
         let target = self.search_target(call);
         let cwd = self.cwd();
@@ -899,6 +941,10 @@ impl<E: Effects> Actions<E> {
                     cwd: &cwd,
                 };
                 let text = search::grep_text(mode, &hits, paging, printing);
+                let text = match note {
+                    Some(note) => format!("{text}\n\n{note}"),
+                    None => text,
+                };
                 (
                     ToolResult::ran(&call.id, text, None),
                     Report::Ran { grant, shell: None },
@@ -906,6 +952,24 @@ impl<E: Effects> Actions<E> {
             }
             Err(message) => failed(search::rejected(&message)),
         }
+    }
+}
+
+/// A Grep call with its alias inputs read as the comparator reads them before it checks the call,
+/// and the note its result then ends with; any other call as it is.
+fn read_aliases(call: &ToolUse) -> (ToolUse, Option<String>) {
+    match (call.name == "Grep")
+        .then(|| search::grep_aliases(&call.input))
+        .flatten()
+    {
+        Some((input, note)) => (
+            ToolUse {
+                input,
+                ..call.clone()
+            },
+            Some(note),
+        ),
+        None => (call.clone(), None),
     }
 }
 

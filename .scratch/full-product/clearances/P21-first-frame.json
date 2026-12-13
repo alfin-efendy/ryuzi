@@ -1,0 +1,24 @@
+{
+  "ticket": "P21",
+  "entry": "The frame after a Session's first Enter in the interactive shell (wave 9 report, finding 1c: lane TIP-tools, evidence d516ab80-a258-475f-9de5-64206e1b7912, read-outside-digit-3, step p1-enter, where Ryuzi drew nothing within the capture's 400 ms quiet window while journal.rs's acquire wrote and synced the Session's lock): the submitted prompt and its spinner are drawn before the journal takes its lock and records the prompt.",
+  "seam": "S2 (the shell through its own input step on the Ratatui test backend, and on a pseudo console in the differential) and S3 (the request waits for the record)",
+  "conditions": "Enter on a prompt the Session may send echoes it ('❯ {prompt}') and starts the Turn's spinner in the same input step, as the comparator's first frame after Enter shows them (read-outside-prompt-120x40.json and webfetch-read-ask-prompt-120x40.json, step p1-enter, whose settled frames follow that one). The journal's record of the prompt (and, in a reopened Session, what it owes first) is written on the Turn's own thread before its first request, so a slow first write, which creates and syncs the lock file, delays the request and not the frame; the spinner keeps drawing meanwhile. A prompt the journal cannot record is still not sent: its row says 'The Session could not be recorded: {why}' under the prompt, the Session drops the prompt and the composer takes the next one, as before. Esc while the record is written withdraws the Turn as before (the prompt goes back to the composer); the journal keeps the prompt it recorded, as it did when the record came first (wave 9 report, the consolidation's list: 'A Turn withdrawn by Esc keeps its prompt in the P13 journal'), and nothing is sent after it. Print mode is unchanged: it draws no frame.",
+  "evidence": {
+    "F08": ["fixtures/authorization/read-outside-prompt-120x40.json (step p1-enter)", "fixtures/settings/webfetch-read-ask-prompt-120x40.json (the Read cases, step p1-enter)", ".scratch/full-product/waves/w9.md (finding 1c; evidence d516ab80-a258-475f-9de5-64206e1b7912)", "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md (part 4: the journal records the prompt before its request)"]
+  },
+  "gates": ["D0"],
+  "predecessors": ["P20"],
+  "builtOn": "p21/w9-p21-read-grep-glob at 065093d, merged with c07/w10-c07-imports-dialog-cache-marker-search-t at 42a32f1 and c08/w10-c08-grant-update-plan-dialog-wraps at 7c3aa82, which contain main at 83ec7f1; P20's and P21's wave 9 clearances are integrated on main (0337d40). This wave's C07 and C08 work is on those branches, its integration pending with the owner",
+  "testName": "the_first_enter_draws_the_prompt_before_the_journal_records_it; a_prompt_the_journal_cannot_record_is_not_sent",
+  "read": ["fixtures/authorization/read-outside-prompt-120x40.json", "fixtures/settings/webfetch-read-ask-prompt-120x40.json", ".scratch/full-product/waves/w9.md"],
+  "tests": ["src/adapters/input/tui/tests.rs"],
+  "source": ["src/adapters/input/tui/conversation.rs"],
+  "narrowed": {
+    "timing": "the comparator's time from Enter to its first frame is not a compared bound in either fixture, so no millisecond bound is claimed; the check is that Enter's frame does not wait for the journal (the test holds the first record until the frame is drawn). The housekeeping that runs at the first prompt (the global git ignore entry for a loaded local settings file) still runs in the input step; it writes only when that file loads, which the Read cases do not seed."
+  },
+  "unverified": {
+    "differential": "no pseudo-console run was made this wave: read-outside-digit-3 (evidence d516ab80-a258-475f-9de5-64206e1b7912, step p1-enter) and the TIP lane are not re-measured, so the first frame's time after Enter is checked by the tests only."
+  },
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}
