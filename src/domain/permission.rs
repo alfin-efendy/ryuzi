@@ -496,10 +496,12 @@ impl Policy {
     /// A command: denied when a deny rule matches any of its parts, asked when an ask rule
     /// does, run in bypassPermissions, and otherwise run only when every part is allowed, by a
     /// rule or, for a file command in a working directory, by acceptEdits
-    /// (fixtures/settings/permission-rule-forms-print.json, the compound group). A rule with a
-    /// wildcard, and acceptEdits, allow only a part whose meaning its text shows: one with an
-    /// expansion, a substitution, a redirection to a file or a home-directory word is asked about
-    /// (see [`hidden`]), as the comparator's parser asks about commands it cannot check.
+    /// (fixtures/settings/permission-rule-forms-print.json, the compound group). A file command's
+    /// path outside the working directories is asked about ahead of the allow rules: of those,
+    /// only a rule for the whole tool lets the command run there. A rule with a wildcard, and
+    /// acceptEdits, allow only a part whose meaning its text shows: one with an expansion, a
+    /// substitution, a redirection to a file or a home-directory word is asked about (see
+    /// [`hidden`]), as the comparator's parser asks about commands it cannot check.
     fn decide_bash(&self, command: &str, places: &Places) -> Decision {
         let parts = split_command(command);
         let matching = |list: &[(Rule, Source)], part: &str| {
@@ -517,9 +519,31 @@ impl Policy {
         if self.mode == Mode::BypassPermissions {
             return Decision::Allow(Grant::Mode);
         }
+        let whole_tool = self
+            .allow
+            .iter()
+            .any(|(rule, _)| rule.tool == "Bash" && rule.content.is_none());
         let mut grant = None;
         for part in &parts {
             let hidden = hidden(part);
+            let target = file_command(part, places).filter(|_| !hidden);
+            // The first path outside is named, whatever the mode (P20 probe evidence
+            // e55720c8-0424-42ce-83e0-e30a2cce3910, q06 and q16 to q20), and before any allow
+            // rule with content is read: only a rule for the whole tool runs the command there
+            // (comparator runs of 2026-12-14, ticket 34's comment of that date).
+            if let Some((name, paths)) = target.as_ref().filter(|_| !whole_tool) {
+                let outside = paths
+                    .iter()
+                    .find(|(path, _)| places.holding(path).is_none());
+                if let Some((path, shown)) = outside {
+                    return Decision::Ask(Ask::ShellOutside {
+                        command: name.clone(),
+                        path: path.clone(),
+                        shown: shown.clone(),
+                        working: places.working.clone(),
+                    });
+                }
+            }
             let allowed = find(&self.allow, &["Bash"], |content| {
                 bash_matches(content, part) && (!hidden || !has_wildcard(content))
             });
@@ -531,38 +555,22 @@ impl Policy {
                 grant.get_or_insert(Grant::Workspace);
                 continue;
             }
-            let Some((name, paths)) = file_command(part, places).filter(|_| !hidden) else {
+            let Some((name, paths)) = target else {
                 return Decision::Ask(Ask::Command(part.clone()));
             };
-            let outside = paths
-                .iter()
-                .find(|(path, _)| places.holding(path).is_none());
-            match outside {
-                None if self.mode == Mode::AcceptEdits => {
-                    grant.get_or_insert(Grant::Mode);
-                }
-                // Every working directory is listed (fixtures/settings/
-                // add-dir-120x40-and-print.json, print-default-mode).
-                None => {
-                    let (path, shown) = paths[0].clone();
-                    return Decision::Ask(Ask::ShellPath {
-                        command: name,
-                        path,
-                        shown,
-                        working: places.working.clone(),
-                    });
-                }
-                // The first path outside is named, whatever the mode (P20 probe evidence
-                // e55720c8-0424-42ce-83e0-e30a2cce3910, q06 and q16 to q20).
-                Some((path, shown)) => {
-                    return Decision::Ask(Ask::ShellOutside {
-                        command: name,
-                        path: path.clone(),
-                        shown: shown.clone(),
-                        working: places.working.clone(),
-                    });
-                }
+            if self.mode == Mode::AcceptEdits {
+                grant.get_or_insert(Grant::Mode);
+                continue;
             }
+            // Every working directory is listed (fixtures/settings/
+            // add-dir-120x40-and-print.json, print-default-mode).
+            let (path, shown) = paths[0].clone();
+            return Decision::Ask(Ask::ShellPath {
+                command: name,
+                path,
+                shown,
+                working: places.working.clone(),
+            });
         }
         match grant {
             Some(grant) => Decision::Allow(grant),
@@ -2046,6 +2054,134 @@ mod tests {
                 outside("cp", r"D:\p\outside.txt")
             );
         }
+    }
+
+    /// A file command's path outside the working directories is asked about before any allow rule
+    /// with content is read, so the rule a prompt saves for the command's first word does not
+    /// let it run there. Comparator runs of 2026-12-14 (ticket 34's comment of that date), in
+    /// print mode with a mock Bash call, two each: `mkdir -p ../x` with `Bash(mkdir *)` given by
+    /// --allowedTools, the user settings or the local settings, with the exact rule
+    /// `Bash(mkdir -p ../x)`, in acceptEdits, and as the second part of `mkdir in && mkdir -p ../x`
+    /// is refused with "mkdir in '{home}\x' needs approval. The path is outside the working
+    /// directories …", and nothing is created; `touch` and `rm` with their rules likewise (one
+    /// run each).
+    #[test]
+    #[cfg(windows)]
+    fn an_allow_rule_does_not_cover_a_path_outside_the_working_directories() {
+        let places = places();
+        let outside = |command: &str, path: &str| {
+            Decision::Ask(Ask::ShellOutside {
+                command: command.into(),
+                path: PathBuf::from(path),
+                shown: path.into(),
+                working: vec![PathBuf::from(r"D:\p\ws")],
+            })
+        };
+        let mkdir = Call::Bash("mkdir -p ../x");
+        let from_cli = |mode| Launch {
+            mode,
+            allow: vec![rule("Bash(mkdir *)")],
+            ..Launch::default()
+        };
+        let policies = [
+            policy(from_cli(None), &[], true),
+            policy(from_cli(Some(Mode::AcceptEdits)), &[], true),
+            policy(
+                Launch::default(),
+                &[(Source::User, allow(&["Bash(mkdir *)"]))],
+                true,
+            ),
+            policy(
+                Launch::default(),
+                &[(Source::Local, allow(&["Bash(mkdir *)"]))],
+                true,
+            ),
+            policy(
+                Launch::default(),
+                &[(Source::User, allow(&["Bash(mkdir -p ../x)"]))],
+                true,
+            ),
+        ];
+        for policy in &policies {
+            assert_eq!(
+                policy.decide(mkdir, &places),
+                outside("mkdir", r"D:\p\x"),
+                "{policy:?}"
+            );
+        }
+        assert_eq!(
+            policies[2].decide(Call::Bash("mkdir in && mkdir -p ../x"), &places),
+            outside("mkdir", r"D:\p\x")
+        );
+        let others = policy(
+            Launch::default(),
+            &[(Source::User, allow(&["Bash(touch *)", "Bash(rm *)"]))],
+            true,
+        );
+        assert_eq!(
+            others.decide(Call::Bash("touch ../t.txt"), &places),
+            outside("touch", r"D:\p\t.txt")
+        );
+        assert_eq!(
+            others.decide(Call::Bash("rm ../note.txt"), &places),
+            outside("rm", r"D:\p\note.txt")
+        );
+    }
+
+    /// What comes before and after the path check, from the same comparator runs (two each).
+    /// With `Bash(mkdir *)` allowed, `mkdir -p in/x` runs, and so does `mkdir -p ../added/z`
+    /// with `--add-dir` for `added`. A deny rule refuses `mkdir -p ../x` ("Permission to use Bash
+    /// with command mkdir -p ../x has been denied.") and an ask rule asks for it ("Claude
+    /// requested permissions to use Bash, but you haven't granted it yet."), each ahead of the
+    /// path's own wording. A rule for the whole tool (`Bash`) and bypassPermissions run
+    /// `mkdir -p ../x`: the folder is created.
+    #[test]
+    #[cfg(windows)]
+    fn rules_and_modes_around_the_outside_path_check() {
+        let mut places = places();
+        let user =
+            |settings: SourceSettings| policy(Launch::default(), &[(Source::User, settings)], true);
+        let allowed = user(allow(&["Bash(mkdir *)"]));
+        assert_eq!(
+            allowed.decide(Call::Bash("mkdir -p in/x"), &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        assert!(matches!(
+            allowed.decide(Call::Bash("mkdir -p ../added/z"), &places),
+            Decision::Ask(Ask::ShellOutside { .. })
+        ));
+        places.add(PathBuf::from(r"D:\p\added"));
+        assert_eq!(
+            allowed.decide(Call::Bash("mkdir -p ../added/z"), &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        let mkdir = Call::Bash("mkdir -p ../x");
+        let denied = user(SourceSettings {
+            deny: vec![rule("Bash(mkdir *)")],
+            ..allow(&["Bash(mkdir *)"])
+        });
+        assert_eq!(
+            denied.decide(mkdir, &places),
+            Decision::Deny(Denial::Command("mkdir -p ../x".into()))
+        );
+        let asked = user(SourceSettings {
+            ask: vec![rule("Bash(mkdir *)")],
+            ..allow(&["Bash(mkdir *)"])
+        });
+        assert_eq!(asked.decide(mkdir, &places), Decision::Ask(Ask::Rule));
+        assert_eq!(
+            user(allow(&["Bash"])).decide(mkdir, &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        let bypass = policy(
+            Launch {
+                mode: Some(Mode::BypassPermissions),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        assert_eq!(bypass.decide(mkdir, &places), Decision::Allow(Grant::Mode));
     }
 
     /// The bypasses a review found: neither a wildcard rule nor acceptEdits allows a part that

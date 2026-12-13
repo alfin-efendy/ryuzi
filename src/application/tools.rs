@@ -1030,7 +1030,8 @@ impl<E: Effects> Actions<E> {
     /// directory or outside them all, offers the path when it is a folder and otherwise the folder
     /// that holds it (fixtures/authorization/bash-repeat-approval-120x40.json,
     /// grant-outside-and-repeat-120x40.json); a folder longer than [`FOLDER_CHOICE_CAP`]
-    /// characters gives the rule for the command's first word instead. A file change outside them
+    /// characters gives the rule for the command's first word instead, which allows the command
+    /// in the working directories only. A file change outside them
     /// is offered acceptEdits with its folder, or in acceptEdits its folder alone.
     fn question(&self, call: &ToolUse, ask: Ask, change: Option<Change>) -> Question {
         let folder = |path: &PathBuf| match self.effects.is_dir(path) {

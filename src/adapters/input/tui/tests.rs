@@ -4301,6 +4301,70 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert_eq!(screen[26], "● Third done.");
 }
 
+/// A folder outside the working directories and longer than 160 characters: choice 2 is the rule
+/// for the command's first word, and the saved rule does not cover that folder. The same command
+/// asks again with the same choices, and a mkdir in the workspace then runs without a prompt.
+/// Comparator runs of 2026-12-14 (ticket 34's comment of that date), interactive at 120x40, two
+/// runs with an outside folder of 169 characters: Down and Enter on "2. Yes, and don’t ask again
+/// for: mkdir *" ran the command and wrote `Bash(mkdir *)` to the workspace's local settings; the
+/// next mkdir in that folder drew the same choices and Esc left it not run; `mkdir in3` then ran
+/// unasked.
+#[test]
+#[cfg(windows)]
+fn a_saved_first_word_rule_still_asks_for_a_long_folder_outside() {
+    let mut boot = Boot::default();
+    let folder = "o".repeat(160);
+    let outside = |id: &str, name: &str| {
+        bash_call(
+            id,
+            &format!("mkdir -p ../{folder}/{name}"),
+            "Create a folder in the long folder",
+        )
+    };
+    let turns = vec![
+        vec![outside("t1", "m1")],
+        text("Done 1."),
+        vec![outside("t2", "m2")],
+        text("Done 2."),
+        vec![bash_call("t3", "mkdir in3", "Create in3 in the workspace")],
+        text("Done 3."),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    let offers_rule = |shell: &Shell| {
+        let choice = "2. Yes, and don\u{2019}t ask again for: mkdir *";
+        shell.screen().iter().any(|row| row.ends_with(choice))
+    };
+    shell.enter("First.");
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
+    assert!(offers_rule(&shell), "{:#?}", shell.screen());
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.rules(), ["Bash(mkdir *)"]);
+    let first = format!("mkdir -p ../{folder}/m1");
+    assert_eq!(record.ran(), [first.as_str()]);
+
+    shell.enter("Second.");
+    shell.wait(|shell| {
+        shell.conversation.panel_at(WIDTH, HEIGHT).is_some() || !shell.conversation.busy()
+    });
+    assert!(
+        shell.conversation.panel_at(WIDTH, HEIGHT).is_some(),
+        "the saved rule must not run {:?}",
+        record.ran().last()
+    );
+    assert!(offers_rule(&shell), "{:#?}", shell.screen());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), [first.as_str()]);
+
+    shell.prompt("Third.");
+    shell.prompt("Fourth.");
+    assert!(shell.conversation.panel_at(WIDTH, HEIGHT).is_none());
+    assert_eq!(record.ran(), [first.as_str(), "mkdir in3"]);
+    assert_eq!(record.rules(), ["Bash(mkdir *)"]);
+}
+
 /// A Provider's turns: bash-repeat-approval-120x40's ping call, then the reply `after` it.
 fn ping_turns(after: &str) -> Vec<Vec<Content>> {
     let ping = bash_call(

@@ -885,6 +885,83 @@ fn print_file_commands_decide_inside_and_outside_as_observed() {
     }
 }
 
+/// A first-word allow rule and a file command's path, as the comparator decided them in print
+/// mode on 2026-12-14 (ticket 34's comment of that date; two runs of each): with `Bash(mkdir *)`
+/// from `--allowedTools` or from the local settings, where the prompt's second choice saves it,
+/// a mkdir outside the working directories is denied with the outside text and creates nothing;
+/// a mkdir in the workspace runs; and a deny rule refuses the command it names.
+#[test]
+#[cfg(windows)]
+fn print_a_first_word_allow_rule_does_not_cover_a_path_outside() {
+    const OUTSIDE: &str = "mkdir in '{home}\\x' needs approval. The path is outside the working \
+                           directories for this session ('{ws}'). Allowing runs the command as \
+                           written.";
+    const DENIED: &str = "Permission to use Bash with command mkdir in has been denied.";
+    let from_cli: &[&str] = &["--allowedTools", "Bash(mkdir *)"];
+    let rules = |lists: &str| vec![("local", format!("{{\"permissions\": {{{lists}}}}}\n"))];
+    let allow = "\"allow\": [\"Bash(mkdir *)\"]";
+    // The arguments added, the settings, the command, the denial text if it is denied, and
+    // whether the workspace holds `in` afterwards.
+    let none: &[&str] = &[];
+    let cases = [
+        (from_cli, vec![], "mkdir -p ../home/x", Some(OUTSIDE), false),
+        (
+            none,
+            rules(allow),
+            "mkdir -p ../home/x",
+            Some(OUTSIDE),
+            false,
+        ),
+        (from_cli, vec![], "mkdir in", None, true),
+        (none, rules(allow), "mkdir in", None, true),
+        (
+            none,
+            rules(&format!("{allow}, \"deny\": [\"Bash(mkdir in)\"]")),
+            "mkdir in",
+            Some(DENIED),
+            false,
+        ),
+    ];
+    for (extra, settings, command, denied, made) in cases {
+        let setup = Setup {
+            trusted: true,
+            settings,
+            ..Setup::default()
+        };
+        let input = bash_input(command, "Run the check");
+        let script = |_: &Path| vec![tool_use_script("msg_q", "toolu_q", "Bash", &input)];
+        let mut argv = vec!["-p", "Run the command.", "--output-format", "json"];
+        argv.extend(extra);
+        let run = ToolRun::new(&argv, &setup, script);
+        let ws = run.dirs.workspace.to_string_lossy().into_owned();
+        let home = run.dirs.dir("home").to_string_lossy().into_owned();
+        let context = format!("{extra:?} {:?} {command}", setup.settings);
+        assert_eq!(run.code(), Some(0), "{context}");
+        assert_eq!(run.stderr(), "", "{context}");
+        let results = run.tool_results(1);
+        let denials = run.result()["permission_denials"].array().len();
+        match denied {
+            Some(text) => {
+                let text = text.replace("{ws}", &ws).replace("{home}", &home);
+                assert_eq!(results[0]["content"].str(), text, "{context}");
+                assert!(results[0]["is_error"].bool(), "{context}");
+                assert_eq!(denials, 1, "{context}");
+            }
+            None => {
+                let content = results[0]["content"].str();
+                assert_eq!(content, "(Bash completed with no output)", "{context}");
+                assert!(!results[0]["is_error"].bool(), "{context}");
+                assert_eq!(denials, 0, "{context}");
+            }
+        }
+        assert_eq!(run.dirs.workspace.join("in").is_dir(), made, "{context}");
+        assert!(
+            run.dirs.entries("home").is_empty(),
+            "{context}: nothing changes outside"
+        );
+    }
+}
+
 /// One rule-precedence case of C09's settings fixtures: the rules placed in each source, whether
 /// the workspace is trusted, and the outcome named by the fixture.
 struct RuleCase {
