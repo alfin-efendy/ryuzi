@@ -1773,20 +1773,18 @@ impl Conversation {
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
             actions.clear_session();
+            // The folders granted or added since the last environment message stay working
+            // directories, and the history that announced them is gone: the new Session's
+            // message names them.
             let places = actions.places();
-            if self
-                .places
-                .as_ref()
-                .is_some_and(|old| old.working != places.working)
-            {
-                if let Some((root, additional)) = places.working.split_first() {
-                    self.chat
-                        .set_environment(&crate::adapters::output::instructions::environment(
-                            root, additional,
-                        ));
-                }
-                self.places = Some(places.clone());
+            if let Some(root) = places.root() {
+                self.chat
+                    .set_environment(&crate::adapters::output::instructions::environment(
+                        root,
+                        &actions.advertised(),
+                    ));
             }
+            self.places = Some(places);
         }
         self.install_recorder(recorder);
         self.placeholder = None;
@@ -2274,8 +2272,12 @@ impl Conversation {
             {
                 save(rule);
             }
-            // The switch the Turn's Actions make; the footer shows it at once.
-            if prompt.question.offer == Offer::AcceptEdits {
+            // The switch the Turn's Actions make; the footer shows it at once, and the next
+            // prompt keeps it.
+            if matches!(
+                prompt.question.offer,
+                Offer::AcceptEdits | Offer::AcceptEditsIn(_)
+            ) {
                 self.mode = Mode::AcceptEdits;
             }
         }

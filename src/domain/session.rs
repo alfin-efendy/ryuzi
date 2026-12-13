@@ -158,6 +158,11 @@ impl Session {
         self.notes.len() < noted
     }
 
+    /// Forgets the messages noted for the next submitted prompt and not sent yet.
+    pub fn forget_notes(&mut self) {
+        self.notes.clear();
+    }
+
     /// The messages that follow the running Turn's prompt.
     pub fn carried(&self) -> &[Message] {
         &self.carried

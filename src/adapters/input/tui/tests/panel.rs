@@ -1621,6 +1621,39 @@ fn an_added_folder_is_announced_to_the_next_request() {
     );
 }
 
+/// A folder /add-dir added for the Session stays a working directory through /clear. The new
+/// Session's environment message names it, and no update follows the prompt, though the update
+/// was not sent before the clear: the comparator's first request after /clear is the prompt and
+/// that message (measured on the pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
+#[test]
+#[cfg(windows)]
+fn clear_keeps_an_added_folder_and_names_it_in_the_new_environment() {
+    let scratch = Scratch::new("clear-keeps-add-dir");
+    let mut boot = Boot::default();
+    let none = (Launch::default(), Vec::new());
+    let turns = vec![text("One."), text("Two.")];
+    let (mut shell, record, _) = panel_shell(&mut boot, turns, none, extra_files(), None);
+    shell.prompt("Hi");
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    shell.conversation.clear(cleared_journal(&scratch));
+    assert_eq!(
+        shell.conversation.places().unwrap().additional(),
+        [PathBuf::from(r"D:\p\extraA")]
+    );
+    shell.prompt("Again");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].messages, [user("Again")]);
+    let environment = requests[1].context.environment.as_deref().unwrap();
+    assert!(
+        environment.contains(" - Additional working directories:\n  - D:\\p\\extraA\n"),
+        "{environment}"
+    );
+}
+
 /// settings-key-order-and-detailed-view-120x40's detailed-ctrlc-draft and detailed-ctrlc-empty:
 /// Ctrl+C leaves the detailed view and keeps the draft, and a second Ctrl+C clears it.
 #[test]

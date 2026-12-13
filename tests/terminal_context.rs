@@ -253,7 +253,10 @@ fn the_shell_sends_the_context_and_draws_a_loaded_row_after_a_read() {
 /// The shell's environment message names its additional working directories as print mode's
 /// does: the settings' `permissions.additionalDirectories`, then each `--add-dir` folder the
 /// add-directory dialog accepts (fixtures/authorization/read-outside-prompt-120x40.json, cases[1];
-/// lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, e13-adddir).
+/// lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf, e13-adddir). After /clear the
+/// new Session's message names them all again. This test expected the `--add-dir` folder to be
+/// gone then, which no fixture held: the pinned 2.1.337, measured on 2026-12-14, keeps it
+/// (ticket 34's comment of that day).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_shell_environment_names_the_settings_and_accepted_add_dir_folders() {
@@ -315,13 +318,12 @@ fn the_shell_environment_names_the_settings_and_accepted_add_dir_folders() {
         .map(|record| Json::parse(record["bodyUtf8"].str()))
         .collect();
     assert_eq!(bodies.len(), 2);
-    let reset = bodies[1]["messages"].array()[1]["content"].array()[0]["text"].str();
-    assert!(reset.contains(&extra.display().to_string()), "{reset}");
-    assert!(!reset.contains(&outside_arg), "{reset}");
     assert_eq!(roles(&bodies[0]), ["user", "system"]);
     let environment = bodies[0]["messages"].array()[1]["content"].array()[0]["text"]
         .str()
         .to_owned();
+    let reset = bodies[1]["messages"].array()[1]["content"].array()[0]["text"].str();
+    assert_eq!(reset, environment);
     let lines: Vec<&str> = environment
         .lines()
         .filter(|line| line.contains("working director") || line.starts_with("  - "))

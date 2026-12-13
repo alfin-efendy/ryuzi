@@ -644,18 +644,18 @@ pub fn folder(
 
 /// The Actions of a Session: the judgement calls are judged against, the effects they may have,
 /// the files read or written so far, the change the last checked Write or Edit proposed, with
-/// its call's ID, what a read attaches, whether an answer granted the primary working
-/// directory, how long a command may run, whether the shell is interactive, the Session's ID
-/// and the folder long outputs are saved in, and the background commands still running.
+/// its call's ID, what a read attaches, where among the additional working directories an
+/// answer granted the primary one, how long a command may run, whether the shell is
+/// interactive, the Session's ID and the folder long outputs are saved in, and the background
+/// commands still running.
 pub struct Actions<E: Effects> {
     judgement: SharedJudgement,
     effects: E,
     read: Vec<PathBuf>,
     proposed: Option<(String, Change)>,
-    session_directories: Vec<PathBuf>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
-    root_granted: bool,
+    root_granted: Option<usize>,
     timeouts: Timeouts,
     interactive: bool,
     session: Option<(String, PathBuf)>,
@@ -695,10 +695,9 @@ impl<E: Effects> Actions<E> {
             effects,
             read: Vec::new(),
             proposed: None,
-            session_directories: Vec::new(),
             attachments: None,
             tool_results: None,
-            root_granted: false,
+            root_granted: None,
             timeouts: Timeouts::default(),
             interactive: false,
             session: None,
@@ -804,29 +803,33 @@ impl<E: Effects> Actions<E> {
         self.tool_results = folder;
     }
 
-    /// A folder approved at launch or during a Turn. Configured folders survive a clear.
+    /// Makes a folder approved at launch or during a Turn a working directory; whether it was
+    /// new.
     pub fn grant_directory(&mut self, directory: PathBuf) -> bool {
-        if judged(&self.judgement).places.add(directory.clone()) {
-            self.session_directories.push(directory);
-            true
-        } else {
-            false
-        }
+        judged(&self.judgement).places.add(directory)
     }
 
-    /// Drops read state and grants that belonged to the previous Session.
+    /// Drops the read state that belonged to the previous Session. Its grants stay, as the
+    /// comparator keeps them through /clear: the mode, the Session's allow rules and every
+    /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
+    /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
         self.read.clear();
         if let Some(attachments) = &mut self.attachments {
             attachments.clear_session();
         }
-        let mut judged = judged(&self.judgement);
-        judged.policy.clear_session();
-        judged
-            .places
-            .working
-            .retain(|directory| !self.session_directories.contains(directory));
-        self.session_directories.clear();
+    }
+
+    /// The additional working directories the environment message of a new Session names:
+    /// those of the places and, once an answer granted the primary one, that one too, where the
+    /// grant put it. The comparator lists it there after /clear (the same measurement).
+    pub fn advertised(&self) -> Vec<PathBuf> {
+        let judged = self.judged();
+        let mut additional = judged.places.additional().to_vec();
+        if let (Some(at), Some(root)) = (self.root_granted, judged.places.root()) {
+            additional.insert(at.min(additional.len()), root.to_path_buf());
+        }
+        additional
     }
 
     /// The files the read `call` that ran attaches, each with its text.
@@ -1090,9 +1093,14 @@ impl<E: Effects> Actions<E> {
                     .places
                     .root()
                     .is_some_and(|root| permission::same_path(root, dir));
+                let additional = judged.places.additional().len();
                 drop(judged);
                 let added = match primary {
-                    true => !std::mem::replace(&mut self.root_granted, true),
+                    true => {
+                        let new = self.root_granted.is_none();
+                        self.root_granted.get_or_insert(additional);
+                        new
+                    }
                     false => self.grant_directory(dir.clone()),
                 };
                 (Grant::Rule(Source::Session), added.then(|| dir.clone()))
@@ -4026,28 +4034,72 @@ mod tests {
         }
     }
 
+    /// A clear keeps every grant of the Session, as the comparator does. This test expected the
+    /// folders of the launch and of a prompt's choice, and the read rule, to be dropped, which no
+    /// fixture held; the pinned 2.1.337, measured on 2026-12-14 (ticket 34's comment of that day),
+    /// keeps the `--add-dir` folder, the folders of the Bash and Write prompts' choices and of
+    /// /add-dir, the read rule of the Read prompt's choice and the mode its Write choice set.
     #[test]
     #[cfg(windows)]
-    fn clear_drops_only_the_previous_sessions_scope_grants() {
+    fn clear_keeps_the_sessions_grants() {
         let mut base = places();
         let configured = PathBuf::from(r"D:\q\configured");
-        let outside = PathBuf::from(r"D:\q\granted");
-        let temporary = PathBuf::from(r"D:\q\temporary");
         base.working.push(configured.clone());
-        let read = call("read", "Read", r#"{"file_path":"D:\\q\\granted\\a.txt"}"#);
+        let [launched, bash_folder, write_folder, edits_folder] =
+            ["launched", "bash", "write", "edits"].map(|name| Path::new(r"D:\q").join(name));
+        let read = call("read", "Read", r#"{"file_path":"D:\\q\\read\\a.txt"}"#);
         let bash = call("bash", "Bash", r#"{"command":"echo marker"}"#);
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), base, &mut memory);
-        actions.accept(&Offer::Directory(configured.clone()));
-        actions.accept(&Offer::Directory(temporary.clone()));
-        actions.accept(&Offer::ReadFolder(outside));
+        assert!(actions.grant_directory(launched.clone()));
+        actions.accept(&Offer::Directory(bash_folder.clone()));
+        actions.accept(&Offer::SessionFolder(write_folder.clone()));
+        actions.accept(&Offer::AcceptEditsIn(edits_folder.clone()));
+        actions.accept(&Offer::ReadFolder(PathBuf::from(r"D:\q\read")));
         actions.accept(&Offer::Rule(Rule::parse("Bash(echo marker)").unwrap()));
-        assert!(matches!(actions.check(&read), Check::Run(_)));
+        let before = actions.places();
+        assert_eq!(
+            before.additional(),
+            [
+                configured,
+                launched,
+                bash_folder,
+                write_folder,
+                edits_folder
+            ]
+        );
         actions.clear_session();
-        assert!(actions.places().working.contains(&configured));
-        assert!(!actions.places().working.contains(&temporary));
-        assert!(matches!(actions.check(&read), Check::Ask(_)));
+        assert_eq!(actions.places(), before);
+        assert_eq!(actions.mode(), Mode::AcceptEdits);
+        assert!(matches!(actions.check(&read), Check::Run(_)));
         assert!(matches!(actions.check(&bash), Check::Run(_)));
+    }
+
+    /// The primary working directory an answer granted is named among the additional ones of
+    /// the next Session's environment message, where the grant put it, and a grant of it after
+    /// the clear announces nothing: the comparator's first request after /clear lists it under
+    /// ' - Additional working directories:', and its next grant sends no update (the same
+    /// measurement).
+    #[test]
+    #[cfg(windows)]
+    fn a_granted_primary_directory_is_named_after_a_clear() {
+        let root = PathBuf::from(r"D:\p\ws");
+        let [first, last] = ["first", "last"].map(|name| Path::new(r"D:\q").join(name));
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert_eq!(actions.advertised(), Vec::<PathBuf>::new());
+        actions.accept(&Offer::Directory(first.clone()));
+        assert_eq!(
+            actions.accept(&Offer::Directory(root.clone())),
+            (Grant::Rule(Source::Session), Some(root.clone()))
+        );
+        actions.accept(&Offer::Directory(last.clone()));
+        actions.clear_session();
+        assert_eq!(actions.advertised(), [first, root.clone(), last]);
+        assert_eq!(
+            actions.accept(&Offer::Directory(root)),
+            (Grant::Rule(Source::Session), None)
+        );
     }
 
     /// A path inside the workspace that leads outside through a link or a junction is judged by

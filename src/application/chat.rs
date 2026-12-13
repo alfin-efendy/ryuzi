@@ -591,8 +591,11 @@ impl Chat {
         self.context = Arc::new(context);
     }
 
-    /// Update the environment when Session-only working directories are released.
+    /// Sends `environment` as the environment message from now on: after /clear, the new
+    /// Session's message names the working directories the previous one ended with. An update
+    /// [`Chat::add_directory`] has not sent yet is dropped, as that message names its folder.
     pub fn set_environment(&mut self, environment: &crate::domain::context::Environment) {
+        self.session.forget_notes();
         Arc::make_mut(&mut self.context).environment =
             Some(crate::domain::context::environment_text(environment));
     }

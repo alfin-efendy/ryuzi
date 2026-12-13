@@ -3514,12 +3514,7 @@ fn clear_requires_the_model_to_read_again_before_editing() {
             &blocks[0], Content::ToolResult(result) if result.content.contains("before")
         )
     ));
-    let recorder = Recorder::new(Box::new(Writer::create(
-        scratch.0.join("new.jsonl"),
-        Path::new(r"D:\p\ws"),
-        Entrypoint::Shell,
-    )));
-    shell.conversation.clear(recorder);
+    shell.conversation.clear(cleared_journal(&scratch));
     shell.prompt("Edit the file.");
     let requests = record.provider.requests();
     assert!(
@@ -3531,6 +3526,141 @@ fn clear_requires_the_model_to_read_again_before_editing() {
         ),
         "{:?}",
         requests[3].messages
+    );
+}
+
+/// A fresh journal for [`Conversation::clear`], as /clear opens one.
+fn cleared_journal(scratch: &Scratch) -> Recorder {
+    Recorder::new(Box::new(Writer::create(
+        scratch.0.join("new.jsonl"),
+        Path::new(r"D:\p\ws"),
+        Entrypoint::Shell,
+    )))
+}
+
+/// The comparator keeps a Session's grants through /clear (measured on the pinned 2.1.337 on
+/// 2026-12-14; ticket 34's comment of that day holds the runs). The read rule the Read prompt's
+/// choice 2 added still runs a Read of that folder unasked, and the folder the Bash prompt's
+/// choice 2 granted is still a working directory, which the new Session's environment message
+/// names.
+#[test]
+#[cfg(windows)]
+fn clear_keeps_the_folder_and_the_read_rule_the_prompts_granted() {
+    let scratch = Scratch::new("clear-keeps-grants");
+    let mut boot = Boot::default();
+    let (outside, beside) = (r"D:\q\outside\notes.txt", r"D:\p\beside.txt");
+    let turns = vec![
+        vec![read_call("read_before_clear", outside)],
+        text("Done 1."),
+        vec![bash_call("bash_before_clear", "mkdir -p ../x", "Create x")],
+        text("Done 2."),
+        vec![read_call("read_after_clear", outside)],
+        vec![read_call("read_beside_after_clear", beside)],
+        text("All done."),
+    ];
+    let files = vec![
+        (outside.into(), b"outside line\n".to_vec()),
+        (beside.into(), b"beside line\n".to_vec()),
+    ];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        files,
+    );
+    for prompt in ["First.", "Second."] {
+        shell.enter(prompt);
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.key(Key::Char('2'));
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+    assert_eq!(record.ran(), ["mkdir -p ../x"]);
+
+    shell.conversation.clear(cleared_journal(&scratch));
+    shell.enter("Third.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+    assert!(
+        shell.conversation.panel(WIDTH).is_none(),
+        "a Read asked again: {:#?}",
+        shell.screen()
+    );
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 7);
+    let environment = requests[4].context.environment.as_deref().unwrap();
+    assert!(
+        environment.contains(" - Additional working directories:\n  - D:\\p\n"),
+        "{environment}"
+    );
+    for (request, line) in [(5, "outside line"), (6, "beside line")] {
+        assert!(
+            matches!(
+                requests[request].messages.last(),
+                Some(Message::UserBlocks(blocks)) if matches!(
+                    &blocks[0], Content::ToolResult(result) if result.content.contains(line)
+                )
+            ),
+            "{:?}",
+            requests[request].messages
+        );
+    }
+}
+
+/// The comparator keeps the mode and the folder of the Write prompt's choice 2 through /clear
+/// (the same measurement): the footer still shows accept edits, the new Session's environment
+/// message names the folder, and Writes there and in the workspace run unasked.
+#[test]
+#[cfg(windows)]
+fn clear_keeps_accept_edits_and_the_folder_its_choice_granted() {
+    let scratch = Scratch::new("clear-keeps-accept-edits");
+    let mut boot = Boot::default();
+    let turns = vec![
+        vec![write_call(
+            "write_before_clear",
+            r"D:\p\outside\new.txt",
+            "one\n",
+        )],
+        text("Done 1."),
+        vec![write_call(
+            "write_after_clear",
+            r"D:\p\outside\new2.txt",
+            "two\n",
+        )],
+        vec![write_call(
+            "write_inside_after_clear",
+            r"D:\p\ws\in.txt",
+            "three\n",
+        )],
+        text("All done."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("First.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+
+    shell.conversation.clear(cleared_journal(&scratch));
+    assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+    shell.enter("Second.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+    assert!(
+        shell.conversation.panel(WIDTH).is_none(),
+        "a Write asked again: {:#?}",
+        shell.screen()
+    );
+    assert_eq!(
+        record.file(r"D:\p\outside\new2.txt").as_deref(),
+        Some("two\n")
+    );
+    assert_eq!(record.file(r"D:\p\ws\in.txt").as_deref(), Some("three\n"));
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 5);
+    let environment = requests[2].context.environment.as_deref().unwrap();
+    assert!(
+        environment.contains(" - Additional working directories:\n  - D:\\p\\outside\n"),
+        "{environment}"
     );
 }
 
