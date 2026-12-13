@@ -494,6 +494,27 @@ fn print_denies_a_bash_call_that_needs_approval() {
     }
 }
 
+/// A quote in a comment ends with the line (measured on 2026-12-14, ticket 34).
+/// The following mkdir needs approval even in the workspace.
+#[test]
+#[cfg(windows)]
+fn print_a_quote_in_a_comment_does_not_hide_the_next_line() {
+    let input = bash_input("echo hi #'\nmkdir y #'", "Run the check");
+    let argv = ["-p", "Run the command.", "--output-format", "json"];
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let run = ToolRun::new(&argv, &setup, |_| one_call("toolu_q", "Bash", &input));
+    assert_eq!(run.code(), Some(0));
+    assert_eq!(run.stderr(), "");
+    let results = run.tool_results(1);
+    assert_eq!(run.result()["permission_denials"].array().len(), 1);
+    assert!(results[0]["is_error"].bool());
+    assert!(results[0]["content"].str().contains("needs approval"));
+    assert!(run.workspace().is_empty());
+}
+
 /// authorization/bash-allowed-tools-print.json: a matching `--allowedTools` rule lets the same
 /// call run without asking. The directory is created and the model gets the command's empty
 /// result; nothing is denied.

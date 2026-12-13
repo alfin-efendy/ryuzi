@@ -494,7 +494,51 @@ impl Policy {
         }
     }
 
-    /// A command: denied when a deny rule matches any of its parts, asked when an ask rule
+    /// A command is decided as written and then in each other reading of it ([`bash_readings`]),
+    /// and the strictest decision holds: a denial over a question, a question over a run. The
+    /// reader of one reading is the one that judged the whole command before 2026-12-14, so a
+    /// reading can only add a question or a denial, never take one away. Among decisions of the
+    /// same kind the written command's holds. An allow rule without a wildcard whose content is
+    /// the whole command answers the questions of the other readings, so that a command the user
+    /// chose not to be asked about again stays so, but no denial and no ask rule. A command with
+    /// more readings than [`MOST_READINGS`] is asked about. The lines of a command with a
+    /// here-document are readings too ([`here_document_lines`]).
+    fn decide_bash(&self, command: &str, places: &Places) -> Decision {
+        let mut decision = self.decide_bash_reading(command, command, places);
+        if matches!(decision, Decision::Deny(_)) {
+            return decision;
+        }
+        let whole = command.trim();
+        let exact = matches!(decision, Decision::Allow(Grant::Rule(_)))
+            && !has_wildcard(whole)
+            && self
+                .allow
+                .iter()
+                .any(|(rule, _)| rule.tool == "Bash" && rule.content.as_deref() == Some(whole))
+            && split_command(command) == [whole];
+        let Some(readings) = bash_readings(command, MOST_READINGS) else {
+            return match decision {
+                Decision::Allow(_) => Decision::Ask(Ask::Command(whole.to_owned())),
+                decision => decision,
+            };
+        };
+        let lines = here_document_lines(command, &readings);
+        for reading in readings.iter().map(String::as_str).chain(lines) {
+            match self.decide_bash_reading(reading, command, places) {
+                denial @ Decision::Deny(_) => return denial,
+                ask @ Decision::Ask(_)
+                    if matches!(decision, Decision::Allow(_))
+                        && (!exact || ask == Decision::Ask(Ask::Rule)) =>
+                {
+                    decision = ask;
+                }
+                _ => {}
+            }
+        }
+        decision
+    }
+
+    /// One reading: denied when a deny rule matches any of its parts, asked when an ask rule
     /// does, run in bypassPermissions, and otherwise run only when every part is allowed, by a
     /// rule or, for a file command in a working directory, by acceptEdits
     /// (fixtures/settings/permission-rule-forms-print.json, the compound group). A `cp` or `mv`
@@ -506,8 +550,8 @@ impl Policy {
     /// one with an expansion, a substitution, a redirection to a file or a home-directory word
     /// that is not a file command's path is asked about (see [`hidden`]), as the comparator's
     /// parser asks about commands it cannot check.
-    fn decide_bash(&self, command: &str, places: &Places) -> Decision {
-        let parts = split_command(command);
+    fn decide_bash_reading(&self, reading: &str, command: &str, places: &Places) -> Decision {
+        let parts = split_command(reading);
         let matching = |list: &[(Rule, Source)], part: &str| {
             find(list, &["Bash"], |content| bash_matches(content, part))
         };
@@ -527,6 +571,7 @@ impl Policy {
             .allow
             .iter()
             .any(|(rule, _)| rule.tool == "Bash" && rule.content.is_none());
+        let here_document = parts.iter().any(|part| has_here_document(part));
         let mut grant = None;
         for part in &parts {
             // A cp or mv with an option is asked about before its paths and its rules are read
@@ -534,16 +579,25 @@ impl Policy {
             if let Some(name) = flagged(part).filter(|_| !whole_tool) {
                 return Decision::Ask(Ask::ShellFlags(name));
             }
-            let target = file_command(part, places);
-            let hidden = target.is_none() && hidden(part);
+            let read = lex(part).0;
+            let judged = before_comment(&read);
+            let target = file_command(part, &read, places);
+            // A function definition may even start with a file command's name
+            // (measured on 2026-12-14, ticket 34).
+            let hidden = here_document
+                || judged
+                    .iter()
+                    .any(|(c, kind)| *kind == Read::Bare && matches!(c, '(' | ')'))
+                || (target.is_none() && hidden(part));
             // The first path outside is named, whatever the mode (P20 probe evidence
             // e55720c8-0424-42ce-83e0-e30a2cce3910, q06 and q16 to q20), and before any allow
             // rule with content is read (comparator runs of 2026-12-14, ticket 34's comments of
             // that date).
             if let Some((name, paths)) = target.as_ref().filter(|_| !whole_tool) {
-                let outside = paths
-                    .iter()
-                    .find(|(path, _)| places.holding(path).is_none());
+                let outside = paths.iter().find(|(path, _)| {
+                    path.to_str().is_some_and(|s| s.starts_with('/'))
+                        || places.holding(path).is_none()
+                });
                 if let Some((path, shown)) = outside {
                     return Decision::Ask(Ask::ShellOutside {
                         command: name.clone(),
@@ -552,6 +606,9 @@ impl Policy {
                         working: places.working.clone(),
                     });
                 }
+            }
+            if !whole_tool && path_needs_approval(judged) {
+                return Decision::Ask(Ask::Command(part.clone()));
             }
             let allowed = find(&self.allow, &["Bash"], |content| {
                 bash_matches(content, part) && (!hidden || !has_wildcard(content))
@@ -564,7 +621,7 @@ impl Policy {
                 grant.get_or_insert(Grant::Workspace);
                 continue;
             }
-            let Some((name, paths)) = target else {
+            let Some((name, paths)) = target.filter(|_| !hidden) else {
                 return Decision::Ask(Ask::Command(part.clone()));
             };
             if self.mode == Mode::AcceptEdits {
@@ -839,6 +896,309 @@ fn lex(command: &str) -> (Vec<(char, Read)>, bool) {
     (read, quote.is_none())
 }
 
+/// How many readings of one command are decided; a command with more is asked about.
+const MOST_READINGS: usize = 256;
+
+/// The other readings of a command: every text that the changes below make of it, each alone
+/// and one after another in any order, without the command itself; none when there are more
+/// than `most`. Each change is one way the shell reads a command and the reader does not
+/// (measured on 2026-12-14, ticket 34). No single order of the changes is the shell's: it joins
+/// lines before it reads a comment, and it ends a comment at its line break whatever stands
+/// before that, so `echo a \` with `#'` on the next line needs the lines joined first, and
+/// `echo a # note \` needs the comment removed first.
+fn bash_readings(command: &str, most: usize) -> Option<Vec<String>> {
+    let changes = [
+        without_comments as fn(&str) -> String,
+        without_comments_after_parentheses,
+        joined_lines,
+        without_redirections,
+        without_carriage_returns,
+        shell_blanks,
+        dash_paths,
+    ];
+    let mut texts = vec![command.to_owned()];
+    let mut at = 0;
+    while at < texts.len() {
+        for change in changes {
+            let text = change(&texts[at]);
+            if !texts.contains(&text) {
+                texts.push(text);
+            }
+        }
+        if texts.len() > most + 1 {
+            return None;
+        }
+        at += 1;
+    }
+    texts.remove(0);
+    Some(texts)
+}
+
+fn joined_lines(command: &str) -> String {
+    if !command.contains("\\\n") {
+        return command.to_owned();
+    }
+    let mut text = String::new();
+    let mut chars = lex(command).0.into_iter().peekable();
+    while let Some((c, kind)) = chars.next() {
+        if (c, kind) == ('\\', Read::Mark) && chars.peek() == Some(&('\n', Read::Literal)) {
+            chars.next();
+        } else {
+            text.push(c);
+        }
+    }
+    text
+}
+
+/// The lines of a command with a here-document, each a reading of its own: the body may hold a
+/// quote that hides the lines after it from the reader, and with them the command a deny or an
+/// ask rule names. The comparator refuses `cat <<E`, `'`, `E`, `mkdir y`, `#'`, a line each,
+/// beside the allow rule `Bash` and the deny rule `Bash(mkdir *)` (measured on 2026-12-14,
+/// ticket 34). They are not counted in [`MOST_READINGS`]: a long body is no reason to ask.
+fn here_document_lines<'a>(
+    command: &'a str,
+    readings: &'a [String],
+) -> std::collections::BTreeSet<&'a str> {
+    std::iter::once(command)
+        .chain(readings.iter().map(String::as_str))
+        .filter(|text| text.contains('\n') && has_here_document(text))
+        .flat_map(str::lines)
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// The command without its comments: a `#` that starts a word, up to the line break. The
+/// comment is skipped before any quote in it is read; the lexer deliberately keeps seeing those
+/// quotes in the written command.
+fn without_comments(command: &str) -> String {
+    comments_removed(command, false)
+}
+
+/// The same, with a word also starting right after a parenthesis. It does after one that groups
+/// commands, `(echo a)#'`, and does not after one that closes a substitution,
+/// `echo $(echo a)#'` (Git Bash, 2026-12-14), so both are readings.
+fn without_comments_after_parentheses(command: &str) -> String {
+    comments_removed(command, true)
+}
+
+fn comments_removed(command: &str, after_parentheses: bool) -> String {
+    let mut text = String::new();
+    let mut chars = command.chars().peekable();
+    let mut quote = None;
+    let mut starts_word = true;
+    while let Some(c) = chars.next() {
+        if c == '#' && quote.is_none() && starts_word {
+            while chars.next_if(|c| *c != '\n').is_some() {}
+            continue;
+        }
+        text.push(c);
+        starts_word = quote.is_none()
+            && (matches!(c, ' ' | '\t' | '\n' | ';' | '&' | '|')
+                || (after_parentheses && matches!(c, '(' | ')')));
+        match (quote, c) {
+            (Some(open), _) if open == c => quote = None,
+            (None, '\'' | '"') => quote = Some(c),
+            (None | Some('"'), '\\') => text.extend(chars.next()),
+            _ => {}
+        }
+    }
+    text
+}
+
+/// The command without its carriage returns: Git Bash drops each one, inside a word and inside
+/// quotes too, so `.` and `./x` with one between them name `../x` (Git Bash, 2026-12-14). A
+/// shell that keeps them has them inside the word, which is the reading of [`shell_blanks`].
+fn without_carriage_returns(command: &str) -> String {
+    command.replace('\r', "")
+}
+
+/// The command with every blank the shell does not split at, and every control character,
+/// inside its word: the reader splits at any whitespace, the shell at a space, a tab and a line
+/// break only. Each stands as the replacement character, so that a path shown in a question
+/// does not read as a name without it.
+fn shell_blanks(command: &str) -> String {
+    command.replace(
+        |c: char| !matches!(c, ' ' | '\t' | '\n') && (c.is_whitespace() || c.is_control()),
+        "\u{fffd}",
+    )
+}
+
+/// What the checks for parentheses and for a file command's path patterns read of a part: the
+/// part up to a `#` that starts a word, which the shell reads as a comment when nothing before
+/// it opens an expansion, a substitution, a group, a subscript or braces. With one of those
+/// before it the whole part is read.
+fn before_comment(read: &[(char, Read)]) -> &[(char, Read)] {
+    let start = (0..read.len()).find(|&at| {
+        read[at] == ('#', Read::Bare)
+            && (at == 0 || matches!(read[at - 1], (' ' | '\t', Read::Bare)))
+    });
+    match start {
+        Some(at)
+            if !read[..at]
+                .iter()
+                .any(|(c, _)| matches!(c, '$' | '`' | '(' | ')' | '[' | ']' | '{' | '}')) =>
+        {
+            &read[..at]
+        }
+        _ => read,
+    }
+}
+
+fn word_text(word: &[(char, Read)]) -> String {
+    word.iter()
+        .filter(|(_, kind)| *kind != Read::Mark)
+        .map(|(c, _)| c)
+        .collect()
+}
+
+/// Return the end of a descriptor copy, close, or null device redirection.
+/// Stop at a shell separator so adjacent operators remain available to the reader.
+fn redirection_end(read: &[(char, Read)], at: usize) -> Option<usize> {
+    let bare = |i, c| read.get(i) == Some(&(c, Read::Bare));
+    let both = bare(at, '&') && bare(at + 1, '>');
+    let operator = at + usize::from(both);
+    if !bare(operator, '>') && !bare(operator, '<') {
+        return None;
+    }
+    let mut next = operator + 1;
+    let descriptor = !both && bare(next, '&');
+    if descriptor || (bare(operator, '>') && (bare(next, '>') || bare(next, '|'))) {
+        next += 1;
+    }
+    while bare(next, ' ') || bare(next, '\t') {
+        next += 1;
+    }
+    let start = next;
+    while let Some(&(c, kind)) = read.get(next) {
+        if kind == Read::Bare && matches!(c, ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>') {
+            break;
+        }
+        next += 1;
+    }
+    let target = word_text(&read[start..next]);
+    let copy = descriptor
+        && !target.is_empty()
+        && (target == "-" || target.bytes().all(|c| c.is_ascii_digit()));
+    (copy || target == "/dev/null").then_some(next)
+}
+
+/// The command without its redirections that only copy or close a descriptor or go to the null
+/// device, so that the word one is glued to is judged: `cp a.txt ..>&2` copies into `..`. A
+/// redirection to a file stays: a part that has one is asked about as it is.
+fn without_redirections(command: &str) -> String {
+    if !command.contains(['<', '>']) {
+        return command.to_owned();
+    }
+    let read = lex(command).0;
+    let mut text = String::new();
+    let mut at = 0;
+    while at < read.len() {
+        // Only a separate run of digits can be a descriptor. Keep the 2 in x2>&1.
+        let mut operator = at;
+        if at == 0 || matches!(read[at - 1], (' ' | '\t' | '\n', Read::Bare)) {
+            while matches!(read.get(operator), Some((c, Read::Bare)) if c.is_ascii_digit()) {
+                operator += 1;
+            }
+        }
+        if let Some(end) = redirection_end(&read, operator) {
+            at = end;
+        } else {
+            text.push(read[at].0);
+            at += 1;
+        }
+    }
+    text
+}
+
+fn word_space(&(c, kind): &(char, Read)) -> bool {
+    kind == Read::Bare && c.is_whitespace()
+}
+
+/// Keep separators and quoting intact so the original rule matcher can read the result. The
+/// `--` counts in quotes and with a backslash too: the shell hands the command the same word.
+fn dash_paths(command: &str) -> String {
+    if !command.contains('-') {
+        return command.to_owned();
+    }
+    let mut text = String::new();
+    let mut rest = command;
+    for part in split_command(command) {
+        // A part the command does not hold as written: no reading is made of it.
+        let Some((before, after)) = rest.split_once(&part) else {
+            return command.to_owned();
+        };
+        text.push_str(before);
+        rest = after;
+        let read = lex(&part).0;
+        let mut words = read.chunk_by(|a, b| word_space(a) == word_space(b));
+        let Some(first) = words.next() else {
+            text.push_str(&part);
+            continue;
+        };
+        if !FILE_COMMANDS.contains(&word_text(first).as_str()) {
+            text.push_str(&part);
+            continue;
+        }
+        text.extend(first.iter().map(|(c, _)| c));
+        let mut paths = false;
+        for word in words {
+            if paths && !word_space(&word[0]) && word_text(word).starts_with('-') {
+                text.push_str("./");
+            }
+            text.extend(word.iter().map(|(c, _)| c));
+            paths |= word_text(word) == "--";
+        }
+    }
+    text.push_str(rest);
+    text
+}
+
+/// A here-document body may unbalance quotes across several parts. A here-string
+/// has three signs instead (measured on 2026-12-14, ticket 34).
+fn has_here_document(part: &str) -> bool {
+    if !part.contains("<<") {
+        return false;
+    }
+    lex(part)
+        .0
+        .split(|entry| *entry != ('<', Read::Bare))
+        .any(|run| run.len() == 2)
+}
+
+/// Patterns and a parent after a directory name require approval even under a rule
+/// for the part's text (measured on 2026-12-14, ticket 34).
+fn path_needs_approval(read: &[(char, Read)]) -> bool {
+    let mut words = read.split(word_space).filter(|word| !word.is_empty());
+    let Some(first) = words.next() else {
+        return false;
+    };
+    if !FILE_COMMANDS.contains(&word_text(first).as_str()) {
+        return false;
+    }
+    words.any(|word| {
+        let path = word_text(word);
+        if path.starts_with('-') {
+            return false;
+        }
+        if word
+            .iter()
+            .any(|(c, kind)| *kind == Read::Bare && matches!(c, '*' | '?' | '['))
+        {
+            return true;
+        }
+        let mut named = false;
+        for segment in path.split(['/', '\\']) {
+            match segment {
+                ".." if named => return true,
+                "" | "." | ".." => {}
+                _ => named = true,
+            }
+        }
+        false
+    })
+}
+
 /// The parts of a compound command, split at `&&`, `||`, `;`, `|`, a lone `&` and line breaks
 /// that the shell reads as operators (outside quotes and not escaped), each trimmed; empty parts
 /// are left out. The `&` of a redirection (`2>&1`, `&>file`) does not split.
@@ -1088,7 +1448,11 @@ fn mark_home(part: &str) -> Option<String> {
 /// directory and the rest as written (comparator runs of 2026-12-14, ticket 34's second comment
 /// of that date). An `rm` or `rmdir` of the home directory itself is left as a part that hides
 /// what it does: the comparator refuses it with a text of its own.
-fn file_command(part: &str, places: &Places) -> Option<(String, Vec<(PathBuf, String)>)> {
+fn file_command(
+    part: &str,
+    read: &[(char, Read)],
+    places: &Places,
+) -> Option<(String, Vec<(PathBuf, String)>)> {
     let home = places.home.as_deref();
     let marked = home.and_then(|_| mark_home(part));
     let home = home.filter(|_| marked.is_some());
@@ -1103,10 +1467,25 @@ fn file_command(part: &str, places: &Places) -> Option<(String, Vec<(PathBuf, St
     }
     let removes = matches!(name.as_str(), "rm" | "rmdir");
     let mut paths = Vec::new();
-    for argument in arguments.iter().filter(|word| !word.starts_with('-')) {
+    // The first argument follows the command name. Keep the preceding word's quoting
+    // so a literal '>' does not turn a path argument into a redirection target.
+    let mut preceding = read.split(word_space).filter(|word| !word.is_empty());
+    for argument in arguments {
+        let previous = preceding.next().and_then(|word| word.last());
+        if argument.starts_with('-') {
+            continue;
+        }
         let under_home = home.and_then(|home| Some((home, argument.strip_prefix(HOME_MARK)?)));
         let Some((home, rest)) = under_home else {
-            let path = shell_path(argument, places);
+            // Keep the written reading's old resolution of a separate null target.
+            // Only a path argument gets the new check for an absolute path without a drive.
+            let null_target =
+                argument == "/dev/null" && matches!(previous, Some(('<' | '>', Read::Bare)));
+            let path = if null_target {
+                places.resolve(Path::new(argument))
+            } else {
+                shell_path(argument, places)
+            };
             let shown = match written_absolute(argument) {
                 true => argument.clone(),
                 false => path.display().to_string(),
@@ -1136,7 +1515,8 @@ fn file_command(part: &str, places: &Places) -> Option<(String, Vec<(PathBuf, St
 
 /// The path a shell word names: Git Bash's drive form, `/d/…` or `/d`, names that drive's folder,
 /// as the comparator judges a file command's path (fixtures/settings/add-dir-120x40-and-print.json,
-/// print-accept-edits); any other word is resolved from the project root.
+/// print-accept-edits). Keep a slash path with no drive as written, outside every working
+/// directory. Git Bash roots it at its installation (measured on 2026-12-14, ticket 34).
 fn shell_path(word: &str, places: &Places) -> PathBuf {
     let bytes = word.as_bytes();
     let drive = bytes.len() >= 2
@@ -1149,6 +1529,7 @@ fn shell_path(word: &str, places: &Places) -> PathBuf {
             let rest = word.get(3..).unwrap_or("").replace('/', "\\");
             normalize(Path::new(&format!("{letter}:\\{rest}")))
         }
+        false if word.starts_with('/') => PathBuf::from(word),
         false => places.resolve(Path::new(word)),
     }
 }
@@ -1560,8 +1941,8 @@ mod tests {
     /// A file command's Git Bash drive path, `/d/…`, names that drive's folder, and the approval
     /// names a path as written when it is absolute and lists every working directory
     /// (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits and
-    /// print-default-mode). A path that starts with a slash but names no drive stays on the
-    /// project root's drive, as Windows reads it.
+    /// print-default-mode). A path without a drive stays as written and is outside every
+    /// working directory (measured on 2026-12-14, ticket 34, for rmdir without the drive).
     #[test]
     #[cfg(windows)]
     fn a_file_commands_git_bash_drive_path_names_the_drives_folder() {
@@ -1599,7 +1980,7 @@ mod tests {
         for (command, path, shown) in [
             ("touch /E/q/r", r"E:\q\r", "/E/q/r"),
             ("rmdir /d", r"D:\", "/d"),
-            ("rm /tmp/x", r"D:\tmp\x", "/tmp/x"),
+            ("rm /tmp/x", "/tmp/x", "/tmp/x"),
             ("rm D:/q/x", r"D:\q\x", "D:/q/x"),
             ("rm ../q/x", r"D:\p\q\x", r"D:\p\q\x"),
         ] {
@@ -1664,6 +2045,570 @@ mod tests {
         assert_eq!(Mode::parse("acceptEdits"), Some(Mode::AcceptEdits));
         assert_eq!(Mode::parse("auto"), None);
         assert_eq!(Mode::parse("yolo"), None);
+    }
+
+    fn bash_allow(rules: &[&str]) -> Policy {
+        policy(Launch::default(), &[(Source::User, allow(rules))], true)
+    }
+
+    fn file_policies() -> [Policy; 2] {
+        let mut wild = Policy::default();
+        for name in FILE_COMMANDS {
+            wild.add(Kind::Allow, rule(&format!("Bash({name} *)")), Source::User);
+        }
+        let accept = Policy {
+            mode: Mode::AcceptEdits,
+            ..Policy::default()
+        };
+        [wild, accept]
+    }
+
+    /// Decisions of the original reader, including the questions that must stay questions.
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_preserve_existing_decisions() {
+        let [wild, accept] = file_policies();
+        let by_rule = Decision::Allow(Grant::Rule(Source::User));
+        for command in [
+            "mkdir x # note",
+            "mkdir x >/dev/null",
+            "mkdir -p d 2>/dev/null",
+            "rm -f a.txt 2>/dev/null",
+            "mkdir -p -- -x",
+            "rm -- -x.txt",
+            "mkdir -p ../ws/x",
+            "mkdir -p /d/p/ws/x",
+            "mkdir x; touch x/a.txt",
+        ] {
+            let expected = match command {
+                "mkdir -p -- -x" | "rm -- -x.txt" => Decision::Ask(Ask::Command(command.into())),
+                _ => Decision::Allow(Grant::Mode),
+            };
+            let call = Call::Bash(command);
+            assert_eq!(wild.decide(call, &places()), by_rule, "{command}");
+            assert_eq!(accept.decide(call, &places()), expected, "{command}");
+        }
+        for (command, allowed) in [
+            ("cargo build \\\n --release", "Bash(cargo *)"),
+            ("git status # where are we", "Bash(git *)"),
+            ("npm run build # note", "Bash(npm run build # note)"),
+        ] {
+            let p = bash_allow(&[allowed]);
+            assert_eq!(
+                p.decide(Call::Bash(command), &places()),
+                by_rule,
+                "{command}"
+            );
+        }
+        for command in [
+            "echo \"a # b\"",
+            "echo 'a (b)'",
+            "echo a#b",
+            "echo hi # plain note\necho there",
+        ] {
+            assert_eq!(
+                Policy::default().decide(Call::Bash(command), &places()),
+                Decision::Allow(Grant::Workspace),
+                "{command}"
+            );
+        }
+        let command = "mkdir -- --target-directory=..";
+        assert_eq!(
+            accept.decide(Call::Bash(command), &places()),
+            Decision::Ask(Ask::Command(command.into()))
+        );
+    }
+
+    #[cfg(windows)]
+    fn assert_outside(p: &Policy, command: &str, expected: &str) {
+        let decision = p.decide(Call::Bash(command), &places());
+        assert!(
+            matches!(&decision, Decision::Ask(Ask::ShellOutside { shown, .. }) if shown == expected),
+            "{command:?} under {:?}: {decision:?}",
+            p.mode
+        );
+    }
+
+    /// Backslash-newline pairs can split both options and paths (measured on 2026-12-14, ticket 34).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_join_lines() {
+        for p in file_policies() {
+            for (command, name) in [
+                ("cp \\\n-t.. a.txt", "cp"),
+                ("cp \\\n--target-directory=.. a.txt", "cp"),
+                ("mv \\\n-t.. a.txt", "mv"),
+            ] {
+                assert_eq!(
+                    p.decide(Call::Bash(command), &places()),
+                    Decision::Ask(Ask::ShellFlags(name.into())),
+                    "{command:?}"
+                );
+            }
+            assert_outside(&p, "rm -rf \\\n../x", r"D:\p\x");
+            assert_outside(&p, "mkdir -p ..\\\n/x", r"D:\p\x");
+        }
+    }
+
+    /// A comment cannot quote the next line (measured on 2026-12-14, ticket 34).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_drop_comments() {
+        let open = Policy::default();
+        for p in file_policies() {
+            assert_outside(&p, "mkdir x #'\nrm -rf ../y #'", r"D:\p\y");
+        }
+        let [wild, accept] = file_policies();
+        for p in [wild, accept, open] {
+            assert_outside(&p, "echo hi #'\nmkdir ../y #'", r"D:\p\y");
+            let part = "#'\nmkdir ../y #'";
+            assert_eq!(
+                p.decide(Call::Bash(&format!("echo hi;{part}")), &places()),
+                Decision::Ask(Ask::Command(part.into()))
+            );
+        }
+        assert_eq!(
+            Policy::default().decide(Call::Bash("echo hi #'\ncurl example.invalid #'"), &places()),
+            Decision::Ask(Ask::Command("curl example.invalid".into()))
+        );
+    }
+
+    /// Descriptor copies and the null device can touch a path (measured on 2026-12-14, ticket 34).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_remove_harmless_redirections() {
+        for p in file_policies() {
+            for command in [
+                "cp a.txt ..>&2",
+                "mv a.txt ..>/dev/null",
+                "touch ..>&2",
+                "touch ..<&0",
+                "touch ..>&-",
+                "touch ..>>/dev/null",
+            ] {
+                assert_outside(&p, command, r"D:\p");
+            }
+            // The original reading already asks, so its spelling wins the tie.
+            assert_outside(&p, "touch ../t.txt&>/dev/null", r"D:\p\t.txt&>\dev\null");
+            let command = "cp a.txt sub/../..>&2";
+            assert_eq!(
+                p.decide(Call::Bash(command), &places()),
+                Decision::Ask(Ask::Command(command.into()))
+            );
+        }
+    }
+
+    /// A dash after -- starts a path (measured on 2026-12-14, ticket 34).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_check_dash_paths() {
+        for p in file_policies() {
+            assert_outside(&p, "mkdir -p in -- -x/../../out", r"D:\p\out");
+            assert_outside(&p, "rm -rf in -- -x/../../victim", r"D:\p\victim");
+        }
+        let [wild, _] = file_policies();
+        assert_outside(&wild, "mkdir -p -- -x/../../out", r"D:\p\out");
+        assert_outside(&wild, "rm -rf -- -x/../../victim", r"D:\p\victim");
+        assert_outside(&wild, "touch -- -x/../../t.txt", r"D:\p\t.txt");
+    }
+
+    /// Only shell blanks split these words (measured on 2026-12-14, ticket 34).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_keep_non_shell_whitespace_in_words() {
+        for p in file_policies() {
+            for c in ['\u{a0}', '\u{b}', '\u{c}', '\u{2003}', '\u{85}'] {
+                assert_outside(
+                    &p,
+                    &format!("mkdir -p ../ws{c}b/x"),
+                    "D:\\p\\ws\u{fffd}b\\x",
+                );
+            }
+        }
+    }
+
+    /// Git Bash drops a carriage return wherever it stands, so two dots with one between them
+    /// are the parent folder and a command name with one inside is that command (Git Bash,
+    /// 2026-12-14; the comparator refuses a command with one as input, ticket 34).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_drop_carriage_returns() {
+        for p in file_policies() {
+            assert_outside(&p, "mkdir -p ../ws\rb/x", r"D:\p\wsb\x");
+            assert_outside(&p, "mkdir -p .\r./crout", r"D:\p\crout");
+            assert_outside(&p, "mkdir -p \".\r./crout\"", r"D:\p\crout");
+            assert_outside(&p, "rm -rf .\r./victim", r"D:\p\victim");
+            assert_outside(&p, "cp a.txt .\r.", r"D:\p");
+        }
+        for mut p in [
+            bash_allow(&["Bash"]),
+            Policy {
+                mode: Mode::BypassPermissions,
+                ..Policy::default()
+            },
+        ] {
+            p.add(Kind::Deny, rule("Bash(mkdir *)"), Source::User);
+            for command in ["mk\rdir y", "mk\\\r\ndir ../y"] {
+                assert_eq!(
+                    p.decide(Call::Bash(command), &places()),
+                    Decision::Deny(Denial::Command(command.into())),
+                    "{command:?}"
+                );
+            }
+        }
+    }
+
+    /// A `--` in quotes or with a backslash ends the options as a bare one does (Git Bash and
+    /// the comparator, 2026-12-14, ticket 34).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_check_dash_paths_after_a_quoted_end_of_options() {
+        for p in file_policies() {
+            for command in [
+                "mkdir -p in '--' -x/../../out",
+                "mkdir -p in \"--\" -x/../../out",
+                "mkdir -p in -\\- -x/../../out",
+            ] {
+                assert_outside(&p, command, r"D:\p\out");
+            }
+        }
+    }
+
+    /// A comment starts right after a parenthesis that groups commands, and a here-document's
+    /// body may hide the lines after it: a deny rule still sees the command on the next line
+    /// (Git Bash and the comparator, 2026-12-14, ticket 34).
+    #[test]
+    fn bash_readings_show_a_deny_rule_the_lines_a_group_or_a_here_document_hides() {
+        for mut p in [
+            bash_allow(&["Bash"]),
+            Policy {
+                mode: Mode::BypassPermissions,
+                ..Policy::default()
+            },
+        ] {
+            for command in ["cat <<EOF\nhello\nEOF", "(echo a)# note\necho b"] {
+                let decision = p.decide(Call::Bash(command), &places());
+                assert!(
+                    matches!(decision, Decision::Allow(_)),
+                    "{command:?}: {decision:?}"
+                );
+            }
+            p.add(Kind::Deny, rule("Bash(mkdir *)"), Source::User);
+            for command in [
+                "(echo a)#'\nmkdir ../y #'",
+                "(( 1 ))#'\nmkdir ../y #'",
+                "(#'\nmkdir ../y #'\n)",
+                "cat <<E\n'\nE\nmkdir ../y\n#'",
+            ] {
+                assert_eq!(
+                    p.decide(Call::Bash(command), &places()),
+                    Decision::Deny(Denial::Command(command.into())),
+                    "{command:?}"
+                );
+            }
+        }
+    }
+
+    /// An ask rule that another reading meets is not answered by the rule that is the command.
+    #[test]
+    fn bash_readings_keep_an_ask_rule_beside_an_exact_rule() {
+        let mut p = bash_allow(&["Bash(npm run build # note)"]);
+        p.add(Kind::Ask, rule("Bash(npm run build)"), Source::User);
+        assert_eq!(
+            p.decide(Call::Bash("npm run build # note"), &places()),
+            Decision::Ask(Ask::Rule)
+        );
+    }
+
+    /// A parenthesis or a pattern in a comment is not one of the command's: these ran before the
+    /// other readings were added and still do. With something before the `#` that may keep the
+    /// shell from reading a comment there, the whole part is checked.
+    #[test]
+    fn bash_readings_leave_a_comment_out_of_the_new_checks() {
+        let by_rule = Decision::Allow(Grant::Rule(Source::User));
+        let git = bash_allow(&["Bash(git *)"]);
+        assert_eq!(
+            git.decide(Call::Bash("git status # (check)"), &places()),
+            by_rule
+        );
+        assert_eq!(
+            Policy::default().decide(Call::Bash("echo one; echo two # second (2)"), &places()),
+            Decision::Allow(Grant::Workspace)
+        );
+        let [_, accept] = file_policies();
+        for command in [
+            "mkdir -p build # make it (once)",
+            "rm -rf build # clean (old)",
+            "rm -f x # ok?",
+            "rm -f a.txt # clean *.o",
+            "mkdir out # see docs/../x",
+        ] {
+            assert_eq!(
+                accept.decide(Call::Bash(command), &places()),
+                Decision::Allow(Grant::Mode),
+                "{command}"
+            );
+        }
+        for command in ["git log {a} # (x)", "git log # x\ngit () (mkdir ../y)"] {
+            let decision = git.decide(Call::Bash(command), &places());
+            assert!(
+                matches!(decision, Decision::Ask(_)),
+                "{command:?}: {decision:?}"
+            );
+        }
+    }
+
+    /// An unquoted parenthesis can define a function (measured on 2026-12-14, ticket 34).
+    #[test]
+    fn bash_readings_mark_parentheses() {
+        let [_, accept] = file_policies();
+        for (p, part, next) in [
+            (Policy::default(), "echo () (mkdir ../y)", "echo hi"),
+            (
+                bash_allow(&["Bash(git *)"]),
+                "git () (mkdir ../y)",
+                "git status",
+            ),
+            (accept, "mkdir () (git push)", "mkdir x"),
+        ] {
+            let command = format!("{part}; {next}");
+            assert_eq!(
+                p.decide(Call::Bash(&command), &places()),
+                Decision::Ask(Ask::Command(part.into()))
+            );
+        }
+    }
+
+    /// A here-document can hide later lines (measured on 2026-12-14, ticket 34).
+    #[test]
+    fn bash_readings_mark_every_part_of_a_here_document() {
+        let command = "cat <<EOF\necho '\nEOF\nmkdir ../y\necho '";
+        let p = bash_allow(&["Bash(cat <<EOF)"]);
+        assert_eq!(
+            p.decide(Call::Bash(command), &places()),
+            Decision::Ask(Ask::Command("echo '\nEOF\nmkdir ../y\necho '".into()))
+        );
+    }
+
+    /// Path patterns need approval before rules with content (measured on 2026-12-14, ticket 34).
+    #[test]
+    fn bash_readings_ask_about_path_patterns() {
+        for p in file_policies() {
+            for command in [
+                "cp a.txt *",
+                "mv a.txt *",
+                "rm -f *.txt",
+                "rm -rf *",
+                "touch a?",
+                "mkdir [ab]",
+            ] {
+                assert_eq!(
+                    p.decide(Call::Bash(command), &places()),
+                    Decision::Ask(Ask::Command(command.into())),
+                    "{command}"
+                );
+            }
+        }
+    }
+
+    /// A name before .. may be a symlink (measured on 2026-12-14, ticket 34).
+    #[test]
+    fn bash_readings_ask_about_traversal_after_a_name() {
+        for p in file_policies() {
+            for command in [
+                "mkdir -p ../q/../ws/y",
+                "mkdir -p sub/../x",
+                "cp a.txt sub/../b.txt",
+            ] {
+                assert_eq!(
+                    p.decide(Call::Bash(command), &places()),
+                    Decision::Ask(Ask::Command(command.into())),
+                    "{command}"
+                );
+            }
+        }
+    }
+
+    /// Git Bash resolves a drive-less absolute path under its installation
+    /// (measured on 2026-12-14, ticket 34).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_ask_about_absolute_paths_without_a_drive() {
+        for p in file_policies() {
+            for (command, path) in [
+                ("mkdir -p /p/ws/x", "/p/ws/x"),
+                ("rmdir /p/ws/gone", "/p/ws/gone"),
+                ("rm -rf /p/ws/x", "/p/ws/x"),
+                ("touch /p/ws/t.txt", "/p/ws/t.txt"),
+                ("cp a.txt /p/ws/b.txt", "/p/ws/b.txt"),
+            ] {
+                assert_outside(&p, command, path);
+            }
+            let mut places = places();
+            places.add(PathBuf::from(r"D:\project\ws"));
+            let decision = p.decide(Call::Bash("rmdir /project/ws/gone"), &places);
+            assert!(
+                matches!(
+                    &decision, Decision::Ask(Ask::ShellOutside { shown, .. }) if shown == "/project/ws/gone"
+                ),
+                "{decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bash_readings_deny_the_written_command_even_in_bypass() {
+        for mut p in [
+            bash_allow(&["Bash"]),
+            Policy {
+                mode: Mode::BypassPermissions,
+                ..Policy::default()
+            },
+        ] {
+            p.add(Kind::Deny, rule("Bash(mkdir *)"), Source::User);
+            for command in ["echo hi #'\nmkdir ../y #'", "mk\\\ndir ../y"] {
+                assert_eq!(
+                    p.decide(Call::Bash(command), &places()),
+                    Decision::Deny(Denial::Command(command.into()))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bash_readings_combine_changes_and_respect_exact_grants() {
+        let mut p = bash_allow(&["Bash"]);
+        p.add(Kind::Deny, rule("Bash(mkdir x)"), Source::User);
+        let command = "mk\\\ndir x>&2 # note";
+        assert_eq!(
+            p.decide(Call::Bash(command), &places()),
+            Decision::Deny(Denial::Command(command.into()))
+        );
+        let command = "npm run build # note";
+        let mut exact = bash_allow(&["Bash(npm run build # note)"]);
+        exact.add(Kind::Deny, rule("Bash(npm run build)"), Source::User);
+        assert_eq!(
+            exact.decide(Call::Bash(command), &places()),
+            Decision::Deny(Denial::Command(command.into()))
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_distinguish_null_redirections_from_path_arguments() {
+        let mut places = places();
+        places.add(PathBuf::from(r"D:\dev"));
+        for p in file_policies() {
+            for command in [
+                "mkdir x > /dev/null",
+                "mkdir x 2> /dev/null",
+                "mkdir x &> /dev/null",
+            ] {
+                let decision = p.decide(Call::Bash(command), &places);
+                assert!(
+                    matches!(decision, Decision::Allow(_)),
+                    "{command}: {decision:?}"
+                );
+            }
+            let decision = p.decide(Call::Bash("mkdir /dev/null"), &places);
+            assert!(matches!(decision, Decision::Ask(Ask::ShellOutside { .. })));
+        }
+    }
+
+    /// The changes are taken in any order: the shell joins lines before it reads a comment, and
+    /// it ends a comment at its line break whatever stands before that (what Git Bash runs; the
+    /// comparator was not run for these two).
+    #[test]
+    #[cfg(windows)]
+    fn bash_readings_take_the_changes_in_any_order() {
+        let [wild, accept] = file_policies();
+        for p in [wild, accept, Policy::default()] {
+            // The comment starts the joined line, so its quote opens nothing.
+            assert_outside(&p, "echo a \\\n#'\nmkdir ../y #'", r"D:\p\y");
+            // The backslash is part of the comment, so the next line is a command.
+            assert_outside(&p, "echo a # note \\\nmkdir ../y", r"D:\p\y");
+        }
+    }
+
+    /// A file command with a redirection to a file is asked about, glued to a word or not, as
+    /// it was before the other readings were added.
+    #[test]
+    fn bash_readings_leave_a_redirection_to_a_file_asked_about() {
+        for p in file_policies() {
+            for command in [
+                "cp a.txt ..>out.txt",
+                "mv a.txt ..>>log.txt",
+                "touch ..<in.txt",
+                "cp a.txt ..&>out.txt",
+                "touch x2>out.txt",
+                "touch x > out.txt",
+            ] {
+                let decision = p.decide(Call::Bash(command), &places());
+                assert!(
+                    matches!(decision, Decision::Ask(_)),
+                    "{command}: {decision:?}"
+                );
+            }
+        }
+    }
+
+    /// A command with more readings than the limit has none, and is asked about.
+    #[test]
+    fn bash_readings_end_at_the_limit() {
+        assert_eq!(bash_readings("mkdir x", 0), Some(Vec::new()));
+        assert_eq!(
+            bash_readings("mkdir x # note", 1),
+            Some(vec!["mkdir x ".to_owned()])
+        );
+        assert_eq!(bash_readings("mkdir x # note", 0), None);
+    }
+
+    /// The rule that is the whole command still runs it when the command ends in a line break.
+    #[test]
+    fn bash_readings_keep_an_exact_rule_for_a_command_with_a_final_line_break() {
+        let p = bash_allow(&["Bash(npm run build # it's done)"]);
+        assert_eq!(
+            p.decide(Call::Bash("npm run build # it's done\n"), &places()),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+    }
+
+    #[test]
+    fn bash_readings_keep_quoted_words_and_descriptor_boundaries() {
+        let mut p = bash_allow(&["Bash"]);
+        p.add(Kind::Deny, rule("Bash(echo x2)"), Source::User);
+        for command in [
+            "echo x2>&1",
+            "echo x2 2>&1",
+            "echo x2 2> /dev/null",
+            "echo x2 >& 2>&1",
+        ] {
+            assert_eq!(
+                p.decide(Call::Bash(command), &places()),
+                Decision::Deny(Denial::Command(command.into())),
+                "{command}"
+            );
+        }
+        for command in [
+            "echo x2 '#'",
+            "echo x2 \\#",
+            "echo x2 '>&1'",
+            "echo x2 '\\\n'",
+        ] {
+            assert_eq!(
+                p.decide(Call::Bash(command), &places()),
+                Decision::Allow(Grant::Rule(Source::User)),
+                "{command}"
+            );
+        }
+        let [wild, _] = file_policies();
+        for command in ["rm '*.txt'", "rm \\*", "touch \"a?\"", "mkdir '[x]'"] {
+            assert_eq!(
+                wild.decide(Call::Bash(command), &places()),
+                Decision::Allow(Grant::Rule(Source::User)),
+                "{command}"
+            );
+        }
     }
 
     /// fixtures/settings/permission-rule-forms-print.json, the Bash wildcard group.
