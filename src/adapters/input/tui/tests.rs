@@ -1290,6 +1290,61 @@ fn from_project<'a>(boot: &'a mut Boot, failure: Option<&'static str>) -> (Shell
 }
 
 #[test]
+fn unbound_inherited_history_requires_consent_even_on_the_same_provider() {
+    let mut boot = Boot::default();
+    let (shell, _) = from_project(&mut boot, None);
+    let reopened = journal::reopen(vec![routed("Inherited prompt.")]);
+    assert_eq!(
+        shell.conversation.transfer_target(&reopened),
+        Some("anthropic")
+    );
+    assert_eq!(
+        shell.conversation.transfer_target(&Reopened::default()),
+        None
+    );
+}
+
+#[test]
+fn classic_shows_a_compacted_summary_only_in_detail_view() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = from_project(&mut boot, None);
+    shell.transcript.push(Entry::Summary("Prior work.".into()));
+    for show in [false, true, false] {
+        let (_, frame) = shell.frame(None, WIDTH, 40);
+        let rows = view::classic_frame(WIDTH, 40, &frame);
+        assert_eq!(rows.iter().any(|row| row.contains("Prior work.")), show);
+        shell.key(Key::CtrlO);
+    }
+}
+
+#[test]
+fn only_an_explicit_export_choice_requests_the_clipboard() {
+    let mut dialog = export::Dialog::new("/export".into(), &[]);
+    assert!(matches!(
+        dialog.input(Input::Key(Key::Enter), Path::new(".")),
+        Some(export::Choice::Clipboard)
+    ));
+    let mut cancelled = export::Dialog::new("/export".into(), &[]);
+    assert!(matches!(
+        cancelled.input(Input::Key(Key::Esc), Path::new(".")),
+        Some(export::Choice::Result(_))
+    ));
+}
+
+#[test]
+fn export_masks_additional_service_tokens() {
+    for marker in [
+        "xoxb-",
+        "https://hooks.slack.com/services/",
+        "sq0atp-",
+        "EAA",
+    ] {
+        let token = format!("{marker}{}", "a".repeat(50));
+        assert!(!view::export_text(&token).contains(&token));
+    }
+}
+
+#[test]
 fn the_model_origin_shows_under_the_header_and_in_the_detailed_transcript() {
     let mut boot = Boot::default();
     let (mut shell, _) = from_project(&mut boot, None);

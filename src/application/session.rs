@@ -16,6 +16,9 @@ pub trait Journal: Send {
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
 
+    /// Records which recipient the shell selected before writing its next prompt.
+    fn bind_shell(&mut self, _recipient: Option<String>) {}
+
     /// The Session's folder for binary tool results, absent for transient journals.
     fn tool_results(&self) -> Option<PathBuf> {
         None
@@ -295,6 +298,10 @@ impl Recorder {
     /// Titles the Session `title`, recorded with its next prompt.
     pub fn name(&mut self, title: &str) {
         self.owed.push(Record::Title(title.to_owned()));
+    }
+
+    pub fn bind_shell(&mut self, recipient: Option<String>) {
+        self.journal.bind_shell(recipient);
     }
 
     pub fn tool_results(&self) -> Option<PathBuf> {

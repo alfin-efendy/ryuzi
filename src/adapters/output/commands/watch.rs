@@ -131,7 +131,13 @@ fn candidates(workspace: &Path) -> impl Iterator<Item = PathBuf> + '_ {
 fn snapshot(roots: &[PathBuf]) -> Snapshot {
     roots
         .iter()
-        .flat_map(|root| files::markdown_to_depth(root, 2))
+        .flat_map(|root| {
+            if root.ends_with("commands") {
+                files::markdown_files(root)
+            } else {
+                files::markdown_to_depth(root, 1)
+            }
+        })
         .filter(|(parts, _)| !parts.iter().any(|part| part == ".git"))
         .filter_map(|(_, path)| {
             let metadata = fs::metadata(&path).ok()?;

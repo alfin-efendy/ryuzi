@@ -399,6 +399,13 @@ fn session<P: Profile>(
     let mut conversation = conversation(chat, launch.models, &workspace, save)
         .with_actions(actions, rule_saver(&workspace));
     conversation.memory = memory::Memory::new(&workspace, sources);
+    if let Some(provider) = conversation.transfer_target(&opened.reopened) {
+        match ask(console, &Dialog::Transfer(provider))? {
+            Answer::Proceed => {}
+            Answer::Erase(ending) | Answer::End(ending) => return Ok(ending),
+            Answer::Approve(_) => unreachable!("transfer requires an explicit choice"),
+        }
+    }
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
     transcript.extend(
         failures
@@ -602,6 +609,7 @@ enum Dialog<'a> {
         sets_environment: bool,
     },
     Settings(&'a SettingsError),
+    Transfer(&'a str),
     /// Whether to add a folder `--add-dir` names to this Session's working directories.
     AddDirectory(&'a Path),
 }
@@ -628,6 +636,13 @@ impl Dialog<'_> {
                 sets_environment,
             } => view::trust_dialog(width, workspace, root, *sets_environment, focus, armed),
             Dialog::Settings(error) => view::settings_dialog(width, error, focus, armed),
+            Dialog::Transfer(provider) => vec![
+                "─".repeat(width),
+                format!(" Send conversation history to {provider}?"),
+                format!(" {} Yes", if focus == 0 { "❯" } else { " " }),
+                format!(" {} No", if focus == 1 { "❯" } else { " " }),
+                " Enter to select · Esc to cancel".into(),
+            ],
             Dialog::AddDirectory(folder) => view::add_directory_dialog(width, folder, focus, armed),
         }
     }
@@ -637,14 +652,14 @@ impl Dialog<'_> {
             Dialog::ApiKey { .. } => 2,
             Dialog::Trust { .. } => 2,
             Dialog::Settings(_) => 3,
-            Dialog::AddDirectory(_) => 2,
+            Dialog::Transfer(_) | Dialog::AddDirectory(_) => 2,
         }
     }
 
     /// The choice focused when the dialog opens: No, on the key dialog.
     fn first_focus(&self) -> usize {
         match self {
-            Dialog::ApiKey { .. } => 1,
+            Dialog::ApiKey { .. } | Dialog::Transfer(_) => 1,
             _ => 0,
         }
     }
@@ -653,6 +668,8 @@ impl Dialog<'_> {
     fn choose(&self, focus: usize) -> Option<Answer> {
         match (self, focus) {
             (Dialog::ApiKey { .. }, focus) => Some(Answer::Approve(focus == 0)),
+            (Dialog::Transfer(_), 0) => Some(Answer::Proceed),
+            (Dialog::Transfer(_), _) => Some(Answer::Erase(quit(0))),
             (Dialog::Trust { .. }, 0) => Some(declined(1)),
             (Dialog::Trust { .. }, _) => Some(Answer::Proceed),
             // Fixing with the assistant submits a Turn, which needs a Provider (ADR 0007).
@@ -671,7 +688,7 @@ impl Dialog<'_> {
             Dialog::ApiKey { .. } => Answer::Approve(false),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
-            Dialog::AddDirectory(_) => Answer::Erase(quit(0)),
+            Dialog::Transfer(_) | Dialog::AddDirectory(_) => Answer::Erase(quit(0)),
         }
     }
 
@@ -684,7 +701,7 @@ impl Dialog<'_> {
             Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
-            Dialog::AddDirectory(_) => Answer::Erase(quit(1)),
+            Dialog::Transfer(_) | Dialog::AddDirectory(_) => Answer::Erase(quit(1)),
         }
     }
 }
@@ -864,6 +881,13 @@ impl Shell<'_> {
             match dialog.input(input, &self.workspace) {
                 None => self.export = Some(dialog),
                 Some(export::Choice::Result(result)) => self.export_result(dialog.line, result),
+                Some(export::Choice::Clipboard) => {
+                    let result = match process::copy_to_clipboard(&self.export_content()) {
+                        Ok(()) => "Conversation copied to clipboard.".to_owned(),
+                        Err(error) => export::failed(&error),
+                    };
+                    self.export_result(dialog.line, result);
+                }
                 Some(export::Choice::Save { path, overwrite }) => {
                     let result = self.export_to(&path, overwrite);
                     if !overwrite
@@ -1042,6 +1066,7 @@ impl Shell<'_> {
             None,
         )
         .and_then(|mut opened| {
+            opened.recorder.bind_shell(self.conversation.recipient());
             opened.recorder.command(&line, &[])?;
             Ok(opened)
         });
@@ -1081,10 +1106,13 @@ impl Shell<'_> {
         }
     }
 
-    fn export_to(&self, path: &Path, overwrite: bool) -> io::Result<()> {
+    fn export_content(&self) -> String {
         let model = self.conversation.model_label();
-        let content = view::export(&self.shown, model.as_deref(), &self.transcript);
-        export::save(path, &content, overwrite)
+        view::export(&self.shown, model.as_deref(), &self.transcript)
+    }
+
+    fn export_to(&self, path: &Path, overwrite: bool) -> io::Result<()> {
+        export::save(path, &self.export_content(), overwrite)
     }
 
     fn finish_export(&mut self, line: String, path: &Path, result: io::Result<()>) {

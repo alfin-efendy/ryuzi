@@ -8,8 +8,13 @@ use crate::domain::context::Instruction;
 
 #[derive(Default)]
 pub(super) struct Memory {
-    pub files: Vec<Instruction>,
-    pub labels: Vec<String>,
+    pub files: Vec<Source>,
+}
+
+pub(super) struct Source {
+    pub text: String,
+    path: String,
+    label: String,
 }
 
 impl Memory {
@@ -17,23 +22,30 @@ impl Memory {
         let home = profile::home_dir();
         let user = profile::data_dir().map(|dir| dir.join("AGENTS.md"));
         let project = workspace.join("AGENTS.md");
-        let labels = files
-            .iter()
+        let files = files
+            .into_iter()
             .map(|file| {
                 let path = &file.path;
-                if Some(path) == user.as_ref() {
-                    let saved = view::shown_workspace(path, home.as_deref()).replace('\\', "/");
-                    format!("User instructions      Saved in {saved}")
+                let (path, title) = if Some(path) == user.as_ref() {
+                    (
+                        view::shown_workspace(path, home.as_deref()).replace('\\', "/"),
+                        "User instructions      Saved in ",
+                    )
                 } else if *path == project {
-                    "Project instructions   Saved in ./AGENTS.md".to_owned()
+                    ("./AGENTS.md".to_owned(), "Project instructions   Saved in ")
                 } else if let Ok(relative) = path.strip_prefix(workspace) {
-                    relative.display().to_string()
+                    (relative.display().to_string(), "")
                 } else {
-                    view::shown_workspace(path, home.as_deref())
+                    (view::shown_workspace(path, home.as_deref()), "")
+                };
+                Source {
+                    label: format!("{title}{path}"),
+                    path,
+                    text: file.text,
                 }
             })
             .collect();
-        Self { files, labels }
+        Self { files }
     }
 
     pub fn usage(&self, counts: crate::application::chat::Counts, all: bool) -> Vec<String> {
@@ -51,13 +63,10 @@ impl Memory {
         ];
         if all {
             rows.push("Memory files · /memory".into());
-            for (label, tokens) in self.labels.iter().zip(counts.files) {
-                let path = label
-                    .split_once("Saved in ")
-                    .map_or(label.as_str(), |(_, path)| path);
+            for (file, tokens) in self.files.iter().zip(counts.files) {
                 rows.push(format!(
                     "{}: {tokens} tokens",
-                    path.trim_start_matches("./")
+                    file.path.trim_start_matches("./")
                 ));
             }
         } else {
@@ -69,7 +78,7 @@ impl Memory {
     pub fn rows(&self, width: usize, focus: usize, reading: bool) -> Vec<String> {
         let mut rows = vec!["▔".repeat(width), "  Memory".into(), String::new()];
         if reading {
-            rows.push(format!("  {}", self.labels[focus]));
+            rows.push(format!("  {}", self.files[focus].label));
             rows.extend(self.files[focus].text.lines().flat_map(|line| {
                 wrap::hard(line, width.saturating_sub(2))
                     .into_iter()
@@ -81,9 +90,9 @@ impl Memory {
         if self.files.is_empty() {
             rows.push("  No instruction files loaded.".into());
         }
-        for (i, label) in self.labels.iter().enumerate() {
+        for (i, file) in self.files.iter().enumerate() {
             let pointer = if i == focus { "❯" } else { " " };
-            rows.push(format!("  {pointer} {label}"));
+            rows.push(format!("  {pointer} {}", file.label));
         }
         rows.push(String::new());
         rows.push("  ↑/↓ to navigate · Enter to inspect · Esc to close".into());

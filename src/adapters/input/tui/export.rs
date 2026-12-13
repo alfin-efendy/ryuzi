@@ -28,6 +28,7 @@ enum Stage {
 }
 
 pub enum Choice {
+    Clipboard,
     Save { path: PathBuf, overwrite: bool },
     Result(String),
 }
@@ -93,7 +94,7 @@ impl Dialog {
                 self.focus = 1 - self.focus;
             }
             (Stage::Destination, Key::Enter) if self.focus == 0 => {
-                return Some(Choice::Result("Copy to clipboard is unavailable.".into()));
+                return Some(Choice::Clipboard);
             }
             (Stage::Destination, Key::Enter) => self.stage = Stage::Filename,
             (Stage::Filename, Key::Enter) if !self.filename.text().trim().is_empty() => {
@@ -228,27 +229,34 @@ pub fn failed(error: &io::Error) -> String {
 /// Publish the complete export, refusing an existing destination unless the dialog confirmed it.
 pub fn save(path: &Path, content: &str, overwrite: bool) -> io::Result<()> {
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    if profile::data_dir().is_some_and(|data| {
-        let root = std::path::absolute(&data).unwrap_or(data);
-        let places = Places {
-            working: vec![root.clone()],
-            home: None,
-        };
-        if places.holding(path).is_some() {
-            return true;
-        }
-        let Ok(root) = root.canonicalize() else {
-            return false;
-        };
-        let places = Places {
-            working: vec![root],
-            home: None,
-        };
-        parent
-            .ancestors()
-            .find_map(|directory| directory.canonicalize().ok())
-            .is_some_and(|directory| places.holding(&directory).is_some())
-    }) {
+    // An explicitly named new text export cannot replace profile state.
+    let new_text = !overwrite
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"));
+    if !new_text
+        && profile::data_dir().is_some_and(|data| {
+            let root = std::path::absolute(&data).unwrap_or(data);
+            let places = Places {
+                working: vec![root.clone()],
+                home: None,
+            };
+            if places.holding(path).is_some() {
+                return true;
+            }
+            let Ok(root) = root.canonicalize() else {
+                return false;
+            };
+            let places = Places {
+                working: vec![root],
+                home: None,
+            };
+            parent
+                .ancestors()
+                .find_map(|directory| directory.canonicalize().ok())
+                .is_some_and(|directory| places.holding(&directory).is_some())
+        })
+    {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "choose a file outside Ryuzi's profile",

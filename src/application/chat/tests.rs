@@ -1253,6 +1253,28 @@ fn a_cancelled_switch_or_unrelated_logout_keeps_the_combo_recipient() {
 }
 
 #[test]
+fn explicit_context_commands_can_start_before_a_prompt_without_unlocking_helpers() {
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    let first = f.chat.compaction("Keep facts").unwrap();
+    assert_eq!(first.recipient(), "anthropic");
+    assert_eq!(
+        f.chat.helper("anthropic").unwrap_err(),
+        Denied::AwaitingPrompt
+    );
+    f.chat
+        .restore(vec![user("Earlier."), assistant("Previous reply.")]);
+    let resumed = f.chat.compaction("").unwrap();
+    assert_eq!(resumed.messages()[0], user("Earlier."));
+    assert!(f.chat.inspection().is_ok());
+    assert_eq!(
+        f.chat.helper("anthropic").unwrap_err(),
+        Denied::AwaitingPrompt
+    );
+    assert!(f.anthropic.requests().is_empty());
+}
+
+#[test]
 fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
     use crate::application::combo::parse_combos;
     let mut f = fixture();
@@ -1273,6 +1295,7 @@ fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
     ));
     f.chat.confirm().unwrap();
     assert_eq!(f.chat.compaction("").unwrap_err(), Denied::AwaitingPrompt);
+    assert!(matches!(f.chat.inspection(), Err(Denied::AwaitingPrompt)));
     assert_eq!(
         f.chat.helper("anthropic").unwrap_err(),
         Denied::AwaitingPrompt

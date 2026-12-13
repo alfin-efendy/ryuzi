@@ -40,6 +40,7 @@ pub(super) struct Pages {
     results: Option<PathBuf>,
     ttl: Duration,
     deadline: Duration,
+    silence: Duration,
 }
 
 impl Pages {
@@ -57,6 +58,7 @@ impl Pages {
             results: None,
             ttl: duration("RYUZI_WEBFETCH_CACHE_TTL_MS", 900_000),
             deadline: duration("RYUZI_WEBFETCH_DEADLINE_MS", 300_000),
+            silence: duration("RYUZI_WEBFETCH_SILENCE_MS", 30_000),
         }
     }
 
@@ -123,7 +125,7 @@ impl Pages {
             Err(error) => return Fetched::Error(error),
         };
         let end = Instant::now() + self.deadline;
-        let clock = PageClock::new(end, cancel.clone());
+        let clock = PageClock::new(end, self.silence, cancel.clone());
         let mut url = fetch.url.clone();
         for redirects in 0..=10 {
             let endpoint =
@@ -257,7 +259,10 @@ fn failed(
             budget.as_secs_f64()
         ))
     } else if clock.idle_timeout() {
-        Fetched::Error("No data for 30s. The site or this network isn't answering.".into())
+        Fetched::Error(format!(
+            "No data for {}s. The site or this network isn't answering.",
+            clock.silence.as_secs_f64()
+        ))
     } else {
         Fetched::Error(error)
     }
@@ -307,6 +312,11 @@ fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> 
     }
     let bytes = match encoding.trim() {
         "gzip" | "x-gzip" => bounded(flate2::read::MultiGzDecoder::new(wire.as_slice()))?,
+        "compress" | "x-compress" => oxiarc_lzw::z::decompress_with_limit(&wire, MAX_BODY as usize)
+            .map_err(|e| match e {
+                oxiarc_lzw::LzwError::OutputLimitExceeded { .. } => too_large(),
+                other => io::Error::new(io::ErrorKind::InvalidData, other),
+            })?,
         "deflate" => bounded(flate2::read::ZlibDecoder::new(wire.as_slice()))?,
         "br" => bounded(brotli::Decompressor::new(wire.as_slice(), 8192))?,
         "" | "identity" => wire,

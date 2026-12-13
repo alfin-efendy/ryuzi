@@ -434,7 +434,7 @@ impl Writer {
                     Message::User(prompt) => {
                         ("user", vec![("message", message("user", json!(prompt)))])
                     }
-                    Message::Command {
+                    Message::ExpandedPrompt {
                         line,
                         metadata,
                         body,
@@ -552,6 +552,11 @@ impl Writer {
 }
 
 impl Journal for Writer {
+    fn bind_shell(&mut self, recipient: Option<String>) {
+        // Even a bound shell Session requires an interactive launch to reopen it.
+        self.recipient = recipient.map(|key| format!("shell:{key}"));
+    }
+
     fn tool_results(&self) -> Option<PathBuf> {
         Some(self.journal.with_extension("").join("tool-results"))
     }
@@ -722,7 +727,7 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
             let [metadata, body] = blocks.as_slice() else {
                 return None;
             };
-            prompt(Message::Command {
+            prompt(Message::ExpandedPrompt {
                 line,
                 metadata: metadata.get("text")?.as_str()?.to_owned(),
                 body: body.get("text")?.as_str()?.to_owned(),

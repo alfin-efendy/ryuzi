@@ -8,10 +8,42 @@ use std::path::Path;
 
 use crate::adapters::output::journal::{Entrypoint, Projects};
 use crate::adapters::output::{history, process, profile};
+use crate::application::chat::Chat;
 use crate::application::session::{self, Store};
 pub use crate::application::session::{is_uuid, Opened, Opener, Refusal};
 
 use super::cli::Reopen;
+
+/// Bind the pinned credential to the same endpoint settings used to build
+/// the adapter. A Combo's first target cannot vouch for its eventual responder.
+pub fn recipient(
+    chat: &Chat,
+    provider: &str,
+    var: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    use crate::adapters::output::credentials::fingerprint;
+    if chat.is_combo() {
+        return None;
+    }
+    let key = chat.catalog_credential(provider).ok()??;
+    let var = |name| var(name).filter(|value| !value.is_empty());
+    let endpoint = match provider {
+        _ if key.is_plan() => "registered-subscription".into(),
+        "anthropic" => {
+            var("ANTHROPIC_BASE_URL").unwrap_or_else(|| "https://api.anthropic.com".into())
+        }
+        "openai" => var("OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com/v1".into()),
+        "opencode-free" => "zen".into(),
+        _ => return None,
+    };
+    let identity = match (&key.account_id, &key.revision) {
+        (Some(id), Some(revision)) => serde_json::json!(["saved", id, revision]),
+        (None, None) if provider == "opencode-free" => serde_json::json!("public"),
+        (None, None) => serde_json::json!(["environment", fingerprint(key.secret())?]),
+        _ => return None,
+    };
+    fingerprint(&serde_json::json!(["print-v1", provider, endpoint, identity]).to_string())
+}
 
 /// Opens the Session `reopen` names for `opener` in `cwd`, writing nothing unless `persist`, or
 /// the line that refuses it.

@@ -37,3 +37,25 @@ mod sse;
 pub mod temporary;
 pub mod tools;
 mod web_fetch;
+
+/// User content for Providers that take a single text prompt, including reminders
+/// only at the first prompt. The literal slash invocation stays in the transcript.
+fn plain_prompt(
+    message: &crate::domain::session::Message,
+    first: &mut bool,
+    reminders: &[String],
+) -> (bool, String) {
+    use crate::domain::session::Message;
+    let first = std::mem::take(first);
+    let prompt = match message {
+        Message::User(text) => text.clone(),
+        Message::ExpandedPrompt { metadata, body, .. } => format!("{metadata}\n{body}"),
+        _ => unreachable!("only submitted prompts have a prompt body"),
+    };
+    let text = if first && !reminders.is_empty() {
+        format!("{}\n\n{prompt}", reminders.join("\n\n"))
+    } else {
+        prompt
+    };
+    (first, text)
+}

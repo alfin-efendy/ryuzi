@@ -543,7 +543,6 @@ fn exchange(
     })
 }
 
-const PAGE_IDLE: Duration = Duration::from_secs(30);
 const PAGE_POLL: Duration = Duration::from_millis(100);
 
 /// Reuses the HTTP framing and proxy policy without allowing the transport to follow redirects.
@@ -577,14 +576,16 @@ pub fn page(
 /// A single deadline for a fetch and its redirects, and an idle timeout at each I/O operation.
 #[derive(Clone)]
 pub struct PageClock {
+    pub silence: Duration,
     deadline: Instant,
     cancel: Cancel,
     timed_out: Arc<AtomicBool>,
 }
 
 impl PageClock {
-    pub fn new(deadline: Instant, cancel: Cancel) -> Self {
+    pub fn new(deadline: Instant, silence: Duration, cancel: Cancel) -> Self {
         Self {
+            silence,
             deadline,
             cancel,
             timed_out: Arc::default(),
@@ -608,7 +609,7 @@ impl PageClock {
     }
 
     fn connect(&self, endpoint: &Endpoint) -> io::Result<TcpStream> {
-        let until = self.deadline.min(Instant::now() + PAGE_IDLE);
+        let until = self.deadline.min(Instant::now() + self.silence);
         self.check(until)?;
         let hostname = endpoint.hostname().to_owned();
         let port = endpoint.port;
@@ -644,7 +645,7 @@ impl PageClock {
     }
 
     fn io<T>(&self, mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-        let idle = Instant::now() + PAGE_IDLE;
+        let idle = Instant::now() + self.silence;
         loop {
             self.check(idle)?;
             match operation() {

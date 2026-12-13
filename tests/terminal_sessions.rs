@@ -435,6 +435,27 @@ fn the_shell_forks_history_without_changing_the_parent() {
     let parent = projects.join(&original[0]);
     let bytes = fs::read(&parent).unwrap();
 
+    // A changed endpoint requires consent before any of the inherited content leaves.
+    let other = MockProvider::start_with(&probe.dir("other"), &[]);
+    let rejected = probe.launch_with(
+        &["--resume", U, "--fork-session"],
+        &workspace,
+        SIZE,
+        &[
+            wait_for(
+                "confirm transfer",
+                "Send conversation history to anthropic?",
+            ),
+            keys("decline", &["Enter"]),
+            wait_exit("declined"),
+        ],
+        &environment(&other),
+    );
+    assert_eq!(rejected.exit_code(), 0);
+    assert!(other.finish().is_empty());
+    assert_eq!(journals(&probe), original);
+    assert_eq!(fs::read(&parent).unwrap(), bytes);
+
     for (args, topic, reply) in [
         (
             &["--continue", "--fork-session"][..],

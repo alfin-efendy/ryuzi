@@ -1,6 +1,6 @@
 {
   "ticket": "P25",
-  "entry": "A scoped WebFetch Action over a controlled TLS endpoint",
+  "entry": "Print mode WebFetch over a controlled TLS endpoint under ADR 0042",
   "seams": ["S1", "S4"],
   "gates": ["D0", "M2"],
   "predecessors": ["P20"],
@@ -21,6 +21,7 @@
   },
   "clearedBy": "ADR 0042, D40, owner ruling under delegation, 2026-12-09, for the WebFetch contract named there",
   "conditions": {
+    "scope": "The owner ruling is limited to the measured print contract. Interactive approval and transcript behavior on the working branch need separate review and clearance.",
     "controlledEndpoint": "The executable tests issue a fresh loopback TLS certificate and use an isolated CA file, mock Provider, workspace and profile.",
     "domainCheck": "ADR 0042 omits the hosted check. The fixture cases with skipWebFetchPreflight enabled give the relevant comparison.",
     "summary": "Only the active Model's Provider receives the helper request. The two Anthropic variables stay provider-owned. Without an override, the active Model summarizes.",

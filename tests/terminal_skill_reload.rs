@@ -116,6 +116,11 @@ fn reload_selects_the_skill_that_shadows_a_prompt_command() {
         &workspace,
         (120, 40),
         &[
+            wait_for(
+                "changed endpoint",
+                "Send conversation history to anthropic?",
+            ),
+            keys("approve transfer", &["Up", "Enter"]),
             wait_for_within("previous invocation", "❯ /probe-dup alpha beta", 3_000),
             text("follow up", "Continue."),
             keys("send follow up", &["Enter"]),
@@ -153,7 +158,7 @@ fn an_open_menu_updates_for_existing_directories_and_new_ones_wait_for_input() {
     let late = workspace.join(".ryuzi/skills/watch-absent/SKILL.md");
     let url = changes(vec![Box::new(move || {
         write(
-            &existing.join("watch-existing.md"),
+            &existing.join("watch-existing/child/grandchild/prompt.md"),
             "An existing directory contribution.\n",
         );
         write(&late, "A new directory contribution.\n");

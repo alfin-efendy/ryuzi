@@ -641,7 +641,7 @@ impl Outbound<'_> {
         // request_body inserts the environment after the first user prompt.
         self.messages.iter().any(|message| match message {
             Message::System(_) => true,
-            Message::User(_) | Message::Command { .. } => self.context.environment.is_some(),
+            Message::User(_) | Message::ExpandedPrompt { .. } => self.context.environment.is_some(),
             _ => false,
         })
     }
@@ -779,7 +779,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     let last = messages.len().saturating_sub(1);
     let first_prompt = messages
         .iter()
-        .position(|message| matches!(message, Message::User(_) | Message::Command { .. }));
+        .position(|message| matches!(message, Message::User(_) | Message::ExpandedPrompt { .. }));
     let text = |text: &str| json!({"type": "text", "text": text});
     let mut wire: Vec<(&str, Wire)> = Vec::new();
     let mut environment_after = None;
@@ -816,7 +816,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
                 };
                 vec![("user", content)]
             }
-            Message::Command { metadata, body, .. } => {
+            Message::ExpandedPrompt { metadata, body, .. } => {
                 let mut blocks = reminders();
                 blocks.push(text(metadata));
                 if !body.is_empty() {

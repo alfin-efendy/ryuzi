@@ -521,7 +521,31 @@ pub fn export_text(text: &str) -> String {
         .filter(|&ch| ch == '\n' || !ch.is_control())
         .collect();
     let masked = secret::masked(&plain);
-    if secret::holds(&masked) {
+    // Export is a lasting copy. Also withhold service tokens the command-line
+    // masker leaves visible (domain::secret).
+    if secret::holds(&masked)
+        || [
+            "xoxb-",
+            "xoxp-",
+            "xoxa-",
+            "xoxr-",
+            "xoxs-",
+            "xapp-",
+            "hooks.slack.com/services/",
+            "hooks.slack-gov.com/services/",
+            "sq0atp-",
+            "sq0csp-",
+        ]
+        .iter()
+        .any(|marker| masked.contains(marker))
+        || masked.match_indices("EAA").any(|(at, _)| {
+            masked[at..]
+                .bytes()
+                .take_while(u8::is_ascii_alphanumeric)
+                .count()
+                >= 32
+        })
+    {
         "<token>".into()
     } else {
         masked
@@ -899,6 +923,14 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
             .skip_while(|row| row.is_empty())
             .cloned()
             .collect();
+    }
+    if frame.detailed {
+        let (mut rows, _) = frame.above(width);
+        let skip = rows.len().saturating_sub(height.saturating_sub(3));
+        rows.drain(..skip);
+        rows.push(rule(width));
+        rows.push(DETAILED_FOOTER.into());
+        return rows;
     }
     let mut rows = Vec::new();
     if let Some(spinner) = &frame.spinner {

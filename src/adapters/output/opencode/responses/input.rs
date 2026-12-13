@@ -27,20 +27,12 @@ pub(super) fn body(
     for message in &request.messages {
         match message {
             Message::Summary(text) => input.push(text_item("user", text)),
-            Message::User(prompt)
-            | Message::Command {
-                metadata: prompt, ..
-            } => {
-                let first = std::mem::take(&mut first_prompt);
-                let mut text = if first && !context.reminders.is_empty() {
-                    format!("{}\n\n{prompt}", context.reminders.join("\n\n"))
-                } else {
-                    prompt.clone()
-                };
-                if let Message::Command { body, .. } = message {
-                    text.push('\n');
-                    text.push_str(body);
-                }
+            Message::User(_) | Message::ExpandedPrompt { .. } => {
+                let (first, text) = crate::adapters::output::plain_prompt(
+                    message,
+                    &mut first_prompt,
+                    &context.reminders,
+                );
                 input.push(text_item("user", &text));
                 if let Some(environment) = context.environment.as_ref().filter(|_| first) {
                     input.push(text_item(instruction_role, environment));

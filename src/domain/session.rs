@@ -17,7 +17,7 @@ pub enum Message {
     Summary(String),
     User(String),
     /// A contribution's invocation as shown to the user, and its provider-facing text blocks.
-    Command {
+    ExpandedPrompt {
         line: String,
         metadata: String,
         body: String,
@@ -95,6 +95,14 @@ struct Configured {
     pinned: bool,
 }
 
+/// Explicit context commands are allowed at launch, but never across a new transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PromptGate {
+    Launch,
+    Transfer,
+    Open,
+}
+
 #[derive(Debug, Clone)]
 pub struct Session {
     history: Vec<Message>,
@@ -107,7 +115,7 @@ pub struct Session {
     /// A selection waiting for consent, and the revision of the Session content it was asked
     /// for.
     pending: Option<(ModelRef, u64)>,
-    awaiting_prompt: bool,
+    gate: PromptGate,
     /// Counts the changes to the Session content: a prompt submitted, and its Turn ending.
     revision: u64,
 }
@@ -120,7 +128,7 @@ impl Default for Session {
             active: None,
             configured: None,
             pending: None,
-            awaiting_prompt: true,
+            gate: PromptGate::Launch,
             revision: 0,
         }
     }
@@ -296,7 +304,7 @@ impl Session {
             return None;
         }
         self.active = Some(model.clone());
-        self.awaiting_prompt = true;
+        self.protect_transfer();
         Some(model)
     }
 
@@ -318,7 +326,7 @@ impl Session {
             return Err(Denied::TurnRunning);
         }
         let active = self.route(recipient)?;
-        self.awaiting_prompt = false;
+        self.gate = PromptGate::Open;
         self.running = Some(prompt);
         self.revision += 1;
         Ok(active)
@@ -329,10 +337,20 @@ impl Session {
     /// [`Session::submit_message`] releases the wait for a prompt.
     pub fn dispatch(&self, recipient: &str) -> Result<ModelRef, Denied> {
         let active = self.route(recipient)?;
-        if self.awaiting_prompt {
+        if self.gate != PromptGate::Open {
             return Err(Denied::AwaitingPrompt);
         }
         Ok(active)
+    }
+
+    /// An explicit context command can precede a prompt (ADR 0026). It never
+    /// releases the gate for a helper or the first dispatch after a transfer.
+    pub fn context_model(&self) -> Result<ModelRef, Denied> {
+        let active = self.usable()?;
+        if self.gate == PromptGate::Launch {
+            return Ok(active.clone());
+        }
+        self.dispatch(&active.provider)
     }
 
     /// The Provider a request goes to: the Active Model's, or why there is none.
@@ -397,12 +415,20 @@ impl Session {
         self.revision += 1;
     }
 
+    /// A transfer approved while opening a journal is protected like a Model switch.
+    pub fn protect_transfer(&mut self) {
+        self.gate = PromptGate::Transfer;
+    }
+
     /// The Session is reopened with `history`, read back from its journal: no Turn runs, and the
     /// wait for a submitted prompt stays. The Active Model is the launch's. The shell's launch
     /// keeps its own selection whatever route the journal recorded, as choosing the Model at
     /// launch is the owner's (ADR 0036); a run that cannot ask for consent reopens with
     /// [`Session::reopen`].
     pub fn restore(&mut self, history: Vec<Message>) {
+        if history.is_empty() {
+            self.gate = PromptGate::Launch;
+        }
         self.history = history;
         self.running = None;
         self.pending = None;

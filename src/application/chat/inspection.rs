@@ -25,9 +25,8 @@ impl Chat {
         let provider = match self.active() {
             None => None,
             Some(_) if self.combo.is_some() && self.history().is_empty() => None,
-            Some(active) if self.history().is_empty() => Some(self.route(&active.provider)?),
-            Some(active) => {
-                let helper = self.helper(&active.provider)?;
+            Some(_) => {
+                let helper = self.history_request(self.session.context_model()?)?;
                 Some((helper.provider, helper.credential))
             }
         };
@@ -53,7 +52,7 @@ impl Chat {
 
 fn text(message: &Message) -> String {
     match message {
-        Message::Command { metadata, body, .. } => format!("{metadata}\n{body}"),
+        Message::ExpandedPrompt { metadata, body, .. } => format!("{metadata}\n{body}"),
         Message::Summary(s) | Message::User(s) | Message::Assistant(s) | Message::System(s) => {
             s.clone()
         }

@@ -293,7 +293,7 @@ fn main() -> ExitCode {
                                     process::interrupt_on_console_events(console);
                                 };
                                 Ok(print::Configured {
-                                    recipient: print::recipient(&chat, &provider, key_source, var),
+                                    recipient: session::recipient(&chat, &provider, var),
                                     key_source,
                                     max_turns: options.limits.max_turns.filter(|&n| n > 0),
                                     fallback: match print::fallback(

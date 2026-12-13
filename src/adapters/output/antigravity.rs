@@ -673,20 +673,12 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
     for message in &request.messages {
         match message {
             Message::Summary(text) => push_turn(&mut contents, "user", vec![text_part(text)]),
-            Message::User(prompt)
-            | Message::Command {
-                metadata: prompt, ..
-            } => {
-                let first = std::mem::take(&mut first_prompt);
-                let mut text = if first && !context.reminders.is_empty() {
-                    format!("{}\n\n{prompt}", context.reminders.join("\n\n"))
-                } else {
-                    prompt.clone()
-                };
-                if let Message::Command { body, .. } = message {
-                    text.push('\n');
-                    text.push_str(body);
-                }
+            Message::User(_) | Message::ExpandedPrompt { .. } => {
+                let (_, text) = crate::adapters::output::plain_prompt(
+                    message,
+                    &mut first_prompt,
+                    &context.reminders,
+                );
                 push_turn(&mut contents, "user", vec![text_part(&text)]);
             }
             Message::Assistant(text) => {

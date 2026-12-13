@@ -159,7 +159,7 @@ fn repairs(history: &[Message]) -> Vec<Record> {
             history.last(),
             Some(
                 Message::User(_)
-                    | Message::Command { .. }
+                    | Message::ExpandedPrompt { .. }
                     | Message::UserBlocks(_)
                     | Message::System(_)
             )

@@ -556,9 +556,11 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
             Record::Message(Message::Summary(summary)) => {
                 entries.push(Entry::Summary(summary.clone()))
             }
-            Record::Message(Message::User(prompt) | Message::Command { line: prompt, .. })
+            Record::Message(
+                Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
+            )
             | Record::Prompt {
-                message: Message::User(prompt) | Message::Command { line: prompt, .. },
+                message: Message::User(prompt) | Message::ExpandedPrompt { line: prompt, .. },
                 ..
             } => {
                 unrecorded(&mut calls, &mut entries);
@@ -1231,19 +1233,50 @@ impl Conversation {
         self
     }
 
+    pub(super) fn recipient(&self) -> Option<String> {
+        let active = self.chat.active()?;
+        super::sessions::recipient(&self.chat, &active.provider, |name| {
+            std::env::var(name).ok()
+        })
+    }
+
+    /// A launch can select a different account, endpoint or Provider than the journal.
+    pub(super) fn transfer_target(&self, reopened: &Reopened) -> Option<&str> {
+        if reopened.history.is_empty() {
+            return None;
+        }
+        let active = self.chat.active()?;
+        let changed_provider = reopened
+            .route
+            .as_deref()
+            .and_then(|route| route.split_once("::"))
+            .is_some_and(|(provider, _)| provider != active.provider);
+        // Mixed or legacy history has no common binding. A matching Provider name
+        // alone is insufficient to identify an account and endpoint.
+        let changed_account = reopened.recipient.as_deref().is_none_or(|saved| {
+            self.recipient().as_deref() != Some(saved.strip_prefix("shell:").unwrap_or(saved))
+        });
+        (changed_provider || changed_account || self.chat.is_combo())
+            .then_some(active.provider.as_str())
+    }
+
     /// Records Turns in `recorder`, the Session's journal. A reopened Session's history, which
     /// `reopened` read back, is restored for the next prompt, after the launch selected its Model,
     /// and its transcript is returned, drawn as it was shown live with the places
     /// [`Conversation::with_actions`] gave.
     pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
         if !reopened.history.is_empty() {
+            if self.transfer_target(reopened).is_some() {
+                self.chat.protect_transfer();
+            }
             self.chat.restore(reopened.history.clone());
         }
         self.install_recorder(recorder);
         transcript(&reopened.records, self.places.as_ref())
     }
 
-    fn install_recorder(&mut self, recorder: Recorder) {
+    fn install_recorder(&mut self, mut recorder: Recorder) {
+        recorder.bind_shell(self.recipient());
         if let Some((actions, _)) = &self.actions {
             actions
                 .lock()
@@ -2071,7 +2104,7 @@ impl Conversation {
         now: Instant,
         transcript: &mut Vec<Entry>,
     ) {
-        let message = Message::Command {
+        let message = Message::ExpandedPrompt {
             line: line.clone(),
             metadata,
             body,
@@ -2099,6 +2132,7 @@ impl Conversation {
                     let mut journal = journal
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    journal.bind_shell(self.recipient());
                     journal.prompt_message(&prompt, &outgoing.model())
                 });
                 match recorded {

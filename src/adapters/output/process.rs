@@ -5,6 +5,18 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// The user explicitly selected the clipboard in the export dialog.
+#[cfg(windows)]
+pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    clipboard_win::set_clipboard_string(text)
+        .map_err(|error| std::io::Error::other(error.to_string()))
+}
+
+#[cfg(not(windows))]
+pub fn copy_to_clipboard(_: &str) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> u64 {
     SystemTime::now()

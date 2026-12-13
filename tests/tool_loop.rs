@@ -2857,7 +2857,10 @@ fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
     let mut setup = fetch_setup(&receiver.cert);
     setup.scripts_for_main_model = true;
     setup.env.extend([
-        ("ANTHROPIC_SMALL_FAST_MODEL", "fixture-helper".into()),
+        (
+            "ANTHROPIC_SMALL_FAST_MODEL",
+            "anthropic::fixture-helper".into(),
+        ),
         (
             "ANTHROPIC_DEFAULT_HAIKU_MODEL",
             "unused-fixture-helper".into(),
@@ -2869,12 +2872,13 @@ fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
                 "<html><head><title>Loopback document</title></head><body>",
                 "<h1>Garden guide</h1><p>The marker is <strong>heron</strong>.</p></body></html>",
             );
+            let wire = oxiarc_lzw::z::compress(html.as_bytes(), 16).unwrap();
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{html}",
-                html.len()
-            )
-            .unwrap();
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: compress\r\nContent-Length: {}\r\n\r\n",
+                wire.len()
+            ).unwrap();
+            stream.write_all(&wire).unwrap();
         },
         1,
     );
@@ -2996,38 +3000,46 @@ fn print_webfetch_stops_at_a_redirect_to_a_different_port() {
 
 #[test]
 fn print_webfetch_times_out_incomplete_responses() {
-    let receiver = FetchReceiver::new();
-    let url = receiver.url("https", "/silent");
-    let mut setup = fetch_setup(&receiver.cert);
-    setup.env.push(("RYUZI_WEBFETCH_DEADLINE_MS", "500".into()));
-    let server = receiver.receive(
-        |_, stream| {
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\none").unwrap();
-            stream.flush().unwrap();
-            std::thread::sleep(Duration::from_secs(1));
-        },
-        1,
-    );
-    let run = ToolRun::new(
-        &[
-            "-p",
-            "Fetch.",
-            "--output-format",
-            "json",
-            "--allowedTools",
-            "WebFetch",
-        ],
-        &setup,
-        |_| vec![webfetch_script("toolu_fetch_silent", &url, "Read it.")],
-    );
-    assert!(server.join().unwrap()[0].starts_with("GET /silent "));
-    assert_eq!(run.bodies().len(), 2);
-    let results = run.tool_results(1);
-    assert_eq!(results[0]["is_error"], Json::Bool(true));
-    assert_eq!(
-        results[0]["content"].str(),
-        "Fetch did not complete within the 0.5s deadline"
-    );
+    for (variable, expected) in [
+        (
+            "RYUZI_WEBFETCH_DEADLINE_MS",
+            "Fetch did not complete within the 0.5s deadline",
+        ),
+        (
+            "RYUZI_WEBFETCH_SILENCE_MS",
+            "No data for 0.5s. The site or this network isn't answering.",
+        ),
+    ] {
+        let receiver = FetchReceiver::new();
+        let url = receiver.url("https", "/silent");
+        let mut setup = fetch_setup(&receiver.cert);
+        setup.env.push((variable, "500".into()));
+        let server = receiver.receive(
+            |_, stream| {
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\none").unwrap();
+                stream.flush().unwrap();
+                std::thread::sleep(Duration::from_secs(1));
+            },
+            1,
+        );
+        let run = ToolRun::new(
+            &[
+                "-p",
+                "Fetch.",
+                "--output-format",
+                "json",
+                "--allowedTools",
+                "WebFetch",
+            ],
+            &setup,
+            |_| vec![webfetch_script("toolu_fetch_silent", &url, "Read it.")],
+        );
+        assert!(server.join().unwrap()[0].starts_with("GET /silent "));
+        assert_eq!(run.bodies().len(), 2);
+        let results = run.tool_results(1);
+        assert_eq!(results[0]["is_error"], Json::Bool(true));
+        assert_eq!(results[0]["content"].str(), expected);
+    }
 }
 
 #[test]

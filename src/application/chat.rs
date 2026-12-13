@@ -332,7 +332,19 @@ impl Outgoing {
             .into_iter()
             .filter_map(|key| std::env::var(key).ok())
             .find(|id| !id.trim().is_empty())
-            .unwrap_or_else(|| model.to_owned())
+            .and_then(|id| {
+                SelectedModel::parse(id.trim())
+                    .resolve(
+                        Some(provider.id()),
+                        &[Offer {
+                            provider: provider.id(),
+                            models: None,
+                            connected: true,
+                        }],
+                    )
+                    .ok()
+            })
+            .map_or_else(|| model.to_owned(), |selected| selected.id)
         } else {
             model.to_owned()
         };
@@ -911,10 +923,15 @@ impl Chat {
         })
     }
 
-    /// The request of a helper (compaction, a suggestion, a fallback, a delegated task) to
+    /// The request of a helper (a suggestion, a fallback, a delegated task) to
     /// `recipient`, carrying the history. Every helper passes the same check.
+    #[cfg(test)]
     pub fn helper(&self, recipient: &str) -> Result<Outgoing, Denied> {
-        let model = self.session.dispatch(recipient)?;
+        self.history_request(self.session.dispatch(recipient)?)
+    }
+
+    fn history_request(&self, model: ModelRef) -> Result<Outgoing, Denied> {
+        let recipient = model.provider.as_str();
         let (provider, credential) = match &self.combo {
             Some(combo) => combo.responder(recipient).ok_or(Denied::AwaitingPrompt)?,
             None => self.route(recipient)?,
@@ -935,7 +952,7 @@ impl Chat {
     /// An explicit /compact runs on the current route without starting a Turn or
     /// releasing a pending first-transfer restriction (ADR 0026).
     pub fn compaction(&self, instructions: &str) -> Result<Outgoing, Denied> {
-        let mut outgoing = self.helper(&self.session.recipient()?)?;
+        let mut outgoing = self.history_request(self.session.context_model()?)?;
         let request = &mut outgoing.request;
         request.tools.clone_from(&self.tools);
         request.context = self.context.clone();
@@ -999,6 +1016,10 @@ impl Chat {
     /// The running Turn ended without a reply.
     pub fn fail(&mut self) {
         self.session.fail();
+    }
+
+    pub fn protect_transfer(&mut self) {
+        self.session.protect_transfer();
     }
 
     /// The Session reopened from its journal holds `history`, which the next prompt's request
