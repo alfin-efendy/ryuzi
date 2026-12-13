@@ -109,4 +109,16 @@ C tickets characterize contracts; P tickets deliver or certify behavior. Numberi
 | [P49: Certify an additional claimed platform](../.scratch/full-product/issues/63-certify-an-additional-claimed-platform.md) | F02, F04, F12, F15 | P44, P45, P46 |
 | [P50: Close the release scope against evidence](../.scratch/full-product/issues/64-close-the-release-scope-against-evidence.md) | F01–F15 | P48 |
 
+## Terminal customization
+
+These tickets belong to no milestone gate. Their [spec](../.scratch/terminal-customization/spec.md) states how each entry is verified.
+
+| Ticket | Families | Ticket predecessors |
+| --- | --- | --- |
+| [P56: Show a custom status line below the composer](../.scratch/terminal-customization/issues/01-status-line.md) | F02, F03, F05, F08, F09, F12 | P03, P04 |
+| [P57: Select the output style for the next Turn](../.scratch/terminal-customization/issues/02-output-style.md) | F03, F05, F07, F09, F10 | P04, P16, P18 |
+| [P58: Preview, save or cancel a terminal theme](../.scratch/terminal-customization/issues/03-theme.md) | F02, F03, F09, F10 | P02, P03, P04 |
+| [P59: Customize keyboard shortcuts by focus context](../.scratch/terminal-customization/issues/04-keybindings.md) | F02, F03, F09, F13 | P03, P04 |
+| [P60: Edit a multiline draft in Vim mode](../.scratch/terminal-customization/issues/05-vim.md) | F02, F03, F05, F09 | P03, P04 |
+
 Ticket predecessors are in addition to D0, per-entry evidence, conditional dependencies and any required human decisions in the linked ticket. Milestone gates mark completion only and do not hold back a ticket ([ADR 0029](../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md)). P06 is the original multi-provider routing ticket.
