@@ -9,7 +9,7 @@ use super::keys::{Input, Key};
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::output::{history, process, profile};
-use crate::application::chat::Credential;
+use crate::application::chat::CredentialMask;
 use crate::domain::permission::Places;
 
 pub const EXISTS: &str =
@@ -35,14 +35,14 @@ pub enum Choice {
 }
 
 impl Dialog {
-    pub fn new(line: String, transcript: &[Entry], credential: Option<&Credential>) -> Self {
+    pub fn new(line: String, transcript: &[Entry], mask: &CredentialMask) -> Self {
         let stem = transcript
             .iter()
             .find_map(|entry| match entry {
                 Entry::Submitted { line, .. } if !line.starts_with('/') => Some(line.as_str()),
                 _ => None,
             })
-            .map(|text| view::export_text(text, credential))
+            .map(|text| view::export_text(text, mask))
             .unwrap_or_default();
         let sanitized: String = stem
             .chars()
@@ -182,7 +182,10 @@ impl Dialog {
                 "  Overwrite this file?".into(),
                 String::new(),
                 "  A file with this name is already there.".into(),
-                format!("  {}", view::export_text(&path.display().to_string(), None)),
+                format!(
+                    "  {}",
+                    view::export_text(&path.display().to_string(), &CredentialMask::default())
+                ),
                 String::new(),
                 choice(0, "No, change the name"),
                 choice(1, "Yes, overwrite"),

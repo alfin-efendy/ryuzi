@@ -104,6 +104,10 @@ impl Chat {
             id: first.model.clone(),
         };
         let catalog = first.provider.connect(&first.key)?;
+        for destination in &destinations {
+            self.credential_mask
+                .include(destination.provider.id(), &destination.key);
+        }
         self.access.retain(|(p, _)| *p != model.provider);
         self.access.push((model.provider.clone(), catalog));
         self.session.choose(model.clone());

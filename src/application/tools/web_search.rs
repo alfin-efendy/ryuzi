@@ -5,43 +5,47 @@ use crate::domain::turn::{Reply, TurnError};
 
 use super::{Cancel, HelperRequest, Report, REJECTED};
 
-#[derive(Clone, Copy)]
 pub struct Search<'a> {
     pub query: &'a str,
     pub domains: Option<Domains<'a>>,
 }
 
-#[derive(Clone, Copy)]
-pub struct Domains<'a> {
-    pub field: &'static str,
-    pub names: &'a [serde_json::Value],
+pub enum Domains<'a> {
+    Allowed(Vec<&'a str>),
+    Blocked(Vec<&'a str>),
 }
 
 impl<'a> Search<'a> {
-    pub(super) fn parse(call: &'a ToolUse) -> Option<Self> {
+    pub fn parse(call: &'a ToolUse) -> Option<Self> {
         let query = call.text("query")?;
         if query.trim().is_empty() || query.chars().any(char::is_control) {
             return None;
         }
-        let mut domains = None;
-        for field in ["allowed_domains", "blocked_domains"] {
-            if let Some(values) = call.input.get(field) {
-                let names = values.as_array()?;
-                if domains.is_some()
-                    || names.is_empty()
-                    || names.iter().any(|v| {
-                        v.as_str().is_none_or(|s| {
-                            s.is_empty()
-                                || s.contains(['/', '\\', ':'])
-                                || s.chars().any(|c| c.is_whitespace() || c.is_control())
-                        })
-                    })
-                {
-                    return None;
-                }
-                domains = Some(Domains { field, names });
+        let names = |input: &'a serde_json::Value| {
+            let values = input.as_array()?;
+            if values.is_empty() {
+                return None;
             }
-        }
+            values
+                .iter()
+                .map(|v| {
+                    v.as_str().filter(|s| {
+                        !s.is_empty()
+                            && !s.contains(['/', '\\', ':', ','])
+                            && !s.chars().any(|c| c.is_whitespace() || c.is_control())
+                    })
+                })
+                .collect::<Option<Vec<_>>>()
+        };
+        let domains = match (
+            call.input.get("allowed_domains"),
+            call.input.get("blocked_domains"),
+        ) {
+            (Some(_), Some(_)) => return None,
+            (Some(entries), None) => Some(Domains::Allowed(names(entries)?)),
+            (None, Some(entries)) => Some(Domains::Blocked(names(entries)?)),
+            (None, None) => None,
+        };
         Some(Self { query, domains })
     }
 }
@@ -57,7 +61,7 @@ pub(super) fn run(
     if cancel.is_cancelled() {
         return rejected();
     }
-    let reply = send(HelperRequest::WebSearch(search));
+    let reply = send(HelperRequest::WebSearch(&search));
     if cancel.is_cancelled() {
         return rejected();
     }

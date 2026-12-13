@@ -378,7 +378,7 @@ impl Running {
                 ]));
                 self.call = None;
             }
-            Report::Rejected if matches!(call.tool.as_str(), "WebFetch" | "WebSearch") => {
+            Report::Rejected if tools::is_web_tool(&call.tool) => {
                 transcript.push(Entry::Rows(vec![
                     format!("● {}", call.web_title()),
                     format!("  ⎿ \u{a0}{INTERRUPTION}"),
@@ -522,10 +522,7 @@ impl Call {
             .as_ref()
             .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
         let title = match (self.phase, &self.description, reading) {
-            (phase, _, _)
-                if matches!(self.tool.as_str(), "WebFetch" | "WebSearch")
-                    && phase != Phase::Streaming =>
-            {
+            (phase, _, _) if tools::is_web_tool(&self.tool) && phase != Phase::Streaming => {
                 self.web_title()
             }
             (_, _, Some(file)) => format!("Reading {file}"),
@@ -803,7 +800,7 @@ impl Prompt {
     /// Whether choice `index`, from 0, is the rule's input.
     fn is_rule(&self, index: usize) -> bool {
         index == 1
-            && !matches!(self.call.name.as_str(), "WebFetch" | "WebSearch")
+            && !tools::is_web_tool(&self.call.name)
             && matches!(self.question.offer, Offer::Rule(_))
     }
 }
@@ -941,14 +938,17 @@ impl Conversation {
         self.operation.is_some()
     }
 
+    fn context_notice(&self, line: String, notice: String, transcript: &mut Vec<Entry>) {
+        let result = vec![notice];
+        self.command(&line, &result);
+        transcript.push(Entry::Submitted { line, result });
+    }
+
     pub fn context(&mut self, line: String, all: bool, transcript: &mut Vec<Entry>) {
         let inspection = match self.chat.inspection() {
             Ok(inspection) => inspection,
             Err(denied) => {
-                transcript.push(Entry::Submitted {
-                    line,
-                    result: vec![selection::denied(&denied)],
-                });
+                self.context_notice(line, selection::denied(&denied), transcript);
                 return;
             }
         };
@@ -981,25 +981,19 @@ impl Conversation {
     /// Only Enter on a complete command initiates the summary. The helper sees
     /// the active route and tools, but its response cannot execute a tool.
     pub fn compact(&mut self, line: String, args: &str, id: &str, transcript: &mut Vec<Entry>) {
-        if self.chat.history().is_empty() {
-            transcript.push(Entry::Submitted {
-                line,
-                result: vec!["Error: No messages to compact".into()],
-            });
-            return;
-        }
         let outgoing = match self.chat.compaction(args) {
-            Ok(request) => request,
+            Ok(Some(request)) => request,
+            Ok(None) => {
+                self.context_notice(line, "Error: No messages to compact".into(), transcript);
+                return;
+            }
             Err(denied) => {
                 let reason = if denied == Denied::AwaitingPrompt {
                     "Submit a prompt before compacting this Session.".into()
                 } else {
                     selection::denied(&denied)
                 };
-                transcript.push(Entry::Submitted {
-                    line,
-                    result: vec![reason],
-                });
+                self.context_notice(line, reason, transcript);
                 return;
             }
         };
@@ -1042,7 +1036,15 @@ impl Conversation {
         let result = match op.result.try_recv() {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => "Operation stopped.".into(),
-            Ok(Err(error)) => error,
+            Ok(Err(error)) => {
+                if matches!(
+                    op.line.split_whitespace().next(),
+                    Some("/compact" | "/context")
+                ) {
+                    self.command(&op.line, std::slice::from_ref(&error));
+                }
+                error
+            }
             Ok(Ok(OperationResult::Context { counts, all })) => {
                 let result = self.memory.usage(counts, all);
                 self.record(|recorder| recorder.command(&op.line, &result));
@@ -1052,6 +1054,7 @@ impl Conversation {
                 let result = "Compacted (ctrl+o to see full summary)".to_owned();
                 if let Some(journal) = &self.journal {
                     let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
+                    recorder.protect(self.credential_mask());
                     if let Err(why) = recorder.message(&Message::Summary(summary.clone())) {
                         let line = self.operation.take().unwrap().line;
                         transcript.push(Entry::Submitted {
@@ -1303,12 +1306,8 @@ impl Conversation {
         })
     }
 
-    pub(super) fn export_credential(&self) -> Option<Credential> {
-        let provider = &self.chat.active()?.provider;
-        if provider == "opencode-free" {
-            return None;
-        }
-        self.chat.catalog_credential(provider).ok().flatten()
+    pub(super) fn credential_mask(&self) -> &crate::application::chat::CredentialMask {
+        self.chat.credential_mask()
     }
 
     /// A launch can select a different account, endpoint or Provider than the journal.
@@ -1347,6 +1346,7 @@ impl Conversation {
     }
 
     fn install_recorder(&mut self, mut recorder: Recorder) {
+        recorder.protect(self.credential_mask());
         recorder.bind_shell(self.recipient());
         if let Some((actions, _)) = &self.actions {
             actions
@@ -1385,6 +1385,7 @@ impl Conversation {
             let mut journal = journal
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            journal.protect(self.credential_mask());
             let _ = record(&mut journal);
         }
     }
@@ -1713,9 +1714,7 @@ impl Conversation {
                 if key == Key::Esc && call.is_some_and(|call| call.phase == Phase::Running) {
                     if let Some(running) = running {
                         running.cancel.cancel();
-                        if call.is_some_and(|call| {
-                            matches!(call.tool.as_str(), "WebFetch" | "WebSearch")
-                        }) {
+                        if call.is_some_and(|call| tools::is_web_tool(&call.tool)) {
                             running.interrupt.set();
                         }
                     }
@@ -2205,6 +2204,7 @@ impl Conversation {
                     let mut journal = journal
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    journal.protect(self.credential_mask());
                     journal.bind_shell(self.recipient());
                     journal.prompt_message(&prompt, &outgoing.model())
                 });
@@ -2779,6 +2779,15 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             ));
             rows.push("╌".repeat(width));
             rows.extend(wrap::hard(&format!(" Web Search(\"{query}\")"), width));
+            if let Some(filter) = tools::web_search::Search::parse(call).and_then(|s| s.domains) {
+                use tools::web_search::Domains;
+                let (label, domains) = match filter {
+                    Domains::Blocked(names) => ("Blocked", names),
+                    Domains::Allowed(names) => ("Allowed", names),
+                };
+                let domains = domains.join(", ");
+                rows.extend(wrap::hard(&format!(" {label} domains: {domains}"), width));
+            }
             rows.push("╌".repeat(width));
             "Do you want to proceed?".to_owned()
         }
@@ -3023,16 +3032,25 @@ fn start(
                 run_turn(
                     &mut actions,
                     &messages,
-                    &mut |request| match request {
-                        TurnRequest::Conversation(wire) => {
-                            outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended)
-                        }
-                        TurnRequest::Helper(request) => outgoing
-                            .helper(request)
-                            .ok_or_else(|| {
-                                TurnError::Invalid("No active Model for the web tool.".into())
-                            })?
-                            .send(&ended),
+                    &mut |request| {
+                        let reply = match request {
+                            TurnRequest::Conversation(wire) => {
+                                outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended)
+                            }
+                            TurnRequest::Helper(request) => outgoing
+                                .helper(request)
+                                .ok_or_else(|| {
+                                    TurnError::Invalid("No active Model for the web tool.".into())
+                                })?
+                                .send(&ended),
+                        }?;
+                        let provider = outgoing
+                            .responder()
+                            .ok_or_else(|| TurnError::Invalid("No responding Provider.".into()))?;
+                        Ok(tools::TurnResponse {
+                            reply,
+                            provider: provider.to_owned(),
+                        })
                     },
                     &mut |call, question| {
                         let (reply, answer) = mpsc::channel();

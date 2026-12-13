@@ -1319,12 +1319,12 @@ fn classic_shows_a_compacted_summary_only_in_detail_view() {
 
 #[test]
 fn only_an_explicit_export_choice_requests_the_clipboard() {
-    let mut dialog = export::Dialog::new("/export".into(), &[], None);
+    let mut dialog = export::Dialog::new("/export".into(), &[], &Default::default());
     assert!(matches!(
         dialog.input(Input::Key(Key::Enter), Path::new(".")),
         Some(export::Choice::Clipboard)
     ));
-    let mut cancelled = export::Dialog::new("/export".into(), &[], None);
+    let mut cancelled = export::Dialog::new("/export".into(), &[], &Default::default());
     assert!(matches!(
         cancelled.input(Input::Key(Key::Esc), Path::new(".")),
         Some(export::Choice::Result(_))
@@ -1340,7 +1340,7 @@ fn export_masks_additional_service_tokens() {
         "EAA",
     ] {
         let token = format!("{marker}{}", "a".repeat(50));
-        assert!(!view::export_text(&token, None).contains(&token));
+        assert!(!view::export_text(&token, &Default::default()).contains(&token));
     }
 }
 
@@ -4423,4 +4423,87 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
+}
+
+#[test]
+fn export_after_switch_and_logout_masks_previous_credentials() {
+    let mut boot = Boot::default();
+    let (conversation, _) = talk(chat(&[anthropic().shared(), openai().shared()]));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.prompt(&format!("Old token {ANTHROPIC_KEY}"));
+    shell.enter("/login openai");
+    shell.enter("/model openai::openai-default");
+    shell.key(Key::Enter);
+    shell.prompt(&format!("New token {OPENAI_KEY}"));
+    for _ in 0..2 {
+        let export = shell.export_content();
+        assert!(
+            export.contains("Old token <token>") && export.contains("New token <token>"),
+            "{export}"
+        );
+        assert!(!export.contains(ANTHROPIC_KEY) && !export.contains(OPENAI_KEY));
+        shell.enter("/logout anthropic");
+    }
+}
+
+fn search_action() -> Content {
+    Content::ToolUse(ToolUse {
+        id: "toolu_lookup".into(),
+        name: "WebSearch".into(),
+        input: serde_json::json!({"query":"garden birds","blocked_domains":["example.net"]})
+            .as_object()
+            .unwrap()
+            .clone(),
+    })
+}
+
+#[test]
+fn websearch_shows_the_filter_before_consent() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(
+        &mut boot,
+        vec![vec![search_action()]],
+        Policy::default(),
+        None,
+    );
+    shell.enter("Birds");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen().join("\n");
+    shell.key(Key::Esc);
+    assert!(screen.contains("Blocked domains: example.net"), "{screen}");
+}
+
+#[test]
+fn websearch_does_not_offer_a_saved_grant_to_an_unsupported_provider() {
+    let mut boot = Boot::default();
+    let provider = openai()
+        .turns(vec![vec![search_action()], text("Done.")])
+        .shared();
+    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: vec![],
+    });
+    let actions = Arc::new(Mutex::new(Actions::new(Policy::default(), places, effects)));
+    let mut shell = shell(
+        &mut boot,
+        conversation.with_actions(actions, Box::new(|_| panic!("must not save a grant"))),
+    );
+    shell.enter("/login openai");
+    shell.enter("Birds");
+    shell.wait(|shell| !shell.conversation.busy() || shell.conversation.panel(WIDTH).is_some());
+    let prompted = shell.conversation.panel(WIDTH).is_some();
+    if prompted {
+        shell.key(Key::Esc);
+    }
+    assert!(!prompted);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(format!("{:?}", requests[1].messages).contains("only through Anthropic"));
 }

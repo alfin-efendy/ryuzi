@@ -507,3 +507,59 @@ fn the_shell_forks_history_without_changing_the_parent() {
     assert_eq!(requested(&mock), [MODEL, MODEL, MODEL, MODEL]);
     probe.assert_no_provider_request();
 }
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_reopened_export_masks_a_key_the_new_process_no_longer_has() {
+    const OLD: &str = "opaque-token-for-export-roundtrip-15";
+    let probe = Probe::new();
+    let workspace = probe.dir("ws-a");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start(&probe.dir("first"), &format!("Echoed credential {OLD}."));
+    let mut env = environment(&mock).to_vec();
+    env.push(("ANTHROPIC_API_KEY", OLD.into()));
+    let mut steps = vec![
+        wait_for("approval", "Detected a custom API key"),
+        keys("grant", &["Up", "Enter"]),
+    ];
+    steps.extend(prompt_steps("A restart test.", "Echoed credential"));
+    let first = probe.launch_with(&["--session-id", U], &workspace, SIZE, &steps, &env);
+    assert_eq!(first.exit_code(), 0);
+    assert_eq!(mock.finish().len(), 1);
+    let saved =
+        fs::read_to_string(probe.profile.join("projects").join(&journals(&probe)[0])).unwrap();
+    assert!(!saved.contains(OLD));
+    assert!(saved.contains("Echoed credential <token>."));
+    let other = MockProvider::start(&probe.dir("second"), "Next reply.");
+    let mut steps = vec![
+        wait_for(
+            "changed endpoint",
+            "Send conversation history to anthropic?",
+        ),
+        keys("approve transfer", &["Up", "Enter"]),
+        wait_for("restored", "Echoed credential"),
+        text("export", "/export reopened.txt"),
+        keys("save", &["Enter"]),
+        wait_for("written", "Conversation exported to"),
+        text("next", "After restart."),
+        keys("submit", &["Enter"]),
+        wait_for("reply", "Next reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let reopened = probe.launch_with(
+        &["--resume", U],
+        &workspace,
+        SIZE,
+        &steps,
+        &environment(&other),
+    );
+    assert_eq!(reopened.exit_code(), 0);
+    let requests = other.finish();
+    assert_eq!(requests.len(), 1);
+    let body = requests[0]["bodyUtf8"].str();
+    assert!(!body.contains(OLD));
+    assert!(body.contains("Echoed credential <token>."));
+    let exported = fs::read_to_string(workspace.join("reopened.txt")).unwrap();
+    assert!(!exported.contains(OLD));
+    assert!(exported.contains("Echoed credential <token>."));
+}

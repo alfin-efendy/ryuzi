@@ -15,7 +15,7 @@ use super::draft::{self, Draft};
 use super::markdown;
 use super::menu::Menu;
 use super::wrap;
-use crate::application::chat::{Billing, Credential};
+use crate::application::chat::{Billing, CredentialMask};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 
 pub const PRODUCT: &str = "Ryuzi";
@@ -482,10 +482,10 @@ pub fn export(
     workspace: &str,
     model: Option<&str>,
     transcript: &[Entry],
-    credential: Option<&Credential>,
+    mask: &CredentialMask,
 ) -> String {
     const WIDTH: usize = 80;
-    let redact = |text: &str| export_text(text, credential);
+    let redact = |text: &str| export_text(text, mask);
     let mut rows = header(WIDTH, &redact(workspace), model.map(redact).as_deref());
     rows.push(String::new());
     for entry in transcript {
@@ -515,28 +515,14 @@ pub fn export(
 }
 
 /// Removes terminal control characters and masks credential-like text before wrapping it.
-pub fn export_text(text: &str, credential: Option<&Credential>) -> String {
+pub fn export_text(text: &str, mask: &CredentialMask) -> String {
     use crate::domain::secret;
 
-    let mut plain: String = text
+    let plain: String = text
         .chars()
         .filter(|&ch| ch == '\n' || !ch.is_control())
         .collect();
-    if let Some(credential) = credential {
-        let grant = credential.authorization.as_deref();
-        for token in [
-            Some(credential.secret()),
-            grant.and_then(|grant| grant["access_token"].as_str()),
-            grant.and_then(|grant| grant["refresh_token"].as_str()),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|token| !token.is_empty())
-        {
-            plain = plain.replace(token, "<token>");
-        }
-    }
-    let masked = secret::masked(&plain);
+    let masked = secret::masked(&mask.redact(&plain));
     // Export is a lasting copy. Also withhold service tokens the command-line
     // masker leaves visible (domain::secret).
     if secret::holds(&masked)

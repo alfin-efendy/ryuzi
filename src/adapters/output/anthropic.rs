@@ -17,7 +17,11 @@ use super::http::{self, Endpoint};
 use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::{self, Interrupt, Streaming};
-use crate::application::tools::{kept, web_search::Search, ToolSpec};
+use crate::application::tools::{
+    kept,
+    web_search::{Domains, Search},
+    ToolSpec,
+};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Context;
 use crate::domain::session::Message;
@@ -552,7 +556,7 @@ impl Provider for Anthropic {
     fn count_tokens(
         &self,
         model: &str,
-        text: &str,
+        messages: &[Message],
         tools: &[ToolSpec],
         key: &Credential,
         stop: &Interrupt,
@@ -580,7 +584,11 @@ impl Provider for Anthropic {
                 .iter()
                 .map(|(name, value)| (name.as_str(), value.as_str())),
         );
-        let body = json!({"model":model,"messages":[{"role":"user","content":text}],"tools":tool_definitions(tools)});
+        let messages = match messages {
+            [Message::User(text)] => vec![json!({"role":"user","content":text})],
+            messages => wire_messages(messages, &Context::default(), None),
+        };
+        let body = json!({"model":model,"messages":messages,"tools":tool_definitions(tools)});
         let target = endpoint.target("/v1/messages/count_tokens");
         let result = http::post(
             endpoint,
@@ -632,7 +640,7 @@ impl Provider for Anthropic {
     fn web_search(
         &self,
         model: &str,
-        search: Search<'_>,
+        search: &Search<'_>,
         credential: &Credential,
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
@@ -679,7 +687,7 @@ impl Anthropic {
 /// context around the messages.
 #[derive(Clone, Copy)]
 struct Outbound<'a> {
-    search: Option<Search<'a>>,
+    search: Option<&'a Search<'a>>,
     model: &'a str,
     messages: &'a [Message],
     tools: &'a [ToolSpec],
@@ -826,8 +834,10 @@ fn tool_definitions(tools: &[ToolSpec]) -> Vec<Value> {
 fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Streaming) -> String {
     if let Some(search) = request.search {
         let mut tool = json!({"type":"web_search_20250305","name":"web_search","max_uses":8});
-        if let Some(domains) = search.domains {
-            tool[domains.field] = json!(domains.names);
+        match &search.domains {
+            Some(Domains::Allowed(names)) => tool["allowed_domains"] = json!(names),
+            Some(Domains::Blocked(names)) => tool["blocked_domains"] = json!(names),
+            None => {}
         }
         return json!({
             "model":request.model,
@@ -836,8 +846,42 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
             "tools":[tool],"tool_choice":{"type":"auto"},"max_tokens":MAX_OUTPUT_TOKENS,"stream":streaming==Streaming::On
         }).to_string();
     }
-    let messages = request.messages;
     let context = request.context;
+    let breakpoint = || json!({"type": "ephemeral"});
+    let messages = wire_messages(request.messages, context, follow_up);
+    let system = match context.system.as_slice() {
+        [] => String::new(),
+        blocks => {
+            let blocks: Vec<Value> = blocks
+                .iter()
+                .map(|block| match block.cached {
+                    true => {
+                        json!({"type": "text", "text": block.text, "cache_control": breakpoint()})
+                    }
+                    false => json!({"type": "text", "text": block.text}),
+                })
+                .collect();
+            format!(r#","system":{}"#, Value::from(blocks))
+        }
+    };
+    let tools = match request.tools {
+        [] => String::new(),
+        tools => {
+            let tools = tool_definitions(tools);
+            format!(r#","tools":{}"#, Value::from(tools))
+        }
+    };
+    format!(
+        r#"{{"model":{},"messages":{}{system}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
+        Value::from(request.model),
+        Value::from(messages),
+        streaming == Streaming::On
+    )
+}
+
+/// Share message and content-block serialization with explicit token counts.
+/// Counting supplies an empty context because those sections are counted separately.
+fn wire_messages(messages: &[Message], context: &Context, follow_up: Option<&str>) -> Vec<Value> {
     let last = messages.len().saturating_sub(1);
     let first_prompt = messages
         .iter()
@@ -940,8 +984,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     let count = wire.len();
     let marked = count > 1;
     let cache_end = count.saturating_sub(usize::from(context.compacting));
-    let messages: Vec<Value> = wire
-        .into_iter()
+    wire.into_iter()
         .enumerate()
         .map(|(at, (role, content))| {
             let content = match (content, marked && at + 1 == cache_end) {
@@ -961,35 +1004,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
             };
             json!({"role": role, "content": content})
         })
-        .collect();
-    let system = match context.system.as_slice() {
-        [] => String::new(),
-        blocks => {
-            let blocks: Vec<Value> = blocks
-                .iter()
-                .map(|block| match block.cached {
-                    true => {
-                        json!({"type": "text", "text": block.text, "cache_control": breakpoint()})
-                    }
-                    false => json!({"type": "text", "text": block.text}),
-                })
-                .collect();
-            format!(r#","system":{}"#, Value::from(blocks))
-        }
-    };
-    let tools = match request.tools {
-        [] => String::new(),
-        tools => {
-            let tools = tool_definitions(tools);
-            format!(r#","tools":{}"#, Value::from(tools))
-        }
-    };
-    format!(
-        r#"{{"model":{},"messages":{}{system}{tools},"max_tokens":{MAX_OUTPUT_TOKENS},"thinking":{{"type":"disabled"}},"stream":{}}}"#,
-        Value::from(request.model),
-        Value::from(messages),
-        streaming == Streaming::On
-    )
+        .collect()
 }
 
 /// Tool names the first-party client itself offers; a Session tool already

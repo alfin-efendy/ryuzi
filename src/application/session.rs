@@ -6,6 +6,9 @@
 
 use std::path::PathBuf;
 
+use super::chat::CredentialMask;
+use crate::domain::action::Content;
+
 use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
@@ -271,6 +274,7 @@ impl Journal for Unsaved {
 /// A Session's journal, the records a reopened Session still owes it, and whether the journal
 /// keeps any record of the Session yet.
 pub struct Recorder {
+    mask: CredentialMask,
     journal: Box<dyn Journal>,
     owed: Vec<Record>,
     kept: bool,
@@ -280,6 +284,7 @@ impl Recorder {
     /// The journal of a new Session, which owes nothing.
     pub fn new(journal: Box<dyn Journal>) -> Recorder {
         Recorder {
+            mask: CredentialMask::default(),
             journal,
             owed: Vec::new(),
             kept: false,
@@ -289,10 +294,16 @@ impl Recorder {
     /// The journal of a reopened Session, which owes its repairs.
     pub fn reopened(journal: Box<dyn Journal>, reopened: &Reopened) -> Recorder {
         Recorder {
+            mask: CredentialMask::default(),
             kept: journal.keeps(),
             journal,
             owed: reopened.repairs.clone(),
         }
+    }
+
+    /// Capture the active set before a Turn hands its recorder to a worker.
+    pub fn protect(&mut self, mask: &CredentialMask) {
+        self.mask.clone_from(mask);
     }
 
     /// Titles the Session `title`, recorded with its next prompt.
@@ -316,6 +327,7 @@ impl Recorder {
     /// A fork owes the same repairs as its parent, but has not written any records yet.
     pub fn forked(journal: Box<dyn Journal>, reopened: &Reopened) -> Recorder {
         Recorder {
+            mask: CredentialMask::default(),
             kept: false,
             journal,
             owed: reopened.repairs.clone(),
@@ -329,9 +341,9 @@ impl Recorder {
     }
     pub fn prompt_message(&mut self, prompt: &Message, model: &ModelRef) -> Result<(), String> {
         for record in std::mem::take(&mut self.owed) {
-            self.append(&record)?;
+            self.append(record)?;
         }
-        self.append(&Record::Prompt {
+        self.append(Record::Prompt {
             message: prompt.clone(),
             model: model.qualified(),
         })
@@ -339,7 +351,7 @@ impl Recorder {
 
     /// A local command's transcript entry, independent of Turns and their repairs.
     pub fn command(&mut self, line: &str, result: &[String]) -> Result<(), String> {
-        self.append(&Record::Command {
+        self.append(Record::Command {
             line: line.to_owned(),
             result: result.to_vec(),
         })
@@ -347,21 +359,91 @@ impl Recorder {
 
     /// A message the running Turn added.
     pub fn message(&mut self, message: &Message) -> Result<(), String> {
-        self.append(&Record::Message(message.clone()))
+        self.append(Record::Message(message.clone()))
     }
 
     /// The Turn finished after `elapsed_ms`, at the local time `clock`.
     pub fn ended(&mut self, elapsed_ms: u64, clock: &str) -> Result<(), String> {
-        self.append(&Record::TurnEnded {
+        self.append(Record::TurnEnded {
             elapsed_ms,
             clock: clock.to_owned(),
         })
     }
 
-    fn append(&mut self, record: &Record) -> Result<(), String> {
-        self.journal.append(record)?;
+    fn append(&mut self, mut record: Record) -> Result<(), String> {
+        protect_record(&mut record, &self.mask);
+        self.journal.append(&record)?;
         self.kept |= self.journal.keeps();
         Ok(())
+    }
+}
+
+/// Only redact the durable copy. IDs, ancestry and the live request stay intact.
+/// A signed thinking block cannot be edited and replayed with its old signature.
+fn protect_record(record: &mut Record, mask: &CredentialMask) {
+    let redact = |s: &mut String| *s = mask.redact(s);
+    let message = match record {
+        Record::Prompt { message, .. } | Record::Message(message) => message,
+        Record::Command { line, result } => {
+            redact(line);
+            result.iter_mut().for_each(redact);
+            return;
+        }
+        Record::Title(title) => return redact(title),
+        Record::TurnEnded { .. } | Record::NoResponse => return,
+    };
+    match message {
+        Message::User(s) | Message::Assistant(s) | Message::Summary(s) | Message::System(s) => {
+            redact(s)
+        }
+        Message::ExpandedPrompt {
+            line,
+            metadata,
+            body,
+        } => {
+            redact(line);
+            redact(metadata);
+            redact(body);
+        }
+        Message::Attached(files) => {
+            for file in files {
+                redact(&mut file.numbered);
+                if let Some(path) = file.path.to_str() {
+                    file.path = mask.redact(path).into();
+                }
+            }
+        }
+        Message::UserBlocks(blocks) | Message::AssistantBlocks(blocks) => {
+            blocks.retain_mut(|block| {
+                match block {
+                    Content::Text(s) => redact(s),
+                    Content::Thinking {
+                        thinking,
+                        signature,
+                    } => {
+                        return mask.redact(thinking) == *thinking
+                            && mask.redact(signature) == *signature
+                    }
+                    Content::ToolResult(result) => redact(&mut result.content),
+                    Content::ToolUse(call) => {
+                        for value in call.input.values_mut() {
+                            protect_input(value, mask);
+                        }
+                    }
+                }
+                true
+            })
+        }
+    }
+}
+
+fn protect_input(value: &mut serde_json::Value, mask: &CredentialMask) {
+    use serde_json::Value;
+    match value {
+        Value::String(s) => *s = mask.redact(s),
+        Value::Array(items) => items.iter_mut().for_each(|x| protect_input(x, mask)),
+        Value::Object(fields) => fields.values_mut().for_each(|x| protect_input(x, mask)),
+        _ => {}
     }
 }
 

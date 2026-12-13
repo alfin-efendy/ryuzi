@@ -1066,6 +1066,7 @@ impl Shell<'_> {
             None,
         )
         .and_then(|mut opened| {
+            opened.recorder.protect(self.conversation.credential_mask());
             opened.recorder.bind_shell(self.conversation.recipient());
             opened.recorder.command(&line, &[])?;
             Ok(opened)
@@ -1094,12 +1095,8 @@ impl Shell<'_> {
 
     fn export(&mut self, line: String, filename: &str) {
         if filename.is_empty() {
-            let credential = self.conversation.export_credential();
-            self.export = Some(export::Dialog::new(
-                line,
-                &self.transcript,
-                credential.as_ref(),
-            ));
+            let mask = self.conversation.credential_mask();
+            self.export = Some(export::Dialog::new(line, &self.transcript, mask));
             return;
         }
         match export::path(&self.workspace, filename) {
@@ -1113,13 +1110,8 @@ impl Shell<'_> {
 
     fn export_content(&self) -> String {
         let model = self.conversation.model_label();
-        let credential = self.conversation.export_credential();
-        view::export(
-            &self.shown,
-            model.as_deref(),
-            &self.transcript,
-            credential.as_ref(),
-        )
+        let mask = self.conversation.credential_mask();
+        view::export(&self.shown, model.as_deref(), &self.transcript, mask)
     }
 
     fn export_to(&self, path: &Path, overwrite: bool) -> io::Result<()> {
@@ -1135,9 +1127,9 @@ impl Shell<'_> {
     }
 
     fn export_result(&mut self, line: String, result: String) {
-        let credential = self.conversation.export_credential();
-        let line = view::export_text(&line, credential.as_ref());
-        let result = vec![view::export_text(&result, credential.as_ref())];
+        let mask = self.conversation.credential_mask();
+        let line = view::export_text(&line, mask);
+        let result = vec![view::export_text(&result, mask)];
         self.conversation.command(&line, &result);
         self.transcript.push(Entry::Submitted { line, result });
         self.scroll = 0;

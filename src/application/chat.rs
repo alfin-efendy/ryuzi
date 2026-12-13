@@ -24,7 +24,7 @@ pub trait Provider: Send + Sync {
     fn web_search(
         &self,
         _model: &str,
-        _search: Search<'_>,
+        _search: &Search<'_>,
         _credential: &Credential,
         _stop: &Interrupt,
     ) -> Result<Reply, TurnError> {
@@ -37,7 +37,7 @@ pub trait Provider: Send + Sync {
     fn count_tokens(
         &self,
         _model: &str,
-        _text: &str,
+        _messages: &[Message],
         _tools: &[ToolSpec],
         _key: &Credential,
         _stop: &Interrupt,
@@ -327,6 +327,13 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
+    pub fn responder(&self) -> Option<&str> {
+        match &self.attempts {
+            Some(attempts) => attempts.responder().map(|(provider, _, _)| provider.id()),
+            None => Some(self.recipient()),
+        }
+    }
+
     /// An approved helper request stays with the Provider already handling the Turn.
     pub fn helper<'a>(&'a self, request: HelperRequest<'a>) -> Option<Helper<'a>> {
         let (provider, credential, model) = match &self.attempts {
@@ -465,9 +472,66 @@ impl fmt::Debug for Outgoing {
     }
 }
 
+/// Session-local fingerprints let the journal and exports recognize previously connected accounts
+/// after a switch or logout without retaining the credentials themselves.
+#[derive(Default, Clone)]
+pub struct CredentialMask {
+    state: std::hash::RandomState,
+    fingerprints: Vec<(usize, u64)>,
+}
+
+impl CredentialMask {
+    fn include(&mut self, provider: &str, key: &Credential) {
+        use std::hash::BuildHasher;
+        if provider == "opencode-free" {
+            return;
+        }
+        let grant = key.authorization.as_deref();
+        for secret in [
+            Some(key.secret()),
+            grant.and_then(|v| v["access_token"].as_str()),
+            grant.and_then(|v| v["refresh_token"].as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        {
+            let stamp = (secret.len(), self.state.hash_one(secret));
+            if !self.fingerprints.contains(&stamp) {
+                self.fingerprints.push(stamp);
+            }
+        }
+        self.fingerprints
+            .sort_unstable_by_key(|stamp| std::cmp::Reverse(stamp.0));
+    }
+
+    pub fn redact(&self, text: &str) -> String {
+        use std::hash::BuildHasher;
+        let mut out = String::with_capacity(text.len());
+        let mut end = 0;
+        for (at, c) in text.char_indices() {
+            if at < end {
+                continue;
+            }
+            let tail = &text[at..];
+            if let Some(&(len, _)) = self.fingerprints.iter().find(|&&(len, hash)| {
+                tail.get(..len)
+                    .is_some_and(|s| self.state.hash_one(s) == hash)
+            }) {
+                out.push_str("<token>");
+                end = at + len;
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+}
+
 /// The chat's Providers, its credentials, the Providers the user has access to with their
 /// catalogs, and the Session.
 pub struct Chat {
+    credential_mask: CredentialMask,
     inspection_cache: inspection::Cache,
     subscriptions: Vec<(String, Billing)>,
     selected_accounts: Vec<(String, String, Credential)>,
@@ -490,6 +554,7 @@ pub struct Chat {
 impl Chat {
     pub fn new(providers: Vec<Arc<dyn Provider>>, store: Box<dyn CredentialStore>) -> Chat {
         Chat {
+            credential_mask: Default::default(),
             inspection_cache: Default::default(),
             subscriptions: Vec::new(),
             selected_accounts: Vec::new(),
@@ -503,6 +568,10 @@ impl Chat {
             tools: Vec::new(),
             context: Arc::default(),
         }
+    }
+
+    pub fn credential_mask(&self) -> &CredentialMask {
+        &self.credential_mask
     }
 
     /// Offers `tools` with every submitted prompt from now on.
@@ -620,6 +689,7 @@ impl Chat {
                 name: name.clone(),
                 reason,
             })?;
+        self.credential_mask.include(provider, &credential);
         let login = self.session.login(
             provider,
             catalog.models.as_deref(),
@@ -977,7 +1047,10 @@ impl Chat {
 
     /// An explicit /compact runs on the current route without starting a Turn or
     /// releasing a pending first-transfer restriction (ADR 0026).
-    pub fn compaction(&self, instructions: &str) -> Result<Outgoing, Denied> {
+    pub fn compaction(&self, instructions: &str) -> Result<Option<Outgoing>, Denied> {
+        if self.history().is_empty() {
+            return Ok(None);
+        }
         let mut outgoing = self.history_request(self.session.context_model()?)?;
         let request = &mut outgoing.request;
         request.tools.clone_from(&self.tools);
@@ -993,7 +1066,7 @@ impl Chat {
         }
         prompt.push_str("\nReturn a concise <summary>...</summary> section.");
         request.messages.push(Message::User(prompt));
-        Ok(outgoing)
+        Ok(Some(outgoing))
     }
 
     /// Apply the same boundary live as a restart reads from the journal.

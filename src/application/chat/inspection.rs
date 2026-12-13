@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 pub struct Inspection {
     provider: Option<(Arc<dyn Provider>, Credential)>,
     model: String,
-    messages: String,
+    messages: Vec<Message>,
     system: Vec<String>,
     tools: Vec<ToolSpec>,
     cache: Cache,
@@ -50,12 +50,7 @@ impl Chat {
         Ok(Inspection {
             provider,
             model: self.model_id().unwrap_or_default().to_owned(),
-            messages: self
-                .history()
-                .iter()
-                .map(text)
-                .collect::<Vec<_>>()
-                .join("\n"),
+            messages: self.history().to_vec(),
             system: self
                 .context
                 .system
@@ -119,28 +114,30 @@ impl Inspection {
             deferred,
         };
         let mut estimated = false;
-        let mut count = |text: &str, tools: &[ToolSpec]| -> Result<u64, TurnError> {
-            if stop.is_set() {
-                return Err(TurnError::Interrupted);
-            }
-            if let Some((provider, key)) = &self.provider {
-                if let Some(tokens) =
-                    provider.count_tokens(&inputs.model, text, tools, key, stop)?
-                {
-                    return Ok(tokens);
+        let mut count_messages =
+            |messages: &[Message], tools: &[ToolSpec]| -> Result<u64, TurnError> {
+                if stop.is_set() {
+                    return Err(TurnError::Interrupted);
                 }
-            }
-            estimated = true;
-            let schemas: usize = tools
-                .iter()
-                .map(|tool| tool.name.len() + tool.description.len() + tool.schema.len())
-                .sum();
-            Ok((text.len() + schemas).div_ceil(4) as u64)
-        };
+                if let Some((provider, key)) = &self.provider {
+                    if let Some(tokens) =
+                        provider.count_tokens(&inputs.model, messages, tools, key, stop)?
+                    {
+                        return Ok(tokens);
+                    }
+                }
+                estimated = true;
+                let schemas: usize = tools
+                    .iter()
+                    .map(|tool| tool.name.len() + tool.description.len() + tool.schema.len())
+                    .sum();
+                let body = messages.iter().map(text).collect::<Vec<_>>().join("\n");
+                Ok((body.len() + schemas).div_ceil(4) as u64)
+            };
         let messages = if self.messages.is_empty() {
             0
         } else {
-            count(&self.messages, &[])?
+            count_messages(&self.messages, &[])?
         };
         if let Some((_, cached)) = self
             .cache
@@ -154,6 +151,8 @@ impl Inspection {
                 ..cached.clone()
             });
         }
+        let mut count =
+            |s: &str, tools: &[ToolSpec]| count_messages(&[Message::User(s.to_owned())], tools);
         let mut system = 0u64;
         for section in &inputs.system {
             system = system.saturating_add(count(section, &[])?);

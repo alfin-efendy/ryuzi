@@ -1754,3 +1754,40 @@ fn shell_session_options_with_piped_streams_stay_unsupported() {
     assert!(mock.finish().is_empty(), "a request was sent");
     assert!(profile.journals().is_empty());
 }
+
+#[test]
+fn print_preserves_the_live_turn_and_masks_known_keys_in_the_journal_and_on_resume() {
+    let profile = Profile::new();
+    let workspace = profile.ws_a();
+    let prompt = format!("Test input {DUMMY_KEY}.");
+    let reply = format!("Test output {DUMMY_KEY}.");
+    let first = profile.answer(
+        workspace,
+        &["-p", &prompt, "--output-format", "json"],
+        &reply,
+    );
+    let id = first.result()["session_id"].str().to_owned();
+    first.assert_answered(&id, &reply);
+    assert!(first.requests[0]["bodyUtf8"].str().contains(&prompt));
+    let file = profile.journal(workspace, &id);
+    let before = fs::read_to_string(&file).unwrap();
+    assert!(!before.contains(DUMMY_KEY));
+    assert!(before.contains("Test input <token>.") && before.contains("Test output <token>."));
+    let resumed = profile.answer(
+        workspace,
+        &[
+            "-p",
+            "After restart.",
+            "--resume",
+            &id,
+            "--output-format",
+            "json",
+        ],
+        "Done.",
+    );
+    resumed.assert_answered(&id, "Done.");
+    let replay = resumed.requests[0]["bodyUtf8"].str();
+    assert!(!replay.contains(DUMMY_KEY));
+    assert!(replay.contains("Test input <token>.") && replay.contains("Test output <token>."));
+    assert!(fs::read_to_string(&file).unwrap().starts_with(&before));
+}

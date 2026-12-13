@@ -67,6 +67,12 @@ Windows denied `CreateWindowStationW` with error 5 for the private station, incl
 
 A separate Ryuzi executable built from the same source replaced only `clipboard-win` with a recording dependency. On inbox conhost with a fresh profile and the loopback Provider, submitted a prompt with a dummy credential, opened `/export` and confirmed the focused clipboard destination. The recorded bytes matched the subsequent file export through the end of the copied transcript. The file then included the visible successful copy command and its result. Both outputs masked the dummy credential. In separate fresh profiles, Esc cancelled without a transfer, and a recording dependency that returned an error produced an export refusal without reporting success. Evidence `67ff935a-f64c-4a45-8aac-0fad40695c14`.
 
+### 2026-12-13 review follow-up
+
+Paired conhost evidence `4e0412cd-a167-4c1d-bdd7-d483ebdaf7ab` also covers interactive `--fork-session --session-id UUID` without a source. Both products exit successfully and show the requested ID in the resume hint. Each creates one fresh journal at that ID without inherited ancestry.
+
+The [shell regression](../../../src/adapters/input/tui/tests.rs) checks both opaque credentials after switching Providers and after logout. The file, clipboard and suggested filename use the same Session-local mask. It keeps keyed fingerprints of the credentials connected during the process, including Combo accounts. The fingerprints are never written to disk. A fresh-process regression reproduced a missed credential on export after the original key became unavailable. Under [ADR 0054](../../../docs/adr/0054-mask-known-credentials-in-new-session-records.md), new records now mask connected credentials before append. Both the print and shell tests verify that the next launch sends the saved replacement. The terminal test checks file export with a different credential. Old records are left untouched.
+
 ### 2026-12-13 branch acceptance
 
 The owner accepted the scope recorded in [P15](../clearances/P15.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.

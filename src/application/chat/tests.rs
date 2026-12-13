@@ -1256,15 +1256,14 @@ fn a_cancelled_switch_or_unrelated_logout_keeps_the_combo_recipient() {
 fn explicit_context_commands_can_start_before_a_prompt_without_unlocking_helpers() {
     let mut f = fixture();
     f.chat.login("anthropic").unwrap();
-    let first = f.chat.compaction("Keep facts").unwrap();
-    assert_eq!(first.recipient(), "anthropic");
+    assert!(f.chat.compaction("Keep facts").unwrap().is_none());
     assert_eq!(
         f.chat.helper("anthropic").unwrap_err(),
         Denied::AwaitingPrompt
     );
     f.chat
         .restore(vec![user("Earlier."), assistant("Previous reply.")]);
-    let resumed = f.chat.compaction("").unwrap();
+    let resumed = f.chat.compaction("").unwrap().unwrap();
     assert_eq!(resumed.messages()[0], user("Earlier."));
     assert!(f.chat.inspection().is_ok());
     assert_eq!(
@@ -1287,7 +1286,7 @@ fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
         .select_combo(combo, vec![Credential::api_key("work")])
         .unwrap();
     exchange(&mut f.chat, "Private prompt.").unwrap();
-    run(&f.chat.compaction("").unwrap());
+    run(&f.chat.compaction("").unwrap().unwrap());
     assert_eq!(f.openai.keys(), ["work", "work"]);
     assert!(matches!(
         f.chat.choose("anthropic::org/model"),
@@ -1308,11 +1307,11 @@ fn websearch_never_switches_providers_to_send_a_query() {
     let mut f = fixture();
     f.chat.login("openai").unwrap();
     let outgoing = f.chat.submit("First prompt.").unwrap();
-    let request = HelperRequest::WebSearch(Search {
+    let search = Search {
         query: "garden birds",
         domains: None,
-    });
-    let helper = outgoing.helper(request).unwrap();
+    };
+    let helper = outgoing.helper(HelperRequest::WebSearch(&search)).unwrap();
     assert_eq!(helper.recipient(), "openai");
     assert!(matches!(
         helper.send(&Interrupt::default()),

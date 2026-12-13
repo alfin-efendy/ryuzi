@@ -19,12 +19,13 @@
       "fixtures/sessions/interactive-forks-and-ids-120x40.json",
       "fixtures/sessions/clear-and-export-120x40.json",
       "fixtures/sessions/export-dialog-and-paths-120x40.json",
-      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md"
+      "docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md",
+      "docs/adr/0054-mask-known-credentials-in-new-session-records.md"
     ]
   },
   "clearedBy": "Owner acceptance of the scoped branch work on 2026-12-13.",
   "conditions": {
-    "scope": "Use isolated Sessions, redact credentials and test clipboard transfer with a recording dependency. Keep inherited history under the transfer gate."
+    "scope": "Use isolated Sessions, redact credentials and test clipboard transfer with a recording dependency. Keep inherited history under the transfer gate. Mask known credentials in newly appended records. After restart the Model sees the replacement. Leave existing records intact."
   },
   "checks": [
     "tests/sessions.rs",
@@ -32,6 +33,7 @@
   ],
   "differential": ".scratch/full-product/issues/29-fork-clear-or-export-the-intended-history.md",
   "unverified": [
-    "Native clipboard transfer, unmeasured flags and Windows Terminal."
+    "Native clipboard transfer, unmeasured flags and Windows Terminal.",
+    "Old journals may hold arbitrary opaque text that cannot be identified once the original credential is unavailable."
   ]
 }

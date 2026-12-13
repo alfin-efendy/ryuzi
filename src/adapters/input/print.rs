@@ -28,7 +28,7 @@ use crate::adapters::output::temporary;
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::tools::{
-    run_turn, Actions, Answer, Cancel, Effects, Report, Step, TurnRequest,
+    run_turn, Actions, Answer, Cancel, Effects, Report, Step, TurnRequest, TurnResponse,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context};
@@ -171,7 +171,10 @@ impl<P: FnOnce()> Configured<P> {
                             Err(TurnError::Invalid(error)) => helper_error = Some(error),
                             Err(error) => return Err(error),
                         }
-                        return Ok(reply);
+                        return Ok(TurnResponse {
+                            provider: helper.recipient().to_owned(),
+                            reply,
+                        });
                     }
                 };
                 if let Some(error) = helper_error.take() {
@@ -253,7 +256,10 @@ impl<P: FnOnce()> Configured<P> {
                         None => reply.clone(),
                     });
                 }
-                Ok(reply)
+                Ok(TurnResponse {
+                    provider: provider.to_owned(),
+                    reply,
+                })
             },
             &mut |_, _| Answer::Unanswerable,
             &mut |step| {
@@ -436,6 +442,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     {
         return cli::refuse(&format!("Error: Sending this conversation to {} requires confirmation. Start a new Session. Nothing was sent.",run.model.provider),1);
     }
+    session.recorder.protect(run.chat.credential_mask());
     actions.keep_tool_results_in(session.recorder.tool_results());
     let (attached, oversized) = attach(&prompt);
     run.chat.set_context(context.with_notices(&oversized));
@@ -748,6 +755,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     run.chat.set_context(context.clone());
+    session.recorder.protect(run.chat.credential_mask());
     actions.keep_tool_results_in(session.recorder.tool_results());
     let mut records = Records::new(
         run.model.clone(),

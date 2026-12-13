@@ -365,4 +365,65 @@ fn empty_compaction_is_local_and_does_not_create_a_summary() {
     let body = requests[0]["bodyUtf8"].str();
     assert!(body.contains("First prompt."));
     assert!(!body.contains("/compact"));
+    let root = probe.profile.join("projects");
+    let saved = common::shell::tree(&root)
+        .into_iter()
+        .filter(|file| file.ends_with(".jsonl"))
+        .map(|file| fs::read_to_string(root.join(file)).unwrap())
+        .collect::<String>();
+    assert!(saved.contains("/compact") && saved.contains("No messages to compact"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn context_preserves_conversation_roles_without_local_commands() {
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\conversation");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Visible answer.");
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("first", "A distinct question."),
+        keys("submit", &["Enter"]),
+        wait_for("answer", "Visible answer."),
+        text("count", "/context"),
+        keys("send-count", &["Enter"]),
+        wait_for("report", "/context all to expand"),
+        text("expand", "/context all"),
+        keys("send-expand", &["Enter"]),
+        wait_for("expanded", "Memory files · /memory"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let requests = mock.finish();
+    let history = requests
+        .iter()
+        .filter(|r| {
+            r["path"].str() == "/v1/messages/count_tokens"
+                && r["bodyUtf8"].str().contains("A distinct question.")
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(history.len(), 2);
+    for r in history {
+        let body = r["bodyUtf8"].str();
+        assert!(!body.contains("/context"));
+        let request: serde_json::Value = serde_json::from_str(body).unwrap();
+        let messages = request["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(messages[1]["role"], "assistant");
+        assert!(messages[1]["content"]
+            .to_string()
+            .contains("Visible answer."));
+    }
 }

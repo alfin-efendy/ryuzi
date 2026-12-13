@@ -39,8 +39,7 @@
   ],
   "differential": "See ../waves/p25-webfetch-differential.md. Print evidence 71bf1736-a17a-4074-ac77-9b84b8c84194 and interactive evidence 33161f9c-dcd4-4b4a-8e6c-64827a7f2e42.",
   "unverified": [
-    "Interactive clearance remains separate. The measured choices and WebFetch transcript rows are in the differential report.",
     "The default 15-minute cache expiration and binary MIME types, encodings, redirect forms and layouts outside the measured cases.",
-    "Live services and WebSearch."
+    "Live services. Interactive WebFetch and WebSearch are tracked in P25-interactive-webfetch.json and P25-web-search.json."
   ]
 }

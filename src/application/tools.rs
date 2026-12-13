@@ -416,6 +416,10 @@ pub struct Actions<E: Effects> {
     tool_results: Option<PathBuf>,
 }
 
+pub fn is_web_tool(name: &str) -> bool {
+    matches!(name, "WebFetch" | "WebSearch")
+}
+
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         Actions {
@@ -542,9 +546,7 @@ impl<E: Effects> Actions<E> {
         TOOLS
             .into_iter()
             // Both web tools accept direct calls. Their schemas are deferred in the measured requests.
-            .filter(|tool| {
-                !matches!(tool.name, "WebFetch" | "WebSearch") && self.available(tool.name)
-            })
+            .filter(|tool| !is_web_tool(tool.name) && self.available(tool.name))
             .collect()
     }
 
@@ -552,9 +554,7 @@ impl<E: Effects> Actions<E> {
     pub fn deferred(&self) -> Vec<ToolSpec> {
         TOOLS
             .into_iter()
-            .filter(|tool| {
-                matches!(tool.name, "WebFetch" | "WebSearch") && self.available(tool.name)
-            })
+            .filter(|tool| is_web_tool(tool.name) && self.available(tool.name))
             .collect()
     }
 
@@ -1273,13 +1273,20 @@ pub enum TurnRequest<'a> {
 #[derive(Clone, Copy)]
 pub enum HelperRequest<'a> {
     WebFetch(&'a str),
-    WebSearch(web_search::Search<'a>),
+    WebSearch(&'a web_search::Search<'a>),
+}
+
+/// The actual responder determines which server tools are available, including
+/// when a Combo has failed over to a different Provider.
+pub struct TurnResponse {
+    pub provider: String,
+    pub reply: Reply,
 }
 
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
-    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
+    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<TurnResponse, TurnError>,
     ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
     observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
@@ -1296,7 +1303,7 @@ pub fn run_turn<E: Effects>(
     let mut denials = Vec::new();
     let mut total: Option<Reply> = None;
     loop {
-        let reply = send(TurnRequest::Conversation(&wire))?;
+        let TurnResponse { provider, reply } = send(TurnRequest::Conversation(&wire))?;
         let calls: Vec<ToolUse> = reply
             .content
             .iter()
@@ -1349,17 +1356,26 @@ pub fn run_turn<E: Effects>(
                 observe(Step::Running);
                 if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |request| {
-                        send(TurnRequest::Helper(request))
+                        send(TurnRequest::Helper(request)).map(|response| response.reply)
                     })
                 } else if call.name == "WebFetch" {
                     actions.run_web_fetch(call, grant, cancel, |prompt| {
                         send(TurnRequest::Helper(HelperRequest::WebFetch(prompt)))
+                            .map(|response| response.reply)
                     })
                 } else {
                     actions.run(call, grant, cancel)
                 }
             };
-            let (answered, report) = match actions.check(call) {
+            let check = if call.name == "WebSearch" && provider != "anthropic" {
+                Check::Refuse(
+                    ToolResult::not_run(&call.id, "WebSearch is available only through Anthropic."),
+                    Report::Refused,
+                )
+            } else {
+                actions.check(call)
+            };
+            let (answered, report) = match check {
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
                 Check::Ask(question) => match ask(call, &question) {
@@ -1438,7 +1454,10 @@ mod tests {
             actions,
             messages,
             &mut |request| match request {
-                TurnRequest::Conversation(messages) => send(messages),
+                TurnRequest::Conversation(messages) => send(messages).map(|reply| TurnResponse {
+                    provider: "anthropic".into(),
+                    reply,
+                }),
                 TurnRequest::Helper(_) => unreachable!("no helper requests in these tests"),
             },
             ask,
