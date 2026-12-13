@@ -308,14 +308,10 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         // reading); without `-p`, Ryuzi refuses it only where the shell would run.
         Some(["--session-id", id]) if !id.starts_with('-') => shell_refused(INVALID_SESSION_ID),
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
-        Some(["--continue" | "-c", "--fork-session"] | ["--fork-session", "--continue" | "-c"]) => {
-            shell(fork_session(Reopen::Continue, None))
-        }
-        Some(
-            ["--resume" | "-r", id, "--fork-session"] | ["--fork-session", "--resume" | "-r", id],
-        ) if !id.is_empty() && !id.starts_with('-') => {
-            shell(fork_session(Reopen::Resume(id.to_string()), None))
-        }
+        Some(args) if let Some(fork) = interactive_fork(args) => match fork {
+            Ok(reopen) => shell(reopen),
+            Err(message) => shell_refused(message),
+        },
         // The shell starts in the default mode only. Plan mode's start is characterized
         // (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its two-choice prompt,
         // plan file and dialog are not delivered, so it is refused until they are; a start in
@@ -443,6 +439,42 @@ fn fork_session(source: Reopen, id: Option<&str>) -> Reopen {
         source: Box::new(source),
         id: id.map(str::to_owned),
     }
+}
+
+/// A shell launch whose Session options include `--fork-session`. Without a source,
+/// the flag leaves the ordinary fresh launch or explicitly chosen ID in effect.
+fn interactive_fork(args: &[&str]) -> Option<Result<Reopen, &'static str>> {
+    if !args.contains(&"--fork-session") {
+        return None;
+    }
+    let mut fork = false;
+    let mut source = None;
+    let mut id = None;
+    let mut words = args.iter().copied();
+    while let Some(word) = words.next() {
+        match word {
+            "--fork-session" if !fork => fork = true,
+            "--continue" | "-c" if source.is_none() => source = Some(Reopen::Continue),
+            "--resume" | "-r" if source.is_none() => {
+                let value = words
+                    .next()
+                    .filter(|v| !v.is_empty() && !v.starts_with('-'))?;
+                source = Some(Reopen::Resume(value.into()));
+            }
+            "--session-id" if id.is_none() => {
+                id = Some(words.next().filter(|v| !v.starts_with('-'))?)
+            }
+            _ => return None,
+        }
+    }
+    if id.is_some_and(|id| !session::is_uuid(id)) {
+        return Some(Err(INVALID_SESSION_ID));
+    }
+    Some(Ok(match (source, id) {
+        (Some(source), id) => fork_session(source, id),
+        (None, Some(id)) => Reopen::Named(id.into()),
+        (None, None) => Reopen::New,
+    }))
 }
 
 /// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
@@ -709,13 +741,13 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     // Both, or one twice, are not measured; `--session-id` with `-c` or `--resume` needs
     // `--fork-session` (fixtures/sessions/print-session-id.json).
     let reopen = match (reopens.as_slice(), session_ids.as_slice(), fork) {
-        ([], [], false) => Reopen::New,
+        ([], [], _) => Reopen::New,
         ([one], [], false) => one.clone(),
         (_, [id], _) if !session::is_uuid(id) => return refused(INVALID_SESSION_ID),
         ([one @ (Reopen::Continue | Reopen::Resume(_))], ids, true) if ids.len() <= 1 => {
             fork_session(one.clone(), ids.first().copied())
         }
-        ([], [id], false) => Reopen::Named(id.to_string()),
+        ([], [id], _) => Reopen::Named(id.to_string()),
         ([_], [_], false) => return refused(SESSION_ID_NEEDS_FORK),
         _ => return Ok(Invocation::Unsupported),
     };

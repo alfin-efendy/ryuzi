@@ -1319,12 +1319,12 @@ fn classic_shows_a_compacted_summary_only_in_detail_view() {
 
 #[test]
 fn only_an_explicit_export_choice_requests_the_clipboard() {
-    let mut dialog = export::Dialog::new("/export".into(), &[]);
+    let mut dialog = export::Dialog::new("/export".into(), &[], None);
     assert!(matches!(
         dialog.input(Input::Key(Key::Enter), Path::new(".")),
         Some(export::Choice::Clipboard)
     ));
-    let mut cancelled = export::Dialog::new("/export".into(), &[]);
+    let mut cancelled = export::Dialog::new("/export".into(), &[], None);
     assert!(matches!(
         cancelled.input(Input::Key(Key::Esc), Path::new(".")),
         Some(export::Choice::Result(_))
@@ -1340,7 +1340,7 @@ fn export_masks_additional_service_tokens() {
         "EAA",
     ] {
         let token = format!("{marker}{}", "a".repeat(50));
-        assert!(!view::export_text(&token).contains(&token));
+        assert!(!view::export_text(&token, None).contains(&token));
     }
 }
 

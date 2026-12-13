@@ -1094,7 +1094,12 @@ impl Shell<'_> {
 
     fn export(&mut self, line: String, filename: &str) {
         if filename.is_empty() {
-            self.export = Some(export::Dialog::new(line, &self.transcript));
+            let credential = self.conversation.export_credential();
+            self.export = Some(export::Dialog::new(
+                line,
+                &self.transcript,
+                credential.as_ref(),
+            ));
             return;
         }
         match export::path(&self.workspace, filename) {
@@ -1108,7 +1113,13 @@ impl Shell<'_> {
 
     fn export_content(&self) -> String {
         let model = self.conversation.model_label();
-        view::export(&self.shown, model.as_deref(), &self.transcript)
+        let credential = self.conversation.export_credential();
+        view::export(
+            &self.shown,
+            model.as_deref(),
+            &self.transcript,
+            credential.as_ref(),
+        )
     }
 
     fn export_to(&self, path: &Path, overwrite: bool) -> io::Result<()> {
@@ -1124,8 +1135,9 @@ impl Shell<'_> {
     }
 
     fn export_result(&mut self, line: String, result: String) {
-        let line = view::export_text(&line);
-        let result = vec![view::export_text(&result)];
+        let credential = self.conversation.export_credential();
+        let line = view::export_text(&line, credential.as_ref());
+        let result = vec![view::export_text(&result, credential.as_ref())];
         self.conversation.command(&line, &result);
         self.transcript.push(Entry::Submitted { line, result });
         self.scroll = 0;

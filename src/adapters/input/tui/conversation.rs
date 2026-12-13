@@ -1303,6 +1303,14 @@ impl Conversation {
         })
     }
 
+    pub(super) fn export_credential(&self) -> Option<Credential> {
+        let provider = &self.chat.active()?.provider;
+        if provider == "opencode-free" {
+            return None;
+        }
+        self.chat.catalog_credential(provider).ok().flatten()
+    }
+
     /// A launch can select a different account, endpoint or Provider than the journal.
     pub(super) fn transfer_target(&self, reopened: &Reopened) -> Option<&str> {
         if reopened.history.is_empty() {

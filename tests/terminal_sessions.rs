@@ -29,6 +29,7 @@ const CLASSIC: &str = "{\n  \"theme\": \"auto\",\n  \"tui\": \"default\"\n}\n";
 /// reading), with print mode's line (fixtures/sessions/print-session-id.json).
 const INVALID_SESSION_ID: &str = "Error: Invalid session ID. Must be a valid UUID.";
 const U: &str = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+const CHILD: &str = "e9c23c58-393d-48a8-b097-0575f7314fcc";
 
 /// The composer, `prompt` and Enter once it is drawn, the reply, then Ctrl+C twice.
 fn prompt_steps(prompt: &str, reply: &str) -> Vec<Step> {
@@ -313,19 +314,20 @@ fn exports_and_clear_act_on_the_selected_history() {
     let probe = Probe::new();
     let workspace = probe.dir("ws-a");
     probe.seed_profile(&[&workspace]);
+    const RELAY_KEY: &str = "test-relay-credential-p15-opaque";
+    let reply = format!("reply:Alpha reply. Echoed relay credential {RELAY_KEY}.");
     let mock = MockProvider::start_with(
         &probe.dir("mock"),
-        &[
-            "--respond",
-            "reply:Alpha reply.",
-            "--respond",
-            "reply:Bravo reply.",
-        ],
+        &["--respond", &reply, "--respond", "reply:Bravo reply."],
     );
     let token = format!("AKIA{}", "1".repeat(16));
     let prompt = format!("Alpha topic. {token}");
     let enter = |label, draft| [text(label, draft), keys("submit", &["Enter"])];
-    let mut steps = vec![wait_for("composer", MODEL)];
+    let mut steps = vec![
+        wait_for("approve relay key", "Detected a custom API key"),
+        keys("use relay key", &["Up", "Enter"]),
+        wait_for("composer", MODEL),
+    ];
     steps.extend(enter("first prompt", &prompt));
     steps.push(wait_for("first reply", "Alpha reply."));
     steps.extend(enter("export", "/export conv"));
@@ -351,7 +353,9 @@ fn exports_and_clear_act_on_the_selected_history() {
     steps.extend(enter("second prompt", "Bravo topic."));
     steps.push(wait_for("second reply", "Bravo reply."));
     steps.extend(exit_by_ctrl_c_twice());
-    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &environment(&mock));
+    let mut env = environment(&mock).to_vec();
+    env.push(("ANTHROPIC_API_KEY", RELAY_KEY.into()));
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &env);
     assert_eq!(capture.exit_code(), 0);
 
     let exported = fs::read_to_string(workspace.join("conv.txt")).unwrap();
@@ -359,6 +363,11 @@ fn exports_and_clear_act_on_the_selected_history() {
     assert!(exported.contains("Alpha reply."), "{exported}");
     assert!(exported.contains("the file already exists"), "{exported}");
     assert!(!exported.contains(&token), "{exported}");
+    assert!(
+        exported.contains("Echoed relay credential <token>."),
+        "{exported}"
+    );
+    assert!(!exported.contains(RELAY_KEY), "{exported}");
     assert!(!exported.contains("Bravo"), "{exported}");
     assert!(!exported.ends_with('\n') && !exported.contains('\r'));
     let kept = journals(&probe);
@@ -419,6 +428,8 @@ fn the_shell_forks_history_without_changing_the_parent() {
             "reply:Bravo reply.",
             "--respond",
             "reply:Charlie reply.",
+            "--respond",
+            "reply:Delta reply.",
         ],
     );
     let capture = probe.launch_with(
@@ -456,16 +467,24 @@ fn the_shell_forks_history_without_changing_the_parent() {
     assert_eq!(journals(&probe), original);
     assert_eq!(fs::read(&parent).unwrap(), bytes);
 
-    for (args, topic, reply) in [
+    for (args, topic, reply, chosen) in [
         (
             &["--continue", "--fork-session"][..],
             "Bravo topic.",
             "Bravo reply.",
+            None,
         ),
         (
             &["--resume", U, "--fork-session"][..],
             "Charlie topic.",
             "Charlie reply.",
+            None,
+        ),
+        (
+            &["--session-id", CHILD, "--resume", U, "--fork-session"][..],
+            "Delta topic.",
+            "Delta reply.",
+            Some(CHILD),
         ),
     ] {
         let previous = journals(&probe);
@@ -480,8 +499,11 @@ fn the_shell_forks_history_without_changing_the_parent() {
         assert!(journal.contains("Alpha topic.") && journal.contains(topic));
         assert_eq!(fs::read(&parent).unwrap(), bytes);
         let id = Path::new(child).file_stem().unwrap().to_str().unwrap();
+        if let Some(chosen) = chosen {
+            assert_eq!(id, chosen);
+        }
         assert_screen(capture.screen("after-exit"), &hint_rows(id), "fork exit");
     }
-    assert_eq!(requested(&mock), [MODEL, MODEL, MODEL]);
+    assert_eq!(requested(&mock), [MODEL, MODEL, MODEL, MODEL]);
     probe.assert_no_provider_request();
 }

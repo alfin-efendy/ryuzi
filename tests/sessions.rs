@@ -1323,6 +1323,41 @@ fn print_forks_keep_the_original_request_ancestry() {
     assert_eq!(fs::read(&parent_file).unwrap(), before);
 }
 
+#[test]
+fn print_fork_without_a_source_starts_a_new_session() {
+    let profile = Profile::new();
+    let parent = profile.create();
+    let parent_file = profile.journal(profile.ws_a(), &parent);
+    let before = fs::read(&parent_file).unwrap();
+    let chosen = "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
+    for (flags, chosen_id) in [
+        (&["--fork-session"][..], None),
+        (
+            &["--fork-session", "--session-id", chosen][..],
+            Some(chosen),
+        ),
+    ] {
+        let mut args = flags.to_vec();
+        args.extend(["-p", "Fresh prompt.", "--output-format", "json"]);
+        let step = profile.answer(profile.ws_a(), &args, "Fresh reply.");
+        assert_eq!(step.code(), Some(0), "{}", step.stderr());
+        let id = step.result()["session_id"].str().to_owned();
+        assert!(is_uuid_v4(&id));
+        assert_ne!(id, parent);
+        if let Some(chosen_id) = chosen_id {
+            assert_eq!(id, chosen_id);
+        }
+        step.assert_answered(&id, "Fresh reply.");
+        assert_eq!(step.messages(), ["user: Fresh prompt."]);
+        let fresh = records(&profile.journal(profile.ws_a(), &id));
+        assert_chain(&fresh, &id);
+        assert!(fresh
+            .iter()
+            .all(|row| row.get("requestSessionId").is_none()));
+    }
+    assert_eq!(fs::read(parent_file).unwrap(), before);
+}
+
 /// fixtures/sessions/print-session-id.json steps 1-4, 6 and 7, and its fresh-profile negatives:
 /// `--session-id` names the new Session, its journal and every record; an ID the working
 /// directory's project already holds, a value that is not a UUID, and `--session-id` with `-c` or

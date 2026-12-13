@@ -22,8 +22,8 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P14: Continue a named 
 
 ## Delivery
 
-- [ ] Per operation, compare parent/child ancestry, current selection and the readable export; no credentials or control inputs in the export. Clearing history does not imply restoring files.
-- [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [x] Per operation, compare parent/child ancestry, current selection and the readable export; no credentials or control inputs in the export. Clearing history does not imply restoring files.
+- [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C06](06-characterize-session-lifecycle.md). A track being open or partially measured is not clearance for this slice.
 
@@ -47,3 +47,22 @@ Clipboard transfer, `/clear` with a name, `/branch`, unmeasured fork flag combin
 
 - The interactive shell compares the recorded Provider and the available account and endpoint binding before it opens inherited history. A different recipient requires consent and the first prompt. The [fork check](../../../tests/terminal_sessions.rs) declines a changed endpoint and verifies no request or new journal. [Print checks](../../../tests/sessions.rs) include transient and persistent forks with another account. The shell also asks when a legacy or mixed journal has no common binding. This safeguard leaves the launch Model unchanged. Comparator behavior for a different recorded route remains open on P14.
 - File and Windows clipboard exports share the same text and masking. The [dialog checks](../../../src/adapters/input/tui/tests.rs) cover explicit choice, cancellation and additional token forms without changing the host clipboard. A new, explicitly named text file can be exported under the profile. Replacing profile state remains refused. The host clipboard and comparator behavior for profile destinations remain unverified.
+
+### 2026-12-13 paired S4 verification
+
+Ran Claude Code 2.1.337 and Ryuzi against a recording loopback Provider with fake credentials, separate fresh profiles and Workspaces, nonessential traffic disabled, and piped standard streams for print or 120×40 inbox conhost for the shell. Waited for the displayed reply or dialog before taking the next action. Compared exits, the selected Session, ordered model messages, journal record ancestry and exported files. Normalized per-run IDs, paths, timestamps and product labels. Raw evidence is retained externally.
+
+| Case | Result | Evidence ID |
+| --- | --- | --- |
+| Print fork | Seed one completed Turn, fork it to a chosen UUID, continue to the newest Session, and fork that Session again. Both sides preserve copied message UUIDs, parents, timestamps and original assistant `requestSessionId` values. Both parent files stay byte-identical. An occupied ID, an ID paired with resume without the fork flag, and an absent parent all exit 1 without dispatch or a new journal. | `cb79f980-1943-48a3-aa10-c1276a49db40`, `75fe7923-a622-4fc9-a815-98c1ded082db` |
+| Fork flag and chosen shell ID | `--fork-session` alone opens a fresh Session in each mode. In print mode, adding `--session-id` with no source starts a fresh Session at that ID. Shell resume and continue with both flags fork into the specified UUID and keep ancestry. The earlier Ryuzi binary rejected the covered new forms. | `36f266e4-fe16-471e-a43f-dc35d16bb783`, `5ff95219-3246-4e21-84d3-097849c54499` |
+| Clear, select and fork | After exporting the original Turn, run `/clear`, submit another Turn and reopen with `--continue`. Both sides keep a preexisting Workspace file, keep the Active Model, and select the new Session. Interactive continue and resume forks restore the intended parent and preserve its bytes across the fork. A plain comparator reopen appended metadata records without message UUIDs. The comparator sends `/clear` and, on a fork of the old Session, `/export` records in its model messages. Ryuzi records both as local commands and excludes them from requests under [ADR 0027](../../../docs/adr/0027-record-fork-ancestry-as-the-comparator-does.md). | `c87fb362-a2ab-4678-bf41-a6ad2c03baa7`, `75fe7923-a622-4fc9-a815-98c1ded082db` |
+| Readable export and resubmission | Both sides export the selected transcript as text and resolve a parent-directory path. An explicit duplicate leaves the existing file intact. The file dialog permits cancel and then confirmed replacement. Ryuzi exports the visible command rows and excludes transport and control-record metadata. Where the comparator kept the submitted AWS-style dummy token and an echoed opaque relay credential, Ryuzi replaces those values with `<token>` before formatting. The exported text and default filename use the same credential check. | `c87fb362-a2ab-4678-bf41-a6ad2c03baa7`, `75fe7923-a622-4fc9-a815-98c1ded082db` |
+
+The [print Session tests](../../../tests/sessions.rs) and [shell Session tests](../../../tests/terminal_sessions.rs) exercise the fork forms and the opaque credential regression through the executable. Native clipboard transfer, Windows Terminal, `/clear` with a name, `/branch`, comparator behavior for profile destinations or cross-Workspace forks, and other flag combinations remain unverified here. The export probes used an API key, so live subscription credentials are also unverified. Owner clearance and integration remain pending.
+
+### 2026-12-13 clipboard export check
+
+Windows denied `CreateWindowStationW` with error 5 for the private station, including a request limited to clipboard access and desktop creation. The probe stopped before any Windows clipboard calls. Native transfer remains unverified for both products.
+
+A separate Ryuzi executable built from the same source replaced only `clipboard-win` with a recording dependency. On inbox conhost with a fresh profile and the loopback Provider, submitted a prompt with a dummy credential, opened `/export` and confirmed the focused clipboard destination. The recorded bytes matched the subsequent file export through the end of the copied transcript. The file then included the visible successful copy command and its result. Both outputs masked the dummy credential. In separate fresh profiles, Esc cancelled without a transfer, and a recording dependency that returned an error produced an export refusal without reporting success. Evidence `67ff935a-f64c-4a45-8aac-0fad40695c14`.
