@@ -16,17 +16,16 @@
 //! `Je`; measured 2026-12-14 on a line of 2 to 10000 '>' and a word, at 120x40 and 80x24): a
 //! quote inside [`NESTING`] quotes is text, and at most [`BARS`] bars are drawn before a quote's
 //! text, the first of them on every row its text wraps to.
+//!
+//! What a block quote holds is one text (chunk-jqy333nh.js, `ln`, and chunk-8ztk2q1k.js, `ce`
+//! and the `table` and `list` cases of `Pt`; measured 2026-12-14 at 120x40): its lists and tables
+//! are lines of that text like its paragraphs, a table drawn with '|' and '-', and the quotes
+//! inside it add their bars to their lines and no rows. The text is wrapped as a whole, so a
+//! row a list item or a table row wraps to starts under the first bar.
 
 use unicode_width::UnicodeWidthStr;
 
 use super::wrap;
-
-/// The rows of `text` in a column `width` cells wide. Line ends of CR LF or a lone CR are read
-/// as LF, as the comparator's lexer reads them (fixtures/terminal/reply-line-before-block.json,
-/// cr-lf-at-full-width).
-pub fn rows(text: &str, width: usize) -> Vec<String> {
-    blocks(text, width, 0)
-}
 
 /// The block quotes a block quote nests in at most. One more '>' is text.
 const NESTING: usize = 100;
@@ -34,21 +33,14 @@ const NESTING: usize = 100;
 /// The bars drawn before a block quote's text at most.
 const BARS: usize = 16;
 
-/// The rows of `text` inside `quotes` block quotes, in a column `width` cells wide. The first
-/// quote's bar is not drawn here ([`quotation`] draws it before each row); the bars of the
-/// quotes inside it come before a line of prose, which wraps with them, and before each row of
-/// a list or a table.
-fn blocks(text: &str, width: usize, quotes: usize) -> Vec<String> {
+/// The rows of `text` in a column `width` cells wide. Line ends of CR LF or a lone CR are read
+/// as LF, as the comparator's lexer reads them (fixtures/terminal/reply-line-before-block.json,
+/// cr-lf-at-full-width).
+pub fn rows(text: &str, width: usize) -> Vec<String> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
-    let bars = "▎ ".repeat(quotes.min(BARS).saturating_sub(1));
-    let within = width.saturating_sub(bars.width());
-    let barred = |rows: Vec<String>| -> Vec<String> {
-        rows.into_iter().map(|row| format!("{bars}{row}")).collect()
-    };
     let mut reply = Reply {
         width,
-        bars: bars.clone(),
         ..Reply::default()
     };
     let mut at = 0;
@@ -70,18 +62,15 @@ fn blocks(text: &str, width: usize, quotes: usize) -> Vec<String> {
             skip(&lines, at + 1, str::is_empty)
         } else if is_table(&lines, at) {
             let (rows, next) = table(&lines, at);
-            reply.block(barred(rows), Drawn::Block);
+            reply.block(rows, Drawn::Block);
             next
-        } else if quote(line).is_some() && quotes == NESTING {
-            reply.text(&unnested(&lines[at..]), 1);
-            lines.len()
         } else if quote(line).is_some() {
-            let (rows, next) = quotation(&lines, at, width, quotes);
+            let (rows, next) = quotation(&lines, at, width);
             reply.block(rows, Drawn::Block);
             next
         } else if item(line).is_some() {
-            let (rows, next) = list(&lines, at, within);
-            reply.block(barred(rows), Drawn::List);
+            let (rows, next) = list(&lines, at, width);
+            reply.block(rows, Drawn::List);
             next
         } else {
             let (text, next) = paragraph(&lines, at);
@@ -106,8 +95,6 @@ enum Drawn {
 #[derive(Default)]
 struct Reply {
     width: usize,
-    /// The bars before each line of prose that is not blank.
-    bars: String,
     rows: Vec<String>,
     /// The paragraphs, headings, code and blank lines since the last list, table or block
     /// quote, as the comparator gathers them: a paragraph's text and a line end, a heading's and
@@ -147,10 +134,7 @@ impl Reply {
             self.rows.push(String::new());
         }
         for line in text.split('\n') {
-            self.rows.extend(match blank(line) {
-                true => wrapped(line, self.width),
-                false => wrapped(&format!("{}{line}", self.bars), self.width),
-            });
+            self.rows.extend(wrapped(line, self.width));
         }
         self.drawn = Drawn::Prose;
         self.blank_line = ends_with_blank_line(&prose);
@@ -430,30 +414,132 @@ fn quote(line: &str) -> Option<&str> {
     Some(rest.strip_prefix([' ', '\t']).unwrap_or(rest))
 }
 
-/// The rows of the block quote that starts at `at` inside `quotes` others, and the line after
-/// it: its text drawn as a reply is. A quote in no other is drawn two cells narrower, each row
-/// after '▎ ' (reply-wrap-and-markdown.json, md-fence); one inside another takes no more of the
-/// width, and its bars are drawn with its text ([`blocks`]). A quote that holds nothing but
-/// another is entered here, so that a line of many '>' takes no stack.
-fn quotation(lines: &[&str], at: usize, width: usize, quotes: usize) -> (Vec<String>, usize) {
+/// The rows of the block quote that starts at `at`, and the line after it: its text
+/// ([`quoted`]) without the line ends it starts with or the whitespace it ends with, each line
+/// wrapped two cells narrower and each row drawn after '▎ ' (reply-wrap-and-markdown.json,
+/// md-fence). A quote with no text has no rows.
+fn quotation(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
     let next = skip(lines, at, |line| quote(line).is_some());
-    let mut text: Vec<&str> = lines[at..next]
+    let held: Vec<&str> = lines[at..next]
         .iter()
         .filter_map(|line| quote(line))
         .collect();
-    let mut inside = quotes + 1;
-    while inside < NESTING && text.iter().all(|line| quote(line).is_some()) {
-        text = text.into_iter().filter_map(quote).collect();
-        inside += 1;
-    }
-    let text = text.join("\n");
-    let rows = match quotes {
-        0 => blocks(&text, width.saturating_sub(2), inside)
-            .into_iter()
+    let text = quoted(held, 1);
+    let text = text.trim_start_matches('\n').trim_end();
+    let rows = match text.is_empty() {
+        true => Vec::new(),
+        false => text
+            .split('\n')
+            .flat_map(|line| wrapped(line, width.saturating_sub(2)))
             .map(|row| format!("▎ {row}"))
             .collect(),
-        _ => blocks(&text, width, inside),
     };
+    (rows, next)
+}
+
+/// The text of the lines a block quote inside `quotes - 1` others holds, as the comparator
+/// gathers it: a paragraph's or code's text and a line end, a heading's and two, one line end
+/// for a run of blank lines, a list's items as lines ([`list`], not wrapped), a table's lines
+/// ([`quoted_table`]) and a blank one in place of the empty lines after it, and the text of the
+/// quotes inside it. A line that is not blank comes after the bars of the quotes inside the
+/// first, [`BARS`] less one at most. A quote that holds nothing but another is entered in a
+/// loop, so that a line of many '>' takes no stack.
+fn quoted(mut lines: Vec<&str>, mut quotes: usize) -> String {
+    while quotes < NESTING && lines.iter().all(|line| quote(line).is_some()) {
+        lines = lines.into_iter().filter_map(quote).collect();
+        quotes += 1;
+    }
+    let bars = "▎ ".repeat(quotes.min(BARS) - 1);
+    let mut text = String::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
+        let (block, next) = if blank(line) {
+            (String::new(), skip(&lines, at, blank))
+        } else if indented(line) {
+            indented_code(&lines, at)
+        } else if let Some(fence) = fence(line) {
+            code(&lines, at, fence)
+        } else if let Some(title) = heading(line) {
+            let title = format!("{}\n", inline(title));
+            (title, skip(&lines, at + 1, str::is_empty))
+        } else if is_table(&lines, at) {
+            let (rows, next) = quoted_table(&lines, at);
+            let table = format!("{}\n", rows.join("\n"));
+            (table, skip(&lines, next, str::is_empty))
+        } else if quote(line).is_some() && quotes == NESTING {
+            (unnested(&lines[at..]), lines.len())
+        } else if quote(line).is_some() {
+            let next = skip(&lines, at, |line| quote(line).is_some());
+            let held = lines[at..next].iter().filter_map(|line| quote(line));
+            text.push_str(&quoted(held.collect(), quotes + 1));
+            at = next;
+            continue;
+        } else if item(line).is_some() {
+            let (rows, next) = list(&lines, at, usize::MAX);
+            (rows.join("\n"), next)
+        } else {
+            paragraph(&lines, at)
+        };
+        for line in block.split('\n') {
+            if !blank(line) {
+                text.push_str(&bars);
+            }
+            text.push_str(line);
+            text.push('\n');
+        }
+        at = next;
+    }
+    text
+}
+
+/// The lines of the table that starts at `at` as a block quote holds it, and the line after it
+/// (chunk-8ztk2q1k.js, the `table` case of `Pt`): a row is '|' around its cells, a space on each
+/// side of a cell, each column as wide as its widest cell and at least three cells, a cell at
+/// the left, the right or the middle of its column as the delimiter row's colons say; a row of
+/// '-' follows the first.
+fn quoted_table(lines: &[&str], at: usize) -> (Vec<String>, usize) {
+    let mut table: Vec<Vec<String>> =
+        vec![cells(lines[at]).iter().map(|cell| inline(cell)).collect()];
+    let mut next = at + 2;
+    while let Some(line) = lines.get(next).filter(|line| line.trim().starts_with('|')) {
+        table.push(cells(line).iter().map(|cell| inline(cell)).collect());
+        next += 1;
+    }
+    let delimiters = cells(lines[at + 1]);
+    fn cell(row: &[String], column: usize) -> &str {
+        row.get(column).map_or("", String::as_str)
+    }
+    let widths: Vec<usize> = (0..table[0].len())
+        .map(|column| {
+            let widest = table.iter().map(|row| cell(row, column).width()).max();
+            widest.unwrap_or(0).max(3)
+        })
+        .collect();
+    let mut rows: Vec<String> = table
+        .iter()
+        .map(|row| {
+            let mut line = String::from("|");
+            for (column, width) in widths.iter().enumerate() {
+                let text = cell(row, column);
+                let room = width - text.width();
+                let delimiter = delimiters.get(column).map_or("", String::as_str);
+                let left = match (delimiter.starts_with(':'), delimiter.ends_with(':')) {
+                    (true, true) => room / 2,
+                    (false, true) => room,
+                    _ => 0,
+                };
+                line.push_str(&format!(
+                    " {}{text}{} |",
+                    " ".repeat(left),
+                    " ".repeat(room - left)
+                ));
+            }
+            line
+        })
+        .collect();
+    let rule: Vec<String> = widths.iter().map(|width| "-".repeat(width + 2)).collect();
+    rows.insert(1, format!("|{}|", rule.join("|")));
     (rows, next)
 }
 
@@ -810,6 +896,153 @@ mod tests {
                 format!("▎ {}", words(18..=33)),
                 format!("▎ {}", words(34..=40)),
             ]
+        );
+    }
+
+    /// The words `range` numbers, a space between them.
+    fn words(range: std::ops::RangeInclusive<usize>) -> String {
+        let words: Vec<String> = range.map(|word| format!("word{word}")).collect();
+        words.join(" ")
+    }
+
+    /// Measured 2026-12-14 with the setup of the depths above, at 120x40: a list inside 20
+    /// quotes has the 16 bars a paragraph there has, and the rows an item wraps to have one,
+    /// with no indentation.
+    #[test]
+    fn a_list_inside_more_than_sixteen_quotes_has_sixteen_bars_and_one_on_wrapped_rows() {
+        let bars = "▎ ".repeat(16);
+        let marks = ">".repeat(20);
+        let item = [
+            format!("{bars}- {}", words(1..=13)),
+            format!("▎ {}", words(14..=29)),
+            format!("▎ {}", words(30..=40)),
+        ];
+        assert_eq!(rows(&format!("{marks} - {}", words(1..=40)), 118), item);
+        let mut nested = vec![format!("{bars}- one"), format!("{bars}  - nested")];
+        nested.extend(item);
+        assert_eq!(
+            rows(
+                &format!(
+                    "{marks} - one\n{marks}   - nested\n{marks} - {}",
+                    words(1..=40)
+                ),
+                118
+            ),
+            nested
+        );
+        assert_eq!(
+            rows(&format!("{} 1. n20", marks), 118),
+            [format!("{bars}1. n20")]
+        );
+    }
+
+    /// Measured as above: in a quote a list is text. The rows an item wraps to start under the
+    /// quote's first bar, whatever the item's marker or nesting, and a table is drawn with '|'
+    /// and '-', each column at least three cells wide and aligned as its delimiter says, with a
+    /// blank row after it.
+    #[test]
+    fn a_quoted_list_wraps_as_text_and_a_quoted_table_is_drawn_with_pipes() {
+        assert_eq!(
+            rows(
+                &format!("> - one\n>   - nested {}\n> - three", words(1..=40)),
+                118
+            ),
+            [
+                "▎ - one".to_owned(),
+                format!("▎   - nested {}", words(1..=16)),
+                format!("▎ {}", words(17..=32)),
+                format!("▎ {}", words(33..=40)),
+                "▎ - three".to_owned(),
+            ]
+        );
+        assert_eq!(
+            rows(&format!("> 1. {}\n> 2. two", words(1..=40)), 118),
+            [
+                format!("▎ 1. {}", words(1..=17)),
+                format!("▎ {}", words(18..=33)),
+                format!("▎ {}", words(34..=40)),
+                "▎ 2. two".to_owned(),
+            ]
+        );
+        assert_eq!(
+            rows(&format!(">> - one\n>> - two {}", words(1..=40)), 118),
+            [
+                "▎ ▎ - one".to_owned(),
+                format!("▎ ▎ - two {}", words(1..=16)),
+                format!("▎ {}", words(17..=32)),
+                format!("▎ {}", words(33..=40)),
+            ]
+        );
+        assert_eq!(
+            rows("> 1. one\n>    1. sub\n>    2. sub2\n> 2. two", 118),
+            ["▎ 1. one", "▎    a. sub", "▎    b. sub2", "▎ 2. two"]
+        );
+        assert_eq!(
+            rows(
+                "> | name | value | x |\n> |:-:|--:|---|\n> | alpha beta | 1 | **b** |\n\
+                 > | g | 22222 | |",
+                118
+            ),
+            [
+                "▎ |    name    | value | x   |",
+                "▎ |------------|-------|-----|",
+                "▎ | alpha beta |     1 | b   |",
+                "▎ |     g      | 22222 |     |",
+            ]
+        );
+        assert_eq!(
+            rows(
+                "> before\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n>\n> after2",
+                118
+            ),
+            [
+                "▎ before",
+                "▎ | a   | b   |",
+                "▎ |-----|-----|",
+                "▎ | 1   | 2   |",
+                "▎ ",
+                "▎ after2",
+            ]
+        );
+        assert_eq!(
+            rows(
+                ">>> | a | b |\n>>> |---|---|\n>>> | 1 | 2 |\n>>>\n>>> end",
+                118
+            ),
+            [
+                "▎ ▎ ▎ | a   | b   |",
+                "▎ ▎ ▎ |-----|-----|",
+                "▎ ▎ ▎ | 1   | 2   |",
+                "▎ ",
+                "▎ ▎ ▎ end",
+            ]
+        );
+        assert_eq!(
+            rows("> text\n> - a\n>\n> after", 118),
+            ["▎ text", "▎ - a", "▎ ", "▎ after"]
+        );
+    }
+
+    /// Measured as above: a quote's lines and the quotes inside it are one text, so a staircase
+    /// of quotes has no blank rows but the ones its source has, and those have one bar (drawn
+    /// here with the space after it).
+    #[test]
+    fn a_staircase_of_quotes_has_no_blank_rows_of_its_own() {
+        assert_eq!(rows("> a\n>> b\n>>> c", 118), ["▎ a", "▎ ▎ b", "▎ ▎ ▎ c"]);
+        assert_eq!(
+            rows("> a\n>\n>> b\n>>\n>>> c", 118),
+            ["▎ a", "▎ ", "▎ ▎ b", "▎ ", "▎ ▎ ▎ c"]
+        );
+        let stairs: Vec<String> = (1..=20)
+            .map(|depth| format!("{} s{depth}", ">".repeat(depth)))
+            .collect();
+        let drawn: Vec<String> = (1..=20)
+            .map(|depth: usize| format!("{}s{depth}", "▎ ".repeat(depth.min(16))))
+            .collect();
+        assert_eq!(rows(&stairs.join("\n"), 118), drawn);
+        assert_eq!(
+            rows("> a\n>> b\n\nafter", 118),
+            ["▎ a", "▎ ▎ b", "", "after"]
         );
     }
 
