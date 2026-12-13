@@ -52,3 +52,32 @@ The first discovery run used the same long root. Its directory letters created e
 All service responses were local and synthetic. Live subscription behavior, external OAuth refresh, native clipboard access, every cancellation timing, Windows Terminal and physical filesystems without hard links remain unverified. The separate skills panel and print invocation remain outside P29. No raw captures are part of this report.
 
 Standards had six findings including one suggestion, with alteration of durable prose the most serious. Spec had three findings, with disclosure of a spaced authorization value the most serious. Both have regression checks.
+
+## Third review
+
+On 2026-12-13 the orchestrator reviewed `d674dc7`. Every item of the recheck was resolved or recorded. The owner asked it to fix its new findings itself. Each of the four below failed a check before its change and passes after it.
+
+| Entry | Finding | Change |
+| --- | --- | --- |
+| P25 | A rule such as `WebFetch(domain:*.ex*.com)` did not match `a.example.com`. After a leading `*.`, the remaining labels were compared as literal text, so a deny or ask rule of that form never applied. | By a static reading of 2.1.337 (`chunk-1p5983y6.js`), each of those labels is a glob. The [matcher](../../../src/domain/permission.rs) now reads them so in both rule forms, and its table has five more cases. The comparator was not run for these forms. |
+| P15 | An export showed a Basic credential in a field other than `Authorization`, such as `X-Upstream-Authorization: Basic …`, and a Bearer value of 8 to 15 units. `7e2ccc4` masked both. | The [export rules](../../../src/domain/secret.rs) mask a Basic value that decodes to a user name, a colon and a password, and a Bearer value of eight units or more that holds a digit or `=`. A word that follows either scheme in prose has neither shape. |
+| P15 | An export changed prose after `Authorization:`. The first word became `<token>`, and a sentence that started with `Digest` lost the rest of its line. | Without a Bearer, Basic or Token scheme, the rule masks only a value shaped like a credential, including one after another scheme's name, such as `ApiKey`. A Digest value needs a parameter. |
+| P15 | A configured key shorter than 16 bytes stayed in new Session records after `Bearer` in a field other than `Authorization`, such as `X-Auth: Bearer K` or `AUTH="Bearer K"`. `7e2ccc4` masked it. | The [short-value check](../../../src/application/chat/mask.rs) accepts a scheme assigned to any field. `Use Bearer K for the gateway.` stays as written, as [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md) allows for prose. |
+
+The review left these as they are, for the owner to decide:
+
+- With the draft `/setup`, Enter opens the account setup even when Down has moved the highlight to another row, such as a `/setup-db` skill. The shortcut predates the four tickets.
+- An agent folder with more than 100,000 entries below it now lists no agents and shows no notice. Before this branch the agent scan had no limit.
+- The consent panels also escape the zero-width joiner and non-joiner, so an emoji sequence in a prompt shows `\u{200d}`.
+- A short configured key stays visible after names outside the list in the short-value check, such as `DB_PASSWORD`, `GITHUB_TOKEN` and `client_secret`.
+- The export test in [`terminal_sessions`](../../../tests/terminal_sessions.rs) takes its expected 80-column receipt from the product's own screen.
+
+Checks on `e69d04a`, on Windows conhost with isolated temporary profiles:
+
+| Check | Result |
+| --- | --- |
+| `cargo test --locked --no-fail-fast` | 963 passed. Cargo skipped 141 by default. |
+| `cargo test --locked --no-fail-fast --test terminal_sessions --test terminal_compaction --test terminal_skill_reload --test terminal_web_search --test terminal_web_fetch --test terminal_discovery -- --include-ignored --test-threads 1` | 49 passed under a neutral test root. |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | Passed. |
+
+The same terminal run on `d674dc7` under a long test root passed 48. `agent_rows_in_the_mention_list` stopped at its path precondition there, as in the first discovery run above.
