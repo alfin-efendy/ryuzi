@@ -39,7 +39,7 @@ pub fn files(workspace: &Path) -> Vec<PathBuf> {
 
 /// The commands in `folder` and its subfolders; a file in a subfolder is named with ':' between
 /// the parts.
-fn read_folder(folder: &Path, origin: Origin) -> Vec<Command> {
+pub(super) fn read_folder(folder: &Path, origin: Origin) -> Vec<Command> {
     files::markdown_files(folder)
         .into_iter()
         .filter_map(|(parts, path)| {

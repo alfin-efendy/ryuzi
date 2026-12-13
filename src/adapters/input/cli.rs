@@ -3,6 +3,7 @@
 
 mod help;
 mod hidden;
+pub mod plugin;
 mod suggest;
 mod terminal;
 
@@ -18,6 +19,7 @@ use super::{print, selection};
 use crate::adapters::output::temporary;
 use crate::application::chat::{Access, Source};
 use crate::domain::permission::{Launch, Mode, Rule};
+use crate::domain::plugin::Scope;
 
 /// The commit `build.rs` found in the package's git metadata; empty for a build without it.
 const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
@@ -31,15 +33,17 @@ pub enum Invocation {
         verbose: bool,
     },
     Help,
-    /// No arguments, only `--disable-slash-commands`, only `--model` and its value, or only
-    /// `--continue` or `--resume <id>`: the interactive shell, with or without its commands, the
-    /// Model the option names and the Session it opens.
+    /// No arguments, only `--disable-slash-commands`, only `--model` and its value, only
+    /// `--continue` or `--resume <id>`, or only `--plugin-dir` options: the interactive shell,
+    /// with or without its commands, the Model the option names, the Session it opens and the
+    /// plugin folders it loads.
     Interactive {
         slash_commands: bool,
         model: Option<String>,
         /// `--permission-mode`.
         permissions: Launch,
         reopen: Reopen,
+        plugin_dirs: Vec<String>,
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
@@ -69,6 +73,15 @@ pub enum Invocation {
     AuthLogout {
         provider: Option<String>,
         json: bool,
+    },
+    /// `plugin marketplace add <source>`: a directory marketplace.
+    MarketplaceAdd {
+        source: String,
+    },
+    /// `plugin install <plugin>@<market>`, at the scope `--scope` names.
+    PluginInstall {
+        plugin: String,
+        scope: Scope,
     },
     /// Not implemented yet; it must not report success.
     Unsupported,
@@ -108,6 +121,8 @@ pub struct PrintOptions {
     pub system: SystemPrompt,
     /// `-c` or `--resume <value>`.
     pub reopen: Reopen,
+    /// The `--plugin-dir` folders, as given.
+    pub plugin_dirs: Vec<String>,
 }
 
 /// What the system prompt options give (fixtures/context/system-prompt-options-print.json): the
@@ -235,6 +250,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             model: None,
             permissions: Launch::default(),
             reopen,
+            plugin_dirs: Vec::new(),
         })
     };
     match args.as_deref() {
@@ -244,7 +260,17 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             model: None,
             permissions: Launch::default(),
             reopen: Reopen::New,
+            plugin_dirs: Vec::new(),
         }),
+        Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
+            Ok(Invocation::Interactive {
+                slash_commands: true,
+                model: None,
+                permissions: Launch::default(),
+                reopen: Reopen::New,
+                plugin_dirs,
+            })
+        }
         Some(["--continue" | "-c"]) => shell(Reopen::Continue),
         Some(["--resume" | "-r", id]) if !id.is_empty() && !id.starts_with('-') => {
             shell(Reopen::Resume(id.to_string()))
@@ -264,6 +290,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                     ..Launch::default()
                 },
                 reopen: Reopen::New,
+                plugin_dirs: Vec::new(),
             }),
             _ => Ok(Invocation::Unsupported),
         },
@@ -276,6 +303,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                 model: Some(model.to_string()),
                 permissions: Launch::default(),
                 reopen: Reopen::New,
+                plugin_dirs: Vec::new(),
             })
         }
         Some(["--version" | "-v" | "-V"]) => version(false),
@@ -318,6 +346,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             label.to_string(),
         ])),
         Some(["auth", "logout", rest @ ..]) => Ok(auth_logout(rest)),
+        Some(["plugin" | "plugins", rest @ ..]) => Ok(plugin::parse(rest)),
         // An unknown option does not stop the parser: a version option after it still answers,
         // and help is looked for among the unknown arguments before any of them is reported.
         Some([option, "--version"]) if is_unknown_option(option) => version(false),
@@ -400,6 +429,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
+    let mut plugin_dirs = vec![];
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
@@ -511,6 +541,14 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 permissions.directories.extend(directories(&mut words)?);
                 continue;
             }
+            // One folder each, repeatable (fixtures/extensions/plugin-dir-print.json).
+            "--plugin-dir" => match words.next() {
+                Some(dir) if !dir.is_empty() && !dir.starts_with('-') => {
+                    plugin_dirs.push(dir.to_owned());
+                    continue;
+                }
+                _ => return Ok(Invocation::Unsupported),
+            },
             "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools" => {
                 tool_rules(word, &mut words, &mut permissions)?;
                 continue;
@@ -639,11 +677,12 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         permissions,
         system,
         reopen,
+        plugin_dirs,
     }))
 }
 
-/// `args` without the permission, system prompt and `--add-dir` options and their values, which
-/// do not change which output a list asks for.
+/// `args` without the permission, system prompt, `--add-dir` and `--plugin-dir` options and their
+/// values, which do not change which output a list asks for.
 fn without_launch_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
     let mut kept = vec![];
     let mut words = args.iter().copied().peekable();
@@ -661,7 +700,8 @@ fn without_launch_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
             | "--system-prompt"
             | "--system-prompt-file"
             | "--append-system-prompt"
-            | "--append-system-prompt-file" => {
+            | "--append-system-prompt-file"
+            | "--plugin-dir" => {
                 words.next();
             }
             "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools"
@@ -779,6 +819,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         model,
         permissions,
         reopen: Reopen::New,
+        plugin_dirs: Vec::new(),
     })))
 }
 
@@ -1099,6 +1140,40 @@ mod tests {
     fn parsed(args: &[&str]) -> Result<Invocation, UsageError> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         parse(&args)
+    }
+
+    /// `--plugin-dir` takes one folder, in the measured print lists
+    /// (fixtures/extensions/plugin-dir-print.json) and alone in an interactive launch
+    /// (plugin-dir-120x40.json).
+    #[test]
+    fn plugin_dir_takes_a_folder_in_print_and_interactive_launches() {
+        let prompt = "Reply with one line.";
+        let list = [
+            "-p",
+            prompt,
+            "--plugin-dir",
+            "./c10-plugin",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ];
+        for args in [&list[..4], &list[..]] {
+            let Ok(Invocation::Print(options)) = parsed(args) else {
+                panic!("a print launch: {args:?}")
+            };
+            assert_eq!(options.plugin_dirs, ["./c10-plugin"]);
+            assert_eq!(options.prompt.as_deref(), Some(prompt));
+        }
+        let Ok(Invocation::Interactive { plugin_dirs, .. }) =
+            parsed(&["--plugin-dir", "./c10-plugin"])
+        else {
+            panic!("an interactive launch")
+        };
+        assert_eq!(plugin_dirs, ["./c10-plugin"]);
+        assert!(matches!(
+            parsed(&["-p", prompt, "--plugin-dir"]),
+            Ok(Invocation::Unsupported)
+        ));
     }
 
     /// `--add-dir` takes every following word that is not an option, in print mode

@@ -31,8 +31,8 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::Opened;
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, journal, process,
-    profile, settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, journal, plugins,
+    process, profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -82,8 +82,9 @@ pub struct EnvironmentKey {
 
 /// Runs the shell in the console that stdin and stdout are attached to, offering its commands
 /// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
-/// settings files name, if any, the environment's `key`, if the user approves it, and the
-/// Session `opened`, new or reopened from its journal.
+/// settings files name, if any, the environment's `key`, if the user approves it, the Session
+/// `opened`, new or reopened from its journal, and the `--plugin-dir` folders `plugin_dirs`.
+#[allow(clippy::too_many_arguments)]
 pub fn run<P: Profile>(
     opening: Opening<P>,
     slash_commands: bool,
@@ -92,6 +93,7 @@ pub fn run<P: Profile>(
     key: Vec<EnvironmentKey>,
     permissions: permission::Launch,
     opened: Opened,
+    plugin_dirs: Vec<String>,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -103,6 +105,7 @@ pub fn run<P: Profile>(
         key,
         permissions,
         opened,
+        plugin_dirs,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -203,7 +206,7 @@ impl Boot {
     }
 }
 
-/// What the command line gave the shell.
+/// What the command line gave the shell, with the `--plugin-dir` folders.
 struct Launched {
     slash_commands: bool,
     chat: Chat,
@@ -211,6 +214,7 @@ struct Launched {
     key: Vec<EnvironmentKey>,
     permissions: permission::Launch,
     opened: Opened,
+    plugin_dirs: Vec<String>,
 }
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
@@ -441,17 +445,21 @@ fn session<P: Profile>(
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
     // The user's and the project's commands are read once the Workspace is open (ADR 0004,
-    // ADR 0005).
+    // ADR 0005), and so are the plugins' (ADR 0046).
+    let loaded = plugins::load(&workspace, &launch.plugin_dirs);
     let catalog = match launch.slash_commands {
         true => Catalog::new(
             commands::user(),
             commands::project(&workspace),
             renderer == Renderer::Classic,
-        ),
+        )
+        .with_plugins(loaded.commands()),
         false => Catalog::default(),
     };
-    // The user's and the project's agents are read once too, for the @ list.
-    let agents = agent::merged(agents::user(), agents::project(&workspace));
+    // The user's, the project's and the plugins' agents are read once too, for the @ list.
+    let mut user_agents = agents::user();
+    user_agents.extend(loaded.agents());
+    let agents = agent::merged(user_agents, agents::project(&workspace));
     let paths = WorkspaceFiles(workspace.clone());
     let shown = view::shown_workspace(&workspace, home.as_deref());
     let save: Save = Box::new(move |model: &str| {
