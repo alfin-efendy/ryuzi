@@ -1142,11 +1142,19 @@ impl Shell<'_> {
     fn refresh_skills(&mut self, now: Instant) -> Option<String> {
         let skills = self.skills.as_mut()?;
         let fresh = skills.read(&self.workspace);
-        let old = skills.catalog.prompt_names();
-        let new = fresh.prompt_names();
-        let count = new.len();
-        let added = new.difference(&old).count();
-        let removed = old.difference(&new).count();
+        let old = skills.catalog.reloadable_prompts();
+        let new = fresh.reloadable_prompts();
+        let count: usize = new.values().sum();
+        let added: usize = new
+            .iter()
+            .filter(|(name, _)| !old.contains_key(*name))
+            .map(|(_, count)| count)
+            .sum();
+        let removed: usize = old
+            .iter()
+            .filter(|(name, _)| !new.contains_key(*name))
+            .map(|(_, count)| count)
+            .sum();
         let changes = match (added, removed) {
             (0, 0) => "none added or removed".to_owned(),
             (added, 0) => format!("{added} added"),

@@ -80,7 +80,7 @@ fn reload_selects_the_skill_that_shadows_a_prompt_command() {
         keys("run reload", &["Enter"]),
         wait_for_within(
             "reload result",
-            "⎿ \u{a0}Reloaded skills: 1 skill available (none added or removed).",
+            "⎿ \u{a0}Reloaded skills: 2 skills available (none added or removed).",
             3_000,
         ),
         text("filter", "/probe-du"),
@@ -158,7 +158,7 @@ fn an_open_menu_updates_for_existing_directories_and_new_ones_wait_for_input() {
     let late = workspace.join(".ryuzi/skills/watch-absent/SKILL.md");
     let url = changes(vec![Box::new(move || {
         write(
-            &existing.join("watch-existing/child/grandchild/prompt.md"),
+            &existing.join("watch-existing/child/prompt.md"),
             "An existing directory contribution.\n",
         );
         write(&late, "A new directory contribution.\n");
@@ -196,6 +196,85 @@ fn an_open_menu_updates_for_existing_directories_and_new_ones_wait_for_input() {
             "{label}"
         );
     }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_deep_command_appears_on_reload_without_an_automatic_menu_update() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let folder = workspace.join(".ryuzi/commands");
+    fs::create_dir_all(&folder).unwrap();
+    let url = changes(vec![Box::new(move || {
+        write(
+            &folder.join("watch-deep/child/grandchild/prompt.md"),
+            "A deep directory command.\n",
+        );
+    })]);
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("filter", "/watch-deep"),
+        wait_for_within("initial menu", "No commands match", 3_000),
+        post("write deep command", &url),
+        sleep("menu without input", 5_000),
+        keys("clear filter", &["Backspace"; 11]),
+        text("reload", "/reload-skills"),
+        keys("run reload", &["Enter"]),
+        wait_for_within(
+            "reloaded",
+            "Reloaded skills: 1 skill available (1 added).",
+            3_000,
+        ),
+        text("filter after reload", "/watch-deep"),
+        wait_for_within("deep command", "A deep directory command. (project)", 3_000),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.screen("menu without input")["rows"]
+        .strings()
+        .iter()
+        .any(|row| row.contains("No commands match")));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: waits for the 60-second skill watcher idle threshold"]
+fn returning_after_idle_discovers_a_deep_command() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let folder = workspace.join(".ryuzi/commands");
+    fs::create_dir_all(&folder).unwrap();
+    let url = changes(vec![Box::new(move || {
+        write(
+            &folder.join("idle-deep/child/grandchild/prompt.md"),
+            "A deep command discovered on idle wake.\n",
+        );
+    })]);
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("filter", "/idle-deep"),
+        wait_for_within("initial menu", "No commands match", 3_000),
+        sleep("idle", 63_000),
+        post("write deep command", &url),
+        sleep("still idle", 900),
+        keys("wake watcher", &["Backspace"]),
+        wait_for_within(
+            "deep command after input",
+            "A deep command discovered on idle wake. (project)",
+            4_000,
+        ),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.screen("still idle")["rows"]
+        .strings()
+        .iter()
+        .any(|row| row.contains("No commands match")));
 }
 
 #[test]
