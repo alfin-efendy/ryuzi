@@ -19,6 +19,11 @@
     "workspaceName": "the 'last two folders' rewrite case names the workspace folder 'ws' as the fixture's {ws} does; the test names the run's workspace folder in its place.",
     "unmeasured": "an alias with an error result (where the note goes), -c beside another output_mode (the comparator's schema then refuses the call), a relative path to a denied folder, a Glob pattern starting with '/' on Windows, and a symbolic link in the repeated folders are not measured; Ryuzi's behavior there is its own."
   },
+  "unverified": {
+    "notesJoinedBySpaces": "the sentence that several alias notes are joined by spaces rests on case grep-alias-c-r (-c with -r) of evidence 3d4d0480-2279-45a1-add2-346642fc1ecb, which no fixture records (grep-tool-results-more-print.json has single-alias cases only); queued as an open Measurement item of C07.",
+    "comparison": "only the 10 cases of 3d4d0480 were run against the comparator, by the implementer, comparing request 2's parsed tool_result, permission_denials, exit code and result text; the raw request-2 bodies (the tool_use echo with its alias keys as streamed) were not diffed, and no independent parity check covers this clearance. The other cases of the three fixtures are checked by the tests only.",
+    "readRiders": "the Read riders of read-tool-results-more-print.json and the key-order riders of tool-input-key-order-print.json are not delivered by this clearance (ticket 35)."
+  },
   "differential": "evidence 3d4d0480-2279-45a1-add2-346642fc1ecb at e17fadd (print mode, one run per side, the comparator's sha256 checked before and after, refusing logger on 127.0.0.1:19190 with no connection, git egress guard with no stub line, 41 Credential Manager targets unchanged): grep-alias-l, grep-alias-file-path, grep-alias-c-r (-c with -r, which no fixture records), grep-line-end, glob-rewrite ('g/*.txt' under g), glob-rewrite-deeper ('sub/*.txt' under g\\sub), glob-rewrite-two ('ws/g/*.txt' under g), deny-glob-folder and deny-grep-count match on request 2's tool_result (member order, is_error, content), permission_denials, exit code and result text.",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-12)"

@@ -13,6 +13,9 @@
   "read": ["Cargo.lock"],
   "tests": ["src/adapters/output/search.rs"],
   "source": ["src/adapters/output/search.rs", "THIRD_PARTY_NOTICES.md", ".scratch/full-product/clearances/P21-grep.json"],
+  "unverified": {
+    "hugeContextCount": "the comparator's answer to -A 9007199254740991 is observed in case grep-context-huge of evidence 3d4d0480-2279-45a1-add2-346642fc1ecb only, by the implementer; no fixture records it. Queued as an open Measurement item of C07. The Rust test checks the saturating sum, not the comparator."
+  },
   "differential": "evidence 3d4d0480-2279-45a1-add2-346642fc1ecb at e17fadd, case grep-context-huge: a content-mode Grep with -A 9007199254740991 gives the same result on both sides, the lines after each match to the file's end (the comparator's answer to such a number, measured here for the first time).",
   "bootstrap": false,
   "clearedBy": "workflow under owner delegation (2026-12-12)"
