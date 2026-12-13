@@ -12,6 +12,14 @@ use crate::adapters::output::recording::Recording;
 const ANTHROPIC_KEY: &str = "test-anthropic-key-p06";
 const OPENAI_KEY: &str = "test-openai-key-p06";
 
+impl Chat {
+    /// The request of a helper (a suggestion, a fallback, a delegated task) to
+    /// `recipient`, carrying the history. Every helper passes the same check.
+    fn helper(&self, recipient: &str) -> Result<Outgoing, Denied> {
+        self.history_request(self.session.dispatch(recipient)?)
+    }
+}
+
 #[test]
 fn changing_the_saved_default_cannot_move_an_open_conversation() {
     use credentials::Change;

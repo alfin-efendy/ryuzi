@@ -61,7 +61,27 @@ fn memory_lists_only_loaded_sources_and_closes_without_dispatch() {
         .map(|i| row(screen.screen("panel"), i))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(panel.contains("❯ User instructions"), "{panel}");
+    let user = probe
+        .profile
+        .join("AGENTS.md")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let rows = screen.screen("panel");
+    assert_eq!(row(rows, 33), "  Memory");
+    assert_eq!(
+        row(rows, 35),
+        format!("  ❯ User instructions      Saved in {user}")
+    );
+    assert_eq!(
+        row(rows, 36),
+        "    Project instructions   Saved in ./AGENTS.md"
+    );
+    assert_eq!(row(rows, 37), r"    .ryuzi\rules\layout.md");
+    assert_eq!(
+        row(rows, 39),
+        "  ↑/↓ to navigate · Enter to select · Esc to close"
+    );
     assert!(
         panel.contains("./AGENTS.md") && panel.contains(r".ryuzi\rules\layout.md"),
         "{panel}"
@@ -75,6 +95,56 @@ fn memory_lists_only_loaded_sources_and_closes_without_dispatch() {
         fs::read_to_string(project).unwrap(),
         "Project instructions."
     );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn long_memory_files_scroll_without_changing_the_source() {
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\long");
+    probe.seed_profile(&[&ws]);
+    let file = ws.join("AGENTS.md");
+    let original = (1..=200)
+        .map(|n| format!("Line {n:03}.\n"))
+        .collect::<String>();
+    fs::write(&file, &original).unwrap();
+    let mock = MockProvider::start(&probe.dir("mock"), "Unused.");
+    let mut steps = vec![
+        wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
+        text("memory", "/memory"),
+        keys("open", &["Enter"]),
+        wait_for("panel", "Project instructions"),
+        keys("inspect", &["Enter"]),
+        wait_for("first", "Line 001."),
+        keys("advance", &["PageDown"]),
+        wait_for("middle", "Line 030."),
+        keys("end", &["End"]),
+        wait_for("last", "Line 200."),
+        keys("home", &["Home"]),
+        wait_for("start", "Line 001."),
+        keys("back", &["Esc"]),
+        wait_for("list", "Enter to select"),
+        keys("dismiss", &["Esc"]),
+        wait_for("closed", "Closed memory"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let screen = probe.launch_with(
+        &[],
+        &ws,
+        (80, 24),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    assert_eq!(screen.exit_code(), 0);
+    for step in ["first", "middle", "last", "start"] {
+        assert!(row(screen.screen(step), 23).contains("Esc to go back"));
+    }
+    assert_eq!(row(screen.screen("last"), 22), "  Line 200.");
+    assert!(mock.finish().is_empty());
+    assert_eq!(fs::read_to_string(file).unwrap(), original);
 }
 
 #[test]
@@ -98,7 +168,7 @@ fn compact_changes_future_requests_and_survives_a_restart() {
             "--respond",
             "reply:Reply two.",
             "--respond",
-            "reply:<analysis>Scratch data.</analysis><summary>Short version.</summary>",
+            "reply:Here you go. <analysis>Scratch data.</analysis> <summary>Short version.</summary> End note.",
             "--respond",
             "reply:Reply three.",
             "--respond",
@@ -125,9 +195,21 @@ fn compact_changes_future_requests_and_survives_a_restart() {
         wait_for("three", "Reply three."),
     ];
     steps.extend(exit_by_ctrl_c_twice());
+    let first = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    assert_eq!(first.exit_code(), 0);
+    let compacted = first.screen("compacted");
+    // compact-120x40 rows 22–23. The first prompt starts on row 6 here
+    // instead of row 10 because the comparator's startup notice is absent.
+    assert_eq!(row(compacted, 6), "❯ First prompt.");
+    let drawn = (0..SIZE.1).map(|i| row(compacted, i)).collect::<Vec<_>>();
     assert_eq!(
-        probe.launch_with(&[], &ws, SIZE, &steps, &env).exit_code(),
-        0
+        row(compacted, 18),
+        "❯ /compact Keep the outcome.",
+        "{drawn:#?}"
+    );
+    assert_eq!(
+        row(compacted, 19),
+        "  ⎿  Compacted (ctrl+o to see full summary)"
     );
     let mut steps = vec![
         wait_for("restored", "Reply three."),
@@ -142,9 +224,9 @@ fn compact_changes_future_requests_and_survives_a_restart() {
             .exit_code(),
         0
     );
-    let bodies = mock
-        .finish()
-        .into_iter()
+    let received = mock.finish();
+    let bodies = received
+        .iter()
         .map(|r| serde_json::from_str::<serde_json::Value>(r["bodyUtf8"].str()).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(bodies.len(), 5);
@@ -153,7 +235,30 @@ fn compact_changes_future_requests_and_survives_a_restart() {
     assert_eq!(compact["tools"], bodies[1]["tools"]);
     let messages = compact["messages"].as_array().unwrap();
     assert_eq!(messages.len(), 6);
-    assert_eq!(messages[0], bodies[1]["messages"][0]);
+    let roles = |body: &serde_json::Value| {
+        body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| message["role"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(compact["stream"], true);
+    assert_eq!(
+        roles(compact),
+        ["user", "system", "assistant", "user", "assistant", "user"]
+    );
+    assert_eq!(
+        &messages[..3],
+        &bodies[1]["messages"].as_array().unwrap()[..3]
+    );
+    let mut prefix = serde_json::to_string(&messages[..3]).unwrap();
+    assert_eq!(prefix.pop(), Some(']'));
+    for request in &received[1..=2] {
+        assert!(request["bodyUtf8"]
+            .str()
+            .contains(&format!(r#""messages":{prefix},"#)));
+    }
     assert_eq!(messages[3]["content"], "Second prompt.");
     assert_eq!(
         messages[4]["content"][0]["cache_control"]["type"],
@@ -164,12 +269,36 @@ fn compact_changes_future_requests_and_survives_a_restart() {
         .unwrap()
         .contains("\nKeep the outcome.\n"));
     assert_eq!(compact.to_string().matches("Keep the outcome.").count(), 1);
+    assert_eq!(
+        roles(&bodies[3]),
+        ["user", "system", "assistant", "user", "system"]
+    );
+    assert_eq!(
+        roles(&bodies[4]),
+        [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "system",
+            "assistant",
+            "user"
+        ]
+    );
     for body in &bodies[3..] {
         let messages = &body["messages"];
         assert!(messages[0]["content"]
             .as_str()
             .unwrap()
             .contains("Summary:\nShort version."));
+        assert!(messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Full transcript: "));
+        // Effort is a request option in this adapter, never a message field.
+        for i in [1, 4] {
+            assert!(messages[i].get("output_config").is_none());
+        }
         assert_eq!(messages[1]["role"], "system");
         assert_eq!(messages[1]["content"], serde_json::json!([]));
         assert_eq!(messages[2]["content"][0]["text"], "Reply two.");
@@ -184,6 +313,8 @@ fn compact_changes_future_requests_and_survives_a_restart() {
             "Second prompt.",
             "Keep the outcome.",
             "Scratch data.",
+            "Here you go.",
+            "End note.",
             "Other project only.",
             "/compact",
         ] {
@@ -212,12 +343,30 @@ fn compact_changes_future_requests_and_survives_a_restart() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn context_counts_only_loaded_files_without_entering_a_turn() {
-    let probe = Probe::new();
-    let ws = probe.dir(r"home\ctx");
+    let mut probe = Probe::new();
+    probe.profile = probe.dir(r"home\profile");
+    let ws = probe.dir(r"home\project\ctx");
     probe.seed_profile(&[&ws]);
-    fs::write(ws.join("AGENTS.md"), "Count this file.").unwrap();
+    let sources = [
+        (probe.profile.join("AGENTS.md"), "User file."),
+        (probe.home.join(r"project\AGENTS.md"), "Parent file."),
+        (ws.join("AGENTS.md"), "Count this file."),
+        (
+            probe.dir(r"home\project\ctx\.ryuzi\rules").join("style.md"),
+            "Project rule.",
+        ),
+        (ws.join("AGENTS.local.md"), "Local file."),
+    ];
+    for (file, message) in &sources {
+        fs::write(file, message).unwrap();
+    }
     fs::write(
-        probe.dir(r"home\ctx\child").join("AGENTS.md"),
+        probe.dir(r"home\profile\skills\example").join("SKILL.md"),
+        "A local skill.",
+    )
+    .unwrap();
+    fs::write(
+        probe.dir(r"home\project\ctx\child").join("AGENTS.md"),
         "Child only.",
     )
     .unwrap();
@@ -248,6 +397,42 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
         ],
     );
     assert_eq!(cap.exit_code(), 0);
+    let lines = |step| {
+        (0..SIZE.1)
+            .map(|i| row(cap.screen(step), i))
+            .collect::<Vec<_>>()
+    };
+    let collapsed = lines("collapsed");
+    for expected in [
+        "     ⛀ ⛀ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   Opus 5.5",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   claude-opus-5-5",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   96/400k tokens (<0.1%)",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   Estimated tokens by category",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ System prompt: 36 (<0.1%)",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Memory files: 60 (<0.1%)",
+        "     5 memory files · 1 skill",
+        "     /context all to expand",
+    ] {
+        assert!(
+            collapsed.iter().any(|line| line == expected),
+            "{expected} in {collapsed:#?}"
+        );
+    }
+    let expanded = lines("counts");
+    let expected = [
+        "     Memory files · /memory",
+        r"     ├ ~\profile\AGENTS.md: 12 tokens",
+        r"     ├ ~\project\AGENTS.md: 12 tokens",
+        "     ├ AGENTS.md: 12 tokens",
+        r"     ├ .ryuzi\rules\style.md: 12 tokens",
+        "     └ AGENTS.local.md: 12 tokens",
+    ];
+    assert!(
+        expanded
+            .windows(expected.len())
+            .any(|rows| rows == expected),
+        "{expanded:#?}"
+    );
     let requests = mock.finish();
     assert!(requests
         .iter()
@@ -256,13 +441,29 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
         .iter()
         .map(|r| r["bodyUtf8"].str())
         .collect::<Vec<_>>();
-    assert_eq!(
-        bodies
-            .iter()
-            .filter(|b| b.contains("Count this file."))
-            .count(),
-        1
-    );
+    for (_, source) in &sources {
+        assert_eq!(
+            bodies.iter().filter(|b| b.contains(source)).count(),
+            1,
+            "{source}"
+        );
+    }
+    let mut counts = [0; 4];
+    for body in &bodies {
+        let request: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(request["model"], "claude-opus-5-5");
+        assert_eq!(request["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(request["messages"][0]["role"], "user");
+        let tools = request["tools"].as_array().map_or(0, Vec::len);
+        let category = match tools {
+            0 if sources.iter().any(|(_, s)| body.contains(s)) => 0,
+            0 if body.contains("foo") => 1,
+            0 => 2,
+            _ => 3,
+        };
+        counts[category] += 1;
+    }
+    assert_eq!(counts, [5, 1, 3, 3]);
     let counted = bodies
         .iter()
         .filter_map(|body| {
@@ -338,7 +539,15 @@ fn empty_compaction_is_local_and_does_not_create_a_summary() {
     let probe = Probe::new();
     let ws = probe.dir(r"home\empty");
     probe.seed_profile(&[&ws]);
-    let mock = MockProvider::start(&probe.dir("mock"), "Only reply.");
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:Only reply.",
+            "--respond",
+            "reply:Next reply.",
+        ],
+    );
     let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
         text("empty", "/compact"),
@@ -349,19 +558,29 @@ fn empty_compaction_is_local_and_does_not_create_a_summary() {
         wait_for("done", "Only reply."),
     ];
     steps.extend(exit_by_ctrl_c_twice());
-    let cap = probe.launch_with(
-        &[],
-        &ws,
-        SIZE,
-        &steps,
-        &[
-            ("ANTHROPIC_BASE_URL", mock.base_url()),
-            ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
-        ],
-    );
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let cap = probe.launch_with(&[], &ws, SIZE, &steps, &env);
     assert_eq!(cap.exit_code(), 0);
+    let mut again = vec![
+        wait_for("reopened", "No messages to compact"),
+        text("next", "Second prompt."),
+        keys("submit", &["Enter"]),
+        wait_for("submitted", "Next reply."),
+    ];
+    again.extend(exit_by_ctrl_c_twice());
+    let resumed = probe.launch_with(&["--continue"], &ws, SIZE, &again, &env);
+    assert_eq!(resumed.exit_code(), 0);
     let requests = mock.finish();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(requests.len(), 2);
+    let next = requests[1]["bodyUtf8"].str();
+    assert!(
+        next.contains("Second prompt.")
+            && !next.contains("/compact")
+            && !next.contains("No messages to compact")
+    );
     let body = requests[0]["bodyUtf8"].str();
     assert!(body.contains("First prompt."));
     assert!(!body.contains("/compact"));
@@ -371,7 +590,22 @@ fn empty_compaction_is_local_and_does_not_create_a_summary() {
         .filter(|file| file.ends_with(".jsonl"))
         .map(|file| fs::read_to_string(root.join(file)).unwrap())
         .collect::<String>();
-    assert!(saved.contains("/compact") && saved.contains("No messages to compact"));
+    let entries = saved
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert!(entries
+        .iter()
+        .all(|entry| entry["subtype"] != "compact_boundary"));
+    let notices = entries
+        .iter()
+        .filter(|e| e["subtype"] == "local_command" && e["line"] == "/compact")
+        .collect::<Vec<_>>();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(
+        notices[0]["result"],
+        serde_json::json!(["Error: No messages to compact"])
+    );
 }
 
 #[test]

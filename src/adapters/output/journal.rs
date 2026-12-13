@@ -557,6 +557,10 @@ impl Journal for Writer {
         self.recipient = recipient.map(|key| format!("shell:{key}"));
     }
 
+    fn transcript_path(&self) -> Option<PathBuf> {
+        Some(self.journal.clone())
+    }
+
     fn tool_results(&self) -> Option<PathBuf> {
         Some(self.journal.with_extension("").join("tool-results"))
     }

@@ -2,6 +2,12 @@
 
 use super::*;
 
+impl Session {
+    fn submit(&mut self, prompt: &str, recipient: &str) -> Result<ModelRef, Denied> {
+        self.submit_message(Message::User(prompt.to_owned()), recipient)
+    }
+}
+
 fn model(provider: &str, id: &str) -> ModelRef {
     ModelRef {
         provider: provider.to_owned(),

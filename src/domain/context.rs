@@ -395,21 +395,23 @@ fn trim(text: &str) -> &str {
 
 /// Only the summary is retained. A truncated or malformed response cannot replace history.
 pub fn summary_message(reply: &str, transcript: Option<&Path>) -> Option<String> {
-    let body = reply.trim();
-    let body = if let Some(analysis) = body.strip_prefix("<analysis>") {
-        analysis.split_once("</analysis>")?.1.trim()
-    } else {
-        body
-    };
-    let summary = body
-        .strip_prefix("<summary>")?
-        .strip_suffix("</summary>")?
-        .trim();
-    if summary.is_empty()
-        || ["<analysis", "</analysis", "<summary", "</summary"]
+    let (before, rest) = reply.split_once("<summary>")?;
+    let (summary, after) = rest.split_once("</summary>")?;
+    let summary = summary.trim();
+    let contains_tag = |text: &str| {
+        ["<analysis>", "</analysis>", "<summary>", "</summary>"]
             .iter()
-            .any(|tag| summary.contains(tag))
-    {
+            .any(|tag| text.contains(tag))
+    };
+    if summary.is_empty() || contains_tag(summary) || contains_tag(after) {
+        return None;
+    }
+    if let Some((prefix, analysis)) = before.split_once("<analysis>") {
+        let (hidden, suffix) = analysis.split_once("</analysis>")?;
+        if [prefix, hidden, suffix].into_iter().any(contains_tag) {
+            return None;
+        }
+    } else if contains_tag(before) {
         return None;
     }
     let location = transcript.map_or_else(String::new, |path| {
@@ -426,6 +428,31 @@ pub fn summary_message(reply: &str, transcript: Option<&Path>) -> Option<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compaction_accepts_one_complete_summary_among_prose_and_discards_the_rest() {
+        let text = summary_message(
+            "Preamble <analysis>Private.</analysis> Here is the answer:\n<summary>Quote `<summary` here.</summary> Done.",
+            None,
+        ).unwrap();
+        assert!(text.contains("Summary:\nQuote `<summary` here.\n"));
+        for hidden in ["Preamble", "Private.", "Here is", "Done."] {
+            assert!(!text.contains(hidden));
+        }
+        for invalid in [
+            "No summary.",
+            "<summary> </summary>",
+            "<summary>Partial",
+            "<summary>First</summary><summary>Second</summary>",
+            "<analysis><summary>Private.</summary></analysis>",
+            "<analysis>Missing close. <summary>Text</summary>",
+            "<summary>Outer <summary>Inner</summary></summary>",
+            "<summary>Before <analysis>hidden</analysis></summary>",
+            "<summary>Text</summary></summary>",
+        ] {
+            assert!(summary_message(invalid, None).is_none(), "{invalid}");
+        }
+    }
 
     #[test]
     fn the_instructions_reminder_lists_each_source_trimmed_in_order() {

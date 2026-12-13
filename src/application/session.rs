@@ -2,7 +2,7 @@
 //! journal a Session's Turns are written to, both behind ports; which Session a launch opens; and
 //! the order records reach the journal. A reopened Session first writes what it owes, a result for
 //! an Action whose outcome is unknown and a reply for a Turn left unanswered, and does so once,
-//! right before its next prompt (fixtures/sessions/print-killed-action.json, step 2).
+//! before the next prompt or manual summary (ADR 0010 and ADR 0026).
 
 use std::path::PathBuf;
 
@@ -21,6 +21,11 @@ pub trait Journal: Send {
 
     /// Records which recipient the shell selected before writing its next prompt.
     fn bind_shell(&mut self, _recipient: Option<String>) {}
+
+    /// Where the full transcript will remain after a successful append.
+    fn transcript_path(&self) -> Option<PathBuf> {
+        None
+    }
 
     /// The Session's folder for binary tool results, absent for transient journals.
     fn tool_results(&self) -> Option<PathBuf> {
@@ -315,6 +320,10 @@ impl Recorder {
         self.journal.bind_shell(recipient);
     }
 
+    pub fn transcript_path(&self) -> Option<PathBuf> {
+        self.journal.transcript_path()
+    }
+
     pub fn tool_results(&self) -> Option<PathBuf> {
         self.journal.tool_results()
     }
@@ -340,9 +349,7 @@ impl Recorder {
         self.prompt_message(&Message::User(prompt.to_owned()), model)
     }
     pub fn prompt_message(&mut self, prompt: &Message, model: &ModelRef) -> Result<(), String> {
-        for record in std::mem::take(&mut self.owed) {
-            self.append(record)?;
-        }
+        self.flush_owed(true)?;
         self.append(Record::Prompt {
             message: prompt.clone(),
             model: model.qualified(),
@@ -357,9 +364,24 @@ impl Recorder {
         })
     }
 
-    /// A message the running Turn added.
+    /// A summary can be the first change after a restart. Close outstanding Actions
+    /// on the same side of the boundary as their calls, even without a new prompt.
     pub fn message(&mut self, message: &Message) -> Result<(), String> {
+        if matches!(message, Message::Summary(_)) {
+            self.flush_owed(false)?;
+        }
         self.append(Record::Message(message.clone()))
+    }
+
+    fn flush_owed(&mut self, include_titles: bool) -> Result<(), String> {
+        while let Some(record) = self.owed.first() {
+            if !include_titles && matches!(record, Record::Title(_)) {
+                break;
+            }
+            self.append(record.clone())?;
+            self.owed.remove(0);
+        }
+        Ok(())
     }
 
     /// The Turn finished after `elapsed_ms`, at the local time `clock`.
@@ -500,6 +522,46 @@ mod tests {
                 prompt("Third prompt."),
             ]
         );
+    }
+
+    #[test]
+    fn compaction_before_a_prompt_keeps_repaired_history_identical_after_restart() {
+        let records = vec![
+            prompt("First."),
+            Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(
+                crate::domain::action::ToolUse {
+                    id: "t1".into(),
+                    name: "Read".into(),
+                    input: Default::default(),
+                },
+            )])),
+        ];
+        let reopened = journal::reopen(records.clone());
+        assert_eq!(reopened.repairs.len(), 2);
+        for new_fork in [false, true] {
+            let memory = Memory(Arc::new(Mutex::new(records.clone())));
+            let mut recorder = if new_fork {
+                Recorder::forked(Box::new(memory.clone()), &reopened)
+            } else {
+                Recorder::reopened(Box::new(memory.clone()), &reopened)
+            };
+            recorder.name("Retitled");
+            let mut live = reopened.history.clone();
+            journal::compact(&mut live, "Outcome.".into());
+            recorder
+                .message(&Message::Summary("Outcome.".into()))
+                .unwrap();
+            let restart = || journal::reopen(memory.0.lock().unwrap().clone());
+            assert_eq!(restart().history, live);
+            assert_eq!(journal::title(&restart().records), None);
+            recorder.prompt("Next.", &m()).unwrap();
+            let answer = Message::Assistant("Answer.".into());
+            recorder.message(&answer).unwrap();
+            live.extend([Message::User("Next.".into()), answer]);
+            assert_eq!(restart().history, live);
+            assert_eq!(journal::title(&restart().records), Some("Retitled"));
+            assert!(restart().repairs.is_empty());
+        }
     }
 
     /// A title is recorded before the Session's next prompt, and the journal is kept from the

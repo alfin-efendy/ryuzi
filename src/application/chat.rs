@@ -1019,13 +1019,6 @@ impl Chat {
         })
     }
 
-    /// The request of a helper (a suggestion, a fallback, a delegated task) to
-    /// `recipient`, carrying the history. Every helper passes the same check.
-    #[cfg(test)]
-    pub fn helper(&self, recipient: &str) -> Result<Outgoing, Denied> {
-        self.history_request(self.session.dispatch(recipient)?)
-    }
-
     fn history_request(&self, model: ModelRef) -> Result<Outgoing, Denied> {
         let recipient = model.provider.as_str();
         let (provider, credential) = match &self.combo {

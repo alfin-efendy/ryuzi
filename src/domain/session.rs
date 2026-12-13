@@ -316,11 +316,6 @@ impl Session {
     /// Checks a submitted `prompt` to `recipient` immediately before it is sent, and returns the
     /// Model it may name. Its Turn starts, and it releases the wait for a prompt. A prompt waits
     /// for a running Turn to end.
-    #[cfg(test)]
-    pub fn submit(&mut self, prompt: &str, recipient: &str) -> Result<ModelRef, Denied> {
-        self.submit_message(Message::User(prompt.to_owned()), recipient)
-    }
-
     pub fn submit_message(&mut self, prompt: Message, recipient: &str) -> Result<ModelRef, Denied> {
         if self.running.is_some() {
             return Err(Denied::TurnRunning);

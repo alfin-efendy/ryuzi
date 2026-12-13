@@ -2722,7 +2722,7 @@ fn provider_setup_can_back_out_before_opening_a_browser() {
     shell.enter("/setup");
     assert!(shell
         .conversation
-        .panel(WIDTH)
+        .panel(WIDTH, HEIGHT)
         .unwrap()
         .iter()
         .any(|line| line.trim_start().starts_with("❯ OpenAI · API key")));
@@ -2731,7 +2731,7 @@ fn provider_setup_can_back_out_before_opening_a_browser() {
     }
     assert!(shell
         .conversation
-        .panel(WIDTH)
+        .panel(WIDTH, HEIGHT)
         .unwrap()
         .iter()
         .any(|line| line.trim_start().starts_with("❯ Claude subscription")));
@@ -2739,7 +2739,7 @@ fn provider_setup_can_back_out_before_opening_a_browser() {
     shell.key(Key::Char('a'));
     assert!(shell
         .conversation
-        .panel(WIDTH)
+        .panel(WIDTH, HEIGHT)
         .unwrap()
         .iter()
         .any(|line| line.contains("account label  a▏")));
@@ -2757,7 +2757,7 @@ fn bare_antigravity_login_opens_setup_without_starting_sign_in() {
     shell.enter("/login antigravity");
     assert!(shell
         .conversation
-        .panel(WIDTH)
+        .panel(WIDTH, HEIGHT)
         .unwrap()
         .iter()
         .any(|line| line
@@ -3123,7 +3123,7 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
         let turns = vec![vec![call.clone()], text("Second answer.")];
         let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
         shell.enter("Create the marker directory.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let screen = shell.screen();
         assert_eq!(screen[6], "❯ Create the marker directory.");
         assert_blinking(&screen[8], "Creating a marker directory");
@@ -3207,7 +3207,7 @@ fn yes_runs_the_call_once_and_its_group_collapses_after_the_reply() {
     let turns = vec![vec![call.clone()], text("Done 1.")];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.enter("Second.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_blinking(&shell.screen()[8], "Creating directory m1");
     shell.key(Key::Char('1'));
     shell.wait(|shell| !shell.conversation.busy());
@@ -3274,7 +3274,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     ];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.enter("Create the marker directory.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_blinking(&screen[8], "Pinging the loopback address once");
     assert_eq!(
@@ -3287,7 +3287,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert!(record.rules().is_empty());
 
     shell.enter("Again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.inverse(), [], "no cursor cell while Yes has focus");
     shell.key(Key::Down);
     let screen = shell.screen();
@@ -3305,7 +3305,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert_eq!(record.rules(), ["Bash(ping *)"]);
 
     shell.prompt("Once more.");
-    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert!(shell.conversation.panel(WIDTH, HEIGHT).is_none());
     assert_eq!(record.ran().len(), 3);
     let screen = shell.screen();
     assert_eq!(screen[22], "❯ Once more.");
@@ -3333,7 +3333,7 @@ fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
     let mut boot = Boot::default();
     let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
     shell.enter("Ping it.");
-    shell.take_until(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.take_until(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     for key in [
         Key::Char('2'),
         Key::Down,
@@ -3377,7 +3377,7 @@ fn queued_login_does_not_cover_a_tool_permission_prompt() {
     shell.enter("Ping it.");
     shell.enter("/login");
     let open = |shell: &Shell, row: &str| {
-        let rows = shell.conversation.panel(WIDTH).unwrap_or_default();
+        let rows = shell.conversation.panel(WIDTH, HEIGHT).unwrap_or_default();
         rows.iter().any(|shown| shown == row)
     };
     assert!(!open(&shell, "  Select a provider:"));
@@ -3427,13 +3427,13 @@ fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     let choice =
         |dir: &str| format!("   2. Yes, and always allow access to {dir} from this project");
     shell.enter("Create the marker directory.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[36], choice(r"D:\p\ws"));
     shell.key(Key::Enter);
     shell.wait(|shell| !shell.conversation.busy());
 
     shell.enter("Again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[36], choice(r"D:\p\ws\marker"));
     shell.key(Key::Down);
     assert_eq!(shell.inverse(), [], "no cursor cell for a folder");
@@ -3442,7 +3442,7 @@ fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     assert!(record.rules().is_empty(), "nothing is saved");
 
     shell.enter("Once more.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_eq!(screen[4], "❯ Create the marker directory.");
     assert_eq!(screen[20], "❯ Once more.");
@@ -3568,6 +3568,41 @@ fn journal_shell<'a>(
     };
     shell.transcript = shell.conversation.open_journal(recorder, &reopened);
     (shell, record)
+}
+
+#[test]
+fn cancelling_context_and_compact_keeps_the_local_result_across_restart() {
+    let scratch = Scratch::new("cancel-context");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(
+        &mut boot,
+        vec![text("Done."), text("Unused.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    shell.enter("Hello.");
+    shell.wait(|shell| !shell.conversation.busy());
+    for line in ["/context all", "/compact notes"] {
+        shell.enter(line);
+        assert!(shell.conversation.busy(), "{line}");
+        shell.key(Key::Esc);
+        assert!(!shell.conversation.busy());
+    }
+    drop(shell);
+    let saved = kept(&path);
+    let reopened = journal::reopen(saved);
+    assert_eq!(reopened.history.len(), 2);
+    for line in ["/context all", "/compact notes"] {
+        assert!(
+            reopened.records.contains(&Record::Command {
+                line: line.into(),
+                result: vec!["Operation cancelled.".into()]
+            }),
+            "{line}"
+        );
+    }
 }
 
 /// A prompt record, with the Provider-qualified Model the shell sent it to.
@@ -4010,7 +4045,7 @@ fn a_read_outside_the_workspace_asks_with_the_folder_choice() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_eq!(screen[6], "❯ Read the outside notes.");
     assert_blinking(&screen[8], r"Reading ~\outside\notes.txt");
@@ -4081,7 +4116,7 @@ fn esc_at_the_read_prompt_denies_the_read() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
     let screen = shell.screen();
@@ -4137,7 +4172,7 @@ fn choice_two_allows_reading_the_folder_for_the_session() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     shell.key(Key::Down);
     assert_eq!(shell.screen()[39], " Esc to cancel");
     shell.key(Key::Enter);
@@ -4145,7 +4180,10 @@ fn choice_two_allows_reading_the_folder_for_the_session() {
     assert_eq!(shell.screen()[10], "● Done.");
 
     shell.prompt("Read it again.");
-    assert!(shell.conversation.panel(WIDTH).is_none(), "no prompt");
+    assert!(
+        shell.conversation.panel(WIDTH, HEIGHT).is_none(),
+        "no prompt"
+    );
     assert!(record.rules().is_empty(), "nothing is saved");
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 4);
@@ -4183,7 +4221,7 @@ fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
     let files = vec![(PathBuf::from(source), b"alpha\n".to_vec())];
     let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, read_places(), files);
     shell.enter("Read the source.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_blinking(&screen[8], r"Reading src\a.txt");
     assert_eq!(screen[9], r"  ⎿  src\a.txt");
@@ -4202,7 +4240,7 @@ fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
     );
 
     shell.enter("Read it again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[28..], read_prompt(source, &["Yes", "No"], 0));
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
@@ -4246,7 +4284,7 @@ fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
             Vec::new(),
         );
         shell.enter("Create the marker directory.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let choice = |marker| format!(" {marker} 2. Yes, and always allow access to {ws} {first}");
         let screen = shell.screen();
         assert_eq!(screen[24], "", "{length}");
@@ -4347,7 +4385,7 @@ fn the_outside_read_prompt_follows_the_root_length_layouts() {
         let (mut shell, _) =
             tool_shell_in(&mut boot, turns, Policy::default(), None, places, files);
         shell.enter("Read the note.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let expected = read_prompt_rows(&outside, &choices, length <= 68);
         let screen = shell.screen();
         let top = screen.len() - expected.len();
@@ -4394,7 +4432,7 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, places, files);
         let margins = length <= 73;
         shell.enter("Read the source.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let choices = [
             " ❯ 1. Yes".to_owned(),
             accept.to_owned(),
@@ -4411,7 +4449,7 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         shell.wait(|shell| !shell.conversation.busy());
 
         shell.enter("Read it again.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
         let choices = [" ❯ 1. Yes".to_owned(), "   2. No".to_owned()];
         let expected = read_prompt_rows(&source, &choices, margins);
         let screen = shell.screen();
@@ -4468,7 +4506,7 @@ fn websearch_shows_the_filter_before_consent() {
         None,
     );
     shell.enter("Birds");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel(WIDTH, HEIGHT).is_some());
     let screen = shell.screen().join("\n");
     shell.key(Key::Esc);
     assert!(screen.contains("Blocked domains: example.net"), "{screen}");
@@ -4497,8 +4535,10 @@ fn websearch_does_not_offer_a_saved_grant_to_an_unsupported_provider() {
     );
     shell.enter("/login openai");
     shell.enter("Birds");
-    shell.wait(|shell| !shell.conversation.busy() || shell.conversation.panel(WIDTH).is_some());
-    let prompted = shell.conversation.panel(WIDTH).is_some();
+    shell.wait(|shell| {
+        !shell.conversation.busy() || shell.conversation.panel(WIDTH, HEIGHT).is_some()
+    });
+    let prompted = shell.conversation.panel(WIDTH, HEIGHT).is_some();
     if prompted {
         shell.key(Key::Esc);
     }

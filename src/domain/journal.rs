@@ -46,7 +46,7 @@ pub struct Reopened {
     pub records: Vec<Record>,
     /// The Conversation History to send: the kept messages, then the repairs'.
     pub history: Vec<Message>,
-    /// What the reopened Session owes its journal, written before its next prompt: a result for
+    /// What the reopened Session owes its journal, written before its next prompt or summary: a result for
     /// each Action whose start has none, then a reply for a Turn left on the user's side.
     pub repairs: Vec<Record>,
     /// The Provider-qualified Model the last recorded prompt was sent to, if any.

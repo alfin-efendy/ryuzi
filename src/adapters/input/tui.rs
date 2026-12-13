@@ -908,7 +908,11 @@ impl Shell<'_> {
             }
         }
         match input {
-            Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
+            Input::Key(key)
+                if self
+                    .conversation
+                    .key(key, (width, height), &mut self.transcript) =>
+            {
                 return Vec::new()
             }
             Input::Key(key @ (Key::PageUp | Key::PageDown | Key::CtrlEnd)) => {
@@ -986,11 +990,14 @@ impl Shell<'_> {
                     self.conversation.effort(&level, line, &mut self.transcript)
                 }
                 Effect::Compact { line, args } => {
-                    self.conversation
-                        .compact(line, &args, &self.session, &mut self.transcript)
+                    self.conversation.compact(line, &args, &mut self.transcript)
                 }
                 Effect::Context { line, all } => {
-                    self.conversation.context(line, all, &mut self.transcript)
+                    let count = self.skills.as_ref().map_or(0, |skills| {
+                        skills.catalog.reloadable_prompts().values().sum()
+                    });
+                    self.conversation
+                        .context(line, all, count, &mut self.transcript)
                 }
                 Effect::Memory => self.conversation.show_memory(),
                 Effect::AccountCommand(line) => self
@@ -1396,7 +1403,7 @@ impl Shell<'_> {
                 (Some(rows), cursor)
             }
             None => (
-                self.conversation.panel(width),
+                self.conversation.panel(width, height),
                 self.conversation.panel_cursor(width),
             ),
         };

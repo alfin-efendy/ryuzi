@@ -116,6 +116,7 @@ enum OperationResult {
     Compacted(String),
     Context {
         counts: crate::application::chat::Counts,
+        skills: usize,
         all: bool,
     },
     Report(String),
@@ -825,10 +826,41 @@ fn setup_reuse_checks_billing_and_asks_before_sharing_history() {
         Some(Panel::Account { confirm: false, .. })
     ));
     let mut transcript = Vec::new();
-    conversation.key(Key::Enter, &mut transcript);
+    conversation.key(Key::Enter, (120, 40), &mut transcript);
     assert!(!conversation.modal());
     assert!(
         matches!(&transcript[0], Entry::Submitted { result, .. } if result == &["Account unchanged."])
+    );
+}
+
+#[test]
+fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
+    use crate::adapters::output::credentials::Memory;
+    use crate::adapters::output::journal::{Entrypoint, Writer};
+    use crate::adapters::output::profile::tests::Scratch;
+    let scratch = Scratch::new("stopped-count");
+    let path = scratch.0.join("session.jsonl");
+    let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+    let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+    let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+    conversation.install_recorder(Recorder::new(Box::new(writer)));
+    let (tx, result) = mpsc::channel();
+    drop(tx);
+    conversation.operation = Some(Operation {
+        line: "/context".into(),
+        status: String::new(),
+        interrupt: Interrupt::default(),
+        result,
+    });
+    conversation.poll_operation(&mut Vec::new());
+    drop(conversation);
+    let (_, saved) = Writer::open(path, &scratch.0, Entrypoint::Shell).unwrap();
+    assert_eq!(
+        saved,
+        [Record::Command {
+            line: "/context".into(),
+            result: vec!["Operation stopped.".into()]
+        }]
     );
 }
 
@@ -876,10 +908,7 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
 
 /// What stands in the composer's place.
 enum Panel {
-    Memory {
-        focus: usize,
-        reading: bool,
-    },
+    Memory(super::memory::Browser),
     Effort {
         choices: Vec<String>,
         focus: usize,
@@ -944,7 +973,7 @@ impl Conversation {
         transcript.push(Entry::Submitted { line, result });
     }
 
-    pub fn context(&mut self, line: String, all: bool, transcript: &mut Vec<Entry>) {
+    pub fn context(&mut self, line: String, all: bool, skills: usize, transcript: &mut Vec<Entry>) {
         let inspection = match self.chat.inspection() {
             Ok(inspection) => inspection,
             Err(denied) => {
@@ -966,21 +995,22 @@ impl Conversation {
         self.start_operation(line, "Counting tokens…".into(), move |stop| {
             inspection
                 .count(files, deferred, &stop)
-                .map(|counts| OperationResult::Context { counts, all })
+                .map(|counts| OperationResult::Context {
+                    counts,
+                    all,
+                    skills,
+                })
                 .map_err(|error| failure::reason(&error).into_owned())
         });
     }
 
     pub fn show_memory(&mut self) {
-        self.panel = Some(Panel::Memory {
-            focus: 0,
-            reading: false,
-        });
+        self.panel = Some(Panel::Memory(Default::default()));
     }
 
     /// Only Enter on a complete command initiates the summary. The helper sees
     /// the active route and tools, but its response cannot execute a tool.
-    pub fn compact(&mut self, line: String, args: &str, id: &str, transcript: &mut Vec<Entry>) {
+    pub fn compact(&mut self, line: String, args: &str, transcript: &mut Vec<Entry>) {
         let outgoing = match self.chat.compaction(args) {
             Ok(Some(request)) => request,
             Ok(None) => {
@@ -997,8 +1027,12 @@ impl Conversation {
                 return;
             }
         };
-        let path = crate::adapters::output::profile::data_dir()
-            .and_then(|dir| crate::adapters::output::journal::find(&dir, id));
+        let path = self.journal.as_ref().and_then(|journal| {
+            journal
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .transcript_path()
+        });
         self.start_operation(line, "Compacting conversation…".into(), move |stop| {
             let reply = outgoing
                 .run(&mut |_| {}, &stop)
@@ -1029,24 +1063,33 @@ impl Conversation {
         });
     }
 
+    fn operation_failure(&self, line: &str, reason: &str) -> String {
+        let message = reason.to_owned();
+        if matches!(
+            line.split_whitespace().next(),
+            Some("/compact" | "/context")
+        ) {
+            self.command(line, std::slice::from_ref(&message));
+        }
+        message
+    }
+
     fn poll_operation(&mut self, transcript: &mut Vec<Entry>) {
         let Some(op) = self.operation.as_ref() else {
             return;
         };
         let result = match op.result.try_recv() {
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => "Operation stopped.".into(),
-            Ok(Err(error)) => {
-                if matches!(
-                    op.line.split_whitespace().next(),
-                    Some("/compact" | "/context")
-                ) {
-                    self.command(&op.line, std::slice::from_ref(&error));
-                }
-                error
+            Err(TryRecvError::Disconnected) => {
+                self.operation_failure(&op.line, "Operation stopped.")
             }
-            Ok(Ok(OperationResult::Context { counts, all })) => {
-                let result = self.memory.usage(counts, all);
+            Ok(Err(error)) => self.operation_failure(&op.line, &error),
+            Ok(Ok(OperationResult::Context {
+                counts,
+                all,
+                skills,
+            })) => {
+                let result = self.memory.usage(counts, all, self.chat.active(), skills);
                 self.record(|recorder| recorder.command(&op.line, &result));
                 result.join("\n")
             }
@@ -1455,26 +1498,14 @@ impl Conversation {
 
     /// Whether the conversation takes a key before the composer: every key while a panel is open
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
-    pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
+    pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
         match &mut self.panel {
-            Some(Panel::Memory { focus, reading }) => match key {
-                Key::Esc if *reading => *reading = false,
-                Key::Esc | Key::CtrlC => {
+            Some(Panel::Memory(browser)) => {
+                if browser.key(key, &self.memory.files, size) {
                     self.panel = None;
-                    let result = vec!["Closed memory".to_owned()];
-                    self.record(|recorder| recorder.command("/memory", &result));
-                    transcript.push(Entry::Submitted {
-                        line: "/memory".into(),
-                        result,
-                    });
+                    self.context_notice("/memory".into(), "Closed memory".into(), transcript);
                 }
-                Key::Up if !*reading => *focus = focus.saturating_sub(1),
-                Key::Down if !*reading => {
-                    *focus = (*focus + 1).min(self.memory.files.len().saturating_sub(1))
-                }
-                Key::Enter if !self.memory.files.is_empty() => *reading = true,
-                _ => {}
-            },
+            }
             Some(Panel::Setup {
                 focus,
                 label,
@@ -2246,9 +2277,10 @@ impl Conversation {
     pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
+            let message = self.operation_failure(&op.line, "Operation cancelled.");
             transcript.push(Entry::Submitted {
                 line: op.line,
-                result: vec!["Operation cancelled.".into()],
+                result: vec![message],
             });
             return None;
         }
@@ -2596,9 +2628,9 @@ impl Conversation {
     }
 
     /// The open panel's rows on a screen `width` columns wide, from the overline down.
-    pub fn panel(&self, width: usize) -> Option<Vec<String>> {
+    pub fn panel(&self, width: usize, height: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
-            Panel::Memory { focus, reading } => Some(self.memory.rows(width, *focus, *reading)),
+            Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
             Panel::Setup {
                 focus,
                 label,
