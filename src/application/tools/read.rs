@@ -2,6 +2,7 @@
 //! as numbered lines from an offset for a limit, an empty file as a reminder, and a picture as an
 //! image of its bytes unchanged.
 
+use std::fmt;
 use std::path::Path;
 
 use crate::domain::action::Image;
@@ -43,10 +44,7 @@ pub fn lines(text: &str, offset: Option<u64>, limit: Option<u64>) -> String {
         .unwrap_or(usize::MAX)
         .max(1);
     if start > total {
-        return format!(
-            "<system-reminder>Warning: the file exists but is shorter than the provided offset \
-             ({start}). The file has {total} lines.</system-reminder>"
-        );
+        return past_the_end(start, total);
     }
     let end = match limit {
         Some(limit) => start
@@ -61,6 +59,14 @@ pub fn lines(text: &str, offset: Option<u64>, limit: Option<u64>) -> String {
         .map(|(index, line)| format!("{}\t{line}", start + index))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The reminder for a Read from line `offset` of a file whose `total` lines end before it.
+pub fn past_the_end(offset: impl fmt::Display, total: usize) -> String {
+    format!(
+        "<system-reminder>Warning: the file exists but is shorter than the provided offset \
+         ({offset}). The file has {total} lines.</system-reminder>"
+    )
 }
 
 /// The picture a file holds, by its name's extension: its media type from its first bytes, or

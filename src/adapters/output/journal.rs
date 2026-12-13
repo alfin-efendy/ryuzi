@@ -25,7 +25,7 @@ use crate::application::session::{
     Journal, Opened, Recorder, Refusal, Saved, Store, Unopened, Unsaved,
 };
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
-use crate::domain::context::{Attachment, Reading};
+use crate::domain::context::{Attachment, Count, Reading};
 use crate::domain::journal::{self, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 
@@ -576,9 +576,15 @@ impl Writer {
                                     json!({"path": file.path, "numbered": file.numbered});
                                 match file.reading {
                                     Reading::Whole => {}
+                                    // A count is a whole number while a u64 holds it exactly,
+                                    // else the double; an infinite limit is null.
                                     Reading::Lines { offset, limit } => {
-                                        entry["offset"] = json!(offset);
-                                        entry["limit"] = json!(limit);
+                                        let number = |count: Count| match count.0 < 2f64.powi(53) {
+                                            true => json!(count.0 as u64),
+                                            false => json!(count.0),
+                                        };
+                                        entry["offset"] = number(offset);
+                                        entry["limit"] = number(limit);
                                     }
                                     Reading::Folder => entry["folder"] = json!(true),
                                 }
@@ -890,10 +896,14 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
                 .as_array()?
                 .iter()
                 .map(|file| {
-                    let number = |key| file.get(key).and_then(Value::as_u64);
+                    let number = |key| file.get(key).and_then(Value::as_f64).map(Count);
                     let reading = match (file.get("folder"), number("offset"), number("limit")) {
                         (Some(Value::Bool(true)), _, _) => Reading::Folder,
-                        (_, Some(offset), Some(limit)) => Reading::Lines { offset, limit },
+                        // Only an infinite limit is written as no number.
+                        (_, Some(offset), limit) => Reading::Lines {
+                            offset,
+                            limit: limit.unwrap_or(Count(f64::INFINITY)),
+                        },
                         _ => Reading::Whole,
                     };
                     Some(Attachment {
@@ -1101,8 +1111,15 @@ mod tests {
                 attached(
                     r"D:\w\ws\b.txt",
                     Reading::Lines {
-                        offset: 2,
-                        limit: 1,
+                        offset: 2.into(),
+                        limit: 1.into(),
+                    },
+                ),
+                attached(
+                    r"D:\w\ws\c.txt",
+                    Reading::Lines {
+                        offset: Count(1e21),
+                        limit: Count(f64::INFINITY),
                     },
                 ),
                 attached(r"D:\w\ws\src", Reading::Folder),

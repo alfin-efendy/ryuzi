@@ -2020,6 +2020,11 @@ pub fn numbered(text: &str, offset: Option<u64>, limit: Option<u64>) -> String {
     read::lines(text, offset, limit)
 }
 
+/// What the Read tool returns from line `offset` of a file whose `total` lines end before it.
+pub fn past_the_end(offset: impl std::fmt::Display, total: usize) -> String {
+    read::past_the_end(offset, total)
+}
+
 /// A Turn's outcome after its tool loop.
 #[derive(Debug, Clone)]
 pub struct Turn {

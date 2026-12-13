@@ -4,6 +4,7 @@
 //! the comparator's (fixtures/context/*-print.json); every text is Ryuzi's own (ADR 0025), except
 //! the facts the fixtures record: paths, the environment lines and the git fields.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use super::turn::reminder;
@@ -378,14 +379,54 @@ pub struct Attachment {
     pub numbered: String,
 }
 
-/// What a mention's attachment read, as if the Model had called a tool: the whole file, or
-/// `limit` lines of it from line `offset`, through the Read tool; or a folder's entries, through
-/// the Bash tool's `ls` (fixtures/discovery/mention-breadth-120x40.json).
+/// What a mention's attachment read, as if the Model had called a tool: the file with no line
+/// named, or `limit` lines of it from line `offset`, through the Read tool; or a folder's
+/// entries, through the Bash tool's `ls` (fixtures/discovery/mention-breadth-120x40.json).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reading {
     Whole,
-    Lines { offset: u64, limit: u64 },
+    Lines { offset: Count, limit: Count },
     Folder,
+}
+
+/// A line number or a count of lines as the comparator holds one: a double, so a number beyond
+/// 2^53 is rounded and one too large for a double is infinite (measured 2026-12-14; ticket 30).
+/// Never NaN, so equal counts are one count.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Count(pub f64);
+
+impl Eq for Count {}
+
+impl From<u32> for Count {
+    fn from(count: u32) -> Self {
+        Self(f64::from(count))
+    }
+}
+
+/// The count as the comparator writes it in a text: whole below 1e21, from there its shortest
+/// digits with an exponent ('1e+21'), and 'Infinity'.
+impl fmt::Display for Count {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_infinite() {
+            return f.write_str("Infinity");
+        }
+        if self.0 < 1e21 {
+            return write!(f, "{}", self.0);
+        }
+        let text = format!("{:e}", self.0);
+        let (digits, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+        write!(f, "{digits}e+{exponent}")
+    }
+}
+
+impl Count {
+    /// The count as the comparator writes it in JSON: as in a text, but an infinite one is null.
+    pub fn json(self) -> String {
+        match self.0.is_infinite() {
+            true => "null".to_owned(),
+            false => self.to_string(),
+        }
+    }
 }
 
 impl Attachment {
@@ -393,14 +434,18 @@ impl Attachment {
     pub fn call(&self) -> String {
         let path = self.path.display().to_string();
         let input = match self.reading {
-            Reading::Whole => serde_json::json!({ "file_path": path }),
-            Reading::Lines { offset, limit } => {
-                serde_json::json!({ "file_path": path, "offset": offset, "limit": limit })
-            }
+            Reading::Whole => serde_json::json!({ "file_path": path }).to_string(),
+            Reading::Lines { offset, limit } => format!(
+                r#"{{"file_path":{},"offset":{},"limit":{}}}"#,
+                serde_json::json!(path),
+                offset.json(),
+                limit.json()
+            ),
             Reading::Folder => serde_json::json!({
                 "command": format!("ls '{path}'"),
                 "description": format!("Lists files in {path}"),
-            }),
+            })
+            .to_string(),
         };
         reminder(&format!(
             "The {} tool was called with this input: {input}",
@@ -435,11 +480,12 @@ pub struct Mentioned {
 }
 
 /// A prompt's mention of a path: the path as typed, without the double quotes a path with a
-/// space is written in, and the first and last line that a '#L' suffix names.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// space is written in, and the first and last line that a '#L' suffix names, as the doubles
+/// the comparator holds them in.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Mention {
     pub path: String,
-    pub lines: Option<(u64, u64)>,
+    pub lines: Option<(f64, f64)>,
 }
 
 /// The notice for a mentioned file too large to attach, with its path and size.
@@ -512,8 +558,10 @@ pub fn mentions(prompt: &str) -> Vec<Mention> {
 
 /// The first and last line a mention's suffix names: '#L' and a line or a range 'first-last',
 /// then anything after another '#'; or the same without the 'L' when no other '#' follows. One
-/// line is a range of one.
-fn named_lines(suffix: &str) -> Option<(u64, u64)> {
+/// line is a range of one. After the 'L' the numbers are kept as written, whatever their order
+/// and however long (measured 2026-12-14; ticket 30); without it a 0 or a last line before the
+/// first names no lines (static reading of the comparator's bundle, chunk-apeq4vjx.js).
+fn named_lines(suffix: &str) -> Option<(f64, f64)> {
     let rest = suffix.strip_prefix('#')?;
     let (rest, marked) = match rest.strip_prefix('L') {
         Some(rest) => (rest, true),
@@ -525,14 +573,14 @@ fn named_lines(suffix: &str) -> Option<(u64, u64)> {
         None => rest,
     };
     let number = |text: &str| match text.bytes().all(|byte| byte.is_ascii_digit()) {
-        true => text.parse::<u64>().ok(),
+        true => text.parse::<f64>().ok(),
         false => None,
     };
     let (first, last) = match range.split_once('-') {
         Some((first, last)) => (number(first)?, number(last)?),
         None => (number(range)?, number(range)?),
     };
-    Some((first, last.max(first)))
+    (marked || (first != 0.0 && first <= last)).then_some((first, last))
 }
 
 /// `text` without the whitespace the comparator's trim removes at either end.
@@ -733,14 +781,58 @@ mod tests {
     fn a_mention_names_lines_after_a_hash() {
         let lines = |prompt: &str| mentions(prompt).remove(0).lines;
         assert_eq!(mentions("@notes.txt#L2-4 x")[0].path, "notes.txt");
-        assert_eq!(lines("@notes.txt#L2-4 x"), Some((2, 4)));
-        assert_eq!(lines("@notes.txt#L5"), Some((5, 5)));
-        assert_eq!(lines("@notes.txt#2-4"), Some((2, 4)));
-        assert_eq!(lines("@notes.txt#L2-4#tail"), Some((2, 4)));
+        assert_eq!(lines("@notes.txt#L2-4 x"), Some((2.0, 4.0)));
+        assert_eq!(lines("@notes.txt#L5"), Some((5.0, 5.0)));
+        assert_eq!(lines("@notes.txt#2-4"), Some((2.0, 4.0)));
+        assert_eq!(lines("@notes.txt#L2-4#tail"), Some((2.0, 4.0)));
         assert_eq!(lines("@notes.txt#2-4#tail"), None);
         assert_eq!(lines("@notes.txt#section"), None);
-        assert_eq!(lines("@\"my notes.txt\"#L3"), Some((3, 3)));
+        assert_eq!(lines("@\"my notes.txt\"#L3"), Some((3.0, 3.0)));
         assert_eq!(lines("@notes.txt"), None);
+    }
+
+    /// The comment of 2026-12-14 under ticket 30: after the 'L' the comparator keeps the numbers
+    /// as written, as doubles; without it, by static reading, a 0 or a reversed range is no range.
+    #[test]
+    fn a_mention_keeps_the_lines_as_written_after_the_l() {
+        let lines = |prompt: &str| mentions(prompt).remove(0).lines;
+        assert_eq!(lines("@a.txt#L0"), Some((0.0, 0.0)));
+        assert_eq!(lines("@a.txt#L5-2"), Some((5.0, 2.0)));
+        assert_eq!(lines("@a.txt#L3-3"), Some((3.0, 3.0)));
+        assert_eq!(
+            lines("@a.txt#L0-18446744073709551615"),
+            Some((0.0, 18_446_744_073_709_552_000.0))
+        );
+        assert_eq!(lines("@a.txt#L1-999999999999999999999"), Some((1.0, 1e21)));
+        assert_eq!(
+            lines(&format!("@a.txt#L1-{}", "9".repeat(400))),
+            Some((1.0, f64::INFINITY))
+        );
+        assert_eq!(lines("@a.txt#L5-"), None);
+        assert_eq!(lines("@a.txt#L-5"), None);
+        assert_eq!(lines("@a.txt#0"), None);
+        assert_eq!(lines("@a.txt#5-2"), None);
+        assert_eq!(lines("@a.txt#3-3"), Some((3.0, 3.0)));
+    }
+
+    #[test]
+    fn a_count_is_written_as_the_comparator_writes_a_number() {
+        let written = |count: f64| (Count(count).to_string(), Count(count).json());
+        let both = |text: &str| (text.to_owned(), text.to_owned());
+        assert_eq!(written(3.0), both("3"));
+        assert_eq!(
+            written(18_446_744_073_709_552_000.0),
+            both("18446744073709552000")
+        );
+        assert_eq!(written(1e21), both("1e+21"));
+        assert_eq!(
+            written(1.2345678901234569e23),
+            both("1.2345678901234569e+23")
+        );
+        assert_eq!(
+            written(f64::INFINITY),
+            ("Infinity".to_owned(), "null".to_owned())
+        );
     }
 
     #[test]
@@ -765,8 +857,8 @@ mod tests {
         );
         assert_eq!(
             call(&file(Reading::Lines {
-                offset: 2,
-                limit: 3
+                offset: 2.into(),
+                limit: 3.into()
             })),
             r#"The Read tool was called with this input: {"file_path":"D:\\w\\notes.txt","offset":2,"limit":3}"#
         );

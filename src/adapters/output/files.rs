@@ -13,8 +13,8 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
 use std::process::{Command, Stdio};
 
 use super::instructions::normalize;
-use crate::application::tools::numbered;
-use crate::domain::context::{self, Attachment, Mentioned, Reading};
+use crate::application::tools::{numbered, past_the_end};
+use crate::domain::context::{self, Attachment, Count, Mentioned, Reading};
 use crate::domain::mention;
 
 /// The most entries the bare @ reads, and the most files a walk collects.
@@ -505,15 +505,37 @@ pub fn attachments(prompt: &str, working: &Path) -> Mentioned {
         let text = String::from_utf8_lossy(&bytes);
         // The row counts the file's lines read, without the empty one after a final line end.
         let (reading, numbered, count) = match mention.lines {
-            Some((offset, last)) => {
-                let limit = last - offset + 1;
-                let skipped = usize::try_from(offset.saturating_sub(1)).unwrap_or(usize::MAX);
-                let taken = usize::try_from(limit).unwrap_or(usize::MAX);
-                (
-                    Reading::Lines { offset, limit },
-                    numbered(&text, Some(offset), Some(limit)),
-                    text.lines().skip(skipped).take(taken).count(),
-                )
+            // The comparator's Read starts at the first line named and takes the lines up to the
+            // last, or all of them when either number is 0; its input names the two only for a
+            // limit above 0, and a limit below 1 reads no line (measured 2026-12-14; ticket 30).
+            // The row leaves out a last, empty line at the file's end (static reading).
+            Some((first, last)) => {
+                let limit = (first != 0.0 && last != 0.0).then_some(last - first + 1.0);
+                let total = text.split('\n').count();
+                let start = first.max(1.0);
+                let end = match limit {
+                    None => total as f64,
+                    Some(limit) if limit > 0.0 => (start - 1.0 + limit).min(total as f64),
+                    Some(_) => 0.0,
+                };
+                let reading = match limit {
+                    Some(limit) if limit > 0.0 => Reading::Lines {
+                        offset: Count(first),
+                        limit: Count(limit),
+                    },
+                    _ => Reading::Whole,
+                };
+                if end >= start {
+                    let read = end as usize + 1 - start as usize;
+                    let open = read > 1 && end as usize == total && text.ends_with('\n');
+                    (
+                        reading,
+                        numbered(&text, Some(start as u64), limit.map(|limit| limit as u64)),
+                        read - usize::from(open),
+                    )
+                } else {
+                    (reading, past_the_end(Count(start), total), 0)
+                }
             }
             None => (
                 Reading::Whole,
@@ -578,8 +600,8 @@ mod tests {
                 (
                     working.join("notes.txt"),
                     Reading::Lines {
-                        offset: 2,
-                        limit: 3
+                        offset: 2.into(),
+                        limit: 3.into()
                     },
                     "2\tnote line 2\n3\tnote line 3\n4\tnote line 4"
                 ),
@@ -597,6 +619,103 @@ mod tests {
         );
         assert_eq!(mentioned.notices.len(), 1);
         assert!(mentioned.notices[0].contains("(293KB)"));
+    }
+
+    /// What the comparator reads for each line range (the comment of 2026-12-14 under ticket 30):
+    /// the rest of the Read input after the path, the result and the row's count.
+    #[test]
+    fn a_mention_reads_the_lines_the_comparator_reads_for_each_range() {
+        let scratch = super::super::profile::tests::Scratch::new("mention-line-ranges");
+        let working = scratch.0.join("ws");
+        fs::create_dir_all(&working).unwrap();
+        let notes: String = (1..=6).map(|n| format!("note line {n}\n")).collect();
+        fs::write(working.join("notes.txt"), notes).unwrap();
+        let read = |suffix: &str| {
+            let mut mentioned = attachments(&format!("@notes.txt{suffix}"), &working);
+            let file = mentioned.attached.remove(0);
+            let call = file.call();
+            let input = call.split_once("notes.txt\"").unwrap().1;
+            let input = input.split_once('\n').unwrap().0.to_owned();
+            let row = mentioned.rows.remove(0);
+            let count = row.strip_prefix("Read notes.txt ").unwrap().to_owned();
+            (input, file.numbered, count)
+        };
+        let from = |first: usize| -> String {
+            let lines: Vec<String> = (first..=6).map(|n| format!("{n}\tnote line {n}")).collect();
+            format!("{}\n7\t", lines.join("\n"))
+        };
+        let short = |offset: &str| {
+            format!(
+                "<system-reminder>Warning: the file exists but is shorter than the provided \
+                 offset ({offset}). The file has 7 lines.</system-reminder>"
+            )
+        };
+        let digits = "9".repeat(400);
+        let cases = [
+            // A first line of 0 gives no limit, and the whole file is read.
+            ("#L0-18446744073709551615", "}", from(1), "(6 lines)"),
+            ("#L0", "}", from(1), "(6 lines)"),
+            // A last line before the first gives a limit below 1: no line is read, and the
+            // input names neither number.
+            ("#L5-2", "}", short("5"), "(0 lines)"),
+            ("#L5-4", "}", short("5"), "(0 lines)"),
+            // A last line of 0 gives no limit either: the file is read from the first line on.
+            ("#L5-0", "}", from(5), "(2 lines)"),
+            (
+                "#L3-3",
+                r#","offset":3,"limit":1}"#,
+                "3\tnote line 3".to_owned(),
+                "(1 line)",
+            ),
+            // A last line beyond the end keeps its limit and reads to the end.
+            (
+                "#L2-100",
+                r#","offset":2,"limit":99}"#,
+                from(2),
+                "(5 lines)",
+            ),
+            ("#L9", r#","offset":9,"limit":1}"#, short("9"), "(0 lines)"),
+            // The numbers are doubles: beyond 2^53 they are rounded, from 1e21 they are written
+            // with an exponent, and one too large for a double is infinite and written as null.
+            (
+                "#L1-18446744073709551615",
+                r#","offset":1,"limit":18446744073709552000}"#,
+                from(1),
+                "(6 lines)",
+            ),
+            (
+                "#L1-999999999999999999999",
+                r#","offset":1,"limit":1e+21}"#,
+                from(1),
+                "(6 lines)",
+            ),
+            (
+                "#L999999999999999999999",
+                r#","offset":1e+21,"limit":1}"#,
+                short("1e+21"),
+                "(0 lines)",
+            ),
+            (
+                "#L123456789012345678901234-123456789012345678901235",
+                r#","offset":1.2345678901234569e+23,"limit":1}"#,
+                short("1.2345678901234569e+23"),
+                "(0 lines)",
+            ),
+            (
+                &format!("#L1-{digits}"),
+                r#","offset":1,"limit":null}"#,
+                from(1),
+                "(6 lines)",
+            ),
+            (&format!("#L{digits}"), "}", short("Infinity"), "(0 lines)"),
+        ];
+        for (suffix, input, numbered, count) in cases {
+            assert_eq!(
+                read(suffix),
+                (input.to_owned(), numbered, count.to_owned()),
+                "{suffix}"
+            );
+        }
     }
 
     #[test]
