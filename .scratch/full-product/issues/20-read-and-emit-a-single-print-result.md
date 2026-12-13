@@ -27,6 +27,7 @@ M1 scope ([ADR 0028](../../../docs/adr/0028-close-m1-with-p01-cycle-6-and-p05-cy
 - [x] Cycle 3 (M1, ADR 0028): `--model` and the `model` setting in print mode, an untrusted workspace's model under ADR 0006, ADR 0020's no-model line under the remaining Provider settings, and closed stderr for P05's other diagnostics, each compared at its seams.
 - [x] Exercise the production entry/codec with a controlled result and EOF; text and single-result JSON use the measured channels, malformed input adds no decoration or TUI. No test-only CLI. The result comes from the Anthropic Messages adapter, configured from `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` and run against `tools/mock-provider` at S3 ([ADR 0008](../../../docs/adr/0008-print-source-uses-the-anthropic-adapter.md)).
 - [x] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] Make `print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir` hold under load. In P28's full run of 2026-12-13 on its branch at 23d073c, with the machine busy copying files, its five runs failed in `tests/common`'s `without_journal` (P13's), which found a Session's `.lock` file beside its journal; the test passed when run again alone, in about 188 s. Raised by P28's wave 10 second fix, which does not touch the temporary root or the journal.
 
 Contract tracks: [C01](01-characterize-cli-arguments-and-pipes.md). A track being open or partially measured is not clearance for this slice.
 
