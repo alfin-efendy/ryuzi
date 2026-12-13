@@ -67,6 +67,7 @@ struct Setup {
     contents: Vec<(String, Vec<u8>)>,
     modified: Vec<(String, u64)>,
     home_is_root: bool,
+    scripts_for_main_model: bool,
 }
 
 /// The fixed probe time `{t0}` that modification times are set from.
@@ -128,6 +129,9 @@ impl ToolRun {
                 .unwrap();
         }
         let mut mock_args = vec![];
+        if setup.scripts_for_main_model {
+            mock_args.extend(["--target-model".to_owned(), MODEL.to_owned()]);
+        }
         for (index, script) in scripts(&dirs.workspace).iter().enumerate() {
             let file = dirs.harness().join(format!("queue-{}.sse", index + 1));
             fs::write(&file, script).unwrap();
@@ -2708,4 +2712,415 @@ fn print_read_rule_forms_decide_as_measured() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn print_denies_webfetch_without_a_matching_rule() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let input = format!(
+        r#"{{"url":"https://{}/page.html","prompt":"Summarize the page."}}"#,
+        listener.local_addr().unwrap()
+    );
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch the page.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch(domain:example.com)",
+        ],
+        &Setup::default(),
+        |_| {
+            vec![tool_use_script(
+                "msg_fetch",
+                "toolu_fetch",
+                "WebFetch",
+                &input,
+            )]
+        },
+    );
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(run.bodies().len(), 2);
+    assert_eq!(run.result()["permission_denials"].array().len(), 1);
+    let results = run.tool_results(1);
+    assert_eq!(
+        results[0]["content"].str(),
+        "Ryuzi requested permissions to use WebFetch, but you haven't granted it yet."
+    );
+    assert_eq!(results[0]["is_error"], Json::Bool(true));
+}
+
+struct FetchReceiver {
+    listener: std::net::TcpListener,
+    config: std::sync::Arc<rustls::ServerConfig>,
+    cert: Vec<u8>,
+}
+
+impl FetchReceiver {
+    fn new() -> Self {
+        let rcgen::CertifiedKey { cert, key_pair } =
+            rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(key_pair.serialize_der());
+        let config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert.der().clone()], key.into())
+            .unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        Self {
+            listener,
+            config: config.into(),
+            cert: cert.pem().into_bytes(),
+        }
+    }
+
+    fn url(&self, scheme: &str, path: &str) -> String {
+        format!("{scheme}://{}{path}", self.listener.local_addr().unwrap())
+    }
+
+    fn receive(
+        self,
+        respond: impl Fn(&str, &mut dyn std::io::Write) + Send + 'static,
+        count: usize,
+    ) -> std::thread::JoinHandle<Vec<String>> {
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, ErrorKind, Write};
+            self.listener.set_nonblocking(true).unwrap();
+            let end = std::time::Instant::now() + Duration::from_secs(15);
+            let mut requests = Vec::new();
+            while requests.len() < count {
+                let socket = match self.listener.accept() {
+                    Ok((socket, _)) => socket,
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        assert!(std::time::Instant::now() < end, "received {requests:?}");
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    Err(error) => panic!("could not accept fixture connection: {error}"),
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                socket
+                    .set_write_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let tls = rustls::ServerConnection::new(self.config.clone()).unwrap();
+                let mut stream = BufReader::new(rustls::StreamOwned::new(tls, socket));
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(stream.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    request.push_str(&line);
+                }
+                respond(&request, stream.get_mut());
+                let _ = stream.get_mut().flush();
+                requests.push(request);
+            }
+            assert_eq!(
+                self.listener.accept().unwrap_err().kind(),
+                ErrorKind::WouldBlock
+            );
+            requests
+        })
+    }
+}
+
+fn fetch_setup(cert: &[u8]) -> Setup {
+    Setup {
+        env: vec![
+            ("NO_PROXY", "127.0.0.1".into()),
+            ("HTTPS_PROXY", "http://127.0.0.1:1".into()),
+            ("SSL_CERT_FILE", "../webfetch-ca.pem".into()),
+        ],
+        contents: vec![("root/webfetch-ca.pem".into(), cert.to_vec())],
+        ..Setup::default()
+    }
+}
+
+fn webfetch_script(id: &str, url: &str, prompt: &str) -> String {
+    let input = serde_json::json!({"url": url, "prompt": prompt}).to_string();
+    tool_use_script(id, id, "WebFetch", &input)
+}
+
+#[test]
+fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
+    let receiver = FetchReceiver::new();
+    let url = receiver.url("http", "/page.html?test=1");
+    let mut setup = fetch_setup(&receiver.cert);
+    setup.scripts_for_main_model = true;
+    setup.env.extend([
+        ("ANTHROPIC_SMALL_FAST_MODEL", "fixture-helper".into()),
+        (
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "unused-fixture-helper".into(),
+        ),
+    ]);
+    let server = receiver.receive(
+        |_, stream| {
+            let html = concat!(
+                "<html><head><title>Loopback document</title></head><body>",
+                "<h1>Garden guide</h1><p>The marker is <strong>heron</strong>.</p></body></html>",
+            );
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{html}",
+                html.len()
+            )
+            .unwrap();
+        },
+        1,
+    );
+    let run = ToolRun::new_with_argv(
+        |_| {
+            [
+                "-p",
+                "Fetch the page.",
+                "--output-format",
+                "json",
+                "--allowedTools",
+                "WebFetch(domain:*.0.0.1)",
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        },
+        &setup,
+        |_| {
+            vec![
+                webfetch_script("toolu_fetch_first", &url, "What is the marker?"),
+                webfetch_script("toolu_fetch_again", &url, "Read the title."),
+            ]
+        },
+    );
+    let requests = server.join().unwrap();
+    assert_eq!(
+        requests[0],
+        format!(
+            "GET /page.html?test=1 HTTP/1.1\r\nAccept: text/markdown, text/html, */*\r\n\
+             User-Agent: ryuzi/{}\r\nAccept-Encoding: gzip, compress, deflate, br\r\n\
+             Host: {}\r\nConnection: keep-alive\r\n",
+            env!("CARGO_PKG_VERSION"),
+            url.split('/').nth(2).unwrap()
+        )
+    );
+    let bodies = run.bodies();
+    assert_eq!(
+        bodies
+            .iter()
+            .map(|body| body["model"].str())
+            .collect::<Vec<_>>(),
+        [MODEL, "fixture-helper", MODEL, "fixture-helper", MODEL]
+    );
+    for (index, question) in [(1, "What is the marker?"), (3, "Read the title.")] {
+        let body = &bodies[index];
+        assert!(body
+            .get("tools")
+            .is_none_or(|tools| tools.array().is_empty()));
+        let messages = &body["messages"].array();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["role"].str(), "user");
+        let prompt = messages[0]["content"].array()[0]["text"].str();
+        assert!(prompt.contains("The marker is **heron**."), "{prompt}");
+        assert!(
+            prompt.contains("Loopback document\n\nGarden guide\n============"),
+            "{prompt}"
+        );
+        assert!(prompt.contains(question));
+        assert!(!prompt.contains("Fetch the page."));
+        assert_eq!(
+            run.tool_results(index + 1)[0]["content"].str(),
+            "Mock reply."
+        );
+    }
+    assert_success(&run.result(), 3, "TLS WebFetch with cache reuse");
+}
+
+#[test]
+fn print_webfetch_stops_at_a_redirect_to_a_different_port() {
+    let changed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let other = format!("https://{}/page.html", changed.local_addr().unwrap());
+    let receiver = FetchReceiver::new();
+    let url = receiver.url("https", "/start");
+    let setup = fetch_setup(&receiver.cert);
+    let destination = other.clone();
+    let server = receiver.receive(
+        move |request, stream| {
+            let location = if request.starts_with("GET /start ") {
+                "/same"
+            } else {
+                &destination
+            };
+            write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n"
+            )
+            .unwrap();
+        },
+        2,
+    );
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| vec![webfetch_script("toolu_fetch_redirect", &url, "Read it.")],
+    );
+    let requests = server.join().unwrap();
+    assert!(requests[0].starts_with("GET /start "));
+    assert!(requests[1].starts_with("GET /same "));
+    changed.set_nonblocking(true).unwrap();
+    assert_eq!(
+        changed.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert_eq!(run.bodies().len(), 2);
+    let results = run.tool_results(1);
+    assert!(results[0]["content"]
+        .str()
+        .starts_with("REDIRECT DETECTED:"));
+    assert!(results[0]["content"].str().contains(&other));
+    assert_ne!(results[0].get("is_error"), Some(&Json::Bool(true)));
+}
+
+#[test]
+fn print_webfetch_times_out_incomplete_responses() {
+    let receiver = FetchReceiver::new();
+    let url = receiver.url("https", "/silent");
+    let mut setup = fetch_setup(&receiver.cert);
+    setup.env.push(("RYUZI_WEBFETCH_DEADLINE_MS", "500".into()));
+    let server = receiver.receive(
+        |_, stream| {
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\none").unwrap();
+            stream.flush().unwrap();
+            std::thread::sleep(Duration::from_secs(1));
+        },
+        1,
+    );
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| vec![webfetch_script("toolu_fetch_silent", &url, "Read it.")],
+    );
+    assert!(server.join().unwrap()[0].starts_with("GET /silent "));
+    assert_eq!(run.bodies().len(), 2);
+    let results = run.tool_results(1);
+    assert_eq!(results[0]["is_error"], Json::Bool(true));
+    assert_eq!(
+        results[0]["content"].str(),
+        "Fetch did not complete within the 0.5s deadline"
+    );
+}
+
+#[test]
+fn print_webfetch_saves_binary_results_under_the_session() {
+    for persist in [true, false] {
+        const BYTES: &[u8] = &[1, 2, 3, 0xff];
+        let receiver = FetchReceiver::new();
+        let url = receiver.url("https", "/page.bin");
+        let setup = fetch_setup(&receiver.cert);
+        let server = receiver.receive(
+            |_, stream| {
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",
+                    BYTES.len(),
+                ).unwrap();
+                stream.write_all(BYTES).unwrap();
+            },
+            1,
+        );
+        let mut args = vec![
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ];
+        if !persist {
+            args.push("--no-session-persistence");
+        }
+        let run = ToolRun::new(&args, &setup, |_| {
+            vec![webfetch_script("toolu_fetch_binary", &url, "Read it.")]
+        });
+        assert!(server.join().unwrap()[0].starts_with("GET /page.bin "));
+        let bodies = run.bodies();
+        assert_eq!(bodies.len(), 3);
+        assert_eq!(bodies[1]["model"].str(), MODEL);
+        let results = run.tool_results(2);
+        let result = results[0]["content"].str();
+        if !persist {
+            assert_eq!(result, "Mock reply.");
+            assert!(!run.dirs.dir("config").join("projects").exists());
+            continue;
+        }
+        let (summary, saved) = result
+            .split_once("\n\n[Binary content (application/octet-stream, 4 bytes) also saved to ")
+            .unwrap();
+        assert_eq!(summary, "Mock reply.");
+        let path = Path::new(saved.strip_suffix(']').unwrap());
+        let directory = path.parent().unwrap();
+        assert!(directory.starts_with(run.dirs.dir("config")));
+        assert_eq!(directory.file_name().unwrap(), "tool-results");
+        assert_eq!(
+            directory.parent().unwrap().file_name().unwrap(),
+            run.result()["session_id"].str()
+        );
+        assert_eq!(path.extension().unwrap(), "bin");
+        assert_eq!(fs::read(path).unwrap(), BYTES);
+    }
+}
+
+#[test]
+fn print_webfetch_rejects_an_oversized_page_before_summarizing() {
+    let receiver = FetchReceiver::new();
+    let url = receiver.url("https", "/large.html");
+    let setup = fetch_setup(&receiver.cert);
+    let server = receiver.receive(
+        |_, stream| {
+            stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 10485761\r\n\r\n"
+            ).unwrap();
+        },
+        1,
+    );
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| vec![webfetch_script("toolu_fetch_oversized", &url, "Read it.")],
+    );
+    assert!(server.join().unwrap()[0].starts_with("GET /large.html "));
+    assert_eq!(run.bodies().len(), 2);
+    let results = run.tool_results(1);
+    assert_eq!(results[0]["is_error"], Json::Bool(true));
+    assert_eq!(
+        results[0]["content"].str(),
+        "maxContentLength size of 10485760 exceeded"
+    );
 }

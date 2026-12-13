@@ -23,13 +23,13 @@ use crate::application::chat::{
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::{
-    self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, INTERRUPTED,
-    REJECTED,
+    self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, TurnRequest,
+    INTERRUPTED, REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolUse};
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
-use crate::domain::permission::{self, Places, Rule};
+use crate::domain::permission::{self, Ask, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
@@ -317,6 +317,7 @@ impl Running {
             command: None,
             description: None,
             file: None,
+            url: None,
             phase,
             started: now,
             loaded: Vec::new(),
@@ -325,6 +326,7 @@ impl Running {
         shown.command = call.text("command").map(str::to_owned);
         shown.description = call.text("description").map(str::to_owned);
         shown.file = call.text("file_path").map(|path| shown_file(path, places));
+        shown.url = call.text("url").map(str::to_owned);
         shown.phase = phase;
     }
 
@@ -344,6 +346,13 @@ impl Running {
             Report::Rejected if call.tool == "Read" => {
                 transcript.push(Entry::Rows(vec![
                     "  Read 1 file".to_owned(),
+                    format!("  ⎿ \u{a0}{INTERRUPTION}"),
+                ]));
+                self.call = None;
+            }
+            Report::Rejected if call.tool == "WebFetch" => {
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.fetch_title()),
                     format!("  ⎿ \u{a0}{INTERRUPTION}"),
                 ]));
                 self.call = None;
@@ -403,6 +412,7 @@ struct Call {
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
+    url: Option<String>,
     phase: Phase,
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
@@ -451,6 +461,10 @@ enum Phase {
 }
 
 impl Call {
+    fn fetch_title(&self) -> String {
+        format!("Fetch({})", self.url.as_deref().unwrap_or_default())
+    }
+
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
     fn rows(&self, now: Instant) -> Vec<String> {
@@ -466,6 +480,9 @@ impl Call {
             .as_ref()
             .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
         let title = match (self.phase, &self.description, reading) {
+            (phase, _, _) if self.tool == "WebFetch" && phase != Phase::Streaming => {
+                self.fetch_title()
+            }
             (_, _, Some(file)) => format!("Reading {file}"),
             (Phase::Asking | Phase::Running | Phase::Ran, Some(description), _) => {
                 gerund(description)
@@ -566,6 +583,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 command: call.text("command").map(str::to_owned),
                                 description: call.text("description").map(str::to_owned),
                                 file: call.text("file_path").map(|path| shown_file(path, places)),
+                                url: call.text("url").map(str::to_owned),
                                 phase: Phase::Running,
                                 started: Instant::now(),
                                 loaded: Vec::new(),
@@ -694,10 +712,13 @@ impl Prompt {
                 "Yes, and always allow access to {} from this project",
                 dir.display()
             )),
-            Offer::Rule(rule) => Some(format!(
-                "Yes, and don\u{2019}t ask again for: {}",
-                rule.content.as_deref().unwrap_or_default()
-            )),
+            Offer::Rule(rule) => Some(match &self.question.ask {
+                Ask::WebFetch { host, .. } => format!("Yes, and don't ask again for {host}"),
+                _ => format!(
+                    "Yes, and don\u{2019}t ask again for: {}",
+                    rule.content.as_deref().unwrap_or_default()
+                ),
+            }),
             Offer::AcceptEdits => Some(
                 "Yes, and switch to accept edits (auto-approve file edits and common file \
                  commands) for this session"
@@ -711,7 +732,12 @@ impl Prompt {
         };
         let mut choices = vec![("Yes".to_owned(), Answer::Yes)];
         choices.extend(second.map(|label| (label, Answer::Always)));
-        choices.push(("No".to_owned(), Answer::No));
+        let no = if self.call.name == "WebFetch" {
+            "No, and tell Ryuzi what to do differently (esc)"
+        } else {
+            "No"
+        };
+        choices.push((no.to_owned(), Answer::No));
         choices
     }
 
@@ -725,7 +751,7 @@ impl Prompt {
 
     /// Whether choice `index`, from 0, is the rule's input.
     fn is_rule(&self, index: usize) -> bool {
-        index == 1 && matches!(self.question.offer, Offer::Rule(_))
+        index == 1 && self.call.name != "WebFetch" && matches!(self.question.offer, Offer::Rule(_))
     }
 }
 
@@ -1213,14 +1239,24 @@ impl Conversation {
         if !reopened.history.is_empty() {
             self.chat.restore(reopened.history.clone());
         }
-        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        self.install_recorder(recorder);
         transcript(&reopened.records, self.places.as_ref())
+    }
+
+    fn install_recorder(&mut self, recorder: Recorder) {
+        if let Some((actions, _)) = &self.actions {
+            actions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .keep_tool_results_in(recorder.tool_results());
+        }
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
     }
 
     /// Switches to a fresh journal after /clear has been recorded there.
     pub fn clear(&mut self, recorder: Recorder) {
         self.chat.restore(Vec::new());
-        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        self.install_recorder(recorder);
         self.placeholder = None;
     }
 
@@ -1573,6 +1609,9 @@ impl Conversation {
                 if key == Key::Esc && call.is_some_and(|call| call.phase == Phase::Running) {
                     if let Some(running) = running {
                         running.cancel.cancel();
+                        if call.is_some_and(|call| call.tool == "WebFetch") {
+                            running.interrupt.set();
+                        }
                     }
                     return true;
                 }
@@ -2208,6 +2247,7 @@ impl Conversation {
                         command: None,
                         description: None,
                         file: None,
+                        url: None,
                         phase: Phase::Streaming,
                         started: now,
                         loaded: Vec::new(),
@@ -2622,6 +2662,43 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     };
     let mut margin = true;
     let question = match call.name.as_str() {
+        "WebFetch" => {
+            let Ask::WebFetch { host, .. } = &prompt.question.ask else {
+                unreachable!("a WebFetch approval needs a host");
+            };
+            rows.extend([
+                " Fetch".to_owned(),
+                format!(" Ryuzi wants to fetch content from {host}"),
+                String::new(),
+                "╌".repeat(width),
+                format!(" url: {}", text("url")),
+                format!(" prompt: {}", text("prompt")),
+                "╌".repeat(width),
+            ]);
+            if let Ask::WebFetch {
+                rule: Some((rule, source)),
+                ..
+            } = &prompt.question.ask
+            {
+                let source = match source {
+                    permission::Source::CliArg => "the command line",
+                    permission::Source::User => "user settings",
+                    permission::Source::Project => "project settings",
+                    permission::Source::Local => "project local settings",
+                    permission::Source::Session => "the Session",
+                };
+                let rule = rule.content.as_ref().map_or_else(
+                    || rule.tool.clone(),
+                    |content| format!("{}({content})", rule.tool),
+                );
+                rows.extend([
+                    String::new(),
+                    format!(" Rule {rule} from {source} says to ask."),
+                    " /permissions to update rules".into(),
+                ]);
+            }
+            "Do you want to allow Ryuzi to fetch this content?".to_owned()
+        }
         "Read" => {
             // The blank rows around the call are left out once the input's summary,
             // 'file_path: "{path}"', is as long as the width less 20, counted as the comparator
@@ -2683,7 +2760,9 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             });
         }
     }
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    if call.name != "WebFetch" {
+        rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    }
     rows
 }
 
@@ -2824,7 +2903,19 @@ fn start(
                 run_turn(
                     &mut actions,
                     &messages,
-                    &mut |wire| outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended),
+                    &mut |request| match request {
+                        TurnRequest::Conversation(wire) => {
+                            outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended)
+                        }
+                        TurnRequest::WebFetch(prompt) => outgoing
+                            .helper()
+                            .ok_or_else(|| {
+                                TurnError::Invalid(
+                                    "No active Model for the WebFetch summary.".into(),
+                                )
+                            })?
+                            .summarize(prompt, &ended),
+                    },
                     &mut |call, question| {
                         let (reply, answer) = mpsc::channel();
                         match asks.send(Event::Ask(call.clone(), question.clone(), reply)) {

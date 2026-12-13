@@ -254,6 +254,12 @@ impl ComboRun {
 }
 
 impl Attempts {
+    pub(super) fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
+        let slot = self.current.load(Ordering::Acquire).checked_sub(1)?;
+        let (_, destination) = self.routes.get(slot)?;
+        Some((&*destination.provider, &destination.key, &destination.model))
+    }
+
     pub(super) fn first(&self) -> (Arc<dyn Provider>, Credential, String) {
         let d = &self.routes[0].1;
         (d.provider.clone(), d.key.clone(), d.model.clone())

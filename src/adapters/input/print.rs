@@ -27,7 +27,9 @@ use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::temporary;
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::tools::{run_turn, Actions, Answer, Cancel, Effects, Report, Step};
+use crate::application::tools::{
+    run_turn, Actions, Answer, Cancel, Effects, Report, Step, TurnRequest,
+};
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context};
 use crate::domain::model::ModelRef;
@@ -137,10 +139,52 @@ impl<P: FnOnce()> Configured<P> {
         let mut reached = None;
         let bounded = self.max_turns.is_some() || spending.limit.is_some();
         let reminders = outgoing.request.context.reminders.len();
+        let mut helper_error: Option<String> = None;
         let outcome = run_turn(
             actions,
             &messages,
-            &mut |wire| {
+            &mut |request| {
+                let wire = match request {
+                    TurnRequest::Conversation(wire) => wire,
+                    TurnRequest::WebFetch(prompt) => {
+                        let helper = outgoing.helper().ok_or_else(|| {
+                            TurnError::Invalid("No active Model for the WebFetch summary.".into())
+                        })?;
+                        if let Some(error) = &helper_error {
+                            return Err(TurnError::Invalid(error.to_owned()));
+                        }
+                        if spending.limit.is_some()
+                            && spending
+                                .cost(helper.recipient(), &helper.model, &Usage::default())
+                                .is_none()
+                        {
+                            return Err(TurnError::Invalid(
+                                "Cannot enforce --max-budget-usd without verified helper Model pricing.".into(),
+                            ));
+                        }
+                        let reply = helper.summarize(prompt, &self.interrupt)?;
+                        match spending.charge(helper.recipient(), &reply.model, &reply.usage) {
+                            Ok(Some(limit)) => {
+                                helper_error = Some(format!("Error: Exceeded USD budget ({limit})"))
+                            }
+                            Ok(None) => {}
+                            Err(TurnError::Invalid(error)) => helper_error = Some(error),
+                            Err(error) => return Err(error),
+                        }
+                        return Ok(reply);
+                    }
+                };
+                if let Some(error) = helper_error.take() {
+                    reached = partial.take().map(|mut reply| {
+                        reply.content.clear();
+                        (
+                            reply,
+                            wire[messages.len()..].to_vec(),
+                            End::Budget(spending.limit.expect("budget failure")),
+                        )
+                    });
+                    return Err(TurnError::Invalid(error));
+                }
                 if self.max_turns == Some(rounds) {
                     // The tool loop has appended its completed exchanges to the original
                     // messages. Keep those exchanges in the Session even though sending stops.
@@ -220,7 +264,7 @@ impl<P: FnOnce()> Configured<P> {
                 }
                 observe(step);
             },
-            &Cancel::default(),
+            &Cancel::with_interrupt(self.interrupt.clone()),
             record,
         );
         if let Some(model) = self.chat.combo_model() {
@@ -392,6 +436,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     {
         return cli::refuse(&format!("Error: Sending this conversation to {} requires confirmation. Start a new Session. Nothing was sent.",run.model.provider),1);
     }
+    actions.keep_tool_results_in(session.recorder.tool_results());
     let (attached, oversized) = attach(&prompt);
     run.chat.set_context(context.with_notices(&oversized));
     let outgoing = match run.submit(&prompt, attached) {
@@ -703,6 +748,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     run.chat.set_context(context.clone());
+    actions.keep_tool_results_in(session.recorder.tool_results());
     let mut records = Records::new(
         run.model.clone(),
         actions.mode(),

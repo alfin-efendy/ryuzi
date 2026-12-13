@@ -552,6 +552,10 @@ impl Writer {
 }
 
 impl Journal for Writer {
+    fn tool_results(&self) -> Option<PathBuf> {
+        Some(self.journal.with_extension("").join("tool-results"))
+    }
+
     fn append(&mut self, record: &Record) -> Result<(), String> {
         self.write(record).map_err(|error| match error.to_string() {
             reason if reason == NOT_OWNER => reason,

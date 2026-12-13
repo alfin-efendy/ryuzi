@@ -16,6 +16,11 @@ pub trait Journal: Send {
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
 
+    /// The Session's folder for binary tool results, absent for transient journals.
+    fn tool_results(&self) -> Option<PathBuf> {
+        None
+    }
+
     /// Whether what is appended is kept.
     fn keeps(&self) -> bool {
         true
@@ -290,6 +295,10 @@ impl Recorder {
     /// Titles the Session `title`, recorded with its next prompt.
     pub fn name(&mut self, title: &str) {
         self.owed.push(Record::Title(title.to_owned()));
+    }
+
+    pub fn tool_results(&self) -> Option<PathBuf> {
+        self.journal.tool_results()
     }
 
     /// Whether the journal keeps a record of the Session.

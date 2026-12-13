@@ -246,6 +246,8 @@ pub enum Call<'a> {
     Edit { tool: &'a str, path: &'a Path },
     /// A read of a file at a resolved path.
     Read(&'a Path),
+    /// A fetch of the named host.
+    WebFetch(&'a str),
 }
 
 /// The decision for one call.
@@ -274,6 +276,8 @@ pub enum Denial {
     Command(String),
     /// A deny rule matches the file.
     Path,
+    /// A deny rule matches the fetch's host.
+    Domain(String),
     /// Plan mode refuses a change to this file.
     Plan(PathBuf),
     /// dontAsk mode refuses what would need approval.
@@ -305,6 +309,11 @@ pub enum Ask {
     Edit(PathBuf),
     /// A read of this file outside the working directories.
     Read(PathBuf),
+    /// A fetch of this host, optionally matched by an ask rule.
+    WebFetch {
+        host: String,
+        rule: Option<(Rule, Source)>,
+    },
 }
 
 /// Commands that create, change or remove files: in acceptEdits they run when every path they
@@ -382,6 +391,7 @@ impl Policy {
             Call::Bash(command) => self.decide_bash(command, places),
             Call::Edit { tool, path } => self.decide_edit(tool, path, places),
             Call::Read(path) => self.decide_read(path, places),
+            Call::WebFetch(host) => self.decide_web_fetch(host),
         };
         match decision {
             Decision::Ask(_) if self.mode == Mode::DontAsk => Decision::Deny(Denial::DontAsk),
@@ -484,6 +494,36 @@ impl Policy {
         Decision::Ask(Ask::Edit(path.to_path_buf()))
     }
 
+    fn decide_web_fetch(&self, host: &str) -> Decision {
+        let matches = |rule: &Rule| {
+            rule.tool == "WebFetch"
+                && rule
+                    .content
+                    .as_deref()
+                    .is_none_or(|pattern| domain_matches(pattern, host))
+        };
+        if self.deny.iter().any(|(rule, _)| matches(rule)) {
+            return Decision::Deny(Denial::Domain(host.to_owned()));
+        }
+        let rule = self.ask.iter().find(|(rule, _)| matches(rule)).cloned();
+        if rule.is_some() {
+            return Decision::Ask(Ask::WebFetch {
+                host: host.to_owned(),
+                rule,
+            });
+        }
+        if self.mode == Mode::BypassPermissions {
+            return Decision::Allow(Grant::Mode);
+        }
+        if let Some((_, source)) = self.allow.iter().find(|(rule, _)| matches(rule)) {
+            return Decision::Allow(Grant::Rule(*source));
+        }
+        Decision::Ask(Ask::WebFetch {
+            host: host.to_owned(),
+            rule,
+        })
+    }
+
     /// A read: a deny rule refuses it, an ask rule asks, a read inside a working directory runs,
     /// and outside one an allow rule or bypassPermissions runs it; otherwise it needs approval.
     fn decide_read(&self, path: &Path, places: &Places) -> Decision {
@@ -509,6 +549,34 @@ impl Policy {
         }
         Decision::Ask(Ask::Read(path.to_path_buf()))
     }
+}
+
+/// WebFetch rules use host labels, with no port (webfetch-domain-wildcards-print.json).
+fn domain_matches(pattern: &str, host: &str) -> bool {
+    let Some(pattern) = pattern.strip_prefix("domain:") else {
+        return false;
+    };
+    let pattern = pattern.trim_end_matches('.').to_ascii_lowercase();
+    if pattern == "*" {
+        return true;
+    }
+    if let Some(suffix) = pattern.strip_prefix("*.") {
+        return host.strip_suffix(suffix).is_some_and(|prefix| {
+            prefix
+                .strip_suffix('.')
+                .is_some_and(|labels| !labels.is_empty())
+        });
+    }
+    if pattern.contains(':') {
+        return pattern == host;
+    }
+    let labels: Vec<_> = host.split('.').collect();
+    let parts: Vec<_> = pattern.split('.').collect();
+    parts.len() == labels.len()
+        && parts
+            .iter()
+            .zip(labels)
+            .all(|(pattern, label)| wildcard(pattern, label))
 }
 
 /// The source of the first rule in `list` that names one of `tools` and whose content, if any,
