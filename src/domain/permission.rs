@@ -224,17 +224,17 @@ impl Places {
         normalize(&path)
     }
 
-    /// The directory a `permissions.additionalDirectories` entry or an `--add-dir` value names:
-    /// `~` and what follows `~/` from the home directory, an absolute path (with `\` or `/`) as
-    /// it is, and anything else from the project root
-    /// (fixtures/settings/additional-directories-print.json).
+    /// The directory a `permissions.additionalDirectories` entry, an `--add-dir` value or an
+    /// `/add-dir` argument names: `~` and what follows `~/` from the home directory, an absolute
+    /// path (with `\` or `/`) as it is, and anything else from the project root, `~\` included
+    /// (fixtures/settings/additional-directories-print.json; `~\` measured on 2026-12-14,
+    /// tickets 41 and 34; a bare `~` at launch by static reading of the comparator's bundle,
+    /// chunk-2mqctdsf.js).
     pub fn directory(&self, entry: &str) -> PathBuf {
         let home = self.home.as_deref();
         match (entry, home) {
             ("~", Some(home)) => normalize(home),
-            (entry, Some(home)) if entry.starts_with("~/") || entry.starts_with("~\\") => {
-                normalize(&home.join(&entry[2..]))
-            }
+            (entry, Some(home)) if entry.starts_with("~/") => normalize(&home.join(&entry[2..])),
             (entry, _) => self.resolve(Path::new(entry)),
         }
     }
@@ -1523,6 +1523,38 @@ mod tests {
             launched(false),
             [r"D:\p\ws", r"D:\p\extraA", r"D:\p\extraB"].map(PathBuf::from)
         );
+    }
+
+    /// A tilde before a backslash does not name the home directory, in a settings entry or in an
+    /// `--add-dir` value: the comparator does not make `{home}\extraB` a working directory for
+    /// `~\extraB` (measured in print mode on 2026-12-14, ticket 41). Ryuzi takes the entry from
+    /// the project root, as `/add-dir` does.
+    #[test]
+    #[cfg(windows)]
+    fn a_tilde_before_a_backslash_does_not_name_the_home_directory() {
+        assert_eq!(
+            places().directory(r"~\extraB"),
+            PathBuf::from(r"D:\p\ws\~\extraB")
+        );
+        let user = SourceSettings {
+            directories: vec![r"~\extraB".into()],
+            ..SourceSettings::default()
+        };
+        let launch = Launch {
+            directories: vec![r"~\extraA".into()],
+            ..Launch::default()
+        };
+        // Every folder outside the workspace is there, and none of these inside it.
+        let exists = |dir: &Path| !dir.starts_with(r"D:\p\ws");
+        let launched = Places::of_launch(
+            PathBuf::from(r"D:\p\ws"),
+            Some(PathBuf::from(r"D:\p")),
+            &launch,
+            &[(Source::User, &user)],
+            true,
+            exists,
+        );
+        assert_eq!(launched.working, [PathBuf::from(r"D:\p\ws")]);
     }
 
     /// A file command's Git Bash drive path, `/d/…`, names that drive's folder, and the approval

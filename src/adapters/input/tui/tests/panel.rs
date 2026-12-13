@@ -1296,9 +1296,8 @@ fn add_dir_refuses_a_missing_path_a_file_and_the_working_directory() {
     assert!(log.lock().unwrap().is_empty());
 }
 
-/// Relative paths and the two tilde separators were measured on 2026-12-14 (ticket 41).
-/// A bare tilde names home by static reading of the comparator's bundle, chunk-3q0hzbrw.js
-/// and chunk-2mqctdsf.js.
+/// Relative paths, the two tilde separators and a bare tilde were measured on 2026-12-14
+/// (ticket 41).
 #[test]
 #[cfg(windows)]
 fn add_dir_expands_only_a_bare_tilde_or_tilde_with_a_forward_slash() {
