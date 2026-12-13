@@ -293,6 +293,7 @@ impl Running {
             started: now,
             loaded: Vec::new(),
             change: None,
+            hunks: Vec::new(),
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
@@ -328,9 +329,9 @@ impl Running {
                 return;
             }
             (Report::Rejected, Some(header)) if call.phase == Phase::Asking => {
-                if let Some(change) = &call.change {
+                if let Some(rejected) = call.rejected() {
                     let mut rows = vec![format!("● {header}")];
-                    rows.extend(call.rejected(change));
+                    rows.extend(rejected);
                     transcript.push(Entry::Rows(rows));
                     self.call = None;
                     return;
@@ -445,8 +446,10 @@ struct Call {
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
     loaded: Vec<String>,
-    /// The change a Write or an Edit that asked proposed.
+    /// The change a Write or an Edit that asked proposed, and its line diff as its prompt worked
+    /// it out ([`preview_hunks`]).
     change: Option<Change>,
+    hunks: Vec<Hunk>,
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -562,50 +565,61 @@ impl Call {
     }
 
     /// The rows under a file change's row once it was made: how many lines it added and removed
-    /// and its hunks, or for a new file how many lines it wrote and its lines
-    /// (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Added 1 line, removed 1
-    /// line'; settings/add-dir-120x40-and-print.json: 'Wrote 1 line to …').
+    /// and every row of its hunks, or for a new file how many lines it wrote and its first lines
+    /// ([`written_rows`]) (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Added
+    /// 1 line, removed 1 line'; settings/add-dir-120x40-and-print.json: 'Wrote 1 line to …';
+    /// evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-yes: the 86 rows of a 40-line
+    /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
+    /// made differs from it, as for a file that changed while its prompt was open.
     fn done(&self, change: &Change) -> Vec<String> {
         let after = String::from_utf8_lossy(&change.after);
         let file = self.file.as_deref().unwrap_or_default();
         match &change.before {
             Some(before) => {
-                let hunks = patch::hunks(&String::from_utf8_lossy(before), &after);
-                let (added, removed) = patch::counts(&hunks);
+                let worked_out;
+                let hunks = match self.change.as_ref() == Some(change) {
+                    true => &self.hunks,
+                    false => {
+                        worked_out = patch::hunks(&String::from_utf8_lossy(before), &after);
+                        &worked_out
+                    }
+                };
+                let (added, removed) = patch::counts(hunks);
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
-                rows.extend(diff_rows(&hunks, DIFF_INDENT, None));
+                rows.extend(diff_rows(hunks, DIFF_INDENT, None));
                 rows
             }
             None => {
                 let count = after.split_inclusive('\n').count();
                 let lines = if count == 1 { "line" } else { "lines" };
                 let mut rows = vec![format!("  ⎿ \u{a0}Wrote {count} {lines} to {file}")];
-                rows.extend(content_rows(&after, DIFF_INDENT));
+                rows.extend(written_rows(&after));
                 rows
             }
         }
     }
 
-    /// The rows under a file change's row once the user rejected `change`: 'Rejected write to
-    /// {file}' and the content it would have written, or 'Rejected update to {file}' and its hunks
-    /// (fixtures/authorization/edit-write-remaining-120x40.json).
-    fn rejected(&self, change: &Change) -> Vec<String> {
+    /// The rows under a file change's row once the user rejected its proposal: 'Rejected write to
+    /// {file}' and the first lines of the content it would have written ([`written_rows`]), or
+    /// 'Rejected update to {file}' and every row of its hunks
+    /// (fixtures/authorization/edit-write-remaining-120x40.json; evidence
+    /// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-no: a 60-line Write and a 40-line Edit).
+    /// None for a call that proposed no change.
+    fn rejected(&self) -> Option<Vec<String>> {
+        let change = self.change.as_ref()?;
         let file = self.file.as_deref().unwrap_or_default();
-        let after = String::from_utf8_lossy(&change.after);
-        match self.tool.as_str() {
+        Some(match self.tool.as_str() {
             "Write" => {
                 let mut rows = vec![format!("  ⎿ \u{a0}Rejected write to {file}")];
-                rows.extend(content_rows(&after, DIFF_INDENT));
+                rows.extend(written_rows(&String::from_utf8_lossy(&change.after)));
                 rows
             }
             _ => {
-                let before = change.before.as_deref().unwrap_or_default();
-                let hunks = patch::hunks(&String::from_utf8_lossy(before), &after);
                 let mut rows = vec![format!("  ⎿ \u{a0}Rejected update to {file}")];
-                rows.extend(diff_rows(&hunks, DIFF_INDENT, None));
+                rows.extend(diff_rows(&self.hunks, DIFF_INDENT, None));
                 rows
             }
-        }
+        })
     }
 
     /// The one row a call that ran collapses to.
@@ -668,6 +682,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 started: Instant::now(),
                                 loaded: Vec::new(),
                                 change: None,
+                                hunks: Vec::new(),
                             },
                         )),
                         _ => {}
@@ -1418,6 +1433,7 @@ impl Conversation {
                         started: now,
                         loaded: Vec::new(),
                         change: None,
+                        hunks: Vec::new(),
                     });
                 }
                 Ok(Event::Delta(Delta::ToolInput(text))) => {
@@ -1428,14 +1444,17 @@ impl Conversation {
                 }
                 Ok(Event::Ask(call, question, reply)) => {
                     running.show(&call, Phase::Asking, now, self.places.as_ref());
-                    if let Some(shown) = &mut running.call {
-                        shown.change.clone_from(&question.change);
-                    }
                     let file = from_root(
                         call.text("file_path").unwrap_or_default(),
                         self.places.as_ref(),
                     );
                     let hunks = preview_hunks(&call, question.change.as_ref());
+                    // The call's rows after the answer reuse the diff rather than work it out
+                    // again.
+                    if let Some(shown) = &mut running.call {
+                        shown.change.clone_from(&question.change);
+                        shown.hunks.clone_from(&hunks);
+                    }
                     let prompt = Box::new(Prompt {
                         call,
                         question,
@@ -1796,9 +1815,29 @@ fn diff_rows(hunks: &[Hunk], indent: usize, width: Option<usize>) -> Vec<String>
     rows
 }
 
+/// How many lines of a Write's content its rows in the transcript show.
+const WRITTEN_LINES: usize = 10;
+
+/// The rows of the content a Write made or would have made, under its call's row: its first
+/// [`WRITTEN_LINES`] lines numbered as [`content_rows`] numbers them, then '… +{n} lines' five
+/// cells in for the rest (evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and
+/// long-no: 'Wrote 60 lines to long.txt' and 'Rejected write to long.txt', each followed by lines
+/// 1-10 and '     … +50 lines').
+fn written_rows(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let shown: String = lines.iter().take(WRITTEN_LINES).copied().collect();
+    let mut rows = content_rows(&shown, DIFF_INDENT);
+    let rest = lines.len().saturating_sub(WRITTEN_LINES);
+    if rest > 0 {
+        let noun = if rest == 1 { "line" } else { "lines" };
+        rows.push(format!("{}… +{rest} {noun}", " ".repeat(DIFF_INDENT)));
+    }
+    rows
+}
+
 /// The rows of a file's `text`, `indent` cells in, each line numbered with the diff's gutter and
-/// no sign (fixtures/authorization/edit-write-remaining-120x40.json: '  1 outside note'). How the
-/// comparator shortens a long file is not measured: every line is shown.
+/// no sign (fixtures/authorization/edit-write-remaining-120x40.json: '  1 outside note'). A
+/// Create prompt's preview shows every line.
 fn content_rows(text: &str, indent: usize) -> Vec<String> {
     let lines: Vec<&str> = text
         .split_inclusive('\n')

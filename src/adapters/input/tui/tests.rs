@@ -4595,6 +4595,229 @@ fn yes_on_an_overwrite_of_an_unread_file_writes_it() {
     assert_eq!(record.file(path).as_deref(), Some("unread replaced\n"));
 }
 
+/// Lines `first` to `last` of a long file, '{prefix} {n}' each, LF line ends.
+fn numbered_lines(prefix: &str, first: usize, last: usize) -> String {
+    (first..=last).map(|n| format!("{prefix} {n}\n")).collect()
+}
+
+/// The long files of evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, beside [`edit_files`]:
+/// edit.txt and over.txt of 60 lines each.
+fn long_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolRecord) {
+    let mut files = edit_files();
+    for (name, prefix) in [("edit.txt", "edit line"), ("over.txt", "old line")] {
+        let text = numbered_lines(prefix, 1, 60);
+        files.push((Path::new(r"D:\p\ws").join(name), text.into_bytes()));
+    }
+    tool_shell_in(boot, turns, Policy::default(), None, read_places(), files)
+}
+
+/// The Edit of edit.txt that replaces its lines 5 to 44 'edit line {n}' with 'edited line {n}'.
+fn long_edit(id: &str) -> Content {
+    let block = |prefix: &str| {
+        (5..=44)
+            .map(|n| format!("{prefix} {n}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    edit_call(
+        id,
+        r"D:\p\ws\edit.txt",
+        &block("edit line"),
+        &block("edited line"),
+        None,
+    )
+}
+
+/// The screen of a file prompt taller than the screen, as the comparator draws it at 120x40: the
+/// `preview` rows that fit, then the dashed rule, the question and the choices, and ' ↑ {more}
+/// more lines' in place of the blank row above the hint (evidence
+/// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). Choice 2 leaves out ' (shift+tab)'
+/// and the hint ' · Tab to amend' (P20: neither key is offered yet).
+fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String> {
+    let mut rows = preview;
+    rows.extend([
+        "╌".repeat(WIDTH),
+        String::new(),
+        format!(" {question}"),
+        " ❯ 1. Yes".to_owned(),
+        format!("   2. {ACCEPT_EDITS}"),
+        "   3. No".to_owned(),
+        format!(" ↑ {more} more lines"),
+        " Esc to cancel".to_owned(),
+    ]);
+    rows
+}
+
+/// The rows of the transcript entry that starts with `row`.
+fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
+    shell
+        .transcript
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Rows(rows) if rows.first().is_some_and(|first| first == row) => {
+                Some(rows.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The rows of the Edit of [`long_edit`] under its row: three lines of context, the 40 removed
+/// lines, the 40 added ones and three more lines of context, five cells in.
+fn long_edit_rows() -> Vec<String> {
+    let mut rows: Vec<String> = (2..=4)
+        .map(|n| format!("     {n:>3}  edit line {n}"))
+        .collect();
+    rows.extend((5..=44).map(|n| format!("     {n:>3} -edit line {n}")));
+    rows.extend((5..=44).map(|n| format!("     {n:>3} +edited line {n}")));
+    rows.extend((45..=47).map(|n| format!("     {n:>3}  edit line {n}")));
+    rows
+}
+
+/// The rows of a 60-line Write under its row: the first ten lines and '… +50 lines'.
+fn long_write_rows() -> Vec<String> {
+    let mut rows: Vec<String> = (1..=10)
+        .map(|n| format!("     {n:>3} create line {n}"))
+        .collect();
+    rows.push("     … +50 lines".to_owned());
+    rows
+}
+
+/// A prompt taller than the screen keeps its question, choices and hint on the screen: it shows
+/// its end, with ' ↑ {n} more lines' counting the rows above the screen, for the Create prompt of a
+/// new 60-line file, the Edit prompt of a 40-line edit and the Overwrite prompt of a 60-line file
+/// (evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-yes, two runs). After Yes, the
+/// Write of the new file draws its first ten lines and '… +50 lines'; the Edit and the Overwrite
+/// draw every row of their hunks.
+#[test]
+fn a_long_prompt_shows_its_end_and_yes_draws_the_comparators_rows() {
+    let mut boot = Boot::default();
+    let long = r"D:\p\ws\long.txt";
+    let over = r"D:\p\ws\over.txt";
+    let turns = vec![
+        vec![write_call(
+            "toolu_p22g_000001",
+            long,
+            &numbered_lines("create line", 1, 60),
+        )],
+        text("Stopped one."),
+        vec![long_edit("toolu_p22g_000002")],
+        text("Stopped two."),
+        vec![write_call(
+            "toolu_p22g_000003",
+            over,
+            &numbered_lines("new line", 1, 60),
+        )],
+        text("Stopped three."),
+    ];
+    let (mut shell, record) = long_shell(&mut boot, turns);
+
+    shell.enter("Create it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let preview = (29..=60)
+        .map(|n| format!("  {n} create line {n}"))
+        .collect();
+    assert_eq!(
+        shell.screen(),
+        long_prompt(preview, "Do you want to create long.txt?", 33)
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Write(long.txt)".to_owned(),
+        "  ⎿ \u{a0}Wrote 60 lines to long.txt".to_owned(),
+    ];
+    rows.extend(long_write_rows());
+    rows.extend([String::new(), "● Stopped one.".to_owned()]);
+    assert_eq!(shell.screen()[8..=22], rows);
+    assert_eq!(
+        record.file(long),
+        Some(numbered_lines("create line", 1, 60))
+    );
+
+    shell.enter("Edit it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let mut preview: Vec<String> = (16..=44)
+        .map(|n| format!(" {n} +edited line {n}"))
+        .collect();
+    preview.extend((45..=47).map(|n| format!(" {n}  edit line {n}")));
+    assert_eq!(
+        shell.screen(),
+        long_prompt(preview, "Do you want to make this edit to edit.txt?", 59)
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Update(edit.txt)".to_owned(),
+        "  ⎿ \u{a0}Added 40 lines, removed 40 lines".to_owned(),
+    ];
+    rows.extend(long_edit_rows());
+    assert_eq!(entry_rows(&shell, "● Update(edit.txt)"), rows);
+
+    shell.enter("Overwrite it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let preview = (29..=60).map(|n| format!("  {n} +new line {n}")).collect();
+    assert_eq!(
+        shell.screen(),
+        long_prompt(preview, "Do you want to overwrite over.txt?", 93)
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Write(over.txt)".to_owned(),
+        "  ⎿ \u{a0}Added 60 lines, removed 60 lines".to_owned(),
+    ];
+    rows.extend((1..=60).map(|n| format!("     {n:>3} -old line {n}")));
+    rows.extend((1..=60).map(|n| format!("     {n:>3} +new line {n}")));
+    assert_eq!(entry_rows(&shell, "● Write(over.txt)"), rows);
+    assert_eq!(record.file(over), Some(numbered_lines("new line", 1, 60)));
+}
+
+/// Esc on the Create prompt of a new 60-line file draws 'Rejected write to long.txt', its first
+/// ten lines and '… +50 lines'; Esc on the Edit prompt of a 40-line edit draws every row of its
+/// hunks (evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-no, two runs).
+#[test]
+fn a_rejected_long_write_draws_its_first_ten_lines_and_an_edit_every_row() {
+    let mut boot = Boot::default();
+    let long = r"D:\p\ws\long.txt";
+    let turns = vec![
+        vec![write_call(
+            "toolu_p22g_000011",
+            long,
+            &numbered_lines("create line", 1, 60),
+        )],
+        vec![long_edit("toolu_p22g_000012")],
+    ];
+    let (mut shell, record) = long_shell(&mut boot, turns);
+    shell.enter("Create it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Write(long.txt)".to_owned(),
+        "  ⎿ \u{a0}Rejected write to long.txt".to_owned(),
+    ];
+    rows.extend(long_write_rows());
+    assert_eq!(shell.screen()[8..=20], rows);
+    assert!(shell.screen()[21].is_empty());
+    assert_eq!(record.file(long), None, "nothing is made");
+
+    shell.enter("Edit it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Update(edit.txt)".to_owned(),
+        "  ⎿ \u{a0}Rejected update to edit.txt".to_owned(),
+    ];
+    rows.extend(long_edit_rows());
+    assert_eq!(entry_rows(&shell, "● Update(edit.txt)"), rows);
+    assert_eq!(
+        record.file(r"D:\p\ws\edit.txt"),
+        Some(numbered_lines("edit line", 1, 60))
+    );
+}
+
 /// The Edit prompt of the replace_all call of multi.txt: every replaced line in the preview, the
 /// removed ones first.
 fn multi_prompt() -> Vec<String> {

@@ -261,12 +261,10 @@ pub struct Change {
 }
 
 /// What running a Write or an Edit makes of its file: the change, and the note its result ends
-/// with; or nothing written, with the text the call fails with; or, for an Edit of a file that
-/// cannot be read, nothing.
+/// with; or nothing written, with the text the call fails with.
 enum Applying {
     Make(Change, &'static str),
     Stale(String),
-    Unreadable,
 }
 
 /// What a Read or an Edit of a file that does not exist fails with, before the working directory
@@ -599,14 +597,16 @@ impl<E: Effects> Actions<E> {
     /// d9f504d6-edd5-4b44-b7e2-e21ae4159e55, case stale-edit-many), one it read with the stale
     /// text (static reading of the comparator's bundle, chunk-apeq4vjx.js). An Edit that makes a
     /// new file carries the note that its state is current, as a Write does (evidence
-    /// 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, case create-acceptedits).
+    /// 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, case create-acceptedits). An Edit of a file that
+    /// exists but cannot be read fails with the read's error.
     fn change_for(&mut self, call: &ToolUse, path: &Path) -> Result<Applying, String> {
         let proposed = match self.proposed.take() {
             Some((id, change)) if id == call.id => Some(change),
             _ => self.propose(call, path)?,
         };
         let Some(change) = proposed else {
-            return Ok(Applying::Unreadable);
+            let error = self.effects.read(path).err();
+            return Err(error.map_or_else(|| STALE.to_owned(), |error| error.to_string()));
         };
         let read = self.was_read(path);
         let now = self.bytes(path);
@@ -887,7 +887,6 @@ impl<E: Effects> Actions<E> {
                 let (change, note) = match self.change_for(call, &path) {
                     Ok(Applying::Make(change, note)) => (change, note),
                     Ok(Applying::Stale(text)) => return stale(&text),
-                    Ok(Applying::Unreadable) => return stale(STALE),
                     Err(text) => return failed(text),
                 };
                 match self.effects.write(&path, &change.after) {
@@ -921,10 +920,6 @@ impl<E: Effects> Actions<E> {
                 let (change, note) = match self.change_for(call, &path) {
                     Ok(Applying::Make(change, note)) => (change, note),
                     Ok(Applying::Stale(text)) => return stale(&text),
-                    Ok(Applying::Unreadable) => {
-                        let error = self.effects.read(&path).err();
-                        return failed(error.map_or_else(|| STALE.to_owned(), |e| e.to_string()));
-                    }
                     Err(text) => return failed(text),
                 };
                 match self.effects.write(&path, &change.after) {
