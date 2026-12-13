@@ -22,7 +22,7 @@ When a manual summary precedes the first prompt after a restart, append any repa
 
 ## Permissions
 
-Under [ADR 0053](0053-require-explicit-permission-for-anthropic-web-search.md), only explicit permission can release the isolated Anthropic query. The WebSearch dialog shows Esc to cancel. The fixture's Tab amendment is deferred with the interactive amendment control. The dialog advertises only available actions.
+Under [ADR 0053](0053-require-explicit-permission-for-anthropic-web-search.md), only explicit permission can release the isolated Anthropic query. The WebSearch dialog offers Tab to amend on Yes and No, as the [fixture](../../fixtures/authorization/web-tools-120x40.json) shows; the WebFetch dialog has no hint row. Until 2026-12-14 the WebSearch dialog showed Esc to cancel alone, because the interactive amendment control was not built yet. The dialog advertises only available actions.
 
 [ADR 0042](0042-fetch-without-the-hosted-domain-check.md) still omits a hosted WebFetch domain check. An approved destination can be local. Follow only same-origin redirects. The [comparison](../../.scratch/full-product/waves/p25-webfetch-differential.md) identified an unmeasured exception in the reference for some changes between a host and its `www.` variant. A changed host requires a fresh decision in Ryuzi. WebFetch remembers the optional `SSL_CERT_FILE` path at launch. When it first initializes TLS it reads the file and adds usable PEM certificates to the platform roots. Failure to load that optional file leaves normal trust in place. Test clocks and short deadlines belong to adapter tests.
 
