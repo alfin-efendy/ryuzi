@@ -1,7 +1,12 @@
 # Customize keyboard shortcuts by focus context
 
+ID: P59
 Status: ready-for-agent
 Milestone: Terminal customization
+Families: F02, F03, F09, F13
+Seams: S2, S4, S5, S6
+Requires gates: D0, M1
+Predecessors: P03, P04
 Blocked by: [Entry clearance](../spec.md#how-to-verify-each-entry) for delivery. Actual editor handoff needs an isolated host under [P39](../../full-product/issues/53-use-a-local-terminal-or-clipboard-integration.md).
 Clearance: pending
 Integrated: pending

@@ -1,7 +1,12 @@
 # Edit a multiline draft in Vim mode
 
+ID: P60
 Status: ready-for-agent
 Milestone: Terminal customization
+Families: F02, F03, F05, F09
+Seams: S2, S3, S4
+Requires gates: D0, M1
+Predecessors: P03, P04
 Blocked by: [Entry clearance](../spec.md#how-to-verify-each-entry) for delivery. Only the custom shortcut check depends on [04](04-keybindings.md).
 Clearance: pending
 Integrated: pending

@@ -61,7 +61,7 @@ These are **literal descriptor names**, grouped once for measurement. The leadin
 | --- | --- |
 | Conversation and Session (P03, P14–P15, P26, P39) | `branch`, `btw`, `clear`, `copy`, `exit`, `export`, `fork`, `rename`, `restart`, `resume`, `rewind`, `session` |
 | Context and workspace (P02, P16–P17, P22, P26, P46) | `add-dir`, `autocompact`, `cd`, `compact`, `context`, `diff`, `import`, `init`, `memory`, `pause-memory` |
-| Presentation and navigation (P01–P04, P39–P40, P48) | `color`, `config`, `focus`, `help`, `keybindings`, `output-style`, `scroll-speed`, `status`, `statusline`, `terminal-setup`, `theme`, `tui`, `version`, `voice` |
+| Presentation and navigation (P01–P04, P39–P40, P48, P56–P60) | `color`, `config`, `focus`, `help`, `keybindings`, `output-style`, `scroll-speed`, `status`, `statusline`, `terminal-setup`, `theme`, `tui`, `version`, `voice` |
 | Model and access (P06–P12, P42) | `access`, `advisor`, `effort`, `fast`, `login`, `logout`, `model`, `privacy-settings`, `setup-bedrock`, `setup-vertex` |
 | Actions and delegation (P20, P27, P35–P37) | `agents`, `auto-mode-setup`, `permissions`, `plan`, `sandbox`, `subtask`, `tasks` |
 | Extension and workflow (P28–P33, P43) | `cloud-plugins`, `hooks`, `mcp`, `plugin`, `reload-plugins`, `reload-skills`, `skill-doctor`, `skills`, `workflow-launch-exec` |

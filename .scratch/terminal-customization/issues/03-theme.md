@@ -1,7 +1,12 @@
 # Preview, save or cancel a terminal theme
 
+ID: P58
 Status: ready-for-agent
 Milestone: Terminal customization
+Families: F02, F03, F09, F10
+Seams: S2, S4, S5
+Requires gates: D0, M1
+Predecessors: P02, P03, P04
 Blocked by: [Entry clearance](../spec.md#how-to-verify-each-entry) for delivery. Plugin themes depend on [P28](../../full-product/issues/42-install-and-remove-a-project-owned-plugin.md).
 Clearance: pending
 Integrated: pending

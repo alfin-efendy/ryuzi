@@ -1,7 +1,12 @@
 # Select the output style for the next Turn
 
+ID: P57
 Status: ready-for-agent
 Milestone: Terminal customization
+Families: F03, F05, F07, F09, F10
+Seams: S1, S2, S3, S4, S5
+Requires gates: D0, M1, M3
+Predecessors: P04, P16, P18
 Blocked by: [Entry clearance](../spec.md#how-to-verify-each-entry) for delivery. Plugin cases depend on [P28](../../full-product/issues/42-install-and-remove-a-project-owned-plugin.md).
 Clearance: pending
 Integrated: pending

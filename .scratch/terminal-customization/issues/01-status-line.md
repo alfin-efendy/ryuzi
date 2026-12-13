@@ -1,7 +1,12 @@
 # Show a custom status line below the composer
 
+ID: P56
 Status: ready-for-agent
 Milestone: Terminal customization
+Families: F02, F03, F05, F08, F09, F12
+Seams: S1, S2, S3, S4, S5
+Requires gates: D0, M1
+Predecessors: P03, P04
 Blocked by: [Entry clearance](../spec.md#how-to-verify-each-entry) for delivery. Delegated setup also needs [P20](../../full-product/issues/34-approve-or-deny-a-particular-action.md) and [P35](../../full-product/issues/49-delegate-a-bounded-subtask.md).
 Clearance: pending
 Integrated: pending
