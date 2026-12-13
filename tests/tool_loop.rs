@@ -2070,6 +2070,13 @@ mod console {
         fn AttachConsole(process: u32) -> i32;
         fn SetConsoleCtrlHandler(handler: Option<extern "system" fn(u32) -> i32>, add: i32) -> i32;
         fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+        fn GetConsoleCP() -> u32;
+    }
+
+    /// Whether this process is attached to a console, with or without a window.
+    pub fn attached() -> bool {
+        // SAFETY: a plain query of this process's console state.
+        unsafe { GetConsoleCP() != 0 }
     }
 
     /// Takes every console event, so that the helper outlives the one it raises.
@@ -2122,9 +2129,23 @@ fn ctrl_c_delivered() -> bool {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        // Let the probe child finish starting before raising at it.
+        // Let the probe child finish starting, then raise at it from a helper process, as the
+        // checks do: raising from this process would detach it from its console, and every
+        // program a later check starts would then open a console window of its own. A helper
+        // that cannot attach or raise means the event is not delivered here, which is what the
+        // probe measures, so its status is not asserted.
         std::thread::sleep(Duration::from_millis(500));
-        let _ = console::raise(probe.id(), console::CTRL_C_EVENT);
+        let _ = Command::new(std::env::current_exe().unwrap())
+            .args(["console_event_helper", "--exact", "--test-threads=1"])
+            .env(
+                console::HELPER,
+                format!("{}:{}", probe.id(), console::CTRL_C_EVENT),
+            )
+            .env_remove(console::PROBE)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
         let until = std::time::Instant::now() + Duration::from_secs(3);
         let delivered = loop {
             if file.exists() || std::time::Instant::now() >= until {
@@ -2137,6 +2158,22 @@ fn ctrl_c_delivered() -> bool {
         let _ = std::fs::remove_file(&file);
         delivered
     })
+}
+
+/// The Ctrl+C probe leaves this process attached to its console. A test process without a
+/// console gives every program it starts afterwards a console of its own, each with a window.
+#[cfg(windows)]
+#[test]
+fn the_ctrl_c_probe_leaves_this_process_its_console() {
+    if !console::attached() {
+        // Started without a console: there is none to keep.
+        return;
+    }
+    ctrl_c_delivered();
+    assert!(
+        console::attached(),
+        "the probe detached the test process from its console"
+    );
 }
 
 /// Not a check of its own: the helper process [`console_event_during_ping`] starts, which raises
