@@ -10,6 +10,9 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthChar;
+
 use common::json::{quote, Json};
 use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
@@ -459,13 +462,33 @@ fn imports_layout(name: &str, home: &str) -> Vec<(String, String)> {
     }
 }
 
-/// The rows of the fixture's dialog `screen`, whose keys count rows from 1, as indices from 0,
+/// The cells `path` takes as the dialog counts them (the TUI's `wrap::cells`): one for a space,
+/// two for a grapheme with a joiner or a skin tone, otherwise the width of its characters.
+fn import_path_cells(path: &str) -> usize {
+    path.graphemes(true)
+        .map(|grapheme| {
+            if grapheme.starts_with(' ') {
+                1
+            } else if grapheme
+                .chars()
+                .any(|c| c == '\u{200d}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c))
+            {
+                2
+            } else {
+                grapheme.chars().filter_map(UnicodeWidthChar::width).sum()
+            }
+        })
+        .sum()
+}
+
+/// Compares the fixture's dialog rows, whose keys count rows from 1, as indices from 0,
 /// with Ryuzi's names: AGENTS.md and .ryuzi/rules (ADR 0026) and Ryuzi for the comparator (ADR
 /// 0003). The security link row is left blank: what Ryuzi shows there is not decided (the
 /// fixture's ryuziDifference.open).
-fn imports_rows(screen: &str, home: &str) -> Vec<(usize, String)> {
+fn assert_imports_screen(capture: &Json, screen: &str, home: &str, name: &str) {
     let fixture = common::fixture("context/external-imports-dialog-120x40.json");
     let dialog = &fixture["dialog"];
+    let path_prefix = format!("    {}", home.chars().take(3).collect::<String>());
     let mut rows: Vec<(usize, String)> = Vec::new();
     let mut add = |rows_of: &Json, last: usize| {
         let Json::Object(members) = rows_of else {
@@ -475,16 +498,30 @@ fn imports_rows(screen: &str, home: &str) -> Vec<(usize, String)> {
             let Some(number) = key.parse::<usize>().ok().filter(|row| *row <= last) else {
                 continue;
             };
-            let text = text
+            let template = text
                 .str()
                 .replace("{120 × '─'}", &"─".repeat(SIZE.0))
-                .replace("{home}", home)
                 .replace("CLAUDE.md", "AGENTS.md")
                 .replace(".claude/rules", ".ryuzi/rules")
                 .replace("Claude Code", PRODUCT);
-            let text = match text.trim() == "https://code.claude.com/docs/en/security" {
-                true => String::new(),
-                false => text,
+            let full = template.replace("{home}", home);
+            let text = match template.strip_prefix("    {home}") {
+                // The dialog cuts a path wider than its room (the screen less the indent and
+                // the margin, six cells) in the middle, a cut the fixture did not measure. Such
+                // a row is compared by its start and its file's name, so the outcome does not
+                // depend on the length of the test root.
+                Some(suffix) if import_path_cells(full.trim_start()) > SIZE.0 - 6 => {
+                    let actual = row(capture, number - 1);
+                    let (_, filename) = suffix.rsplit_once('\\').unwrap();
+                    assert!(
+                        actual.starts_with(&path_prefix) && actual.ends_with(filename),
+                        "{name}: row {number} should start with {path_prefix:?} and end with \
+                         {filename:?}, got {actual:?}"
+                    );
+                    actual
+                }
+                _ if full.trim() == "https://code.claude.com/docs/en/security" => String::new(),
+                _ => full,
             };
             rows.retain(|(row, _)| *row != number - 1);
             rows.push((number - 1, text));
@@ -495,7 +532,7 @@ fn imports_rows(screen: &str, home: &str) -> Vec<(usize, String)> {
         add(&dialog["screen.three"], 6);
     }
     add(&dialog[screen], usize::MAX);
-    rows
+    assert_screen(capture, &rows, name);
 }
 
 /// The pointer's two rows, the No row and the Yes row below it.
@@ -589,7 +626,7 @@ fn run_imports_case(case: &ImportsCase) {
     match case.screen {
         Some(screen) => {
             let dialog = capture.screen("dialog");
-            assert_screen(dialog, &imports_rows(screen, &home), name);
+            assert_imports_screen(dialog, screen, &home, name);
             let no = (
                 "  ❯ No, disable external imports".to_owned(),
                 "    Yes, allow external imports".to_owned(),
