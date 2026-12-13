@@ -177,7 +177,8 @@ fn zen_streams_parallel_calls_and_sends_results_with_their_call_ids() {
         .contains("Authorization: Bearer public\r\n"));
     assert!(requests[0]
         .head
-        .contains(&format!("User-Agent: {USER_AGENT}\r\n")));
+        .contains("User-Agent: opencode/latest/2.0.26/cli\r\n"));
+    assert!(requests[0].head.contains("x-opencode-session: ses_"));
     assert_eq!(requests[0].json["tools"][0]["name"], "Read");
     assert_eq!(requests[0].json["instructions"], "Local instructions.");
     assert_eq!(requests[1].json["store"], false);
@@ -191,6 +192,31 @@ fn zen_streams_parallel_calls_and_sends_results_with_their_call_ids() {
             && item["call_id"] == "call_b"
             && item["output"] == "second output"));
     assert!(!requests[1].json.to_string().contains("fc_a"));
+}
+
+#[test]
+fn opencode_free_429_explicit_refusal_overrides_the_retry_header() {
+    let (endpoint, worker) = mock(vec![(
+        "429 Too Many Requests",
+        json!({"name":"FreeUsageLimitError","error":{"message":"Service overloaded."}}).to_string(),
+    )]);
+    let result = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Zen,
+        },
+        &request(),
+        &mut |_| {},
+        &mut |event| assert!(!matches!(event, Event::Retry(_)), "unexpected retry"),
+        &Interrupt::default(),
+    );
+    let Err(TurnError::Answered(answer)) = result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(answer.kind.as_deref(), Some("FreeUsageLimitError"));
+    assert_eq!(answer.should_retry.as_deref(), Some("false"));
+    assert_eq!(answer.request_id.as_deref(), Some("fixture-id"));
+    assert_eq!(worker.join().unwrap().len(), 1);
 }
 
 #[test]

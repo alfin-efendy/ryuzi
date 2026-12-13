@@ -100,16 +100,13 @@ impl Retries {
     }
 }
 
-/// Whether a request that failed with `error` is sent again, as the comparator decides it for a
-/// Provider key: an `x-should-retry` header of `false` or `true` decides; otherwise 401, 408, 409,
-/// 429 and every 5xx status are retried, and so is a request that got no response or whose
-/// connection was cut before its message started. Other statuses, and failures after the
-/// response started, are not.
+/// An explicit service restriction takes precedence over a retry hint. For other
+/// answers the Provider's `x-should-retry` header decides when present. Otherwise
+/// retry 401, 408, 409, 429 and 5xx responses, or a connection lost before the
+/// message started.
 fn retried(error: &TurnError) -> bool {
     match error {
-        TurnError::Answered(answer) if answer.kind.as_deref() == Some("FreeUsageLimitError") => {
-            false
-        }
+        TurnError::Answered(answer) if answer.is_service_restriction() => false,
         TurnError::Answered(answer) => match answer.should_retry.as_deref() {
             Some("false") => false,
             Some("true") => true,
@@ -282,6 +279,22 @@ mod tests {
             delay(Retries::default().after(error, &mut random)),
             Some((1, 500))
         );
+    }
+
+    #[test]
+    fn explicit_service_restrictions_override_a_positive_retry_hint() {
+        for kind in ["FreeUsageLimitError", "FreeTierError"] {
+            let error = TurnError::Answered(Box::new(Answer {
+                status: 429,
+                kind: Some(kind.into()),
+                should_retry: Some("true".into()),
+                ..Answer::default()
+            }));
+            assert_eq!(
+                Retries::default().after(error.clone(), &mut || 0.0),
+                Decision::Stop(error)
+            );
+        }
     }
 
     /// Three 529s in a row end the Turn as overloaded; another failure between them starts the

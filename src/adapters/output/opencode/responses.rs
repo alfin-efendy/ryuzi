@@ -23,8 +23,6 @@ use crate::domain::{
 
 use stream::Stream;
 
-const USER_AGENT: &str = concat!("ryuzi/", env!("CARGO_PKG_VERSION"));
-
 /// One session identity per account seed for the process: Codex reuses its
 /// conversation ID across requests (as the `session_id` header and
 /// `prompt_cache_key`) instead of minting one per request, and separate
@@ -53,7 +51,7 @@ impl Access<'_> {
     fn base_url(self) -> &'static str {
         match self {
             Self::Codex(..) => super::CODEX_BASE,
-            Self::Zen => "https://opencode.ai/zen/v1",
+            Self::Zen => "https://opencode.ai/inference/v1",
         }
     }
 
@@ -85,7 +83,10 @@ pub(in crate::adapters::output) fn send(
     event: &mut dyn FnMut(Event),
     interrupt: &Interrupt,
 ) -> Result<Reply, TurnError> {
-    let endpoint = Endpoint::parse(access.base_url()).expect("valid fixed Responses endpoint");
+    let mut endpoint = Endpoint::parse(access.base_url()).expect("valid fixed Responses endpoint");
+    if matches!(access, Access::Zen) {
+        endpoint.set_impersonated();
+    }
     send_to(
         Target {
             endpoint: &endpoint,
@@ -190,7 +191,7 @@ fn exchange(
         Access::Codex(credential, _) => {
             session_id_for(credential.account_id.as_deref().unwrap_or("default"))
         }
-        Access::Zen => String::new(),
+        Access::Zen => super::free_session(),
     };
     let account_id = match target.access {
         Access::Codex(credential, _) => credential
@@ -215,7 +216,13 @@ fn exchange(
             headers.push(("chatgpt-account-id", account_id));
         }
     } else {
-        headers.push(("User-Agent", USER_AGENT));
+        headers.push(("User-Agent", super::FREE_USER_AGENT));
+        headers.push(("x-opencode-client", "cli"));
+        headers.push(("x-opencode-session", session_id.as_str()));
+        headers.push(("x-opencode-session-id", session_id.as_str()));
+        headers.push(("x-session-affinity", session_id.as_str()));
+        headers.push(("x-session-id", session_id.as_str()));
+        headers.push(("x-opencode-project", "global"));
     }
     let path = target.endpoint.target("/responses");
     let sent = Instant::now();
@@ -271,13 +278,43 @@ fn exchange(
     }
 }
 
-fn answered(response: Response, request_id: Option<String>, access: Access<'_>) -> TurnError {
+/// The retry engine and Combo cooldowns both use seconds. Prefer the server's
+/// clock for an absolute wait so a local clock skew cannot shorten it.
+fn zen_retry_after(response: &Response) -> Option<String> {
+    use time::{format_description::well_known::Rfc2822, OffsetDateTime};
+
+    let value = response.header("retry-after")?.trim();
+    if let Ok(until) = OffsetDateTime::parse(value, &Rfc2822) {
+        let now = response
+            .header("date")
+            .and_then(|date| OffsetDateTime::parse(date, &Rfc2822).ok())
+            .unwrap_or_else(OffsetDateTime::now_utc);
+        return Some(
+            (until.unix_timestamp() - now.unix_timestamp())
+                .max(0)
+                .to_string(),
+        );
+    }
+    Some(value.to_owned())
+}
+
+pub(super) fn answered(
+    response: Response,
+    request_id: Option<String>,
+    access: Access<'_>,
+) -> TurnError {
+    let zen_limit = matches!(access, Access::Zen) && response.status == 429;
     let mut answer = Answer {
         status: response.status,
         request_id,
-        retry_after: response
-            .header("retry-after")
-            .map(|value| access.redact(value)),
+        gateway: zen_limit.then(|| "opencode.ai".into()),
+        retry_after: if zen_limit {
+            zen_retry_after(&response)
+        } else {
+            response
+                .header("retry-after")
+                .map(|value| access.redact(value))
+        },
         should_retry: response
             .header("x-should-retry")
             .filter(|value| matches!(*value, "true" | "false"))
@@ -288,15 +325,14 @@ fn answered(response: Response, request_id: Option<String>, access: Access<'_>) 
     let _ = response.body().take(64 * 1024).read_to_end(&mut body);
     let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let (kind, message) = error_details(&json);
-    if kind.as_deref() == Some("FreeTierError") {
-        // Explicit service restrictions must also stop Combo routing.
-        return failed(message);
-    }
-    if matches!(answer.status, 401 | 403) || kind.as_deref() == Some("FreeUsageLimitError") {
-        answer.should_retry = Some("false".into());
+    if matches!(access, Access::Codex(..)) && kind.as_deref() == Some("FreeTierError") {
+        return failed(access.redact(&message));
     }
     answer.kind = kind.map(|value| access.redact(&value));
     answer.message = access.redact(&message);
+    if matches!(answer.status, 401 | 403) || answer.is_service_restriction() {
+        answer.should_retry = Some("false".into());
+    }
     TurnError::Answered(Box::new(answer))
 }
 
@@ -311,20 +347,18 @@ fn error_details(json: &Value) -> (Option<String>, String) {
         error["name"].as_str(),
         error["type"].as_str(),
     ];
-    let kind = tags
-        .into_iter()
-        .flatten()
-        .find(|tag| matches!(*tag, "FreeUsageLimitError" | "FreeTierError"))
-        .or_else(|| {
-            tags.into_iter().flatten().find(|tag| {
-                !tag.is_empty()
-                    && tag
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-            })
-        });
+    let kind = super::catalog::zen_refusal(json).or_else(|| {
+        tags.into_iter().flatten().find(|tag| {
+            !tag.is_empty()
+                && tag
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        })
+    });
     let description: Option<String> = error["message"]
         .as_str()
+        .or_else(|| json["message"].as_str())
+        .or_else(|| json["data"]["message"].as_str())
         .filter(|text| !text.is_empty())
         .map(|text| {
             text.chars()
@@ -335,7 +369,7 @@ fn error_details(json: &Value) -> (Option<String>, String) {
         (Some(kind), Some(text)) => format!("{kind}: {text}"),
         (Some(kind), None) => kind.to_owned(),
         (None, Some(text)) => text,
-        _ => "The Responses request failed.".to_owned(),
+        _ => "The provider request failed.".to_owned(),
     };
     (kind.map(str::to_owned), message)
 }

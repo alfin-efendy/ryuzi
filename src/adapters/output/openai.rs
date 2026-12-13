@@ -36,6 +36,9 @@ pub struct OpenAi {
     pub effort: super::catalog::Effort,
     endpoint: Result<Endpoint, String>,
     api_key: Option<String>,
+    /// The OpenCode Free session when this adapter serves the free lane: its
+    /// identity headers replace Ryuzi's own, and its endpoint impersonates TLS.
+    free_session: Option<String>,
 }
 
 impl OpenAi {
@@ -54,7 +57,19 @@ impl OpenAi {
             endpoint: Endpoint::parse(&base_url)
                 .ok_or_else(|| format!("{BASE_URL} is not a valid HTTP or HTTPS base URL")),
             api_key: var("OPENAI_API_KEY"),
+            free_session: None,
         }
+    }
+
+    /// Marks this adapter as the OpenCode Free lane for `session`: the upstream
+    /// accepts only the CLI's identity (v2 User-Agent, session headers) over an
+    /// impersonated TLS handshake.
+    pub fn opencode_free(mut self, session: String) -> Self {
+        if let Ok(endpoint) = &mut self.endpoint {
+            endpoint.set_impersonated();
+        }
+        self.free_session = Some(session);
+        self
     }
 
     /// Whether the configured base URL is valid.
@@ -158,12 +173,23 @@ impl OpenAi {
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
         let body = request_body(request, follow_up, streaming, effort);
         let authorization = format!("Bearer {api_key}");
-        let headers = [
+        let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
-            ("User-Agent", USER_AGENT),
-            ("Authorization", authorization.as_str()),
         ];
+        if let Some(session) = self.free_session.as_deref() {
+            headers.push(("User-Agent", super::opencode::FREE_USER_AGENT));
+            headers.push(("Authorization", authorization.as_str()));
+            headers.push(("x-opencode-client", "cli"));
+            headers.push(("x-opencode-session", session));
+            headers.push(("x-opencode-session-id", session));
+            headers.push(("x-session-affinity", session));
+            headers.push(("x-session-id", session));
+            headers.push(("x-opencode-project", "global"));
+        } else {
+            headers.push(("User-Agent", USER_AGENT));
+            headers.push(("Authorization", authorization.as_str()));
+        }
         let target = endpoint.target("/chat/completions");
         let sent = Instant::now();
         let mut connected = |stream: &TcpStream| {
@@ -181,6 +207,9 @@ impl OpenAi {
                     .into_iter()
                     .find_map(|name| response.header(name).filter(|id| !id.is_empty()))
                     .map(str::to_owned);
+                if self.free_session.is_some() && matches!(response.status, 403 | 429) {
+                    return Err(super::opencode::free_answer(response, request_id));
+                }
                 if response.status != 200 {
                     return Err(answered(
                         response,

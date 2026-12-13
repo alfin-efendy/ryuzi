@@ -411,3 +411,232 @@ fn rejects_invalid_tool_arguments_without_emitting_a_completed_call() {
         .all(|delta| !matches!(delta, Delta::ToolUse(_))));
     assert_eq!(server.join().unwrap().len(), 1);
 }
+
+const FREE_SESSION: &str = "ses_0123456789ababcdefghijklmn";
+const OVERLOADED: &str = "{\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"The inference service is overloaded. Please try again later.\"}}";
+const USAGE_LIMIT: &str =
+    "{\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached.\"}}";
+
+/// A loopback server that also records each request head, for the free lane's headers.
+fn mock_head(
+    responses: Vec<(&'static str, &'static str, &'static str)>,
+) -> (OpenAi, thread::JoinHandle<Vec<(String, Value)>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let adapter = OpenAi::new(|name| (name == BASE_URL).then(|| base.clone()));
+    listener.set_nonblocking(true).unwrap();
+    let server = thread::spawn(move || {
+        let mut requests = Vec::new();
+        for (status, headers, body) in responses {
+            let limit = Instant::now() + Duration::from_secs(10);
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < limit, "no request arrived");
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            };
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut head = String::new();
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            head.push_str(&line);
+            let mut length = 0;
+            loop {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                head.push_str(&line);
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("Content-Length") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+            }
+            let mut request = vec![0; length];
+            reader.read_exact(&mut request).unwrap();
+            requests.push((head, serde_json::from_slice(&request).unwrap()));
+            let _ = write!(
+                socket,
+                "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len(),
+            );
+        }
+        requests
+    });
+    (adapter, server)
+}
+
+#[test]
+fn opencode_free_stream_uses_opencode_identity_headers() {
+    let (adapter, server) = mock_head(vec![("200 OK", "", RESPONSE)]);
+    let result = adapter
+        .opencode_free(FREE_SESSION.to_owned())
+        .stream(
+            &request(),
+            &Credential::api_key("public"),
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default(),
+        )
+        .unwrap();
+    assert_eq!(result.text, "Reply.");
+    let requests = server.join().unwrap();
+    let head = &requests[0].0;
+    assert!(
+        head.starts_with("POST /v1/chat/completions HTTP/1.1"),
+        "{head}"
+    );
+    // The impersonating transport writes header names lowercase.
+    let head = head.to_ascii_lowercase();
+    assert!(head.contains("authorization: bearer public\r\n"), "{head}");
+    assert!(
+        head.contains("user-agent: opencode/latest/2.0.26/cli\r\n"),
+        "{head}"
+    );
+    for name in [
+        "x-opencode-client: cli",
+        "x-opencode-project: global",
+        "x-opencode-session",
+        "x-opencode-session-id",
+        "x-session-affinity",
+        "x-session-id",
+    ] {
+        assert!(head.contains(name), "{name} missing in {head}");
+    }
+    assert!(head.contains(FREE_SESSION), "{head}");
+}
+
+#[test]
+fn opencode_free_429_preserves_the_refusal_and_wait_even_when_overloaded() {
+    for (body, expected_kind) in [
+        (OVERLOADED, "FreeUsageLimitError"),
+        (
+            r#"{"error":{"code":"FreeUsageLimitError","type":"error","message":"Limit reached."}}"#,
+            "FreeUsageLimitError",
+        ),
+        (
+            r#"{"name":"FreeTierError","message":"Unavailable."}"#,
+            "FreeTierError",
+        ),
+        (
+            r#"{"error":{"type":"overloaded_error","message":"Overloaded."}}"#,
+            "overloaded_error",
+        ),
+    ] {
+        let (adapter, server) = mock(vec![(
+            "429 Too Many Requests",
+            "Retry-After: 3600\r\nX-Request-Id: req-wait\r\n",
+            body,
+        )]);
+        let result = adapter.opencode_free(FREE_SESSION.to_owned()).stream(
+            &request(),
+            &Credential::api_key("public"),
+            &mut |_| {},
+            &mut |event| assert!(!matches!(event, Event::Retry(_)), "unexpected retry"),
+            &Interrupt::default(),
+        );
+        let Err(TurnError::Answered(answer)) = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(answer.kind.as_deref(), Some(expected_kind));
+        assert_eq!(answer.retry_after.as_deref(), Some("3600"));
+        assert_eq!(answer.request_id.as_deref(), Some("req-wait"));
+        assert_eq!(server.join().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn opencode_free_429_honors_an_http_date_beyond_the_wait_limit() {
+    let (adapter, server) = mock(vec![(
+        "429 Too Many Requests",
+        concat!(
+            "Date: Wed, 21 Oct 2015 07:28:00 GMT\r\n",
+            "Retry-After: Wed, 21 Oct 2015 07:29:01 GMT\r\n",
+        ),
+        r#"{"error":{"message":"Slow down."}}"#,
+    )]);
+    let result = adapter.opencode_free(FREE_SESSION.to_owned()).stream(
+        &request(),
+        &Credential::api_key("public"),
+        &mut |_| {},
+        &mut |event| assert!(!matches!(event, Event::Retry(_)), "unexpected retry"),
+        &Interrupt::default(),
+    );
+    let Err(TurnError::Answered(answer)) = result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(answer.retry_after.as_deref(), Some("61"));
+    assert_eq!(server.join().unwrap().len(), 1);
+}
+
+#[test]
+fn opencode_free_429_respects_the_provider_wait_and_retry_veto() {
+    for (headers, retry) in [
+        ("Retry-After: 2\r\n", true),
+        ("Retry-After: 2\r\nX-Should-Retry: false\r\n", false),
+    ] {
+        let (adapter, server) = mock(vec![(
+            "429 Too Many Requests",
+            headers,
+            r#"{"error":{"type":"rate_limit_error","message":"Slow down."}}"#,
+        )]);
+        let interrupt = Interrupt::default();
+        let mut waits = vec![];
+        let result = adapter.opencode_free(FREE_SESSION.to_owned()).stream(
+            &request(),
+            &Credential::api_key("public"),
+            &mut |_| {},
+            &mut |event| {
+                if let Event::Retry(wait) = event {
+                    waits.push(wait.delay);
+                    interrupt.set();
+                }
+            },
+            &interrupt,
+        );
+        if retry {
+            assert!(matches!(result, Err(TurnError::Interrupted)));
+            assert_eq!(waits.len(), 1);
+            assert!(waits[0] >= Duration::from_secs(2));
+        } else {
+            assert!(matches!(result, Err(TurnError::Answered(_))));
+            assert!(waits.is_empty());
+        }
+        assert_eq!(server.join().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn opencode_free_usage_limit_429_is_not_retried() {
+    let (adapter, server) = mock_head(vec![(
+        "429 Too Many Requests",
+        "Retry-After: 3600\r\n",
+        USAGE_LIMIT,
+    )]);
+    let error = adapter
+        .opencode_free(FREE_SESSION.to_owned())
+        .stream(
+            &request(),
+            &Credential::api_key("public"),
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default(),
+        )
+        .unwrap_err();
+    let TurnError::Answered(answer) = &error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(answer.status, 429);
+    assert_eq!(answer.kind.as_deref(), Some("FreeUsageLimitError"));
+    assert_eq!(server.join().unwrap().len(), 1);
+}

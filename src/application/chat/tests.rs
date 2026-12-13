@@ -1161,9 +1161,15 @@ fn auth_logout_finds_the_active_provider_as_a_launch_would() {
 fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
     use crate::application::combo::parse_combos;
     use crate::domain::turn::Answer;
-    for partial in [false, true] {
+    for (partial, refusal) in [
+        (false, None),
+        (true, None),
+        (false, Some("FreeUsageLimitError")),
+        (false, Some("FreeTierError")),
+    ] {
         let failure = TurnError::Answered(Box::new(Answer {
             status: 429,
+            kind: refusal.map(str::to_owned),
             retry_after: Some("120".into()),
             ..Default::default()
         }));
@@ -1195,7 +1201,7 @@ fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
         let outgoing = chat.submit("prompt").unwrap();
         let reply = outgoing.run(&mut |_| {}, &Interrupt::default());
         assert_eq!(first.keys(), ["a"]);
-        if partial {
+        if partial || refusal.is_some() {
             assert!(reply.is_err());
             assert!(second.keys().is_empty());
             continue;

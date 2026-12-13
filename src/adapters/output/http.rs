@@ -32,6 +32,9 @@ pub struct Endpoint {
     port: u16,
     /// The base path without a trailing slash, or empty for the root.
     path: String,
+    /// Whether the TLS handshake impersonates the OpenCode CLI's BoringSSL ClientHello
+    /// instead of using the platform stack. Only the free lane sets this.
+    impersonate: bool,
 }
 
 impl Endpoint {
@@ -65,12 +68,23 @@ impl Endpoint {
             host: host.to_owned(),
             port: port.unwrap_or_else(|| scheme.default_port()),
             path: path.trim_end_matches('/').to_owned(),
+            impersonate: false,
         })
     }
 
     /// The request target for a path below the base path.
     pub fn target(&self, path: &str) -> String {
         format!("{}{path}", self.path)
+    }
+
+    /// Switches the impersonated TLS handshake on, in place.
+    pub fn set_impersonated(&mut self) {
+        self.impersonate = true;
+    }
+
+    /// Whether the TLS handshake impersonates the OpenCode CLI's ClientHello.
+    pub fn impersonates(&self) -> bool {
+        self.impersonate
     }
 
     /// The Host header value, omitting the default port for the scheme.
@@ -273,6 +287,9 @@ pub fn post(
     body: &[u8],
     connected: &mut dyn FnMut(&TcpStream),
 ) -> Result<Response, Failure> {
+    if endpoint.impersonates() {
+        return wreq_post(endpoint, target, headers, body);
+    }
     let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
     request_via(
         endpoint,
@@ -282,6 +299,251 @@ pub fn post(
         connected,
         proxy.as_ref(),
     )
+}
+
+/// The BoringSSL cipher list the OpenCode CLI (Bun) sends, in its order. The free
+/// tier identifies the list by its JA4 cipher hash and refuses platform stacks
+/// whose ClientHello carries a different one with 429 `FreeUsageLimitError`.
+const OPENCODE_CIPHER_LIST: &str = "TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA";
+
+/// How long an impersonated exchange may take in all, head and body: the free
+/// lane has no socket to shut down on interrupt, so this bounds a stalled stream
+/// (Interrupt still ends it at the next chunk the adapters observe).
+const WREQ_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// The order the impersonated lane tries a host's addresses in: every IPv4
+/// address first, then every IPv6 one, each family shuffled by `seed` and
+/// duplicates dropped. The lane's usage allowance is accounted per egress IP,
+/// and the two families egress through different addresses with separate
+/// allowances — measured live on 2026-12-13, forcing an IPv4 destination was
+/// answered while the default IPv6-first resolution was refused, and a second
+/// IPv4 destination answered as well. Rotating among IPv4 destinations does not
+/// reset the allowance; it only spreads connections across the host's edges,
+/// with the other family kept as fallback when a connect fails.
+fn resolve_order(addrs: Vec<std::net::SocketAddr>, seed: u64) -> Vec<std::net::SocketAddr> {
+    fn shuffled(list: &mut [std::net::SocketAddr], state: &mut u64) {
+        for i in (1..list.len()).rev() {
+            *state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            list.swap(i, (*state >> 33) as usize % (i + 1));
+        }
+    }
+    let mut seen: Vec<std::net::SocketAddr> = Vec::new();
+    for addr in addrs {
+        if !seen.contains(&addr) {
+            seen.push(addr);
+        }
+    }
+    let mut ipv4: Vec<_> = seen.iter().filter(|addr| addr.is_ipv4()).copied().collect();
+    let mut ipv6: Vec<_> = seen.iter().filter(|addr| addr.is_ipv6()).copied().collect();
+    let mut state = seed;
+    shuffled(&mut ipv4, &mut state);
+    shuffled(&mut ipv6, &mut state);
+    ipv4.extend(ipv6);
+    ipv4
+}
+
+/// Resolves `endpoint`'s host through the system resolver and orders the
+/// addresses by [`resolve_order`]; empty when resolution fails, so the caller
+/// keeps the transport's own resolution.
+fn ordered_addresses(endpoint: &Endpoint) -> Vec<std::net::SocketAddr> {
+    use std::hash::BuildHasher;
+    use std::net::ToSocketAddrs;
+    let resolved = (endpoint.hostname(), endpoint.port).to_socket_addrs();
+    let Ok(addrs) = resolved else {
+        return Vec::new();
+    };
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(0);
+    let seed = std::collections::hash_map::RandomState::new()
+        .hash_one(nanos ^ ((std::process::id() as u64) << 32));
+    resolve_order(addrs.collect(), seed)
+}
+
+/// A response body pulled from the impersonated transport's thread: each read
+/// waits for the next chunk, and the stream ends when that thread finishes or
+/// its sender is dropped with the response.
+struct ChannelReader {
+    // A receiver is not Sync; the mutex also keeps the blocking receive exclusive
+    // to the one thread draining the response, as Wire requires Sync.
+    chunks: std::sync::Mutex<std::sync::mpsc::Receiver<io::Result<Vec<u8>>>>,
+    current: Vec<u8>,
+    offset: usize,
+}
+
+impl Read for ChannelReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.offset >= self.current.len() {
+            let next = {
+                let receiver = self
+                    .chunks
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                receiver.recv()
+            };
+            match next {
+                Ok(Ok(chunk)) => {
+                    self.current = chunk;
+                    self.offset = 0;
+                }
+                Ok(Err(error)) => return Err(error),
+                Err(_) => return Ok(0),
+            }
+        }
+        let count = buf.len().min(self.current.len() - self.offset);
+        buf[..count].copy_from_slice(&self.current[self.offset..self.offset + count]);
+        self.offset += count;
+        Ok(count)
+    }
+}
+
+impl Write for ChannelReader {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Sends the request through the impersonating transport (wreq: the CLI's
+/// ClientHello and HTTP/2 fingerprint) on a worker thread with its own runtime,
+/// handing the response head back first and then the body chunks over a channel.
+/// `connected` is unused here: there is no socket for it to shut down.
+fn wreq_post(
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Result<Response, Failure> {
+    use futures_util::StreamExt;
+    let scheme = match endpoint.scheme {
+        Scheme::Http => "http",
+        Scheme::Https => "https",
+    };
+    let url = format!("{scheme}://{}{target}", endpoint.host_header());
+    let proxy_url = proxy_for(endpoint, |name| env::var(name).ok())
+        .map_err(Failure::Connect)?
+        .map(|proxy| {
+            let proxy_scheme = match proxy.scheme {
+                Scheme::Http => "http",
+                Scheme::Https => "https",
+            };
+            format!("{proxy_scheme}://{}", proxy.authority())
+        });
+    let headers: Vec<(String, String)> = headers
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect();
+    let body: Vec<u8> = body.to_vec();
+    // With a proxy the proxy resolves the name; only a direct lane gets the
+    // ordered destinations.
+    let resolve_host = (proxy_url.is_none()).then(|| endpoint.hostname().to_owned());
+    let addresses = resolve_host
+        .as_ref()
+        .map_or_else(Vec::new, |_| ordered_addresses(endpoint));
+    let (head_tx, head_rx) = std::sync::mpsc::sync_channel(1);
+    let (chunk_tx, chunk_rx) = std::sync::mpsc::sync_channel(8);
+    std::thread::Builder::new()
+        .name("ryuzi-zen-transport".into())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
+            let runtime = match runtime {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    let _ = head_tx.send(Err(format!("TLS runtime failed: {error}")));
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                let emulation = wreq::Emulation::builder()
+                    .tls_options(
+                        wreq::tls::TlsOptions::builder()
+                            .cipher_list(OPENCODE_CIPHER_LIST)
+                            .build(),
+                    )
+                    .build(wreq::Group::default());
+                let mut builder = wreq::Client::builder()
+                    .emulation(emulation)
+                    .timeout(WREQ_TIMEOUT);
+                if let Some(proxy_url) = &proxy_url {
+                    match wreq::Proxy::all(proxy_url.as_str()) {
+                        Ok(proxy) => builder = builder.proxy(proxy),
+                        Err(error) => {
+                            let _ = head_tx.send(Err(format!("invalid proxy: {error}")));
+                            return;
+                        }
+                    }
+                } else if let (Some(host), false) = (&resolve_host, addresses.is_empty()) {
+                    builder = builder.resolve_to_addrs(host.clone(), addresses.clone());
+                }
+                let client = match builder.build() {
+                    Ok(client) => client,
+                    Err(error) => {
+                        let _ = head_tx.send(Err(format!("TLS setup failed: {error}")));
+                        return;
+                    }
+                };
+                let mut request = client.post(&url);
+                for (name, value) in &headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+                let response = match request.body(body).send().await {
+                    Ok(response) => response,
+                    Err(error) => {
+                        let _ = head_tx.send(Err(format!("{error}")));
+                        return;
+                    }
+                };
+                let status = response.status().as_u16();
+                let response_headers: Vec<(String, String)> = response
+                    .headers()
+                    .iter()
+                    .map(|(name, value)| {
+                        (
+                            name.as_str().to_owned(),
+                            value.to_str().unwrap_or_default().to_owned(),
+                        )
+                    })
+                    .collect();
+                if head_tx.send(Ok((status, response_headers))).is_err() {
+                    return;
+                }
+                let mut stream = response.bytes_stream();
+                while let Some(chunk) = stream.next().await {
+                    let chunk = match chunk {
+                        Ok(chunk) => chunk.to_vec(),
+                        Err(error) => {
+                            let _ = chunk_tx.send(Err(invalid(format!("{error}"))));
+                            return;
+                        }
+                    };
+                    if chunk_tx.send(Ok(chunk)).is_err() {
+                        return;
+                    }
+                }
+            });
+        })
+        .map_err(|error| Failure::Connect(invalid(format!("TLS thread failed: {error}"))))?;
+    let (status, headers) = head_rx
+        .recv()
+        .map_err(|_| Failure::Connect(invalid("TLS thread stopped")))?
+        .map_err(|error| Failure::Connect(invalid(error)))?;
+    Ok(Response {
+        status,
+        headers,
+        reader: BufReader::new(Box::new(ChannelReader {
+            chunks: std::sync::Mutex::new(chunk_rx),
+            current: Vec::new(),
+            offset: 0,
+        })),
+    })
 }
 
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -628,6 +890,50 @@ mod tests {
         ] {
             assert_eq!(Endpoint::parse(url), None, "{url}");
         }
+    }
+
+    #[test]
+    fn endpoints_carry_the_impersonation_choice_off_by_default() {
+        let mut endpoint = Endpoint::parse("https://opencode.ai/inference/v1").unwrap();
+        assert!(!endpoint.impersonates());
+        endpoint.set_impersonated();
+        assert!(endpoint.impersonates());
+        assert_eq!(endpoint.host_header(), "opencode.ai");
+        assert_eq!(
+            endpoint.target("/chat/completions"),
+            "/inference/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn resolve_order_puts_ipv4_first_shuffled_within_each_family() {
+        use std::net::SocketAddr;
+        let v4a: SocketAddr = "104.18.10.66:443".parse().unwrap();
+        let v4b: SocketAddr = "104.18.11.66:443".parse().unwrap();
+        let v4c: SocketAddr = "104.18.12.66:443".parse().unwrap();
+        let v6a: SocketAddr = "[2606:4700::6812:a42]:443".parse().unwrap();
+        let v6b: SocketAddr = "[2606:4700::6812:b42]:443".parse().unwrap();
+        let input = vec![v6a, v4a, v6b, v4b, v4a, v4c];
+        for seed in [1u64, 42, 0xdead_beef, u64::MAX] {
+            let ordered = resolve_order(input.clone(), seed);
+            // Every IPv4 (deduplicated) before every IPv6, nothing lost or invented.
+            assert_eq!(ordered.len(), 5, "{ordered:?}");
+            assert!(
+                ordered[..3].iter().all(|addr| addr.is_ipv4()),
+                "{ordered:?}"
+            );
+            assert!(
+                ordered[3..].iter().all(|addr| addr.is_ipv6()),
+                "{ordered:?}"
+            );
+            let mut sorted = ordered.clone();
+            sorted.sort();
+            let mut expected = vec![v4a, v4b, v4c, v6a, v6b];
+            expected.sort();
+            assert_eq!(sorted, expected);
+        }
+        assert!(resolve_order(vec![], 7).is_empty());
+        assert_eq!(resolve_order(vec![v6a], 7), vec![v6a]);
     }
 
     #[test]

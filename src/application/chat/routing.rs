@@ -314,7 +314,11 @@ impl Attempts {
                     }
                 }
             }
-            let retry = matches!(&result,Err(TurnError::Answered(a)|TurnError::Overloaded(a)) if matches!(a.status,429|500..=599) && a.kind.as_deref()!=Some("FreeUsageLimitError"));
+            let retry = matches!(
+                &result,
+                Err(TurnError::Answered(a) | TurnError::Overloaded(a))
+                    if matches!(a.status, 429 | 500..=599) && !a.is_service_restriction()
+            );
             if pinned == 0 && retry && !content.get() && slot + 1 < self.routes.len() {
                 continue;
             }

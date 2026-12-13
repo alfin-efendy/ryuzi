@@ -74,6 +74,9 @@ pub struct Anthropic {
     custom_headers: Result<Vec<(String, String)>, String>,
     /// A preset account UUID for tests, skipping the bootstrap fetch.
     bootstrap_account_uuid: Option<String>,
+    /// The OpenCode Free session when this adapter serves the free lane: its
+    /// identity headers replace Ryuzi's own, and its endpoint impersonates TLS.
+    free_session: Option<String>,
 }
 
 impl Anthropic {
@@ -97,7 +100,19 @@ impl Anthropic {
             api_key: var("ANTHROPIC_API_KEY"),
             custom_headers: custom_headers(&var("ANTHROPIC_CUSTOM_HEADERS").unwrap_or_default()),
             bootstrap_account_uuid: None,
+            free_session: None,
         }
+    }
+
+    /// Marks this adapter as the OpenCode Free lane for `session`: the upstream
+    /// accepts only the CLI's identity (v2 User-Agent, Bearer public, session
+    /// headers) over an impersonated TLS handshake.
+    pub fn opencode_free(mut self, session: String) -> Self {
+        if let Ok(endpoint) = &mut self.endpoint {
+            endpoint.set_impersonated();
+        }
+        self.free_session = Some(session);
+        self
     }
 
     fn subscription(&self) -> Self {
@@ -292,6 +307,19 @@ impl Anthropic {
             headers.push(("x-stainless-timeout", "600"));
             headers.push(("x-stainless-retry-count", "0"));
             headers.push(("x-claude-code-session-id", session_id.as_str()));
+        } else if let Some(session) = self.free_session.as_deref() {
+            authorization = format!("Bearer {}", credential.secret());
+            headers.push(("Authorization", authorization.as_str()));
+            headers.push(("User-Agent", super::opencode::FREE_USER_AGENT));
+            headers.push(("x-opencode-client", "cli"));
+            headers.push(("x-opencode-session", session));
+            headers.push(("x-opencode-session-id", session));
+            headers.push(("x-session-affinity", session));
+            headers.push(("x-session-id", session));
+            headers.push(("x-opencode-project", "global"));
+            if let Some(betas) = self.betas.as_deref().or(settings.betas.as_deref()) {
+                headers.push(("anthropic-beta", betas));
+            }
         } else {
             headers.push(("User-Agent", USER_AGENT));
             headers.push(("x-api-key", credential.secret()));
@@ -365,6 +393,9 @@ impl Anthropic {
 
     /// The error status `response` answered with, read to its end.
     fn answer(&self, response: http::Response, request_id: Option<String>) -> TurnError {
+        if self.free_session.is_some() && matches!(response.status, 403 | 429) {
+            return super::opencode::free_answer(response, request_id);
+        }
         let headers: Vec<(&str, Option<String>)> = ANSWER_HEADERS
             .iter()
             .map(|name| (*name, response.header(name).map(str::to_owned)))
@@ -1994,6 +2025,113 @@ mod tests {
             .contains("\"device_id\""));
     }
 
+    const FREE_SESSION: &str = "ses_0123456789ababcdefghijklmn";
+    const FREE_SSE: &str = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\n",
+        "data: {\"type\":\"message_stop\"}\n\n"
+    );
+
+    fn free_client(endpoint: &Endpoint) -> Anthropic {
+        let base = format!("http://{}", endpoint.host_header());
+        Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| base.clone()))
+            .opencode_free(FREE_SESSION.to_owned())
+    }
+
+    #[test]
+    fn opencode_free_stream_uses_opencode_identity_headers() {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "200 OK",
+            "text/event-stream",
+            FREE_SSE.into(),
+        )]);
+        let client = free_client(&endpoint);
+        let reply = client
+            .send(
+                &outbound("fixture", &[Message::User("hello".into())]),
+                &Credential::api_key("public"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap();
+        assert_eq!(reply.text, "OK");
+        let req = worker.join().unwrap().pop().unwrap();
+        assert!(
+            req.line.starts_with("POST /v1/messages HTTP/1.1"),
+            "{}",
+            req.line
+        );
+        // The impersonating transport writes header names lowercase.
+        let head = req.head.to_ascii_lowercase();
+        assert!(head.contains("authorization: bearer public\r\n"), "{head}");
+        assert!(
+            head.contains("user-agent: opencode/latest/2.0.26/cli\r\n"),
+            "{head}"
+        );
+        assert!(head.contains("anthropic-version:"), "{head}");
+        assert!(!head.contains("x-api-key"), "{head}");
+        for name in [
+            "x-opencode-client: cli",
+            "x-opencode-project: global",
+            "x-opencode-session:",
+            "x-opencode-session-id:",
+            "x-session-affinity:",
+            "x-session-id:",
+        ] {
+            assert!(head.contains(name), "{name} missing in {head}");
+        }
+        assert!(head.contains(FREE_SESSION), "{head}");
+    }
+
+    #[test]
+    fn opencode_free_429_identifies_a_refusal_by_name_before_retrying() {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "429 Too Many Requests",
+            "application/json",
+            r#"{"error":{"name":"FreeUsageLimitError","message":"Service overloaded."}}"#.into(),
+        )]);
+        let result = free_client(&endpoint).send(
+            &outbound("fixture", &[Message::User("hello".into())]),
+            &Credential::api_key("public"),
+            &mut |_| {},
+            &mut |event| assert!(!matches!(event, Event::Retry(_)), "unexpected retry"),
+            &Interrupt::default(),
+        );
+        let Err(TurnError::Answered(answer)) = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(answer.kind.as_deref(), Some("FreeUsageLimitError"));
+        assert_eq!(answer.should_retry.as_deref(), Some("false"));
+        assert!(answer.message.contains("Service overloaded."));
+        assert_eq!(worker.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn opencode_free_usage_limit_429_is_not_retried() {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "429 Too Many Requests",
+            "application/json",
+            "{\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached.\"}}".into(),
+        )]);
+        let client = free_client(&endpoint);
+        let error = client
+            .send(
+                &outbound("fixture", &[Message::User("hello".into())]),
+                &Credential::api_key("public"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap_err();
+        let TurnError::Answered(answer) = &error else {
+            panic!("{error:?}")
+        };
+        assert_eq!(answer.status, 429);
+        assert_eq!(worker.join().unwrap().len(), 1);
+    }
+
     #[test]
     fn registered_claude_refusal_redacts_the_grant_and_stops() {
         let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
@@ -3110,6 +3248,7 @@ mod tests {
             api_key: Some("k".to_owned()),
             custom_headers: custom_headers("X-C09-Ctl: a\rb"),
             bootstrap_account_uuid: None,
+            free_session: None,
         };
         let request = Request {
             model: "m".into(),

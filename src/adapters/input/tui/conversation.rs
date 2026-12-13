@@ -233,14 +233,15 @@ fn error_label(error: &TurnError) -> String {
     }
 }
 
-/// Whether sending the prompt again may cure an error status the Turn ended with, so that the
-/// composer says to: a server error, or a rate limit the Provider did not mark
-/// `x-should-retry: false`, which the comparator takes as an account limit to wait out
-/// (fixtures/terminal/x-should-retry-120x40.json and rate-limit-unified-429-120x40.json). Not after
-/// a 400 (fixtures/terminal/error-400-120x40.json) or any other status.
+/// Suggest resending after server errors and retryable rate limits. Suppress that
+/// suggestion when OpenCode gives a wait time or the Provider vetoes a 429 retry
+/// (fixtures/terminal/x-should-retry-120x40.json and rate-limit-unified-429-120x40.json).
 fn resend_may_cure(answer: &turn::Answer) -> bool {
     match answer.status {
-        429 => answer.should_retry.as_deref() != Some("false"),
+        429 => {
+            answer.should_retry.as_deref() != Some("false")
+                && failure::opencode_wait(answer).is_none()
+        }
         status => status >= 500,
     }
 }

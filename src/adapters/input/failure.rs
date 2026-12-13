@@ -64,7 +64,14 @@ fn answered(answer: &Answer) -> String {
     } = answer;
     match status {
         401 => INVALID_KEY.to_owned(),
-        429 => format!("API Error: Request rejected (429) · {message}"),
+        429 => {
+            let mut reason = format!("API Error: Request rejected (429) · {message}");
+            if let Some(seconds) = opencode_wait(answer) {
+                let unit = if seconds == 1 { "second" } else { "seconds" };
+                reason.push_str(&format!(" Retry after {seconds} {unit}."));
+            }
+            reason
+        }
         500.. => format!(
             "API Error: {status} {}. This is a server-side issue, usually temporary — try again \
              in a moment.{}",
@@ -73,6 +80,19 @@ fn answered(answer: &Answer) -> String {
         ),
         _ => format!("API Error: {status} {message}"),
     }
+}
+
+/// Only show a numeric wait. A raw header can contain arbitrary provider text.
+pub(super) fn opencode_wait(answer: &Answer) -> Option<u64> {
+    if answer.status != 429 || answer.gateway.as_deref() != Some("opencode.ai") {
+        return None;
+    }
+    answer
+        .retry_after
+        .as_deref()?
+        .parse()
+        .ok()
+        .filter(|s| *s > 0)
 }
 
 /// The comparator's advice to check the server requests went to, when it is not the Provider's
@@ -88,6 +108,31 @@ fn gateway(answer: &Answer) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opencode_free_429_shows_the_wait_only_for_valid_seconds() {
+        let mut answer = Answer {
+            status: 429,
+            message: "FreeUsageLimitError: Limit reached.".into(),
+            gateway: Some("opencode.ai".into()),
+            retry_after: Some("3600".into()),
+            ..Answer::default()
+        };
+        let base = "API Error: Request rejected (429) · FreeUsageLimitError: Limit reached.";
+        assert_eq!(
+            answered(&answer),
+            format!("{base} Retry after 3600 seconds.")
+        );
+        answer.retry_after = Some("1".into());
+        assert_eq!(answered(&answer), format!("{base} Retry after 1 second."));
+        for header in ["0", "-1", "invalid", "5\nprivate"] {
+            answer.retry_after = Some(header.into());
+            assert_eq!(answered(&answer), base);
+        }
+        answer.gateway = None;
+        answer.retry_after = Some("99".into());
+        assert_eq!(answered(&answer), base);
+    }
 
     #[test]
     fn a_dropped_connection_names_the_providers_gateway() {

@@ -270,14 +270,25 @@ pub struct Answer {
     pub kind: Option<String>,
     /// The request's ID, as the response's headers name it.
     pub request_id: Option<String>,
-    /// The `retry-after` and `x-should-retry` headers, as sent.
+    /// Retry-After, normalized to seconds for OpenCode Free rate limits.
     pub retry_after: Option<String>,
+    /// The provider's retry hint, overridden by explicit service restrictions.
     pub should_retry: Option<String>,
     /// The rate limit a rejected request reached, as the `anthropic-ratelimit-unified-*` headers
     /// name it.
     pub limit: Option<Limit>,
     /// The `host:port` of the server requests went to, when it is not the Provider's own.
     pub gateway: Option<String>,
+}
+
+impl Answer {
+    /// An explicit service restriction stops both retries and Combo fallback.
+    pub fn is_service_restriction(&self) -> bool {
+        matches!(
+            self.kind.as_deref(),
+            Some("FreeUsageLimitError" | "FreeTierError")
+        )
+    }
 }
 
 /// A rate limit a request reached: the limit's name, as the Provider claims it, and when it

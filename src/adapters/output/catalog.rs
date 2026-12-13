@@ -1183,7 +1183,7 @@ fn inference_error(event: &Value) -> Option<&'static str> {
     None
 }
 
-fn zen_refusal(json: &Value) -> Option<&'static str> {
+pub(super) fn zen_refusal(json: &Value) -> Option<&'static str> {
     let error = &json["error"];
     [
         error,

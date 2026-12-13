@@ -2578,6 +2578,17 @@ fn a_failure_after_the_last_attempt_shows_the_api_error_notice() {
             "❯\u{a0}",
         ),
         (
+            TurnError::Answered(Box::new(Answer {
+                status: 429,
+                gateway: Some("opencode.ai".into()),
+                retry_after: Some("61".into()),
+                message: "Slow down.".into(),
+                ..Answer::default()
+            })),
+            vec!["∷ API Error: Request rejected (429) · Slow down. Retry after 61 seconds.".into()],
+            "❯\u{a0}",
+        ),
+        (
             TurnError::Unreachable(Connection::Refused),
             vec![
                 "∷ API Error: Connection refused — a firewall or proxy may be blocking it \

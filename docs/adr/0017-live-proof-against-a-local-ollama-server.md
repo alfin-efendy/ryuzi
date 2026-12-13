@@ -18,6 +18,15 @@ The owner directs that the paid Claude and Codex subscriptions work in Ryuzi, as
 - The direct ChatGPT (SIWC) path remains a separate provider kind, unchanged. The OpenCode Free rules and the local Ollama live-proof lane below are unchanged.
 - ADR 0014's nonblocking Claude subscription warning still applies at login and once per Session, and a missing grant stays visible.
 
+## Amendment of 2026-12-13 (owner instruction: OpenCode Free lane fingerprint)
+
+The owner directs that OpenCode Free work in Ryuzi, sending the client fingerprint its free lane requires. This supersedes the original blanket no-imitation rule above for the OpenCode Free lane only; every other provider is unchanged, and live proof at S6 still uses the local Ollama server.
+
+- The free lane answers 429 `FreeUsageLimitError` — the same shape as a genuine usage-limit refusal — unless a request carries all of: the OpenCode v2 CLI identity (User-Agent `opencode/latest/2.0.26/cli`, `Bearer public`, and the canonical `x-opencode-session` family minted by Ryuzi, one stable session per process), OpenCode's own `read` and `shell` tool definitions verbatim plus the `<env>` system marker, and an impersonated TLS/HTTP2 handshake matching the CLI's BoringSSL ClientHello cipher list. A plain SChannel or OpenSSL handshake, and a BoringSSL handshake without the full fingerprint, are refused. Reference: `reference/9router` (`open-sse/executors/opencode.js`, `open-sse/utils/opencodeFingerprint.js`, `open-sse/services/opencodeTlsClient.js`), re-measured live against the lane on 2026-12-13.
+- Ryuzi's own tools keep their own descriptions and schemas. Two of them — `Read` (its schema wants `file_path`) and `Edit` (with `old_string`/`new_string`) — are refused under their own names, so on this lane only they travel as `ReadFile`/`EditFile`, and calls to those aliases are restored to Ryuzi's names before execution or recording. The appended `read`/`shell` definitions are placeholders the system prompt tells the model not to call.
+- Inference moved from `/zen/v1` to `/inference/v1` (OpenCode v2); the catalog stays at `GET /zen/v1/models`. No credential is involved beyond the lane's public `Bearer public`, and no other client's tokens or sessions are read or imported.
+- A refusal that names `FreeUsageLimitError` or `FreeTierError` is an explicit service restriction: it is never retried and never falls a Combo over to another account, and the wait the lane reports is shown to the user. The gate's own 429s wear the same name, which is why the fingerprint above is required for any free-lane request to be answered at all.
+
 ## Original decision before the amendment
 
 Accepted 2026-12-07 under owner delegation, as an owner ruling. Source: D15, relayed by the orchestrator on 2026-12-07. It amends the Providers and Live testing parts of [ADR 0014](0014-providers-and-subscription-login.md) and settles that ADR's open question about the OpenCode Free lane. Kind: a test-process decision for seam S6, plus a product rule that Ryuzi never imitates another client; neither is parity.
