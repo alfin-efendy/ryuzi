@@ -68,7 +68,19 @@ Raised by P28's wave 10 checks, open. P28's clearances rely on these observation
   - user settings `[]`, and project settings that are not JSON;
   - an unknown plugin or marketplace, a folder that is not a marketplace, and a repeated add.
 - [ ] Print, piped: `enabledPlugins` `{"c10-plugin@inline": true}` in the user, project or local settings. The comparator then writes `plugins/installed_plugins.json` as `{"version": 2, "plugins": {}}`: 35 bytes, two-space indents, no final LF. When the local settings file enables a user-installed plugin, it adds a local-scope record. Observed in evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8.
-- [ ] CLI, piped, without `ANTHROPIC_BASE_URL`: the comparator's `plugin` forms send `CONNECT api.anthropic.com:443`. Record what they ask for, and whether the result of a form depends on the answer. Observed in evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8. With a loopback `ANTHROPIC_BASE_URL`, evidence 2d8470be-a9e6-41ba-8299-52f8784963d2 logged no proxy connection.
+- [ ] CLI, piped, without `ANTHROPIC_BASE_URL`: the comparator's `plugin` forms send `CONNECT api.anthropic.com:443`. Record what they ask for, and whether the result of a form depends on the answer. Observed in evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8. With a loopback `ANTHROPIC_BASE_URL`, evidence 2d8470be-a9e6-41ba-8299-52f8784963d2 logged no proxy connection. With it, evidence 658ce079-33e2-4c9d-bda6-35eca8539af4 logged `CONNECT api.anthropic.com:443` for an install whose operand has no '@' and that no added marketplace offers (cases c42 and d24); the message then adds that the vendor's directory could not be reached.
+- [ ] Print, piped, an untrusted Workspace: a user-installed plugin with `enabledPlugins` true for it in both the user's and the project's file. The comparator adds a project-scope record to `installed_plugins.json` (`scope "project"`, with the Workspace as projectPath); with only the project's true it adds none. Observed in evidence 50908b2a-9545-411e-b2ae-6ede57ebf654 (observation c', case u-user-true-project).
+- [ ] CLI, piped, a directory marketplace: the refusals and file effects of `plugin marketplace add` and `plugin install`. Observed in evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d, one comparator run each. Record:
+  - the marketplace schema's issues and their order, the name rules (spaces, control and bidirectional characters, separators, impersonation, reserved names in any case), and the checks after the schema (the vendor's own names, a name that cannot be part of a plugin id, a name every JavaScript object inherits, a name that is not a plain folder on Windows);
+  - a `known_marketplaces.json` that is JSON but not an object, at add and at install;
+  - the add's order of writes, user settings that are not JSON, an array or another value, and an `extraKnownMarketplaces` that is not an object;
+  - a known name added again from another folder, and from the same folder with a trailing separator;
+  - an operand naming `inline`, `skills-dir` or `synced`, an operand without '@' or with two, and a scoped package name;
+  - the not-found advice for marketplace names with and without non-word characters;
+  - marketplace entries with an invalid name, without a source, with a source not starting with './', with a bare name with and without `metadata.pluginRoot`, and with a './' path that climbs out; the comparator's `"enabledPlugins": {}` and empty `plugins/cache/` written on those refusals;
+  - an install's settings file whose `enabledPlugins` is a string, an array, a number, null or holds invalid values, and the warning that follows;
+  - a version with a character beyond U+FFFF.
+- [ ] Print, piped, stream-json, mock: which `enabledPlugins` false hides a `--plugin-dir` folder's failure, and the `path-not-found` error of a missing folder. Observed in evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, group q: the user, local and project files, a folder inside and outside the Workspace, a user false under a project true, the folder's key in another case and the manifest's name as the key.
 
 ### Probe conditions
 
