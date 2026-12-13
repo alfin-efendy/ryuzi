@@ -717,7 +717,7 @@ fn plugin_lists(inventory: &Inventory) -> (String, Option<String>) {
         .map(|failure| {
             object(&[
                 ("plugin", string(&failure.plugin)),
-                ("type", string("generic-error")),
+                ("type", string(failure.kind.name())),
                 ("message", string(&failure.message)),
                 ("path", path(&failure.path)),
             ])
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn plugins_list_name_path_source_and_version_and_errors_only_when_one_failed() {
-        use crate::domain::plugin::{Failure, Plugin, Source as PluginSource};
+        use crate::domain::plugin::{Failure, FailureKind, Plugin, Source as PluginSource};
         let plugin = Plugin {
             name: "c10-plugin".into(),
             source: PluginSource::Inline,
@@ -759,18 +759,27 @@ mod tests {
         );
         let failed = Inventory {
             plugins: Vec::new(),
-            failures: vec![Failure {
-                plugin: "inline[0]".into(),
-                message: "Failed".into(),
-                path: r"D:\w\p".into(),
-            }],
+            failures: vec![
+                Failure {
+                    plugin: "inline[0]".into(),
+                    kind: FailureKind::Generic,
+                    message: "Failed".into(),
+                    path: r"D:\w\p".into(),
+                },
+                Failure {
+                    plugin: "inline[1]".into(),
+                    kind: FailureKind::PathNotFound,
+                    message: "Path not found: D:\\w\\q".into(),
+                    path: r"D:\w\q".into(),
+                },
+            ],
         };
         assert_eq!(
             plugin_lists(&failed),
             (
                 "[]".to_owned(),
                 Some(
-                    r#"[{"plugin":"inline[0]","type":"generic-error","message":"Failed","path":"D:\\w\\p"}]"#
+                    r#"[{"plugin":"inline[0]","type":"generic-error","message":"Failed","path":"D:\\w\\p"},{"plugin":"inline[1]","type":"path-not-found","message":"Path not found: D:\\w\\q","path":"D:\\w\\q"}]"#
                         .to_owned()
                 )
             )

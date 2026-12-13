@@ -4,9 +4,10 @@
 //! (`installed_plugins.json` and copies in `cache/`); and adding a directory marketplace and
 //! installing from it, as the comparator's CLI forms do
 //! (fixtures/extensions/plugin-dir-print.json, enabled-plugins-and-disable-all-hooks-print.json,
-//! plugin-marketplace-install-remove-120x40.json; evidence 2d8470be-a9e6-41ba-8299-52f8784963d2).
-//! Nothing is fetched: a directory marketplace is read where it lies. The plugin files are read
-//! as the comparator's runtime reads JSON (`plugin::json`).
+//! plugin-marketplace-install-remove-120x40.json; evidence 2d8470be-a9e6-41ba-8299-52f8784963d2
+//! and 658ce079-33e2-4c9d-bda6-35eca8539af4). Nothing is fetched: a directory marketplace is read
+//! where it lies. The plugin files are read as the comparator's runtime reads JSON
+//! (`plugin::json`).
 
 use std::collections::HashMap;
 use std::fs;
@@ -15,35 +16,42 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use super::{
-    agents, commands, credentials, front_matter, instructions, process, profile, settings,
-};
+use super::settings::{self, Unloadable};
+use super::{agents, commands, digest, front_matter, instructions, process, profile};
 use crate::domain::command::{Command, Origin};
-use crate::domain::plugin::{
-    self, json as engine, Enabled, Failure, Inventory, Plugin, Refusal, Scope, Source,
-};
+use crate::domain::plugin::market::{self, EntrySource};
+use crate::domain::plugin::name::{self, Operand, Unbacked};
+use crate::domain::plugin::{self, json as engine, Failure, Inventory, Plugin, Scope, Source};
 
 /// The manifest folder of a plugin or a marketplace (ADR 0046).
 const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
 
-/// The deepest folder an install copies, counted from the plugin's folder; a deeper one, as a
-/// link to a folder above it makes, ends the install.
-const DEEPEST_COPY: usize = 64;
-
 /// The plugins a launch in `workspace` loads: those of the `--plugin-dir` options `dirs`, unless
 /// an `enabledPlugins` value turns one off, then the installed ones an `enabledPlugins` value
-/// turns on, each read from its marketplace's folder, else from its install's copy. Nothing is
-/// written: the comparator makes a plugin's `data/{name}-{market}` folder only when one of its
-/// hooks runs (evidence 8460b317-c0a0-413d-bac5-98d350b3115f), which is P30's.
+/// turns on, each read from its marketplace's folder, else from its install's copy. A
+/// `--plugin-dir` folder that fails to load is reported unless an `enabledPlugins` false hides it
+/// (`plugin::hides_failure`). Nothing is written: the comparator makes a plugin's
+/// `data/{name}-{market}` folder only when one of its hooks runs (evidence
+/// 8460b317-c0a0-413d-bac5-98d350b3115f), which is P30's.
 pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
     let enabled = settings::enabled_plugins(workspace);
     let mut inventory = Inventory::default();
     for (index, dir) in dirs.iter().enumerate() {
         let root = instructions::normalize(&workspace.join(dir));
-        let found = read(&root, Source::Inline, format!("inline[{index}]"));
-        take(&mut inventory, found, |plugin| {
-            plugin::enabled(&enabled, &plugin.source, &plugin.key())
-        });
+        match read(&root, Source::Inline, format!("inline[{index}]")) {
+            Ok(mut plugin) => {
+                if let Some(on) = plugin::enabled(&enabled, &plugin.source, &plugin.key()) {
+                    plugin.enabled = on;
+                    inventory.plugins.push(plugin);
+                }
+            }
+            Err(failure) => {
+                let key = format!("{}@inline", folder_key(&root));
+                if !plugin::hides_failure(&enabled, &key, within(&root, workspace)) {
+                    inventory.failures.push(failure);
+                }
+            }
+        }
     }
     let folder = plugins_dir();
     let read_file = |name: &str| read_object(&folder.as_ref()?.join(name));
@@ -67,37 +75,41 @@ pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
         let Some(root) = root.or_else(|| install_path(records)) else {
             continue;
         };
-        take(&mut inventory, read(&root, source, key.clone()), |_| {
-            Some(on)
-        });
+        match read(&root, source, key.clone()) {
+            Ok(mut plugin) => {
+                plugin.enabled = on;
+                inventory.plugins.push(plugin);
+            }
+            Err(failure) => inventory.failures.push(failure),
+        }
     }
     inventory
 }
 
-/// Adds what reading a plugin `found` to `inventory`: the plugin, when `enabled` says what
-/// enables it, or why it failed to load.
-fn take(
-    inventory: &mut Inventory,
-    found: Option<Result<Plugin, Failure>>,
-    enabled: impl FnOnce(&Plugin) -> Option<Enabled>,
-) {
-    match found {
-        Some(Ok(mut plugin)) => {
-            if let Some(on) = enabled(&plugin) {
-                plugin.enabled = on;
-                inventory.plugins.push(plugin);
-            }
-        }
-        Some(Err(failure)) => inventory.failures.push(failure),
-        None => {}
+/// The name a `--plugin-dir` folder's key has before `@inline`: the folder's name, without a
+/// `.zip` extension.
+fn folder_key(root: &Path) -> String {
+    let folder = root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match folder.strip_suffix(".zip") {
+        Some(stem) => stem.to_owned(),
+        None => folder,
     }
 }
 
-/// The plugin in `root` from `source`, or why it failed to load, reported as `id`; `None` for a
-/// folder that is not there.
-fn read(root: &Path, source: Source, id: String) -> Option<Result<Plugin, Failure>> {
+/// Whether `path` is `workspace` or below it, in any case.
+fn within(path: &Path, workspace: &Path) -> bool {
+    let folded = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    folded(path).starts_with(folded(workspace))
+}
+
+/// The plugin in `root` from `source`, or why it failed to load, reported as `id`.
+fn read(root: &Path, source: Source, id: String) -> Result<Plugin, Failure> {
     if !root.is_dir() {
-        return None;
+        let shown = root.display().to_string();
+        return Err(Failure::missing(id, &shown, root.into()));
     }
     let folder = root
         .file_name()
@@ -110,7 +122,7 @@ fn read(root: &Path, source: Source, id: String) -> Option<Result<Plugin, Failur
             Err(detail) => {
                 let shown = manifest_file.display().to_string();
                 let failure = Failure::corrupt_manifest(id, &folder, &shown, &detail, root.into());
-                return Some(Err(failure));
+                return Err(failure);
             }
         },
         Err(_) => Value::Null,
@@ -126,7 +138,7 @@ fn read(root: &Path, source: Source, id: String) -> Option<Result<Plugin, Failur
         .into_iter()
         .map(|agent| plugin::agent(&name, agent))
         .collect();
-    Some(Ok(Plugin {
+    Ok(Plugin {
         version: text("version"),
         root: root.to_path_buf(),
         source,
@@ -136,7 +148,7 @@ fn read(root: &Path, source: Source, id: String) -> Option<Result<Plugin, Failur
         servers: servers(&root.join(".mcp.json")),
         enabled: Default::default(),
         name,
-    }))
+    })
 }
 
 /// A file's bytes as the comparator's runtime reads them: UTF-8, an invalid sequence as U+FFFD,
@@ -219,10 +231,11 @@ fn plugins_dir() -> Option<PathBuf> {
     Some(profile::data_dir()?.join("plugins"))
 }
 
-/// The first install record's copy, from a plugin's records in `installed_plugins.json`.
+/// The first install record's copy, from a plugin's records in `installed_plugins.json`, if it is
+/// there.
 fn install_path(records: &Value) -> Option<PathBuf> {
     let path = records.as_array()?.first()?.get("installPath")?.as_str()?;
-    Some(PathBuf::from(path))
+    Some(PathBuf::from(path)).filter(|path| path.is_dir())
 }
 
 /// A directory marketplace the user added: its folder and its manifest.
@@ -241,17 +254,71 @@ impl Market {
         Some(Market { location, manifest })
     }
 
-    /// The folder of its plugin `name`, as its manifest places it.
-    fn plugin_root(&self, name: &str) -> Option<PathBuf> {
-        let entry = self
-            .manifest
-            .get("plugins")?
-            .as_array()?
-            .iter()
-            .find(|entry| entry.get("name").and_then(Value::as_str) == Some(name))?;
-        let source = entry.get("source")?.as_str()?;
-        Some(instructions::normalize(&self.location.join(source)))
+    /// Where its entry `name` places the plugin, if it offers one.
+    fn entry(&self, name: &str) -> Option<EntrySource> {
+        market::entries(&self.manifest)
+            .into_iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.source)
     }
+
+    /// The folder of its plugin `name`, if its entry is a folder of the marketplace that is there.
+    fn plugin_root(&self, name: &str) -> Option<PathBuf> {
+        match self.entry(name)? {
+            EntrySource::Path(parts) => Some(self.folder(&parts)).filter(|root| root.is_dir()),
+            _ => None,
+        }
+    }
+
+    fn folder(&self, parts: &[String]) -> PathBuf {
+        parts
+            .iter()
+            .fold(self.location.clone(), |folder, part| folder.join(part))
+    }
+}
+
+/// Why a `plugin` form changed nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// `known_marketplaces.json` is not JSON: the parser's words.
+    Marketplaces(String),
+    /// `known_marketplaces.json` is JSON but not an object: the type it is.
+    MarketplacesShape(&'static str),
+    /// The folder has no marketplace manifest at this path.
+    NoMarketplaceFile(PathBuf),
+    /// The marketplace manifest at `file` is not JSON: the parser's words.
+    MarketplaceJson { file: PathBuf, detail: String },
+    /// The schema refuses the marketplace manifest at `file`, for these issues.
+    MarketplaceSchema { file: PathBuf, issues: Vec<String> },
+    /// The manifest names one of the comparator vendor's own marketplaces.
+    Official(String),
+    /// The marketplace's name cannot be part of a plugin id.
+    NotAnId(String),
+    /// The marketplace's name is a member every JavaScript object inherits.
+    Inherited(String),
+    /// The marketplace's name cannot be a folder of its own.
+    NotAFolder(String),
+    /// The plugin comes from a source no marketplace backs; for `@skills-dir`, the folder shown.
+    Unbacked { kind: Unbacked, skills: String },
+    /// The marketplace or the plugin is not known.
+    NotFound { plugin: String, market: String },
+    /// No marketplace the user added offers the plugin.
+    NotFoundAnywhere(String),
+    /// The marketplace's entry for the plugin is invalid: the schema's words.
+    EntryInvalid(String),
+    /// The entry's path leaves the marketplace's folder: the plugin's key.
+    EntryOutside(String),
+    /// The entry's source is a package or a repository, which Ryuzi does not fetch: the key.
+    EntryElsewhere(String),
+    /// The plugin's name cannot be part of a plugin id: the key.
+    PluginNotAnId(String),
+    /// At install, the scope's settings file at this path is not JSON.
+    Settings(PathBuf),
+    /// At add, the user settings file at this path is not JSON; `known_marketplaces.json` has the
+    /// marketplace.
+    UserSettings(PathBuf),
+    /// A file could not be read or written: the system's words.
+    Io(String),
 }
 
 /// The entries of `known_marketplaces.json` at `file`; none when there is no file. A file that is
@@ -260,7 +327,7 @@ fn known_marketplaces(file: &Path) -> Result<Map<String, Value>, Refusal> {
     match fs::read(file) {
         Ok(bytes) => match engine::parse(&decoded(&bytes)) {
             Ok(Value::Object(known)) => Ok(known),
-            Ok(_) => Err(Refusal::MarketplacesShape),
+            Ok(other) => Err(Refusal::MarketplacesShape(market::received(&other))),
             Err(detail) => Err(Refusal::Marketplaces(detail)),
         },
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
@@ -279,37 +346,69 @@ fn no_profile() -> Refusal {
 /// What `plugin marketplace add` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Added {
-    /// The marketplace of this name is added.
-    New(String),
-    /// A marketplace of this name was already added; nothing changed.
+    /// The marketplace `name` is added from `path`. `moved` is the folder a marketplace of this
+    /// name was added from before (c54); `ignored` is the user settings file when it does not
+    /// load after the change, and why (c48).
+    New {
+        name: String,
+        path: String,
+        moved: Option<String>,
+        ignored: Option<(PathBuf, Unloadable)>,
+    },
+    /// The marketplace of this name was already added from this folder; nothing changed.
     Again(String),
 }
 
-/// Adds the directory marketplace at `source`, relative to `workspace`: it is declared in the user
-/// settings and recorded in `known_marketplaces.json`, and the profile gains an empty
-/// `marketplaces` folder. An unreadable `known_marketplaces.json` refuses before anything is
-/// written; a folder without a marketplace manifest after the `marketplaces` folder is made
-/// (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17).
+/// Adds the directory marketplace at `source`, relative to `workspace`: it is recorded in
+/// `known_marketplaces.json` and then declared in the user settings, and the profile gains an
+/// empty `marketplaces` folder. An unreadable `known_marketplaces.json` refuses before anything
+/// is written; a folder without a marketplace manifest, or one whose manifest the schema or the
+/// name rules refuse, after the `marketplaces` folder is made (evidence
+/// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b08, b16, b17; evidence
+/// 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d).
 pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal> {
     let folder = plugins_dir().ok_or_else(no_profile)?;
     let known_file = folder.join("known_marketplaces.json");
     let mut known = known_marketplaces(&known_file)?;
     fs::create_dir_all(folder.join("marketplaces")).map_err(refusal)?;
     let location = instructions::normalize(&workspace.join(source));
-    let manifest_file = location.join(MANIFEST_FOLDER).join("marketplace.json");
-    let Ok(bytes) = fs::read(&manifest_file) else {
-        return Err(Refusal::NoMarketplaceFile(manifest_file));
+    let file = location.join(MANIFEST_FOLDER).join("marketplace.json");
+    let Ok(bytes) = fs::read(&file) else {
+        return Err(Refusal::NoMarketplaceFile(file));
     };
-    let name = engine::parse(&decoded(&bytes))
-        .ok()
-        .and_then(|manifest| Some(manifest.get("name")?.as_str()?.to_owned()));
-    let name = name.ok_or(Refusal::MarketplaceFile(manifest_file))?;
-    if known.contains_key(&name) {
-        return Ok(Added::Again(name));
+    let manifest = match engine::parse(&decoded(&bytes)) {
+        Ok(manifest) => manifest,
+        Err(detail) => return Err(Refusal::MarketplaceJson { file, detail }),
+    };
+    let issues = market::issues(&manifest);
+    let Some(name) = manifest.get("name").and_then(Value::as_str) else {
+        return Err(Refusal::MarketplaceSchema { file, issues });
+    };
+    if !issues.is_empty() {
+        return Err(Refusal::MarketplaceSchema { file, issues });
+    }
+    let name = name.to_owned();
+    let added = known.contains_key(&name);
+    if name::is_official(&name) {
+        return Err(Refusal::Official(name));
+    }
+    if !added && !name::is_id_part(&name) {
+        return Err(Refusal::NotAnId(name));
+    }
+    if !added && name::is_inherited(&name) {
+        return Err(Refusal::Inherited(name));
+    }
+    if !name::is_plain_folder(&name) {
+        return Err(Refusal::NotAFolder(name));
     }
     let path = location.display().to_string();
+    let before = known
+        .get(&name)
+        .and_then(|entry| Some(entry.get("source")?.get("path")?.as_str()?.to_owned()));
+    if before.as_deref() == Some(path.as_str()) {
+        return Ok(Added::Again(name));
+    }
     let user = settings::user_settings_file().ok_or_else(no_profile)?;
-    settings::add_marketplace(&name, &path).map_err(|error| settings_refusal(error, user))?;
     let entry = json!({
         "source": {"source": "directory", "path": path},
         "installLocation": path,
@@ -317,7 +416,17 @@ pub fn add_marketplace(workspace: &Path, source: &str) -> Result<Added, Refusal>
     });
     known.insert(name.clone(), entry);
     write_json(&known_file, &known).map_err(refusal)?;
-    Ok(Added::New(name))
+    let unloadable =
+        settings::add_marketplace(&user, &name, &path).map_err(|error| match error.kind() {
+            io::ErrorKind::InvalidData => Refusal::UserSettings(user.clone()),
+            _ => refusal(error),
+        })?;
+    Ok(Added::New {
+        name,
+        path,
+        moved: before,
+        ignored: unloadable.map(|why| (user, why)),
+    })
 }
 
 fn settings_refusal(error: io::Error, file: PathBuf) -> Refusal {
@@ -330,32 +439,64 @@ fn settings_refusal(error: io::Error, file: PathBuf) -> Refusal {
 /// What `plugin install` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Installed {
-    /// The plugin is installed. `ignored` is the scope's settings file when it is JSON but not
-    /// an object: it is left as it is, and does not enable the plugin.
-    New { ignored: Option<PathBuf> },
-    /// It was already installed at the scope; nothing changed. `root` is the folder it loads
-    /// from.
-    Again { root: PathBuf },
+    /// The plugin `key` is installed. `ignored` is the scope's settings file when it does not load
+    /// after the change, and why: it does not enable the plugin.
+    New {
+        key: String,
+        ignored: Option<(PathBuf, Unloadable)>,
+    },
+    /// The plugin `key` was already installed at the scope; nothing changed. `root` is the folder
+    /// it loads from.
+    Again { key: String, root: PathBuf },
 }
 
-/// Installs the plugin `key` (`{plugin}@{market}`) from a marketplace the user added, at `scope`
-/// in `workspace`: a copy goes to `cache/{market}/{plugin}/{version}` (`plugin::cache_folder`),
-/// `installed_plugins.json` records it, and the scope's settings file enables it. Every refusal
-/// comes before anything is written. An `installed_plugins.json` that is not a JSON object is
-/// kept as `installed_plugins.unreadable.{date}.{digest}.kept` and replaced by one with only this
-/// install (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B).
-pub fn install(workspace: &Path, key: &str, scope: Scope) -> Result<Installed, Refusal> {
+/// Installs the plugin `operand` names (`{plugin}@{market}`, or `{plugin}` from the first
+/// marketplace the user added that offers it) at `scope` in `workspace`: a copy goes to
+/// `cache/{market}/{plugin}/{version}` (`plugin::cache_folder`), `installed_plugins.json` records
+/// it, and the scope's settings file enables it. Every refusal comes before anything is written.
+/// An `installed_plugins.json` that is not a JSON object whose `plugins` is an object is kept as
+/// `installed_plugins.unreadable.{date}.{digest}.kept` and replaced by one with only this install
+/// (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B; 658ce079-33e2-4c9d-bda6-35eca8539af4,
+/// groups c and d).
+pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installed, Refusal> {
     let folder = plugins_dir().ok_or_else(no_profile)?;
-    let (name, market) = key.rsplit_once('@').unwrap_or((key, ""));
-    let not_found = || Refusal::NotFound {
-        plugin: name.to_owned(),
-        market: market.to_owned(),
+    let (name, market) = match name::operand(operand) {
+        Operand::Unbacked(kind) => {
+            let skills = skills_folder().unwrap_or_default();
+            return Err(Refusal::Unbacked { kind, skills });
+        }
+        Operand::Plugin { name, market } => (name, market),
     };
     let known = known_marketplaces(&folder.join("known_marketplaces.json"))?;
-    let root = Market::known(&known, market)
-        .and_then(|market| market.plugin_root(name))
-        .filter(|root| root.is_dir())
-        .ok_or_else(not_found)?;
+    let found = match &market {
+        Some(market) => Market::known(&known, market)
+            .and_then(|found| Some((market.clone(), found.entry(&name)?, found))),
+        None => known.keys().find_map(|market| {
+            let found = Market::known(&known, market)?;
+            Some((market.clone(), found.entry(&name)?, found))
+        }),
+    };
+    let not_found = || match &market {
+        Some(market) => Refusal::NotFound {
+            plugin: name.clone(),
+            market: market.clone(),
+        },
+        None => Refusal::NotFoundAnywhere(name.clone()),
+    };
+    let (market, entry, found) = found.ok_or_else(not_found)?;
+    let key = format!("{name}@{market}");
+    let root = match entry {
+        EntrySource::Path(parts) => found.folder(&parts),
+        EntrySource::Invalid(words) => return Err(Refusal::EntryInvalid(words)),
+        EntrySource::Outside => return Err(Refusal::EntryOutside(key)),
+        EntrySource::Elsewhere => return Err(Refusal::EntryElsewhere(key)),
+    };
+    if !root.is_dir() {
+        return Err(not_found());
+    }
+    if !name::is_id_part(&name) {
+        return Err(Refusal::PluginNotAnId(key));
+    }
     let installed_file = folder.join("installed_plugins.json");
     let InstalledFile {
         object: mut installed,
@@ -369,28 +510,22 @@ pub fn install(workspace: &Path, key: &str, scope: Scope) -> Result<Installed, R
     };
     let records = installed
         .get("plugins")
-        .and_then(|plugins| plugins.get(key));
+        .and_then(|plugins| plugins.get(&key));
     if records
         .and_then(Value::as_array)
         .is_some_and(|records| records.iter().any(same))
     {
-        return Ok(Installed::Again { root });
+        return Ok(Installed::Again { key, root });
     }
     let settings_file = settings::scope_file(scope, workspace).ok_or_else(no_profile)?;
-    let enable = settings::changeable(&settings_file)
+    settings::changeable(&settings_file)
         .map_err(|error| settings_refusal(error, settings_file.clone()))?;
-    let kept = match &unreadable {
-        Some(bytes) => {
-            let digest = credentials::sha256_hex(bytes)
-                .ok_or_else(|| Refusal::Io("no SHA-256 to name the kept file".into()))?;
-            Some((bytes, digest))
-        }
-        None => None,
-    };
     let version = read_json(&root.join(MANIFEST_FOLDER).join("plugin.json"))
         .and_then(|manifest| Some(manifest.get("version")?.as_str()?.to_owned()));
     let cache_root = folder.join("cache");
-    let cache = cache_root.join(plugin::cache_folder(market, name, version.as_deref()));
+    let cache = plugin::cache_folder(&market, &name, version.as_deref())
+        .iter()
+        .fold(cache_root.clone(), |path, part| path.join(part));
     if !inside(&cache, &cache_root) {
         return Err(Refusal::Io(format!(
             "{} is outside {}",
@@ -400,10 +535,11 @@ pub fn install(workspace: &Path, key: &str, scope: Scope) -> Result<Installed, R
     }
     replace_tree(&root, &cache).map_err(refusal)?;
     let now = process::iso_time(process::now_ms());
-    if let Some((bytes, digest)) = kept {
+    if let Some(bytes) = unreadable {
         let date = now.get(..10).unwrap_or(&now);
-        let name = format!("installed_plugins.unreadable.{date}.{}.kept", &digest[..12]);
-        fs::write(folder.join(name), bytes).map_err(refusal)?;
+        let digest = digest::sha256_hex(&bytes);
+        let kept = format!("installed_plugins.unreadable.{date}.{}.kept", &digest[..12]);
+        fs::write(folder.join(kept), bytes).map_err(refusal)?;
     }
     let mut record = json!({
         "scope": scope.name(),
@@ -421,7 +557,7 @@ pub fn install(workspace: &Path, key: &str, scope: Scope) -> Result<Installed, R
         .or_insert_with(|| Value::Object(Map::new()));
     if let Some(plugins) = plugins.as_object_mut() {
         let records = plugins
-            .entry(key.to_owned())
+            .entry(key.clone())
             .or_insert_with(|| Value::Array(Vec::new()));
         if let Some(records) = records.as_array_mut() {
             records.retain(|known| !same(known));
@@ -429,15 +565,26 @@ pub fn install(workspace: &Path, key: &str, scope: Scope) -> Result<Installed, R
         }
     }
     write_json(&installed_file, &installed).map_err(refusal)?;
-    if !enable {
-        settings::write_back(&settings_file).map_err(refusal)?;
-        return Ok(Installed::New {
-            ignored: Some(settings_file),
-        });
-    }
-    settings::enable_plugin(&settings_file, key)
-        .map_err(|error| settings_refusal(error, settings_file))?;
-    Ok(Installed::New { ignored: None })
+    let unloadable = settings::enable_plugin(&settings_file, &key)
+        .map_err(|error| settings_refusal(error, settings_file.clone()))?;
+    Ok(Installed::New {
+        key,
+        ignored: unloadable.map(|why| (settings_file, why)),
+    })
+}
+
+/// The profile's skills folder, with the home folder as `~`, as an `@skills-dir` refusal shows it
+/// (c06: `~\profile\skills/`).
+fn skills_folder() -> Option<String> {
+    let skills = profile::data_dir()?.join("skills");
+    let shown = match profile::home_dir() {
+        Some(home) => match skills.strip_prefix(&home) {
+            Ok(rest) => Path::new("~").join(rest),
+            Err(_) => skills,
+        },
+        None => skills,
+    };
+    Some(format!("{}/", shown.display()))
 }
 
 /// `installed_plugins.json` as an install finds it.
@@ -499,7 +646,7 @@ fn replace_tree(from: &Path, to: &Path) -> io::Result<()> {
     staging.push(format!(".{}.partial", std::process::id()));
     let staging = parent.join(staging);
     let _ = fs::remove_dir_all(&staging);
-    if let Err(error) = copy_tree(from, &staging, 0) {
+    if let Err(error) = copy_tree(from, &staging, &mut Vec::new()) {
         let _ = fs::remove_dir_all(&staging);
         return Err(error);
     }
@@ -512,26 +659,30 @@ fn replace_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(&staging, to)
 }
 
-/// Copies the folder `from` and everything in it to `to`, following links, `depth` folders below
-/// the plugin's own.
-fn copy_tree(from: &Path, to: &Path, depth: usize) -> io::Result<()> {
-    if depth > DEEPEST_COPY {
+/// Copies the folder `from` and everything in it to `to`, following links. `copying` holds the
+/// folders being copied, as their real paths: a link to one of them, which would copy without
+/// end, ends the install.
+fn copy_tree(from: &Path, to: &Path, copying: &mut Vec<PathBuf>) -> io::Result<()> {
+    let real = fs::canonicalize(from)?;
+    if copying.contains(&real) {
         return Err(io::Error::other(format!(
-            "{} is more than {DEEPEST_COPY} folders deep",
+            "{} links to a folder it is in",
             from.display()
         )));
     }
+    copying.push(real);
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let source = entry.path();
         let target = to.join(entry.file_name());
         if fs::metadata(&source)?.is_dir() {
-            copy_tree(&source, &target, depth + 1)?;
+            copy_tree(&source, &target, copying)?;
         } else {
             fs::copy(&source, &target)?;
         }
     }
+    copying.pop();
     Ok(())
 }
 
@@ -553,5 +704,56 @@ mod tests {
         assert!(!inside(Path::new("cache"), root));
         assert!(!inside(Path::new("cache/m/../../x"), root));
         assert!(!inside(Path::new("other/m"), root));
+    }
+
+    #[test]
+    fn a_plugin_dir_key_is_its_folders_name() {
+        assert_eq!(folder_key(Path::new(r"D:\w\c10-plugin")), "c10-plugin");
+        assert_eq!(folder_key(Path::new(r"D:\w\c10-plugin.zip")), "c10-plugin");
+        assert!(within(Path::new(r"D:\W\Plugins\a"), Path::new(r"d:\w")));
+        assert!(!within(Path::new(r"D:\wx\a"), Path::new(r"D:\w")));
+    }
+
+    /// Makes `link` a link to the folder `target`: a junction on Windows, which needs no
+    /// privilege, and a symbolic link elsewhere.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(windows)]
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .is_ok_and(|output| output.status.success());
+        #[cfg(not(windows))]
+        let made = std::os::unix::fs::symlink(target, link).is_ok();
+        assert!(made, "no link at {}", link.display());
+    }
+
+    #[test]
+    fn a_link_to_a_folder_being_copied_ends_the_copy() {
+        let scratch = profile::tests::Scratch::new("copy-cycle");
+        let from = scratch.0.join("plugin");
+        fs::create_dir_all(from.join("inner")).unwrap();
+        fs::write(from.join("inner").join("a.md"), "a").unwrap();
+        let elsewhere = scratch.0.join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("b.md"), "b").unwrap();
+        link_folder(&elsewhere, &from.join("linked"));
+        let to = scratch.0.join("copy");
+        copy_tree(&from, &to, &mut Vec::new()).unwrap();
+        assert_eq!(
+            fs::read_to_string(to.join("inner").join("a.md")).unwrap(),
+            "a"
+        );
+        assert_eq!(
+            fs::read_to_string(to.join("linked").join("b.md")).unwrap(),
+            "b"
+        );
+        link_folder(&from, &from.join("inner").join("up"));
+        let error = copy_tree(&from, &scratch.0.join("again"), &mut Vec::new()).unwrap_err();
+        assert!(
+            error.to_string().ends_with("links to a folder it is in"),
+            "{error}"
+        );
     }
 }

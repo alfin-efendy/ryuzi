@@ -7,6 +7,8 @@
 //! enabled-plugins-and-disable-all-hooks-print.json).
 
 pub mod json;
+pub mod market;
+pub mod name;
 
 use std::path::PathBuf;
 
@@ -127,16 +129,65 @@ pub fn enabled(values: &EnabledPlugins, source: &Source, key: &str) -> Option<En
     })
 }
 
+/// Whether an `enabledPlugins` false hides the load failure of the `--plugin-dir` plugin `key`
+/// (its folder's name, `@inline`), as the comparator decides it (evidence
+/// 658ce079-33e2-4c9d-bda6-35eca8539af4, group q): the key is matched in any case, the nearest
+/// file with a value decides, and for a folder inside the Workspace only a false of the user's
+/// own or the local file counts, not one the project file shares (q01 to q13).
+pub fn hides_failure(values: &EnabledPlugins, key: &str, inside_workspace: bool) -> bool {
+    let key = key.to_lowercase();
+    let deciding = [Scope::Local, Scope::Project, Scope::User]
+        .into_iter()
+        .find_map(|scope| {
+            let (_, entries) = values.iter().find(|(file, _)| *file == scope)?;
+            let (_, on) = entries
+                .iter()
+                .find(|(name, _)| name.to_lowercase() == key)?;
+            Some((scope, *on))
+        });
+    matches!(deciding, Some((scope, false)) if !inside_workspace || scope != Scope::Project)
+}
+
+/// What kind of failure a plugin_errors entry reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    /// The plugin's files do not read.
+    Generic,
+    /// The `--plugin-dir` folder is not there.
+    PathNotFound,
+}
+
+impl FailureKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            FailureKind::Generic => "generic-error",
+            FailureKind::PathNotFound => "path-not-found",
+        }
+    }
+}
+
 /// A plugin that did not load, as system/init's plugin_errors reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     /// `inline[{i}]` for the i-th `--plugin-dir` option, or the plugin's key.
     pub plugin: String,
+    pub kind: FailureKind,
     pub message: String,
     pub path: PathBuf,
 }
 
 impl Failure {
+    /// A `--plugin-dir` folder that is not there, at `path` (`shown` as text), reported as
+    /// `plugin` (group q: q08, q10).
+    pub fn missing(plugin: String, shown_path: &str, path: PathBuf) -> Failure {
+        Failure {
+            plugin,
+            kind: FailureKind::PathNotFound,
+            message: format!("Path not found: {}", shown(shown_path, SHOWN_PATH)),
+            path,
+        }
+    }
+
     /// A manifest that is not valid JSON, in the folder `name`, with the parser's `detail`
     /// (json::parse's words), as the comparator shows it (evidence
     /// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch A).
@@ -153,7 +204,8 @@ impl Failure {
         );
         Failure {
             plugin,
-            message: format!("Failed to load plugin: {}", shown(&text)),
+            kind: FailureKind::Generic,
+            message: format!("Failed to load plugin: {}", shown(&text, SHOWN)),
             path: root,
         }
     }
@@ -163,13 +215,17 @@ impl Failure {
 /// '…'.
 const SHOWN: usize = 500;
 
+/// The longest path a missing folder's message shows (a static reading of the comparator's
+/// message, which shows the path as it shows other names).
+const SHOWN_PATH: usize = 300;
+
 /// `text` as the comparator shows a plugin's failure, as measured (evidence
 /// 2d8470be-a9e6-41ba-8299-52f8784963d2, batch A): a '?' and what follows it up to whitespace or
 /// a quote are left out; an ANSI CSI sequence is left out; every control and format character,
 /// U+2028 and U+2029 is a space; a backtick is a quote; a combining mark on punctuation is left
 /// out (measured for U+0301 after a quote); runs of spaces are one; the ends are trimmed; and a
-/// text over 500 units is cut there and ends with '…'.
-fn shown(text: &str) -> String {
+/// text over `limit` units is cut there and ends with '…'.
+pub fn shown(text: &str, limit: usize) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -210,7 +266,7 @@ fn shown(text: &str) -> String {
     let mut cut = String::with_capacity(collapsed.len());
     for c in collapsed.chars() {
         units += c.len_utf16();
-        if units > SHOWN {
+        if units > limit {
             cut.push('…');
             return cut;
         }
@@ -244,17 +300,18 @@ impl Inventory {
     }
 }
 
-/// The folder, under the profile's `plugins/cache`, of an install of the plugin `name` from the
-/// marketplace `market` at `version`: `{market}/{name}/{version}`, each part one plain folder name
+/// The folder names, under the profile's `plugins/cache`, of an install of the plugin `name` from
+/// the marketplace `market` at `version`: `[market, name, version]`, each one plain folder name
 /// (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B). In the two names every character but
 /// an ASCII letter, digit, '-' and '_' is '-'; in the version '.' is kept too, and a version of
-/// dots only is '-'. A plugin without a version is at `unknown`.
-pub fn cache_folder(market: &str, name: &str, version: Option<&str>) -> PathBuf {
+/// dots only is '-'. A character beyond U+FFFF is two '-', one for each UTF-16 unit (evidence
+/// 658ce079-33e2-4c9d-bda6-35eca8539af4, c55). A plugin without a version is at `unknown`.
+pub fn cache_folder(market: &str, name: &str, version: Option<&str>) -> [String; 3] {
     let plain = |text: &str, keep: &[char]| -> String {
         text.chars()
             .map(|c| match c.is_ascii_alphanumeric() || keep.contains(&c) {
-                true => c,
-                false => '-',
+                true => c.to_string(),
+                false => "-".repeat(c.len_utf16()),
             })
             .collect()
     };
@@ -270,27 +327,6 @@ pub fn cache_folder(market: &str, name: &str, version: Option<&str>) -> PathBuf 
         plain(name, &['-', '_']),
         version,
     ]
-    .iter()
-    .collect()
-}
-
-/// Why a `plugin` form changed nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Refusal {
-    /// `known_marketplaces.json` is not JSON: the parser's words.
-    Marketplaces(String),
-    /// `known_marketplaces.json` is JSON but not an object.
-    MarketplacesShape,
-    /// The folder has no marketplace manifest at this path.
-    NoMarketplaceFile(PathBuf),
-    /// The marketplace manifest at this path is not a JSON object with a name.
-    MarketplaceFile(PathBuf),
-    /// The marketplace or the plugin is not known.
-    NotFound { plugin: String, market: String },
-    /// The settings file at this path is not JSON.
-    Settings(PathBuf),
-    /// A file could not be read or written: the system's words.
-    Io(String),
 }
 
 /// A plugin's command `name` (subfolders joined with ':'), named and described as the menu lists
@@ -531,11 +567,71 @@ mod tests {
         assert!(shown.ends_with("aaaa…"), "{shown}");
     }
 
+    /// Group q of evidence 658ce079-33e2-4c9d-bda6-35eca8539af4.
+    #[test]
+    fn a_false_of_the_user_or_local_file_hides_a_failure_inside_the_workspace() {
+        let key = "c10-plugin@inline";
+        let values = |user: Option<bool>, project: Option<bool>, local: Option<bool>| {
+            [
+                (Scope::User, user),
+                (Scope::Project, project),
+                (Scope::Local, local),
+            ]
+            .into_iter()
+            .map(|(scope, value)| {
+                let entries = value.map(|on| (key.to_owned(), on)).into_iter().collect();
+                (scope, entries)
+            })
+            .collect::<Vec<_>>()
+        };
+        let cases = [
+            (values(Some(false), None, None), true, true),
+            (values(None, Some(false), None), true, false),
+            (values(None, None, Some(false)), true, true),
+            (values(None, Some(false), None), false, true),
+            (values(Some(false), None, None), false, true),
+            (values(Some(false), Some(true), None), true, false),
+            (values(Some(true), None, Some(false)), true, true),
+            (values(None, None, None), true, false),
+            (values(None, None, None), false, false),
+        ];
+        for (values, inside, hidden) in cases {
+            assert_eq!(
+                hides_failure(&values, key, inside),
+                hidden,
+                "{values:?} {inside}"
+            );
+        }
+        let folded = vec![(Scope::User, vec![("C10-Plugin@Inline".to_owned(), false)])];
+        assert!(hides_failure(&folded, key, true));
+    }
+
+    #[test]
+    fn a_missing_folder_is_path_not_found() {
+        let failure = Failure::missing("inline[0]".into(), r"D:\w\a  b", r"D:\w\a  b".into());
+        assert_eq!(failure.kind.name(), "path-not-found");
+        assert_eq!(failure.message, r"Path not found: D:\w\a b");
+        assert_eq!(failure.path, PathBuf::from(r"D:\w\a  b"));
+        let long = format!(r"D:\{}", "x".repeat(400));
+        let message = Failure::missing("inline[0]".into(), &long, long.clone().into()).message;
+        let shown = message.strip_prefix("Path not found: ").unwrap();
+        assert_eq!(shown.encode_utf16().count(), 301);
+    }
+
     #[test]
     fn an_install_folder_is_three_plain_names() {
-        let folder = |market, name, version| cache_folder(market, name, version);
+        let folder = |market, name, version| -> PathBuf {
+            cache_folder(market, name, version).iter().collect()
+        };
         let path = |parts: [&str; 3]| parts.iter().collect::<PathBuf>();
         let cases = [
+            (
+                "c10-market",
+                "c10-plugin",
+                Some("1.0\u{1F600}"),
+                ["c10-market", "c10-plugin", "1.0--"],
+            ),
+            ("m\u{E9}", "p\u{1F600}", Some("\u{E9}"), ["m-", "p--", "-"]),
             (
                 "c10-market",
                 "c10-plugin",

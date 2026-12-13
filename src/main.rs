@@ -213,8 +213,20 @@ fn main() -> ExitCode {
             let workspace = env::current_dir().unwrap_or_default();
             let figures = figures();
             match plugins::add_marketplace(&workspace, &source) {
-                Ok(Added::New(name)) => {
-                    cli::answer(&cli::plugin::marketplace_added(&name, figures.tick))
+                Ok(Added::New {
+                    name,
+                    path,
+                    moved,
+                    ignored,
+                }) => {
+                    let mut text = cli::plugin::marketplace_added(&name, figures.tick);
+                    if let Some(before) = moved {
+                        text += &cli::plugin::marketplace_moved(&name, &before, &path);
+                    }
+                    if let Some((file, why)) = ignored {
+                        text += &cli::plugin::settings_ignored(&file, &why, figures.warning);
+                    }
+                    cli::answer(&text)
                 }
                 Ok(Added::Again(name)) => {
                     cli::answer(&cli::plugin::marketplace_known(&name, figures.tick))
@@ -230,15 +242,16 @@ fn main() -> ExitCode {
             let workspace = env::current_dir().unwrap_or_default();
             let figures = figures();
             match plugins::install(&workspace, &plugin, scope) {
-                Ok(Installed::New { ignored }) => {
-                    let mut text = cli::plugin::installed(&plugin, scope, figures.tick);
-                    if let Some(file) = ignored {
-                        text += &cli::plugin::settings_ignored(&file, figures.warning);
+                Ok(Installed::New { key, ignored }) => {
+                    let mut text = cli::plugin::installed(&plugin, &key, scope, figures.tick);
+                    if let Some((file, why)) = ignored {
+                        text += &cli::plugin::settings_ignored(&file, &why, figures.warning);
                     }
                     cli::answer(&text)
                 }
-                Ok(Installed::Again { root }) => cli::answer(&cli::plugin::already_installed(
+                Ok(Installed::Again { key, root }) => cli::answer(&cli::plugin::already_installed(
                     &plugin,
+                    &key,
                     scope,
                     &root,
                     figures.tick,

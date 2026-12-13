@@ -135,62 +135,132 @@ pub fn enabled_plugins(workspace: &Path) -> Vec<(Scope, Vec<(String, bool)>)> {
         .collect()
 }
 
-/// Declares the directory marketplace `name` at `path` in the user settings file's
+/// Why a settings file a `plugin` form changed does not load, as its warning says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unloadable {
+    /// It is JSON but not an object.
+    NotObject,
+    /// Its `enabledPlugins`, or a value in it, is not valid: the first one's path (such as
+    /// `enabledPlugins.0`), and how many others are not.
+    Invalid { first: String, others: usize },
+}
+
+/// Declares the directory marketplace `name` at `path` in the user settings file `file`'s
 /// `extraKnownMarketplaces`, keeping every other key in its place
-/// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep).
-pub fn add_marketplace(name: &str, path: &str) -> io::Result<()> {
-    let file = user_settings_file().ok_or_else(|| io::Error::other("no profile"))?;
-    change(&file, |settings| {
+/// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep). An
+/// `extraKnownMarketplaces` that is not an object starts anew (evidence
+/// 658ce079-33e2-4c9d-bda6-35eca8539af4: c47, d13, d14). See `change_plugins` for the file's other
+/// forms.
+pub fn add_marketplace(file: &Path, name: &str, path: &str) -> io::Result<Option<Unloadable>> {
+    change_plugins(file, |settings| {
         let known = settings
             .entry("extraKnownMarketplaces")
             .or_insert_with(|| Value::Object(Map::new()));
-        let Some(known) = known.as_object_mut() else {
-            return false;
-        };
-        let source = serde_json::json!({"source": {"source": "directory", "path": path}});
-        known.insert(name.to_owned(), source);
-        true
+        if !known.is_object() {
+            *known = Value::Object(Map::new());
+        }
+        if let Value::Object(known) = known {
+            let source = serde_json::json!({"source": {"source": "directory", "path": path}});
+            known.insert(name.to_owned(), source);
+        }
     })
 }
 
 /// Sets `enabledPlugins.{key}` to true in the settings file `file`, keeping every other key in its
-/// place.
-pub fn enable_plugin(file: &Path, key: &str) -> io::Result<()> {
-    change(file, |settings| {
+/// place, as the comparator's install does with an `enabledPlugins` of another type (evidence
+/// 658ce079-33e2-4c9d-bda6-35eca8539af4: c44, c45, c46, d15, d16, d18): a string becomes an
+/// object of its characters by index, an array stays as it is, and any other value is replaced.
+/// See `change_plugins` for the file's other forms.
+pub fn enable_plugin(file: &Path, key: &str) -> io::Result<Option<Unloadable>> {
+    change_plugins(file, |settings| {
         let enabled = settings
             .entry("enabledPlugins")
             .or_insert_with(|| Value::Object(Map::new()));
-        let Some(enabled) = enabled.as_object_mut() else {
-            return false;
-        };
-        enabled.insert(key.to_owned(), Value::Bool(true));
-        true
+        match enabled {
+            Value::Object(enabled) => {
+                enabled.insert(key.to_owned(), Value::Bool(true));
+            }
+            Value::Array(_) => {}
+            other => {
+                let mut object = Map::new();
+                if let Value::String(text) = other {
+                    for (index, c) in text.chars().enumerate() {
+                        object.insert(index.to_string(), Value::String(c.to_string()));
+                    }
+                }
+                object.insert(key.to_owned(), Value::Bool(true));
+                *other = Value::Object(object);
+            }
+        }
     })
 }
 
-/// Whether a change can be written to the settings file `file`: true when it is missing or a JSON
-/// object, false when it is JSON but not an object, and an error of the kind `InvalidData` when
-/// it is not JSON.
-pub fn changeable(file: &Path) -> io::Result<bool> {
+/// Checks that a `plugin` form can change the settings file `file`: an error of the kind
+/// `InvalidData` when it is there and not JSON.
+pub fn changeable(file: &Path) -> io::Result<()> {
     match fs::read(file) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(Value::Object(_)) => Ok(true),
-            Ok(_) => Ok(false),
+        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+            Ok(_) => Ok(()),
             Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
         },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
 }
 
-/// Writes the settings file `file`, JSON but not an object, back with the value it holds, with
-/// two-space indents and a final line feed, as the comparator's install does when such a file
-/// should enable a plugin (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B: b11, `[]`).
-pub fn write_back(file: &Path) -> io::Result<()> {
-    let value: Value = serde_json::from_slice(&fs::read(file)?)?;
+/// Applies `edit` to the settings file `file` as the comparator's `plugin` forms change it, and
+/// says why the file does not load afterwards, if it does not. A missing file, or one that holds
+/// JSON that is neither an object nor an array, is an empty object (d19). One that holds an array
+/// is written back with its value and does not load (batch B: b11; c48, c50). One that is not
+/// JSON is an error of the kind `InvalidData`. The file is written with two-space indents and a
+/// final line feed; a missing directory is made.
+fn change_plugins(
+    file: &Path,
+    edit: impl FnOnce(&mut Map<String, Value>),
+) -> io::Result<Option<Unloadable>> {
+    let found = match fs::read(file) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Object(Map::new()),
+        Err(error) => return Err(error),
+    };
+    let (value, unloadable) = match found {
+        Value::Array(items) => (Value::Array(items), Some(Unloadable::NotObject)),
+        found => {
+            let mut settings = match found {
+                Value::Object(settings) => settings,
+                _ => Map::new(),
+            };
+            edit(&mut settings);
+            let unloadable = invalid_plugins(&settings);
+            (Value::Object(settings), unloadable)
+        }
+    };
     let mut text = serde_json::to_string_pretty(&value)?;
     text.push('\n');
-    fs::write(file, text)
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    fs::write(file, text)?;
+    Ok(unloadable)
+}
+
+/// Why `settings` does not load for its `enabledPlugins`: an array, or values that are neither
+/// true or false nor a list (c44, c45, d12, d17, d18).
+fn invalid_plugins(settings: &Map<String, Value>) -> Option<Unloadable> {
+    let invalid: Vec<String> = match settings.get("enabledPlugins")? {
+        Value::Object(enabled) => enabled
+            .iter()
+            .filter(|(_, on)| !matches!(on, Value::Bool(_) | Value::Array(_)))
+            .map(|(key, _)| format!("enabledPlugins.{key}"))
+            .collect(),
+        _ => vec!["enabledPlugins".to_owned()],
+    };
+    let first = invalid.first()?.clone();
+    Some(Unloadable::Invalid {
+        first,
+        others: invalid.len() - 1,
+    })
 }
 
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
@@ -591,6 +661,71 @@ mod tests {
             let error = set_model_in(&file, "c").unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{text}");
             assert_eq!(read(), text);
+        }
+    }
+
+    /// Evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d.
+    #[test]
+    fn a_plugin_form_changes_a_settings_file_as_the_comparator_does() {
+        let scratch = profile::tests::Scratch::new("plugin-settings");
+        let file = scratch.0.join("settings.json");
+        let enable = |text: &str| {
+            fs::write(&file, text).unwrap();
+            let why = enable_plugin(&file, "p@m").unwrap();
+            (fs::read_to_string(&file).unwrap(), why)
+        };
+        let invalid = |first: &str, others| {
+            Some(Unloadable::Invalid {
+                first: first.into(),
+                others,
+            })
+        };
+        let enabled = "{\n  \"enabledPlugins\": {\n    \"p@m\": true\n  }\n}\n".to_owned();
+        assert_eq!(
+            enable(r#"{"enabledPlugins": "ab"}"#),
+            (
+                "{\n  \"enabledPlugins\": {\n    \"0\": \"a\",\n    \"1\": \"b\",\n    \
+                 \"p@m\": true\n  }\n}\n"
+                    .to_owned(),
+                invalid("enabledPlugins.0", 1)
+            )
+        );
+        assert_eq!(
+            enable(r#"{"enabledPlugins": []}"#),
+            (
+                "{\n  \"enabledPlugins\": []\n}\n".to_owned(),
+                invalid("enabledPlugins", 0)
+            )
+        );
+        assert_eq!(
+            enable(r#"{"enabledPlugins": {"a@b": "yes"}}"#).1,
+            invalid("enabledPlugins.a@b", 0)
+        );
+        assert_eq!(enable(r#"{"enabledPlugins": {"a@b": ["x"]}}"#).1, None);
+        assert_eq!(enable(r#"{"enabledPlugins": 5}"#), (enabled.clone(), None));
+        assert_eq!(enable(r#"{"enabledPlugins": ""}"#), (enabled.clone(), None));
+        assert_eq!(
+            enable(r#"{"enabledPlugins": null}"#),
+            (enabled.clone(), None)
+        );
+        assert_eq!(enable("5"), (enabled, None));
+        assert_eq!(
+            enable("[]"),
+            ("[]\n".to_owned(), Some(Unloadable::NotObject))
+        );
+        fs::write(&file, "{").unwrap();
+        let error = enable_plugin(&file, "p@m").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{");
+        for known in ["[1]", "\"ab\"", "{}"] {
+            fs::write(&file, format!("{{\"extraKnownMarketplaces\": {known}}}")).unwrap();
+            assert_eq!(add_marketplace(&file, "m", "D:\\m").unwrap(), None);
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                "{\n  \"extraKnownMarketplaces\": {\n    \"m\": {\n      \"source\": {\n        \
+                 \"source\": \"directory\",\n        \"path\": \"D:\\\\m\"\n      }\n    }\n  }\n}\n",
+                "{known}"
+            );
         }
     }
 

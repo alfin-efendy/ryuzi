@@ -6,9 +6,12 @@
 use std::path::Path;
 
 use super::Invocation;
-use crate::domain::plugin::{Refusal, Scope};
+use crate::adapters::output::plugins::Refusal;
+use crate::adapters::output::settings::Unloadable;
+use crate::domain::plugin::name::{self, Unbacked};
+use crate::domain::plugin::{self as plugins, Scope};
 
-/// The `plugin` (or `plugins`) forms: `marketplace add <source>` and `install <plugin>@<market>`,
+/// The `plugin` (or `plugins`) forms: `marketplace add <source>` and `install <plugin>[@<market>]`,
 /// with `--scope user` or `--scope project` after it. Any other form, the `local` scope among them,
 /// is not implemented yet.
 pub fn parse(rest: &[&str]) -> Invocation {
@@ -64,19 +67,37 @@ pub fn marketplace_known(name: &str, tick: &str) -> String {
     )
 }
 
-/// What `plugin install` prints once `plugin` is installed at `scope`.
-pub fn installed(plugin: &str, scope: Scope, tick: &str) -> String {
+/// The lines `plugin marketplace add` adds when a marketplace of this `name` was added from the
+/// folder `before` and now comes from `after` (evidence 658ce079-33e2-4c9d-bda6-35eca8539af4,
+/// c54).
+pub fn marketplace_moved(name: &str, before: &str, after: &str) -> String {
     format!(
-        "Installing plugin \"{plugin}\"...{tick} Successfully installed plugin: {plugin} (scope: {})\n",
+        "  Marketplace '{name}' was already added from dir:{before} and now points at \
+         dir:{after}.\n  Plugins already installed from it now update from the new source. To \
+         undo, add the previous source again.\n"
+    )
+}
+
+/// What `plugin install` prints once the plugin `operand` names is installed as `key` at `scope`
+/// (c41: the operand without a marketplace).
+pub fn installed(operand: &str, key: &str, scope: Scope, tick: &str) -> String {
+    format!(
+        "Installing plugin \"{operand}\"...{tick} Successfully installed plugin: {key} (scope: {})\n",
         scope.name()
     )
 }
 
-/// What `plugin install` prints for a `plugin` already installed at `scope`, which loads from the
-/// folder `root` (batch B: b10).
-pub fn already_installed(plugin: &str, scope: Scope, root: &Path, tick: &str) -> String {
+/// What `plugin install` prints for a plugin `key` already installed at `scope`, which loads from
+/// the folder `root` (batch B: b10).
+pub fn already_installed(
+    operand: &str,
+    key: &str,
+    scope: Scope,
+    root: &Path,
+    tick: &str,
+) -> String {
     format!(
-        "Installing plugin \"{plugin}\"...{tick} Plugin \"{plugin}\" is already installed (scope: \
+        "Installing plugin \"{operand}\"...{tick} Plugin \"{key}\" is already installed (scope: \
          {}) — it loads in place from {}, so edits there take effect at the next session start or \
          /reload-plugins\n",
         scope.name(),
@@ -84,13 +105,23 @@ pub fn already_installed(plugin: &str, scope: Scope, root: &Path, tick: &str) ->
     )
 }
 
-/// The line `plugin install` adds when the settings `file` it would enable the plugin in is JSON
-/// but not an object (batch B: b11).
-pub fn settings_ignored(file: &Path, warning: &str) -> String {
+/// The line a `plugin` form adds when the settings `file` it changed does not load, and `why`
+/// (batch B: b11; c44, c45, c48, c50, d12, d18).
+pub fn settings_ignored(file: &Path, why: &Unloadable, warning: &str) -> String {
+    let why = match why {
+        Unloadable::NotObject => "it is not a JSON object".to_owned(),
+        Unloadable::Invalid { first, others: 0 } => format!("its \"{first}\" is not valid"),
+        Unloadable::Invalid { first, others: 1 } => {
+            format!("its \"{first}\" and 1 other value are not valid")
+        }
+        Unloadable::Invalid { first, others } => {
+            format!("its \"{first}\" and {others} other values are not valid")
+        }
+    };
     format!(
-        "{warning} {} does not load (it is not a JSON object), so Ryuzi ignores the whole file, \
-         including anything this command wrote there. Fix the file, then run this command again \
-         if its change is missing. If a newer Ryuzi wrote the file, update Ryuzi instead.\n",
+        "{warning} {} does not load ({why}), so Ryuzi ignores the whole file, including anything \
+         this command wrote there. Fix the file, then run this command again if its change is \
+         missing. If a newer Ryuzi wrote the file, update Ryuzi instead.\n",
         file.display()
     )
 }
@@ -114,34 +145,131 @@ pub fn install_refused(plugin: &str, refusal: &Refusal, cross: &str) -> (String,
     )
 }
 
-/// The comparator's words for a refusal (batch B: b08, b09, b12, b14, b15, b16), with Ryuzi's
-/// name for its own. The words for a configuration that is JSON but not an object, a marketplace
-/// manifest that does not read, and a failing file system are Ryuzi's.
+/// What a plugin id's parts may be, as two refusals say it.
+const ID_RULE: &str = "Each part of a plugin id (plugin@marketplace) may use only the letters a-z \
+                       and A-Z, digits, \".\", \"_\" and \"-\", and must start with a letter or \
+                       digit.";
+
+/// Where a marketplace's name comes from, as two refusals say it.
+const NAME_SOURCE: &str = "The name is set by \"name\" in the marketplace's marketplace.json; ask \
+                           its maintainer to change it.";
+
+/// The comparator's words for a refusal (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B:
+/// b08, b09, b12, b14, b15, b16; evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d),
+/// with Ryuzi's name for its own (ADR 0001, ADR 0003, ADR 0005) and neutral words for the vendor's
+/// hosted account (as ADR 0022 does). The words naming the vendor's own marketplaces are the
+/// comparator's. The words for an entry Ryuzi does not fetch and for a failing file system are
+/// Ryuzi's.
 fn reason(refusal: &Refusal) -> String {
     match refusal {
         Refusal::Marketplaces(detail) => {
             format!("Failed to load marketplace configuration: JSON Parse error: {detail}")
         }
-        Refusal::MarketplacesShape => {
-            "Failed to load marketplace configuration: known_marketplaces.json is not a JSON object"
-                .into()
-        }
+        Refusal::MarketplacesShape(kind) => format!(
+            "Marketplace configuration file is corrupted: : Invalid input: expected record, \
+             received {kind}"
+        ),
         Refusal::NoMarketplaceFile(file) => {
             format!("Marketplace file not found at {}", file.display())
         }
-        Refusal::MarketplaceFile(file) => {
-            format!("Marketplace file at {} has no name", file.display())
+        Refusal::MarketplaceJson { file, detail } => format!(
+            "Failed to parse marketplace file at {0}: Invalid JSON in {0}: JSON Parse error: \
+             {detail}",
+            file.display()
+        ),
+        Refusal::MarketplaceSchema { file, issues } => format!(
+            "Failed to parse marketplace file at {0}: Invalid schema: {0} {1}",
+            file.display(),
+            issues.join(", ")
+        ),
+        Refusal::Official(market) => format!(
+            "The name '{market}' is reserved for official Anthropic marketplaces and can only be \
+             used with GitHub sources from the 'anthropics' organization."
+        ),
+        Refusal::NotAnId(market) => format!(
+            "Cannot add marketplace \"{}\": Ryuzi cannot install plugins from a marketplace with \
+             this name. {ID_RULE} {NAME_SOURCE}",
+            quoted(market)
+        ),
+        Refusal::Inherited(market) => format!(
+            "Cannot add marketplace \"{}\": Ryuzi reserves this name and cannot register a \
+             marketplace under it. {NAME_SOURCE}",
+            quoted(market)
+        ),
+        Refusal::NotAFolder(market) => format!(
+            "Marketplace name {} is not a plain directory name; refusing to cache it",
+            serde_json::Value::from(market.as_str())
+        ),
+        Refusal::Unbacked {
+            kind: Unbacked::Inline,
+            ..
+        } => "This plugin is loaded via --plugin-dir for this session with no marketplace \
+              backing — it cannot be installed. Drop the --plugin-dir flag to stop loading it, or \
+              `ryuzi plugin disable` to turn it off."
+            .into(),
+        Refusal::Unbacked {
+            kind: Unbacked::SkillsDir,
+            skills,
+        } => format!(
+            "This plugin is loaded from {skills} with no marketplace backing — it cannot be \
+             installed. Delete the directory to remove it; `ryuzi plugin disable` to turn it off; \
+             edits there take effect after /reload-plugins."
+        ),
+        Refusal::Unbacked {
+            kind: Unbacked::Synced,
+            ..
+        } => "This plugin is synced from your hosted account with no marketplace backing — it \
+              cannot be installed here. Manage it in your hosted account, or `ryuzi plugin \
+              disable` to turn it off on this machine."
+            .into(),
+        Refusal::NotFound { plugin, market } => {
+            let advice = match name::is_typable(market) {
+                true => format!("try `ryuzi plugin marketplace update {market}`"),
+                false => "update it from /plugin > Marketplaces".to_owned(),
+            };
+            format!(
+                "Plugin \"{plugin}\" not found in marketplace \"{market}\". Your local copy may be \
+                 out of date — {advice}."
+            )
         }
-        Refusal::NotFound { plugin, market } => format!(
-            "Plugin \"{plugin}\" not found in marketplace \"{market}\". Your local copy may be out \
-             of date — try `ryuzi plugin marketplace update {market}`."
+        Refusal::NotFoundAnywhere(plugin) => {
+            format!("Plugin \"{plugin}\" not found in any configured marketplace.")
+        }
+        Refusal::EntryInvalid(words) => {
+            format!("This plugin's marketplace entry is invalid: {words}")
+        }
+        Refusal::EntryOutside(key) => format!(
+            "Cannot install {key}: its marketplace entry path does not stay inside the \
+             marketplace directory (an absolute, climbing, network-shaped, backslash-containing \
+             or link-traversing entry, an entry of a fetched marketplace that resolves or opens \
+             outside its tree — or a relative entry in a url-catalog marketplace, which has no \
+             local directory)"
+        ),
+        Refusal::EntryElsewhere(key) => format!(
+            "Cannot install {key}: its marketplace entry is a package or a repository, and Ryuzi \
+             installs only plugins from a folder of the marketplace"
+        ),
+        Refusal::PluginNotAnId(key) => format!(
+            "Plugin \"{key}\" cannot be installed, because its id is invalid: {ID_RULE} Here the \
+             plugin's name does not; the marketplace's maintainer can rename it."
         ),
         Refusal::Settings(file) => format!(
             "Failed to update settings: Invalid JSON syntax in settings file at {}",
             file.display()
         ),
+        Refusal::UserSettings(file) => {
+            format!("Invalid JSON syntax in settings file at {}", file.display())
+        }
         Refusal::Io(message) => message.clone(),
     }
+}
+
+/// A marketplace's name as a refusal quotes it: shown as a plugin's failure is, cut at 64 UTF-16
+/// units, with typographic quotes for its own (d07, d08, d09).
+fn quoted(name: &str) -> String {
+    plugins::shown(name, 64)
+        .replace('"', "\u{201D}")
+        .replace(['\'', '\u{2BB}', '\u{2BC}'], "\u{2019}")
 }
 
 /// The figures the comparator prints in these forms.
@@ -245,9 +373,138 @@ mod tests {
         let dumb = |name: &str| (name == "TERM").then(|| "dumb".to_owned());
         assert_eq!(figures(dumb).tick, "√");
         assert_eq!(
-            installed("p@m", Scope::User, "√"),
+            installed("p@m", "p@m", Scope::User, "√"),
             "Installing plugin \"p@m\"...√ Successfully installed plugin: p@m (scope: user)\n"
         );
+        assert_eq!(
+            installed("p", "p@m", Scope::User, "√"),
+            "Installing plugin \"p\"...√ Successfully installed plugin: p@m (scope: user)\n"
+        );
+    }
+
+    /// Groups c and d of evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, with Ryuzi's names.
+    #[test]
+    fn the_measured_refusals_have_the_comparators_words() {
+        let file = Path::new("ws").join("marketplace.json");
+        let shown = file.display();
+        let add = |refusal: Refusal| add_refused(&refusal, "×").1;
+        assert_eq!(
+            add(Refusal::MarketplaceSchema {
+                file: file.clone(),
+                issues: vec!["name: a".into(), "name: b".into()],
+            }),
+            format!(
+                "× Failed to add marketplace: Failed to parse marketplace file at {shown}: Invalid \
+                 schema: {shown} name: a, name: b"
+            )
+        );
+        assert_eq!(
+            add(Refusal::MarketplaceJson {
+                file: file.clone(),
+                detail: "Property name must be a string literal".into(),
+            }),
+            format!(
+                "× Failed to add marketplace: Failed to parse marketplace file at {shown}: Invalid \
+                 JSON in {shown}: JSON Parse error: Property name must be a string literal"
+            )
+        );
+        assert_eq!(
+            add(Refusal::MarketplacesShape("array")),
+            "× Failed to add marketplace: Marketplace configuration file is corrupted: : Invalid \
+             input: expected record, received array"
+        );
+        assert_eq!(
+            add(Refusal::NotAFolder("abc.".into())),
+            "× Failed to add marketplace: Marketplace name \"abc.\" is not a plain directory \
+             name; refusing to cache it"
+        );
+        assert_eq!(
+            add(Refusal::NotAnId("a'b\"c".into())),
+            format!(
+                "× Failed to add marketplace: Cannot add marketplace \"a\u{2019}b\u{201D}c\": Ryuzi \
+                 cannot install plugins from a marketplace with this name. {ID_RULE} \
+                 {NAME_SOURCE}"
+            )
+        );
+        let long = format!("a!{}", "b".repeat(70));
+        let cut = format!("a!{}\u{2026}", "b".repeat(62));
+        assert!(add(Refusal::NotAnId(long)).contains(&format!("\"{cut}\":")));
+        assert_eq!(
+            add(Refusal::Inherited("constructor".into())),
+            format!(
+                "× Failed to add marketplace: Cannot add marketplace \"constructor\": Ryuzi \
+                 reserves this name and cannot register a marketplace under it. {NAME_SOURCE}"
+            )
+        );
+        let install = |operand: &str, refusal: Refusal| install_refused(operand, &refusal, "×").1;
+        let not_found = |market: &str| Refusal::NotFound {
+            plugin: "c10-plugin".into(),
+            market: market.into(),
+        };
+        assert_eq!(
+            install("c10-plugin@my market", not_found("my market")),
+            "× Failed to install plugin \"c10-plugin@my market\": Plugin \"c10-plugin\" not found \
+             in marketplace \"my market\". Your local copy may be out of date — update it from \
+             /plugin > Marketplaces."
+        );
+        assert!(install("c10-plugin@a..b", not_found("a..b"))
+            .ends_with("try `ryuzi plugin marketplace update a..b`."));
+        assert_eq!(
+            install("nope", Refusal::NotFoundAnywhere("nope".into())),
+            "× Failed to install plugin \"nope\": Plugin \"nope\" not found in any configured \
+             marketplace."
+        );
+        let unbacked = |kind| Refusal::Unbacked {
+            kind,
+            skills: "~\\profile\\skills/".into(),
+        };
+        assert_eq!(
+            install("c10-plugin@inline", unbacked(Unbacked::Inline)),
+            "× Failed to install plugin \"c10-plugin@inline\": This plugin is loaded via \
+             --plugin-dir for this session with no marketplace backing — it cannot be installed. \
+             Drop the --plugin-dir flag to stop loading it, or `ryuzi plugin disable` to turn it \
+             off."
+        );
+        assert!(
+            install("p@skills-dir", unbacked(Unbacked::SkillsDir)).contains(
+                "This plugin is loaded from ~\\profile\\skills/ with no marketplace backing"
+            )
+        );
+        assert_eq!(
+            install("p@m", Refusal::EntryInvalid("source: Invalid input".into())),
+            "× Failed to install plugin \"p@m\": This plugin's marketplace entry is invalid: \
+             source: Invalid input"
+        );
+        assert_eq!(
+            install(
+                "pl\u{FC}gin@m",
+                Refusal::PluginNotAnId("pl\u{FC}gin@m".into())
+            ),
+            format!(
+                "× Failed to install plugin \"pl\u{FC}gin@m\": Plugin \"pl\u{FC}gin@m\" cannot be \
+                 installed, because its id is invalid: {ID_RULE} Here the plugin's name does not; \
+                 the marketplace's maintainer can rename it."
+            )
+        );
+        assert_eq!(
+            marketplace_moved("m", "D:\\a", "D:\\b"),
+            "  Marketplace 'm' was already added from dir:D:\\a and now points at dir:D:\\b.\n  \
+             Plugins already installed from it now update from the new source. To undo, add the \
+             previous source again.\n"
+        );
+        let file = Path::new("settings.json");
+        let ignored = |why| settings_ignored(file, &why, "‼");
+        assert!(ignored(Unloadable::NotObject).contains("(it is not a JSON object)"));
+        assert!(ignored(Unloadable::Invalid {
+            first: "enabledPlugins.0".into(),
+            others: 1
+        })
+        .contains("(its \"enabledPlugins.0\" and 1 other value are not valid)"));
+        assert!(ignored(Unloadable::Invalid {
+            first: "enabledPlugins".into(),
+            others: 0
+        })
+        .contains("(its \"enabledPlugins\" is not valid), so Ryuzi ignores"));
     }
 
     /// Batch B of evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, with Ryuzi's names.

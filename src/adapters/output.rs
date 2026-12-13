@@ -8,6 +8,7 @@ pub mod agents;
 pub mod anthropic;
 pub mod commands;
 pub mod credentials;
+mod digest;
 pub mod files;
 mod front_matter;
 pub mod git;
