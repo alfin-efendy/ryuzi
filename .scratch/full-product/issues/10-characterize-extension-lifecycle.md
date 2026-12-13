@@ -81,6 +81,18 @@ Raised by P28's wave 10 checks, open. P28's clearances rely on these observation
   - an install's settings file whose `enabledPlugins` is a string, an array, a number, null or holds invalid values, and the warning that follows;
   - a version with a character beyond U+FFFF.
 - [ ] Print, piped, stream-json, mock: which `enabledPlugins` false hides a `--plugin-dir` folder's failure, and the `path-not-found` error of a missing folder. Observed in evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, group q: the user, local and project files, a folder inside and outside the Workspace, a user false under a project true, the folder's key in another case and the manifest's name as the key.
+- [ ] CLI, piped, a directory marketplace: how `plugin install` reads a './' entry path. Observed in evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (e27 to e31, f04, f05) and 1f29efce-6959-4b90-8109-ce8517823f23 (g01 to g09). The comparator:
+  - refuses a '.' or '..' part with the "does not stay inside" text, even where the path stays inside (`./plugins/../plugins/c10-plugin`, `./plugins/./c10-plugin`, `./plugins/c10-plugin/.`, `./plugins/.../c10-plugin`);
+  - also refuses a drive (`./C:/x`);
+  - installs from `./plugins\c10-plugin` (a backslash, which its own words call refused), from doubled separators (`./plugins//c10-plugin`, `.//plugins/c10-plugin`, `./\plugins\c10-plugin`), and from `./plugins/a..b` and `./plugins/.hidden`;
+  - keeps a final separator and a part such as `a:b` in the folder it names.
+- [ ] CLI, piped, a directory marketplace: the words of an install whose entry folder it cannot read. "Source path does not exist: {path}" for a folder that is not there (e32, g01, g02). "ENOTDIR: not a directory, scandir '{path}'" for a file (f08). Observed in evidence 23f61f70-2f68-4074-b55f-cbc682e4957f and 1f29efce-6959-4b90-8109-ce8517823f23. Record also what such a refused install writes: `"enabledPlugins": {}` in the scope's settings file (the project's at project scope, g23), and an empty `plugins/cache/` except for an entry refused as outside (g25).
+- [ ] CLI, piped: the key order of a settings file that `plugin marketplace add` or `plugin install` writes. Observed in evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (f01 and e38: `enabledPlugins` comes first after an add) and 1f29efce-6959-4b90-8109-ce8517823f23 (g15 to g18, g20, g22, g24, g26).
+  - A file the comparator reads through its schema is written with the schema's top-level keys in its order, then the others in their own; keys the form adds come last.
+  - Nested objects are ordered too: `permissions`, and a marketplace's source.
+  - A file whose member does not load keeps its order, and the form warns about that member (`model` in g18).
+  - The order rests on a static reading of the schema's 203 keys (that evidence's logs/settings-schema-top-keys.json).
+- [ ] CLI, piped: the suffix of a repeated install after the plugin's version changed: "; `claude plugin update {key}[ --scope {scope}]` re-records its version, {recorded} to {version}". Observed in evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (f02, e38) and 1f29efce-6959-4b90-8109-ce8517823f23 (g12 at project scope, g13 without a version, g14 from 'unknown', g19 with a final separator). Record also which version an install takes. It takes the manifest's unless blank, then the entry's (g10, g11). A static reading says it then takes a git commit of the plugin's folder; that is unmeasured.
 
 ### Probe conditions
 

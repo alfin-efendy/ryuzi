@@ -29,7 +29,16 @@ Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts f
 - [ ] When the local settings file enables a user-installed plugin, add the local-scope record the comparator adds to `installed_plugins.json`: `{scope "local", installPath, version, installedAt, lastUpdated, projectPath}` (evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8).
 - [ ] Read a `--plugin-dir` folder named `*.zip` as the comparator does (it reads it as an archive: `Failed to load plugin: EISDIR: illegal operation on a directory, read`), and check the manifest's schema (a control character in the name: `has an invalid manifest file … Validation errors: name: …`, and no plugin). Evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch A, cases a77 and a84.
 - [ ] In an untrusted Workspace, when both the user's and the project's file hold `enabledPlugins` true for a user-installed plugin, add the project-scope record the comparator adds to `installed_plugins.json`: `{scope "project", installPath, version, installedAt, lastUpdated, projectPath}`. With only the project's true it adds none. Ryuzi adds none in either case (evidence 50908b2a-9545-411e-b2ae-6ede57ebf654, observation c', case u-user-true-project).
-- [ ] When an install is refused for its marketplace entry, write what the comparator writes: `"enabledPlugins": {}` as the user settings' first member and an empty `plugins/cache/`, except that an entry whose './' path climbs out gets no `plugins/cache/`. The refusals are an entry without a source, a source that does not start with './', a bare name without `metadata.pluginRoot`, and a './' path that climbs out. Ryuzi writes nothing (evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, cases c36, d01, d02 and d03).
+- [ ] When an install is refused for its marketplace entry or its entry folder, write what the comparator writes. It writes `"enabledPlugins": {}` to the scope's settings file: the project's file at project scope. In a file it reads through its schema the key takes the schema's place, so it comes before `extraKnownMarketplaces`; in another file it comes last. It also makes an empty `plugins/cache/`, except for an entry it refuses as outside. Ryuzi writes nothing.
+  - The refusals: an entry without a source, a source that does not start with './', a bare name without `metadata.pluginRoot`, a './' path it refuses as outside, an entry folder that is missing, and one that is a file.
+  - Evidence 658ce079-33e2-4c9d-bda6-35eca8539af4: c36, d01, d02, d03. Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e28, e29, e31 to e33, f04, f08. Evidence 1f29efce-6959-4b90-8109-ce8517823f23: g01 to g05, g23 to g26.
+- [x] Refuse an entry path with a part of only dots and spaces that starts with a dot, even one that stays inside. Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e28, f04. Fixed in 0bacde0. In evidence 1f29efce-6959-4b90-8109-ce8517823f23 they are equal except for the refused install's writes above.
+- [x] Read the entry path `./plugins\c10-plugin` as the comparator does: it installs (e30). Fixed in 0bacde0, and equal in evidence 1f29efce-6959-4b90-8109-ce8517823f23.
+- [x] Refuse an entry folder that is missing with 'Source path does not exist: {path}', and one that is a file with "ENOTDIR: not a directory, scandir '{path}'". Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e32, f08. Fixed in 0bacde0. In evidence 1f29efce-6959-4b90-8109-ce8517823f23 stdout, stderr and the exit status are equal, and only the refused install's writes above differ.
+- [x] Rewrite a settings file the comparator reads through its schema with its keys in the schema's order, so that `marketplace add` puts `enabledPlugins` first. Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: f01, e38. Fixed in 0bacde0 for the top level, and equal in evidence 1f29efce-6959-4b90-8109-ce8517823f23.
+- [x] End a repeated install's line with "; `ryuzi plugin update {key}[ --scope project]` re-records its version, {recorded} to {version}" when the version changed. Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: f02, e38. Fixed in 0bacde0, and equal in evidence 1f29efce-6959-4b90-8109-ce8517823f23 (g12 to g14, g19).
+- [ ] Order the nested objects of a settings file the comparator reads through its schema, as it does. Examples: `permissions` `{deny, allow}` is written `{allow, deny}`, and a marketplace's source `{path, source}` is written `{source, path}`. Ryuzi orders the top level only (evidence 1f29efce-6959-4b90-8109-ce8517823f23: g16, g20).
+- [ ] When a plugin form changes a settings file, warn about any member that does not load, as the comparator does. In g18 it says 'its "model" is not valid'. Ryuzi warns only about `enabledPlugins`, and keeps such a file's order as the comparator does (evidence 1f29efce-6959-4b90-8109-ce8517823f23, g18).
 - [ ] Deliver the forms that the refusals' advice names: `ryuzi plugin marketplace update {market}`, `ryuzi plugin disable`, and the `/plugin` panel's Marketplaces tab. Until then the advice keeps the comparator's words with Ryuzi's names ([P28.json](../clearances/P28.json)), and the forms it names answer 'unsupported invocation'.
 - [ ] Register a plugin's commands and skills in print mode: init's slash_commands and skills, and the request's skill listing ('The following skills are available for use with the Skill tool:'). They stay empty under P08's rule until print mode runs commands and skills, which no ticket builds yet ([P28-plugin-dir.json](../clearances/P28-plugin-dir.json)).
 
@@ -124,3 +133,45 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - observation c' of 50908b2a-9545-411e-b2ae-6ede57ebf654, the entry refusals' writes, the forms the advice names, and print-mode registration of commands and skills, as Delivery items above;
   - `--include-hook-events`, as a Delivery item in P30's ticket;
   - groups c, d and q of 658ce079-33e2-4c9d-bda6-35eca8539af4, observation c', and the vendor-directory CONNECT of an operand without '@', as Measurement items in C10.
+- 2026-12-13, wave 10 fix, round 3 (branch `p28/w10-p28-plugin-lifecycle`). The parity check of ce78b77 failed. Its evidence is 23f61f70-2f68-4074-b55f-cbc682e4957f, and P28.json differed in five classes. P28-plugin-dir.json, P28-enabled-plugins-and-panel.json and P28-untrusted-print.json matched.
+  1. Entry paths with a '..' or '.' part that stay inside: e28, f04.
+  2. The entry path `./plugins\c10-plugin`: e30.
+  3. "Source path does not exist: {path}" (e32) and "ENOTDIR: not a directory, scandir '{path}'" (f08).
+  4. `marketplace add` rewrites the user settings with `enabledPlugins` first: f01, e38.
+  5. The repeated install's version-change suffix: f02, e38.
+
+  First, the comparator alone ran group g of evidence 1f29efce-6959-4b90-8109-ce8517823f23 (25 cases) to settle the rules behind each class. A static reading of the bundled schema gave its top-level key order.
+
+  Fixed in 0bacde0. The test files are tests/plugins.rs and the unit tests of `market.rs`, `cli/plugin.rs` and `settings.rs`.
+  - An entry path is read as the comparator reads it. Every separator after its leading dot is dropped. '\' separates its parts. Doubled separators count as one, and a final separator is kept. A drive, or a part of only dots and spaces that starts with a dot, refuses it, even when the path stays inside.
+  - An entry folder that is missing, or that is a file, refuses the install with the comparator's words. The check runs after the repeated-install and settings checks.
+  - A plugin form first puts the top-level keys of a settings file the comparator reads through its schema in the schema's order. Keys it adds come last.
+  - A repeated install names `ryuzi plugin update {key}[ --scope project]` when the version it recorded and the plugin's version differ. That version is the manifest's, unless blank; otherwise the entry's.
+
+  Red: on ce78b77's source, the five new and extended tests of tests/plugins.rs failed for these reasons (that evidence's logs/red.log).
+
+  Differential: evidence 1f29efce-6959-4b90-8109-ce8517823f23, against 0bacde0. Equal cases per group:
+  - b: 33 of 33;
+  - c: 55 of 56;
+  - d: 23 of 26;
+  - e: 35 of 40;
+  - f: 6 of 8;
+  - g: 13 of 25;
+  - q: 12 of 14 on the raw bytes.
+
+  All of e30, e38, f01 and f02 are now equal. e28, e32, f04 and f08 have equal stdout, stderr and exit status, and like c36 and d01 to d03 they differ only in the refused install's writes. The remaining g cases differ in the items queued above: the refused install's writes, the nested key order (g16, g20) and the warning about another settings member (g18). Group p's 30 cases differ only as before. Groups a, r and t were not rerun, because the `--plugin-dir` path did not change.
+
+  Checks on the tree that became 0bacde0:
+  - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`;
+  - `cargo test --locked --no-fail-fast`: 711 passed, 0 failed, 112 ignored;
+  - the ignored suites terminal_plugins (1), print (1) and stream_json (2): all passed.
+
+  Queued:
+  - as Delivery items above: the refused install's writes (now including e28 to e33, f04, f08 and the project-scope file), the nested key order, and the warning about another settings member;
+  - as Measurement items in C10: the five classes' rules and group g.
+
+  Unverified, and stated in P28.json:
+  - a plugin without a version in a git checkout (a static reading says the comparator records a 12-digit commit);
+  - versions with control characters;
+  - a repeated install whose entry folder is gone;
+  - settings files the schema refuses for other members.
