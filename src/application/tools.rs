@@ -10,6 +10,7 @@ pub mod search;
 pub mod web_fetch;
 pub mod web_search;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -374,6 +375,12 @@ fn many_matches(count: usize, old: &str) -> String {
     )
 }
 
+/// Before the prompt, a Write or an Edit that no longer applies fails this input check. An
+/// Edit that still applies carries [`MODIFIED`] instead (measured on 2026-12-14, cases
+/// changed-write, changed-edit-gone and changed-edit).
+const CHANGED_SINCE_READ: &str = "File has been modified since read, either by the user or by a \
+                                  linter. Read it again before attempting to write it.";
+
 /// The result of a Write whose file changed on disk while its prompt was open, and of an Edit of
 /// a file the Session read whose old_string is gone since, which write nothing (the comparator at
 /// 120x40, evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases stale-write and stale-edit-read).
@@ -391,12 +398,12 @@ const NOT_APPLIED: &str = "String not found in file. Failed to apply edit.";
 /// print-accept-edits-not-added, its Edit).
 pub const NOT_READ: &str = "File has not been read yet. Read it first before writing to it.";
 
-/// The note a Write's result, and an Edit's of a file the Session read, ends with
+/// The note a Write's result, and an Edit's of a file fully in context, ends with
 /// (fixtures/authorization/write-over-and-edit-failures-print.json).
 const CURRENT: &str = " (file state is current in your context — no need to Read it back)";
 
-/// The note an Edit's result ends with when the file the Session read changed while its prompt
-/// was open and the edit was made on what it holds now (evidence
+/// The note an Edit's result ends with when the file the Session read changed before its prompt
+/// (measured on 2026-12-14, case changed-edit) or while it was open (evidence
 /// ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-edit-read-kept).
 const MODIFIED: &str = " (note: the file had been modified on disk since you last read it — the \
                         edit applied cleanly, but the file contains other changes not in your \
@@ -655,6 +662,69 @@ pub fn folder(
     }
 }
 
+/// What the Session last saw of each file it read or changed. A Read replaces the earlier
+/// state, and so does a Write or an Edit that was made (static reading of the comparator's
+/// bundle, chunk-951pchen.js and chunk-apeq4vjx.js).
+#[derive(Default)]
+struct Reads(Vec<(PathBuf, ReadFile)>);
+
+/// The state kept for one file: a hash of all its bytes as they were then, also after a Read
+/// of a range of lines, so that a change outside the range is noticed; and whether the Model's
+/// context holds the whole file as it was then. No hash for a file only marked as read.
+#[derive(Default)]
+struct ReadFile {
+    hash: Option<u64>,
+    in_context: bool,
+}
+
+impl Reads {
+    /// The state kept for `path`, ignoring case as Windows does.
+    fn get(&self, path: &Path) -> Option<&ReadFile> {
+        self.0
+            .iter()
+            .find(|(known, _)| permission::same_path(known, path))
+            .map(|(_, file)| file)
+    }
+
+    /// The state kept for `path`, an empty one when there was none.
+    fn push(&mut self, path: impl AsRef<Path>) -> &mut ReadFile {
+        let path = path.as_ref();
+        let known = |(known, _): &(PathBuf, ReadFile)| permission::same_path(known, path);
+        let at = match self.0.iter().position(known) {
+            Some(at) => at,
+            None => {
+                self.0.push((path.to_path_buf(), ReadFile::default()));
+                self.0.len() - 1
+            }
+        };
+        &mut self.0[at].1
+    }
+
+    /// Keeps `bytes` as what the Session last saw of the file at `path`.
+    fn remember(&mut self, path: &Path, bytes: &[u8], in_context: bool) {
+        *self.push(path) = ReadFile {
+            hash: Some(content_hash(bytes)),
+            in_context,
+        };
+    }
+
+    /// Whether the file at `path`, which holds `bytes` now, differs from what the Session last
+    /// saw of it. The comparator looks at the modification time first and at the content only
+    /// after a whole Read (static reading, chunk-apeq4vjx.js); Ryuzi compares the content alone.
+    fn changed(&self, path: &Path, bytes: &[u8]) -> bool {
+        self.get(path)
+            .and_then(|file| file.hash)
+            .is_some_and(|hash| hash != content_hash(bytes))
+    }
+}
+
+/// A hash of a file's bytes, kept in place of the bytes to tell whether they changed.
+fn content_hash(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// The Actions of a Session: the judgement calls are judged against, the effects they may have,
 /// the files read or written so far, the change the last checked Write or Edit proposed, with
 /// its call's ID, what a read attaches, how long a command may run, whether the shell is
@@ -663,7 +733,7 @@ pub fn folder(
 pub struct Actions<E: Effects> {
     judgement: SharedJudgement,
     effects: E,
-    read: Vec<PathBuf>,
+    read: Reads,
     proposed: Option<(String, Change)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
@@ -708,7 +778,7 @@ impl<E: Effects> Actions<E> {
                 root_granted: None,
             })),
             effects,
-            read: Vec::new(),
+            read: Reads::default(),
             proposed: None,
             attachments: None,
             tool_results: None,
@@ -828,7 +898,7 @@ impl<E: Effects> Actions<E> {
     /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
-        self.read.clear();
+        self.read = Reads::default();
         if let Some(attachments) = &mut self.attachments {
             attachments.clear_session();
         }
@@ -873,9 +943,7 @@ impl<E: Effects> Actions<E> {
 
     /// Whether `path` was read, or written, in this Session, ignoring case as Windows does.
     fn was_read(&self, path: &Path) -> bool {
-        self.read
-            .iter()
-            .any(|known| permission::same_path(known, path))
+        self.read.get(path).is_some()
     }
 
     /// Whether a Write or an Edit of the existing file at `path` must be refused with
@@ -907,8 +975,9 @@ impl<E: Effects> Actions<E> {
     /// (fixtures/context/read-tool-results-print.json), unless old_string is empty, which makes
     /// the file; an empty old_string over a file that holds more than whitespace (these two
     /// measured outside any fixture, evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4); a file the
-    /// Session never read and may not read without asking, as for a Write; then an old_string
-    /// the file does not hold, or holds more than once without replace_all. None for an Edit of a
+    /// Session never read and may not read without asking, as for a Write. A change since Read
+    /// takes precedence over a missing or ambiguous old_string (see [`CHANGED_SINCE_READ`]).
+    /// Otherwise the Edit reports the missing string or the match count. None for an Edit of a
     /// file that exists but cannot be read, whose run then fails.
     fn propose(&mut self, call: &ToolUse, path: &Path) -> Result<Option<Change>, String> {
         let change = |before, after| Change {
@@ -920,8 +989,15 @@ impl<E: Effects> Actions<E> {
             if self.effects.exists(path) && self.unread_refused(path) {
                 return Err(NOT_READ.into());
             }
+            let before = self.bytes(path);
+            if before
+                .as_deref()
+                .is_some_and(|bytes| self.read.changed(path, bytes))
+            {
+                return Err(CHANGED_SINCE_READ.into());
+            }
             let content = call.text("content").unwrap_or_default();
-            return Ok(Some(change(self.bytes(path), content.as_bytes().to_vec())));
+            return Ok(Some(change(before, content.as_bytes().to_vec())));
         }
         if unchanged(call) {
             return Err(NO_CHANGE.into());
@@ -953,16 +1029,23 @@ impl<E: Effects> Actions<E> {
             .get("replace_all")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        match occurrences(&bytes, old.as_bytes()) {
-            0 => Err(format!(
-                "String to replace not found in file.\nString: {old}"
-            )),
-            count if count == 1 || all => {
-                let edited = replace_bytes(&bytes, old.as_bytes(), new.as_bytes());
-                Ok(Some(change(Some(bytes), edited)))
-            }
-            many => Err(many_matches(many, old)),
+        let count = occurrences(&bytes, old.as_bytes());
+        // Recovery requires an unambiguous match (or replace_all) and permission to read
+        // without asking (static reading of the comparator's bundle, chunk-apeq4vjx.js).
+        let applies = count == 1 || (all && count > 1);
+        if self.read.changed(path, &bytes)
+            && (!applies || !matches!(self.read_decision(path), Decision::Allow(_)))
+        {
+            return Err(CHANGED_SINCE_READ.into());
         }
+        if !applies {
+            return Err(match count {
+                0 => format!("String to replace not found in file.\nString: {old}"),
+                many => many_matches(many, old),
+            });
+        }
+        let edited = replace_bytes(&bytes, old.as_bytes(), new.as_bytes());
+        Ok(Some(change(Some(bytes), edited)))
     }
 
     /// What running the Write or Edit `call` makes of the file at `path`: the change its check
@@ -994,16 +1077,18 @@ impl<E: Effects> Actions<E> {
             let error = self.effects.read(path).err();
             return Err(error.map_or_else(|| STALE.to_owned(), |error| error.to_string()));
         };
-        let read = self.was_read(path);
         let now = self.bytes(path);
         if now == change.before {
-            let note = if read || call.name == "Write" || change.before.is_none() {
-                CURRENT
-            } else {
-                ""
+            let note = match now {
+                None => CURRENT,
+                Some(_) if call.name == "Write" => CURRENT,
+                Some(bytes) if self.read.changed(path, &bytes) => MODIFIED,
+                Some(_) if self.read.get(path).is_some_and(|file| file.in_context) => CURRENT,
+                Some(_) => "",
             };
             return Ok(Applying::Make(change, note));
         }
+        let read = self.was_read(path);
         if call.name == "Write" {
             return match (read, now) {
                 (true, _) => Ok(Applying::Stale(STALE.to_owned())),
@@ -1461,7 +1546,7 @@ impl<E: Effects> Actions<E> {
                             ),
                             false => format!("File created successfully at: {}", path.display()),
                         };
-                        self.read.push(path);
+                        self.read.remember(&path, &change.after, true);
                         let report = Report::Ran {
                             grant,
                             shell: None,
@@ -1499,7 +1584,7 @@ impl<E: Effects> Actions<E> {
                                 path.display()
                             ),
                         };
-                        self.read.push(path);
+                        self.read.remember(&path, &change.after, note == CURRENT);
                         let report = Report::Ran {
                             grant,
                             shell: None,
@@ -1709,9 +1794,16 @@ impl<E: Effects> Actions<E> {
             }
             Err(error) => return failed(error.to_string()),
         };
-        self.read.push(path.to_path_buf());
         let number = |key| search::number(&call.input, key).and_then(Result::ok);
-        let result = match read::read(path, &bytes, number("offset"), number("limit")) {
+        let (offset, limit) = (number("offset"), number("limit"));
+        // A limited Read counts as complete only if it stopped short of the limit (static
+        // reading of the comparator's bundle, chunk-951pchen.js, function HG).
+        let complete = offset.unwrap_or(1) <= 1
+            && limit.is_none_or(|limit| {
+                !bytes.is_empty() && (bytes.split(|&b| b == b'\n').count() as u64) < limit
+            });
+        self.read.remember(path, &bytes, complete);
+        let result = match read::read(path, &bytes, offset, limit) {
             Reading::Text(text) => ToolResult::ran(&call.id, text, None),
             Reading::Image(image) => ToolResult {
                 image: Some(image),
@@ -3280,6 +3372,203 @@ mod tests {
         );
         assert_eq!(memory.files[&made], b"made\n");
         assert_eq!(memory.files[&full], b"beta line\n");
+    }
+
+    /// The Session reads a file before someone else rewrites it (measured on 2026-12-14,
+    /// cases changed-write, changed-edit-gone and changed-edit).
+    #[cfg(windows)]
+    fn changed_since_read<'a>(memory: &'a mut Memory, now: &[u8]) -> Actions<&'a mut Memory> {
+        let file = PathBuf::from(r"D:\p\ws\read.txt");
+        memory.files.insert(file.clone(), b"read line\n".to_vec());
+        let mut actions = Actions::new(Policy::default(), places(), memory);
+        let read = call("t1", "Read", r#"{"file_path": "D:\\p\\ws\\read.txt"}"#);
+        actions.run(&read, Grant::Workspace, &Cancel::default());
+        actions.effects.write(&file, now).unwrap();
+        actions
+    }
+
+    #[cfg(windows)]
+    fn edit_read_line() -> ToolUse {
+        call(
+            "t2",
+            "Edit",
+            r#"{"file_path": "D:\\p\\ws\\read.txt", "old_string": "read line", "new_string": "new line"}"#,
+        )
+    }
+
+    #[cfg(windows)]
+    fn modified_refusal() -> Check {
+        Check::Refuse(
+            ToolResult::not_run(
+                "t2",
+                "<tool_use_error>File has been modified since read, either by the user or by a \
+                 linter. Read it again before attempting to write it.</tool_use_error>",
+            ),
+            Report::Refused,
+        )
+    }
+
+    /// Measured on 2026-12-14, case changed-write.
+    #[test]
+    #[cfg(windows)]
+    fn changed_since_read_refuses_a_write_before_asking() {
+        let mut memory = Memory::default();
+        let now = b"read line\nadded meanwhile\n";
+        let mut actions = changed_since_read(&mut memory, now);
+        let write = call(
+            "t2",
+            "Write",
+            r#"{"file_path": "D:\\p\\ws\\read.txt", "content": "new line\n"}"#,
+        );
+        assert_eq!(actions.check(&write), modified_refusal());
+        assert_eq!(memory.files[Path::new(r"D:\p\ws\read.txt")], now);
+    }
+
+    /// Measured on 2026-12-14, case changed-edit-gone.
+    #[test]
+    #[cfg(windows)]
+    fn changed_since_read_takes_precedence_over_a_missing_string() {
+        let mut memory = Memory::default();
+        let now = b"another line\n";
+        let mut actions = changed_since_read(&mut memory, now);
+        let edit = edit_read_line();
+        assert_eq!(actions.check(&edit), modified_refusal());
+        assert_eq!(memory.files[Path::new(r"D:\p\ws\read.txt")], now);
+    }
+
+    /// Measured on 2026-12-14, case changed-edit.
+    #[test]
+    #[cfg(windows)]
+    fn changed_since_read_previews_and_edits_the_current_file_with_a_note() {
+        let mut memory = Memory::default();
+        let now = b"read line\nadded meanwhile\n";
+        let mut actions = changed_since_read(&mut memory, now);
+        let edit = edit_read_line();
+        let Check::Ask(question) = actions.check(&edit) else {
+            panic!("an Edit that still applies asks in the default mode")
+        };
+        let file = PathBuf::from(r"D:\p\ws\read.txt");
+        let after = b"new line\nadded meanwhile\n";
+        assert_eq!(
+            question.change,
+            Some(Change {
+                path: file.clone(),
+                before: Some(now.to_vec()),
+                after: after.to_vec(),
+            })
+        );
+        let (result, _) = actions.run(&edit, Grant::Rule(Source::Session), &Cancel::default());
+        assert_eq!(
+            result.content,
+            format!(r"The file D:\p\ws\read.txt has been updated successfully.{MODIFIED}")
+        );
+        assert_eq!(memory.files[&file], after);
+    }
+
+    /// Only replace_all can recover an ambiguous Edit. The saved file becomes the next
+    /// comparison's baseline (static reading of the comparator's bundle, chunk-apeq4vjx.js).
+    #[test]
+    #[cfg(windows)]
+    fn changed_since_read_requires_replace_all_for_multiple_matches() {
+        let mut memory = Memory::default();
+        let mut actions = changed_since_read(&mut memory, b"read line\nread line\n");
+        let mut edit = edit_read_line();
+        assert_eq!(actions.check(&edit), modified_refusal());
+        edit.input.insert("replace_all".into(), Value::Bool(true));
+        assert!(matches!(actions.check(&edit), Check::Ask(_)));
+        let (result, _) = actions.run(&edit, Grant::Rule(Source::Session), &Cancel::default());
+        assert!(result.content.ends_with(MODIFIED));
+        let file = Path::new(r"D:\p\ws\read.txt");
+        assert_eq!(actions.effects.files[file], b"new line\nnew line\n");
+        let write = call(
+            "t3",
+            "Write",
+            r#"{"file_path": "D:\\p\\ws\\read.txt", "content": "last line\n"}"#,
+        );
+        assert!(matches!(actions.check(&write), Check::Ask(_)));
+        actions.run(&write, Grant::Rule(Source::Session), &Cancel::default());
+        assert_eq!(actions.effects.files[file], b"last line\n");
+        assert!(matches!(actions.check(&write), Check::Ask(_)));
+    }
+
+    /// A second Read replaces the first one, even under another spelling of the path (static
+    /// reading of the comparator's bundle, chunk-951pchen.js and chunk-apeq4vjx.js).
+    #[test]
+    #[cfg(windows)]
+    fn changed_since_read_is_cleared_by_reading_again() {
+        let mut memory = Memory::default();
+        let mut actions = changed_since_read(&mut memory, b"another line\n");
+        let read = call("t3", "Read", r#"{"file_path": "D:\\P\\WS\\READ.TXT"}"#);
+        actions.run(&read, Grant::Workspace, &Cancel::default());
+        let write = call(
+            "t2",
+            "Write",
+            r#"{"file_path": "D:\\p\\ws\\read.txt", "content": "new line\n"}"#,
+        );
+        assert!(matches!(actions.check(&write), Check::Ask(_)));
+        let file = Path::new(r"D:\p\ws\read.txt");
+        actions.effects.write(file, b"read line\n").unwrap();
+        assert_eq!(actions.check(&write), modified_refusal());
+        actions.clear_session();
+        assert!(matches!(actions.check(&write), Check::Ask(_)));
+    }
+
+    /// A recovered Edit records the new file but cannot vouch for the Model's context until
+    /// another Read (static reading of the comparator's bundle, chunk-apeq4vjx.js).
+    #[test]
+    #[cfg(windows)]
+    fn changed_since_read_recovery_does_not_make_the_context_current() {
+        let mut memory = Memory::default();
+        let mut actions = changed_since_read(&mut memory, b"read line\nadded meanwhile\n");
+        let edit = edit_read_line();
+        let undo = call(
+            "t3",
+            "Edit",
+            r#"{"file_path": "D:\\p\\ws\\read.txt", "old_string": "new line", "new_string": "read line"}"#,
+        );
+        let grant = Grant::Rule(Source::Session);
+        let cancel = Cancel::default();
+        let (first, _) = actions.run(&edit, grant, &cancel);
+        assert!(first.content.ends_with(MODIFIED));
+        let (second, _) = actions.run(&undo, grant, &cancel);
+        assert_eq!(
+            second.content,
+            r"The file D:\p\ws\read.txt has been updated successfully."
+        );
+        let read = call("t4", "Read", r#"{"file_path": "D:\\p\\ws\\read.txt"}"#);
+        actions.run(&read, Grant::Workspace, &cancel);
+        let (third, _) = actions.run(&edit, grant, &cancel);
+        assert!(third.content.ends_with(CURRENT));
+    }
+
+    /// A range Read can detect changes outside the range but does not put the rest of the
+    /// file in context (static reading of the comparator's bundle, chunk-951pchen.js).
+    #[test]
+    #[cfg(windows)]
+    fn changed_since_read_detects_changes_outside_a_read_range() {
+        let mut memory = Memory::default();
+        let mut actions = changed_since_read(&mut memory, b"read line\nanother line\n");
+        let read = call(
+            "t3",
+            "Read",
+            r#"{"file_path": "D:\\p\\ws\\read.txt", "limit": 1}"#,
+        );
+        actions.run(&read, Grant::Workspace, &Cancel::default());
+        let edit = edit_read_line();
+        let (result, _) = actions.run(&edit, Grant::Rule(Source::Session), &Cancel::default());
+        assert_eq!(
+            result.content,
+            r"The file D:\p\ws\read.txt has been updated successfully."
+        );
+        actions.run(&read, Grant::Workspace, &Cancel::default());
+        let file = Path::new(r"D:\p\ws\read.txt");
+        actions.effects.write(file, b"new line\nchanged\n").unwrap();
+        let write = call(
+            "t2",
+            "Write",
+            r#"{"file_path": "D:\\p\\ws\\read.txt", "content": "x"}"#,
+        );
+        assert_eq!(actions.check(&write), modified_refusal());
     }
 
     /// An Edit whose file changed while its prompt was open so that it holds old_string twice
