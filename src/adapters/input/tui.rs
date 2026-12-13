@@ -1226,6 +1226,9 @@ impl Shell<'_> {
     /// Runs the composer until it exits.
     fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
+        // On launch the restored entries have never been printed on the classic
+        // screen. Switching renderers later keeps the current transcript position.
+        drawing.printed = 0;
         loop {
             // Keys read in one batch, such as text typed in one write, are drawn once, after the
             // last: the menu a '/' would open is not drawn for a whole command line, and a

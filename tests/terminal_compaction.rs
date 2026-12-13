@@ -661,3 +661,108 @@ fn context_preserves_conversation_roles_without_local_commands() {
             .contains("Visible answer."));
     }
 }
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn compact_before_the_first_reopened_prompt_closes_a_killed_action_once() {
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\killed");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let action = root.join("action.sse");
+    fs::write(
+        &action,
+        common::mock::tool_use_script(
+            "msg_unfinished",
+            "toolu_unfinished",
+            "Bash",
+            r#"{"command":"mkdir marker","description":"Create a marker directory"}"#,
+        ),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        &root,
+        &[
+            "--queue-events",
+            action.to_str().unwrap(),
+            "--reply",
+            "<summary>Nothing was executed.</summary>",
+        ],
+    );
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+    ];
+    let first = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("request", "First exchange."),
+        keys("ask", &["Enter"]),
+        wait_for("pending", "Do you want to proceed?"),
+        common::shell::terminate("kill before consent"),
+    ];
+    assert_eq!(
+        probe.launch_with(&[], &ws, SIZE, &first, &env).exit_code(),
+        1
+    );
+
+    // An early kill can trigger classic fallback. Pin the renderer so this also
+    // checks the interrupted transcript when a slower host had already disarmed it.
+    probe.write_settings(r#"{"tui":"default"}"#);
+    let mut second = vec![
+        wait_for("restored call", "No result recorded for 1 call"),
+        text("compact", "/compact"),
+        keys("start", &["Enter"]),
+        wait_for("done", "Compacted (ctrl+o to see full summary)"),
+        text("after", "After compaction."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "Nothing was executed."),
+    ];
+    second.extend(exit_by_ctrl_c_twice());
+    assert_eq!(
+        probe
+            .launch_with(&["--continue"], &ws, SIZE, &second, &env)
+            .exit_code(),
+        0
+    );
+
+    let mut third = vec![
+        wait_for("restored answer", "Nothing was executed."),
+        text("later", "After restart."),
+        keys("send", &["Enter"]),
+        wait_for("submitted", "After restart."),
+    ];
+    third.extend(exit_by_ctrl_c_twice());
+    assert_eq!(
+        probe
+            .launch_with(&["--continue"], &ws, SIZE, &third, &env)
+            .exit_code(),
+        0
+    );
+    let received = mock.finish();
+    assert_eq!(received.len(), 4);
+    let messages = |n: usize| {
+        serde_json::from_str::<serde_json::Value>(received[n]["bodyUtf8"].str()).unwrap()
+            ["messages"]
+            .clone()
+    };
+    let before = messages(1).to_string();
+    assert_eq!(before.matches("toolu_unfinished").count(), 2);
+    assert_eq!(before.matches("No response requested.").count(), 1);
+    let live = messages(2);
+    let resumed = messages(3);
+    assert_eq!(
+        &live.as_array().unwrap()[..3],
+        &resumed.as_array().unwrap()[..3]
+    );
+    for body in [live, resumed] {
+        assert!(body[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Summary:\nNothing was executed."));
+        assert_eq!(body[2]["content"][0]["text"], "No response requested.");
+        let sent = body.to_string();
+        assert!(!sent.contains("toolu_unfinished") && !sent.contains("First exchange."));
+        assert_eq!(sent.matches("No response requested.").count(), 1);
+    }
+    assert!(!ws.join("marker").exists());
+}
