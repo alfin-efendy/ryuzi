@@ -47,11 +47,12 @@ const DETECTIONS: [Rule; 13] = [
     web_token_seen,
 ];
 
-const EXPORT_MASKS: [Rule; 14] = [
+const EXPORT_MASKS: [Rule; 15] = [
     export_service,
     export_web_token,
     export_authorization,
     export_bearer,
+    export_basic,
     anthropic_key,
     project_key,
     sk_key,
@@ -171,9 +172,16 @@ fn export_authorization(chars: &[char], at: usize) -> Option<(usize, String)> {
     let value_quote = quote(pos);
     pos += usize::from(value_quote.is_some());
     pos += spaces(pos);
-    // Digest parameters can contain spaces, commas and quoted fields.
-    if starts_folded(chars, pos, "Digest") && spaces(pos + 6) > 0 {
-        let value = pos + 6 + spaces(pos + 6);
+    // Digest parameters can contain spaces, commas and quoted fields. In prose no parameter
+    // follows the word.
+    let digest = pos + 6 + spaces(pos + 6);
+    let parameter = digest + run(chars, digest, key);
+    if starts_folded(chars, pos, "Digest")
+        && spaces(pos + 6) > 0
+        && parameter > digest
+        && chars.get(parameter) == Some(&'=')
+    {
+        let value = digest;
         let delimiter = value_quote.or_else(|| {
             if quoted_field {
                 None
@@ -196,15 +204,38 @@ fn export_authorization(chars: &[char], at: usize) -> Option<(usize, String)> {
         if starts_folded(chars, pos, scheme) {
             let after = pos + scheme.len();
             if spaces(after) > 0 {
-                pos = after + spaces(after);
+                let value = after + spaces(after);
+                let (units, end) = bearer_units(chars, value, true);
+                return (units > 0).then(|| (end, scheme_replacement(chars, at, value)));
             } else if !chars.get(after).is_some_and(|c| bearer_char(*c)) {
                 return None;
             }
             break;
         }
     }
+    // A word after the colon may be prose. Without one of those schemes, mask a value shaped
+    // like a credential: the first word, or the one after another scheme's name.
     let (units, end) = bearer_units(chars, pos, true);
-    (units > 0).then(|| (end, scheme_replacement(chars, at, pos)))
+    let next = end + spaces(end);
+    let value = if credential_shaped(chars, pos) {
+        pos
+    } else if units > 0 && next > end && credential_shaped(chars, next) {
+        next
+    } else {
+        return None;
+    };
+    let (_, end) = bearer_units(chars, value, true);
+    Some((end, scheme_replacement(chars, at, value)))
+}
+
+/// Whether the Bearer value units at `at` look like a credential, not like a word: eight or
+/// more with a digit or '=' among them, or a start with 'eyJ'.
+fn credential_shaped(chars: &[char], at: usize) -> bool {
+    let (units, end) = bearer_units(chars, at, true);
+    let mixed = chars[at..end]
+        .iter()
+        .any(|c| c.is_ascii_digit() || *c == '=');
+    units >= 8 && mixed || starts(chars, at, "eyJ")
 }
 
 fn scheme_replacement(chars: &[char], at: usize, value: usize) -> String {
@@ -213,13 +244,37 @@ fn scheme_replacement(chars: &[char], at: usize, value: usize) -> String {
     lead
 }
 
+/// A Bearer value outside an authorization field: eight units or more, the length the
+/// comparator masks, that hold what its detection asks for. A word after 'bearer' in prose
+/// holds neither a digit nor '='.
 fn export_bearer(chars: &[char], at: usize) -> Option<(usize, String)> {
     let value = bearer_value(chars, at, 512)?;
     if chars[at..value].contains(&'\n') {
         return None;
     }
-    let (end, _) = bearer_seen(chars, at)?;
+    let end = bearer_credential(chars, at, 8)?;
     Some((end, scheme_replacement(chars, at, value)))
+}
+
+/// A Basic value outside an authorization field: eight or more characters that are the Base64
+/// of a user name, ':' and a password. A word after 'basic' in prose does not decode to that.
+fn export_basic(chars: &[char], at: usize) -> Option<(usize, String)> {
+    use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+
+    if !(starts_folded(chars, at, "basic") && word_start(chars, at)) {
+        return None;
+    }
+    let value = at + 5 + run(chars, at + 5, |c| matches!(c, ' ' | '\t'));
+    let length = run(chars, value, basic_char);
+    if value == at + 5 || length < 8 {
+        return None;
+    }
+    let encoded: String = chars[value..value + length].iter().collect();
+    let decoded = STANDARD_NO_PAD.decode(encoded.trim_end_matches('=')).ok()?;
+    std::str::from_utf8(&decoded)
+        .ok()?
+        .contains(':')
+        .then(|| (value + length, scheme_replacement(chars, at, value)))
 }
 
 /// Whether `text` holds secret-like text.
@@ -364,9 +419,15 @@ fn bearer(chars: &[char], at: usize) -> Option<(usize, String)> {
 /// A Bearer value as detection reads it: sixteen units or more, and a digit or '=' among the
 /// first 65 or a value that starts with 'eyJ'.
 fn bearer_seen(chars: &[char], at: usize) -> Option<(usize, String)> {
+    bearer_credential(chars, at, 16).map(|end| (end, String::new()))
+}
+
+/// Where a Bearer value of `least` units or more ends, when it holds a digit or '=' among its
+/// first 65 units or starts with 'eyJ'.
+fn bearer_credential(chars: &[char], at: usize, least: usize) -> Option<usize> {
     let value = bearer_value(chars, at, 512)?;
     let (units, end) = bearer_units(chars, value, false);
-    if units < 16 {
+    if units < least {
         return None;
     }
     // A digit or '=' that starts one of the first 65 units.
@@ -376,14 +437,14 @@ fn bearer_seen(chars: &[char], at: usize) -> Option<(usize, String)> {
             .get(position)
             .is_some_and(|c| c.is_ascii_digit() || *c == '=')
         {
-            return Some((end, String::new()));
+            return Some(end);
         }
         match bearer_unit(chars, position, false) {
             Some(length) => position += length,
             None => break,
         }
     }
-    starts_folded(chars, value, "eyj").then(|| (end, String::new()))
+    starts_folded(chars, value, "eyj").then_some(end)
 }
 
 /// Where a Basic value starts after ':', white space, 'Basic' and white space, and the text

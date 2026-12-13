@@ -256,9 +256,9 @@ fn credential_value(text: &str, at: usize, end: usize, authorization: bool) -> b
     }
 
     let (header, scheme_quote) = without_quote(before.trim_end_matches([' ', '\t']));
+    // A scheme assigned to any field is a header or a variable: 'X-Auth: Bearer K'.
     if authorization && before.trim().is_empty()
-        || assigned_field(header.trim_end_matches([' ', '\t']))
-            .is_some_and(|(_, field)| authorization_field(field))
+        || assigned_field(header.trim_end_matches([' ', '\t'])).is_some()
     {
         return value_ends(suffix, scheme_quote.or(quote));
     }

@@ -1591,6 +1591,10 @@ fn export_keeps_prose_about_bearer_and_basic() {
         "Bonds are bearer instruments.",
         "Mode: basic settings",
         "Mode: Basic configuration2026",
+        "Authorization: the gateway checks each request.",
+        "- Authorization: none",
+        "Authorization: Digest is weaker than Bearer over TLS.",
+        "Authorization: see section 2 of the guide.",
     ] {
         assert_eq!(view::export_text(text, &mask), text);
     }
@@ -1651,6 +1655,23 @@ fn export_masks_header_values_with_or_without_json_whitespace() {
         (
             "Before Bearer PROBE0FAKE0TOKEN00, after.",
             "Before Bearer <token>, after.",
+        ),
+        // Outside an authorization field, the value's own shape is the evidence.
+        (
+            r#"curl -H "X-Upstream-Authorization: Basic Zml4dHVyZTpwcm9iZQ==" path"#,
+            r#"curl -H "X-Upstream-Authorization: Basic <token>" path"#,
+        ),
+        (
+            r#"export UPSTREAM="basic dXNlcjpwYXNz""#,
+            r#"export UPSTREAM="basic <token>""#,
+        ),
+        (
+            "X-Api-Auth: Bearer PROBE0FAKE00",
+            "X-Api-Auth: Bearer <token>",
+        ),
+        (
+            "Authorization: ApiKey fixture1234",
+            "Authorization: ApiKey <token>",
         ),
     ] {
         assert_eq!(view::export_text(text, &mask), expected);

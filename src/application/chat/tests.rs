@@ -92,6 +92,15 @@ fn short_keys_are_masked_in_flags_fields_and_authorization_examples() {
             r#"curl -H 'Authorization: bearer <token>'"#,
         ),
         ("Authorization: Token x", "Authorization: Token <token>"),
+        ("X-Auth: Bearer x", "X-Auth: Bearer <token>"),
+        (
+            r#"export AUTH="Bearer x""#,
+            r#"export AUTH="Bearer <token>""#,
+        ),
+        (
+            "Use Bearer x for the gateway.",
+            "Use Bearer x for the gateway.",
+        ),
         ("Bearer x.", "Bearer <token>."),
         ("Bearer x/", "Bearer <token>/"),
         ("Bearer x.more", "Bearer x.more"),
