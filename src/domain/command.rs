@@ -5,7 +5,7 @@
 //! user-commands-120x40.json, project-commands-120x40.json). The description column is laid out
 //! in the TUI (`menu::column`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use super::fuzzy::{self, Pattern, Text};
@@ -264,6 +264,8 @@ pub struct Found {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalog {
     all: Vec<Command>,
+    /// Model-invocable files counted by /reload-skills, before menu precedence.
+    reloadable_prompts: HashMap<String, usize>,
     /// The commands the current renderer offers.
     commands: Vec<Command>,
 }
@@ -274,6 +276,16 @@ impl Catalog {
     pub fn new(user: Vec<Command>, project: Vec<Command>, classic: bool) -> Catalog {
         let mut names = HashSet::new();
         let mut all: Vec<_> = user.into_iter().chain(project).collect();
+        let mut reloadable_prompts = HashMap::new();
+        for command in &all {
+            if command
+                .file
+                .as_ref()
+                .is_some_and(|file| file.model_invocable)
+            {
+                *reloadable_prompts.entry(command.name.clone()).or_default() += 1;
+            }
+        }
         // Directory skills load before legacy commands. Within each group the user
         // and then the nearest project folders have precedence.
         all.sort_by_key(|command| !command.file.as_ref().is_some_and(|file| file.skill));
@@ -285,6 +297,7 @@ impl Catalog {
         );
         let mut catalog = Catalog {
             all,
+            reloadable_prompts,
             commands: Vec::new(),
         };
         catalog.set_classic(classic);
@@ -333,18 +346,8 @@ impl Catalog {
             .collect();
     }
 
-    /// Names of shipped prompt contributions included in the /reload-skills count.
-    pub fn prompt_names(&self) -> HashSet<&str> {
-        self.all
-            .iter()
-            .filter(|command| {
-                command
-                    .file
-                    .as_ref()
-                    .is_some_and(|file| file.model_invocable)
-            })
-            .map(|command| command.name.as_str())
-            .collect()
+    pub fn reloadable_prompts(&self) -> &HashMap<String, usize> {
+        &self.reloadable_prompts
     }
 
     pub fn get(&self, index: usize) -> &Command {
