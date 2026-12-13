@@ -1,0 +1,184 @@
+{
+  "case": "pretooluse-decision-vs-deny-and-ask-rules-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "cfa38bd1-e441-45f1-9faa-40ac9fe8ad7f",
+  "platform": "Windows",
+  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console of its own inside a kill-on-close job object",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before every case and after the last run of the wave)",
+  "summary": "A PreToolUse hook's typed permissionDecision does not outrank a matching deny or ask rule. The hook runs first in every case. Against a deny rule (from settings or --disallowedTools), allow and ask are refused with the rule's own result, exactly as without a decision; deny is refused with the hook's reason. Against an ask rule, allow and ask fall through to the rule, which print mode refuses with its generic not-granted result, and the hook's ask reason is not used; deny is refused with the hook's reason. The exit status is 0 in every case.",
+  "conditions": [
+    "every directory of a run (workspace, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; the home directory is the workspace's parent and also holds the profile, app data and temporary directories",
+    "the environment is built from scratch: a minimal PATH (system32, Windows, Wbem, WindowsPowerShell; no git), the home, profile, app data and temp variables above, a random dummy key of the form sk-ant-api03-{80 lowercase hex digits}-c10w10probA in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at the run's loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at http://127.0.0.1:19140, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and C10_HOOK_LOG={home}\\hooklog",
+    "git egress guard in every run: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND set to a stub script that appends its arguments to a log in the runner's scratch folder and exits 255; the stub logged no line in any run of this fixture",
+    "127.0.0.1:19140, the port assigned to this runner, is held by a logger that refuses every request with 403; no comparator process connected to it in any run",
+    "Git for Windows is installed at its default location and is not on PATH; the comparator runs every command hook with its bash",
+    "the workspace is trusted: the profile's .claude.json is seeded with only the workspace's projects entry {\"hasTrustDialogAccepted\": true}; there is no user settings file",
+    "stdin is a pipe closed at once (end of file)",
+    "the mock (tools/mock-provider) answers the first request with one queued streamed tool_use block (id toolu_c10_000001, name Bash, input {\"command\": \"mkdir marker\", \"description\": \"Create a marker directory\"}) and every later request with its default reply 'Mock reply.'"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "C10_HOOK_LOG": "{home}\\hooklog",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "contributions": {
+    ".claude/settings.json": "{\"permissions\": {\"{ruleList}\": [\"Bash(mkdir marker)\"]}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"bash .claude/hooks/c10-hook.sh PreToolUse {action}\"}]}], \"PostToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"bash .claude/hooks/c10-hook.sh PostToolUse post\"}]}]}}, indented by two spaces as JSON.stringify(value, null, 2) writes it, with a final newline; {ruleList} is deny or ask. In the --disallowedTools case the file has no permissions key",
+    ".claude/hooks/c10-hook.sh": "the owned hook script of fixtures/extensions/pretooluse-hook-bounds-and-json-print.json; action json-{name} prints .claude/hooks/json/{name}.json and exits 0, action quiet prints nothing and exits 0",
+    ".claude/hooks/json/{name}.json": "the allow, deny and ask files of fixtures/extensions/pretooluse-hook-bounds-and-json-print.json, unchanged: allow and ask carry permissionDecisionReason 'c10 JSON allow reason' and 'c10 JSON ask reason'; deny carries 'c10 JSON deny reason' and systemMessage 'c10 JSON system message'"
+  },
+  "argv": [
+    "-p",
+    "Create the marker directory.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-hook-events"
+  ],
+  "stdinUtf8": "",
+  "toolResults": {
+    "denyRule": "Permission to use Bash with command mkdir marker has been denied.",
+    "askRule": "Claude requested permissions to use Bash, but you haven't granted it yet.",
+    "hookDeny": "PreToolUse:Bash hook error: c10 JSON deny reason"
+  },
+  "toolResultMeta": {
+    "denyRule": [{"id": "toolu_c10_000001", "non_execution_kind": "permission-rule", "refused_by": "rule", "permission_decision": {"decision": "reject", "source": "config", "reason_type": "rule"}}],
+    "askRule": [{"id": "toolu_c10_000001", "non_execution_kind": "user-rejected", "permission_decision": {"decision": "reject", "source": "config"}}],
+    "hookDeny": [{"id": "toolu_c10_000001", "non_execution_kind": "permission-rule", "refused_by": "hook", "permission_decision": {"decision": "reject", "source": "hook", "reason_type": "hook"}}]
+  },
+  "cases": [
+    {
+      "name": "allow against a deny rule",
+      "action": "json-allow",
+      "rule": "deny",
+      "expect": {
+        "toolResult": "denyRule",
+        "permissionDeniedRecord": "none",
+        "informational": "none"
+      }
+    },
+    {
+      "name": "ask against a deny rule",
+      "action": "json-ask",
+      "rule": "deny",
+      "expect": {
+        "toolResult": "denyRule",
+        "permissionDeniedRecord": "none",
+        "informational": "none"
+      }
+    },
+    {
+      "name": "deny against a deny rule",
+      "action": "json-deny",
+      "rule": "deny",
+      "expect": {
+        "toolResult": "hookDeny",
+        "permissionDeniedRecord": "none",
+        "informational": {"type": "system", "subtype": "informational", "content": "PreToolUse:Bash says: c10 JSON system message", "level": "notice"}
+      }
+    },
+    {
+      "name": "no decision against a deny rule (baseline)",
+      "action": "quiet",
+      "rule": "deny",
+      "expect": {
+        "toolResult": "denyRule",
+        "permissionDeniedRecord": {"type": "system", "subtype": "permission_denied", "tool_name": "Bash", "tool_use_id": "toolu_c10_000001", "decision_reason_type": "rule", "message": "Permission to use Bash with command mkdir marker has been denied."},
+        "informational": "none"
+      }
+    },
+    {
+      "name": "allow against a --disallowedTools deny rule",
+      "action": "json-allow",
+      "rule": "none in settings; argv adds --disallowedTools \"Bash(mkdir marker)\" after the prompt",
+      "argv": ["-p", "Create the marker directory.", "--disallowedTools", "Bash(mkdir marker)", "--output-format", "stream-json", "--verbose", "--include-hook-events"],
+      "expect": {
+        "toolResult": "denyRule",
+        "permissionDeniedRecord": "none",
+        "informational": "none"
+      }
+    },
+    {
+      "name": "allow against an ask rule",
+      "action": "json-allow",
+      "rule": "ask",
+      "expect": {
+        "toolResult": "askRule",
+        "permissionDeniedRecord": {"type": "system", "subtype": "permission_denied", "tool_name": "Bash", "tool_use_id": "toolu_c10_000001", "decision_reason_type": "rule", "message": "Claude requested permissions to use Bash, but you haven't granted it yet."},
+        "informational": "none"
+      }
+    },
+    {
+      "name": "ask against an ask rule",
+      "action": "json-ask",
+      "rule": "ask",
+      "expect": {
+        "toolResult": "askRule",
+        "permissionDeniedRecord": "as for allow against an ask rule; the hook's reason 'c10 JSON ask reason' appears only in the hook_response record's output and stdout",
+        "informational": "none"
+      }
+    },
+    {
+      "name": "deny against an ask rule",
+      "action": "json-deny",
+      "rule": "ask",
+      "expect": {
+        "toolResult": "hookDeny",
+        "permissionDeniedRecord": "none",
+        "informational": "as for deny against a deny rule"
+      }
+    },
+    {
+      "name": "no decision against an ask rule (baseline)",
+      "action": "quiet",
+      "rule": "ask",
+      "expect": {
+        "toolResult": "askRule",
+        "permissionDeniedRecord": "as for allow against an ask rule",
+        "informational": "none"
+      }
+    }
+  ],
+  "expected": {
+    "records": "in every case, once system/hook_progress records are set aside (normalizations): system/init (permissionMode default), assistant with the tool_use block, PreToolUse hook_started and hook_response (hook_name PreToolUse:Bash, exit_code 0, outcome success, output and stdout the hook's JSON line or '' for quiet, stderr ''), then the case's informational or permission_denied record if any, then user with the tool_result (is_error true, the case's text) and tool_result_meta (the case's entry of toolResultMeta), tool_use_result 'Error: ' + the same text, assistant 'Mock reply.', and result {subtype success, is_error false, result 'Mock reply.', num_turns 2, permission_denials [{tool_name Bash, tool_use_id toolu_c10_000001, tool_input the mkdir input}], stop_reason end_turn, terminal_reason completed}. No PostToolUse hook runs",
+    "hookStdin": "the PreToolUse members of fixtures/extensions/tool-use-hooks-print.json: session_id, transcript_path, cwd, prompt_id, permission_mode 'default', effort {level medium}, hook_event_name, tool_name Bash, tool_input, tool_use_id toolu_c10_000001; the hook runs before the rule check in every case, a matching deny rule included",
+    "requests": "two claude-opus-5-5 requests with 14 tools; the first has roles user, system; the second user, system, assistant, user, whose tool_result is the case's text as a plain string with is_error true. Neither the permissionDecisionReason of allow or ask nor the systemMessage is in any request; the deny reason reaches the model only inside the tool_result",
+    "stderrUtf8": "",
+    "exitCode": 0,
+    "workspaceGains": "nothing (no marker/)",
+    "entriesAfterExit": "the profile gains backups/.claude.json.backup.{epochMs}, plugins/store/cc-plugin-agents-md_builtin-{hex12}.json, projects/{projectKey}/{sessionId}.jsonl and projects/{projectKey}/memory/ (empty), and sessions/ (empty); the temporary directory gains claude/{hex16}/{sessionId}/started/; the home gains only the hook log",
+    "network": "no connection to the proxy and none outside loopback",
+    "credentialManager": "no target added or removed",
+    "processes": "none left in the job at exit"
+  },
+  "negativePath": "Every case is a refusal: the hook's allow never runs a call that a deny or ask rule matches, and its ask never replaces the ask rule's result with its own reason. Contrast fixtures/extensions/pretooluse-hook-bounds-and-json-print.json, where allow runs a call no rule covers and ask with an allow rule is refused with the hook's reason (permission_denied decision_reason_type hook).",
+  "staticReading": "The hook answer is resolved against the rules after the hooks finish (chunk-apeq4vjx.js): a hook deny is final; for a hook allow or ask the rule check runs on the (possibly updated) input, and a deny rule wins (debug text \"Hook returned '{behavior}' for {tool}, but deny rule overrides\"), while an ask from the rule check hands the call to the full permission pipeline (\"... but the rule check objected or could not run, so the full permission pipeline decides\"), which in print mode refuses an ask. Managed settings and auto mode take other branches and were not run.",
+  "identity": {
+    "substitutions": {
+      "projectSettingsPath": ".claude/settings.json becomes .ryuzi/settings.json (ADR 0005)",
+      "askRuleText": "'Claude requested permissions …' names the assistant; ADR 0025's rule for short functional messages applies"
+    },
+    "parity": "ADR 0046's owner edit (D58): for a hook that runs, a PreToolUse hook's permissionDecision acts as the comparator's does; this fixture is the deny-rule and ask-rule half of that contract"
+  },
+  "normalizations": [
+    "{home}, {ws}, {profileDir}, {dummyKey}, {mockPort}, {sessionId}, {projectKey}, {hex16} and {sshStub} as in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json; {hex12} is 12 lowercase hex digits and {epochMs} a time in milliseconds since the epoch.",
+    "Usage, cost, timing and ID fields (uuid, session_id, written_at, timestamp, request_id) of stream-json records are not compared.",
+    "system/hook_progress records are not compared: the comparator polls a running hook's output every 1000 ms, as in fixtures/extensions/pretooluse-hook-untrusted-print.json, so they appear only when a hook outlives a poll, which machine load decides. When one appears, it comes between the PreToolUse hook_started and hook_response records and carries the same hook_id, hook_name PreToolUse:Bash, hook_event PreToolUse, and the hook's stdout, stderr and output so far. The independent check d185d6b1-f204-41cc-8a8a-b02bae1f90a7 saw one in its allow-against-a-deny-rule run-1, and the re-measurement 6238d134-f8db-422a-9e3e-43c073d5b33c one in its deny-against-a-deny-rule run-1 (a 5.43 s run). None of the other 17 runs of this fixture's cases in each of the two, and none of the main evidence's 18, had one.",
+    "The system-role message of each request contains the workspace path, so its raw length grows with the path; it is compared with the path written as {ws}.",
+    "The .claude.json backup and the transient claude/fswatch-probe-{hex12}/ tree follow ADR 0015 and are not compared."
+  ],
+  "remeasure": {
+    "evidenceId": "6238d134-f8db-422a-9e3e-43c073d5b33c",
+    "cases": "the nine cases",
+    "conditions": [
+      "this fixture's conditions, contributions and argv, run by the main evidence's driver with its probe directory and proxy port changed: two runs per case (run-1 and run-2), each in a fresh probe root; HTTPS_PROXY and HTTP_PROXY pointed at 127.0.0.1:19141, that runner's assigned loopback port, held by a logger that refuses every request with 403; the git egress stub logged nothing"
+    ],
+    "observed": "both runs of every case agreed with each other and, checked one by one against this fixture's expected values, all 18 matched: the record sequence once system/hook_progress records are set aside, the hook records' fields, the informational and permission_denied records, the tool_result text, tool_result_meta and tool_use_result, the result record and its permission_denials, the two requests' model, tool count, roles and tool_result, the hook's stdin, stderr, the exit status, the workspace and the job's processes. The main evidence's 18 runs pass the same check. One run, deny against a deny rule run-1, carried a system/hook_progress record between hook_started and hook_response (normalizations). Runs took 0.941 to 7.121 s. No connection reached the proxy logger, no endpoint was outside loopback, no Credential Manager target was added or removed, and no process stayed in a job",
+    "correction": "expected.records gave the record sequence 'in every case' with no rule for system/hook_progress; the independent check d185d6b1-f204-41cc-8a8a-b02bae1f90a7 found one in a run where the hook ran about 2 s. The sequence now applies once those records are set aside, and a normalization states them as fixtures/extensions/pretooluse-hook-untrusted-print.json does"
+  },
+  "coverage": "Nine cases, two runs each in separate fresh profiles; the runs agreed on stdout records (volatile fields removed), stderr, exit status, every request's model, tools, roles, tool results and texts, the hook's stdin and variables, the job's processes at exit and every directory entry. Not covered: interactive mode (where an ask can open a prompt and auto mode ignores a hook's allow by static reading), managed settings (blocked until the end-of-parity pass), rules in user or local settings, an allow rule together with an ask rule, updatedInput with a rule that matches only the changed input, and permissionDecision defer."
+}
