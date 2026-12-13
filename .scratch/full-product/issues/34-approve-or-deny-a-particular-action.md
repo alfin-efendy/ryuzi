@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: recorded
 
-Integrated: 0337d40c77f0315127c6b93f08745a56d4a18186 for P20's five clearances (P20, P20-interactive-prompts, P20-settings-rules, P20-interrupt-during-tool-call, P20-tool-blocks): the print tool loop, the interactive Bash and Edit prompts with fix round 2's choice wrap, settings rules, an interrupt during a tool call and the tool blocks, each with the rows its clearance narrows. Pending: Tab to amend and interactive plan mode (not delivered; both Delivery boxes stay open; plan mode's dialog and file names are ruled by ADR 0041's owner edit of 2026-12-12, D53); the environment update for a granted folder that is already a working directory (D48, ruled parity by ADR 0048 on 2026-12-12; it waits for C08's record of `digit2`'s request, and `P20-interactive-prompts.json`'s `unverified.environmentUpdate` is restated); the items under the comments' Unverified lists; and every other entry. Wave 10's clearances (P20-amend, P20-grant-update, P20-unread-write, P20-choice-wrap, P20-default-mode-and-cycle): pending; interactive plan mode (P20-plan-dialog) not delivered.
+Integrated: 0337d40c77f0315127c6b93f08745a56d4a18186 for P20's five clearances (P20, P20-interactive-prompts, P20-settings-rules, P20-interrupt-during-tool-call, P20-tool-blocks): the print tool loop, the interactive Bash and Edit prompts with fix round 2's choice wrap, settings rules, an interrupt during a tool call and the tool blocks, each with the rows its clearance narrows. Pending: Tab to amend and interactive plan mode (not delivered; both Delivery boxes stay open; plan mode's dialog and file names are ruled by ADR 0041's owner edit of 2026-12-12, D53); the environment update for a granted folder that is already a working directory (D48, ruled parity by ADR 0048 on 2026-12-12; it waits for C08's record of `digit2`'s request, and `P20-interactive-prompts.json`'s `unverified.environmentUpdate` is restated); the items under the comments' Unverified lists; and every other entry.
 
 Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 9's clearances cover only the entries their files name, each with its narrowed and unverified parts: [P20.json](../clearances/P20.json) (the print tool loop), [P20-settings-rules.json](../clearances/P20-settings-rules.json) (settings rules at the decision, print mode), [P20-interrupt-during-tool-call.json](../clearances/P20-interrupt-during-tool-call.json) (the interrupt during a tool call), [P20-tool-blocks.json](../clearances/P20-tool-blocks.json) (tool blocks in stream-json) and [P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json) (the Bash prompt, its session rule, Esc during a call and the tool rows; amend, the mode cycle, the Edit prompt's rows, the ask-rule prompt and plan mode unverified there). Wave 10's clearances also cover only the entries their files name: [P20-amend.json](../clearances/P20-amend.json) (Tab to amend), [P20-grant-update.json](../clearances/P20-grant-update.json) (D48's update for the primary folder), [P20-unread-write.json](../clearances/P20-unread-write.json) (a Write over an unread file), [P20-choice-wrap.json](../clearances/P20-choice-wrap.json) (the label wrap and the rule input) and [P20-default-mode-and-cycle.json](../clearances/P20-default-mode-and-cycle.json) (a settings defaultMode in the shell, its footers and the Shift+Tab cycle); [P20-plan-dialog.json](../clearances/P20-plan-dialog.json) records why interactive plan mode stays blocked. Every other P20 entry stays blocked on its own clearance.
 
@@ -29,6 +29,9 @@ Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts f
   - The dialog is [the plan dialog without auto mode](../../../fixtures/authorization/plan-dialog-no-auto-120x40.json): `1. Yes, auto-accept edits`, `2. Yes, manually approve edits`, `3. Tell Ryuzi what to change`, Shift+Tab into acceptEdits, and its first focus and footers. Nothing is drawn where the comparator shows `auto mode disabled by settings`.
   - The plan file names keep [the measured shape](../../../fixtures/authorization/plan-ctrlg-and-names-120x40.json), with words from Ryuzi's own project-owned lists.
   - The points that the owner edit leaves unruled wait for C08's items in [ticket 08](08-characterize-action-authorization.md).
+- [ ] Open (wave 10 fix round, 2026-12-13; spec review of `e868a31`): the rule choice's words for a command with two words before its first option. The comparator saves '{w1} {w2} *' for '{w1} {w2} --probe', and Ryuzi saves '{w1} *' ([prompt-choice-wrap-120x40-80x24](../../../fixtures/authorization/prompt-choice-wrap-120x40-80x24.json); [P20-choice-wrap.json](../clearances/P20-choice-wrap.json), `narrowed.ruleWords`).
+- [ ] Open (wave 10 fix round, 2026-12-13; spec review of `e868a31`): the default mode's footer, '  ⏸ manual mode on' with its suffixes ([mode-cycle-no-auto-120x40](../../../fixtures/authorization/mode-cycle-no-auto-120x40.json)). Ryuzi draws the other modes' footers only ([P20-default-mode-and-cycle.json](../clearances/P20-default-mode-and-cycle.json), `narrowed.defaultFooter`). No ticket builds the '?' shortcuts panel that '· ? for shortcuts' names.
+- [ ] Open (wave 10 fix round, 2026-12-13; parity check `c4a9bb08-d078-443d-b1be-6eef96efc524` of `e868a31`, the wrap cases): a Bash call's transcript row `⎿  $ {command}` for a command wider than the screen. The comparator wraps it, and Ryuzi clips it at the screen's edge.
 
 Contract tracks: [C05](05-characterize-turn-streaming-and-interruption.md), [C08](08-characterize-action-authorization.md), [C09](09-characterize-settings-and-policy.md). A track being open or partially measured is not clearance for this slice.
 
@@ -165,4 +168,63 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - The comparator's multi-word rule.
     - A second grant beyond grant-outside-and-repeat-120x40.
     - The 'Overwrite file' prompt, which is P22's.
+  - Integrated stays pending.
+- 2026-12-13, wave 10 fix round (workflow under owner delegation), on `p20/w10-p20-amend-plan-mode-grant-update`:
+  - The checks it answers, all of `e868a31`:
+    - the parity check, evidence `c4a9bb08-d078-443d-b1be-6eef96efc524` (mismatch);
+    - the Standards review and the Spec review, stored by the workflow with no evidence ID of their own.
+  - Blocking findings and their fixes:
+    - Amend: after 'Then ' the cursor cell sat on the space (column 15), where the comparator puts it after it (column 16). `choice_layout` now takes the cursor from the typed line, not the drawn row whose end space is trimmed.
+    - Outside grant: grant-outside and grant-twice drew Yes and No only for a target outside every working directory. The comparator offers the folder: `{home}`, then `{home}\x`. It also sends an update for each grant (grant-outside-and-repeat-120x40.json). A file command outside now gets the folder choice, and the grant is announced as any new folder.
+    - terminal_shell's `the_bash_prompt_takes_a_key_once_it_is_drawn` expects the hint ' Esc to cancel · Tab to amend' (bash-prompt-amend-120x40.json).
+    - Plan mode: the shell's plan mode refused every Write and Edit. The comparator, with auto mode disabled, asks with the default prompts (w10-e4-ask). The shell's plan mode now decides calls as the default mode does, and the footer still shows plan mode. Print's plan mode is unchanged. Whether the ask should be ADR 0041's two-choice prompt stays the owner's open question.
+  - Minor findings:
+    - The unread-Write guard is back for a file the Session may not read without asking, as P22's `unread_refused` does (`narrowed.unreadElsewhere`).
+    - Words added to a Yes now follow every tool_result of the reply. The Messages API wants a user message's text after its tool results.
+    - cli.rs's comment on `--permission-mode` is restated.
+    - The sentence this branch added to the `Integrated:` line in `e868a31` is removed. The line is again the one on `main` and C08's branch, and it is the Integrate phase's to change.
+    - `narrowed.ruleWords` is a measured difference and has an open Delivery item above. So do the default footer's mode label, with its owner named in `narrowed.defaultFooter`, and the clipped `⎿  $ …` row.
+    - The command gutter's trigger text is corrected, `narrowed.rowNotice` replaces the D53 citation for the cycle's row-35 notice, and the plan-mode records are restated.
+    - The report of `e868a31` listed tests/tool_loop.rs and src/adapters/output/anthropic.rs as this wave's tests, although wave 10 changed neither. The records now name them as existing coverage.
+    - C08's Measurement items are raised in [ticket 08](08-characterize-action-authorization.md) ("Raised by P20's wave 10 fix round"): the short-screen threshold and 4b11ba33's comparator-only cases, the command gutter, Shift+Tab during a Turn and inside a prompt, Yes words and Read attachments in a reply with several calls, the unread Write outside the working directories, and plan mode reached by Shift+Tab.
+  - Commits:
+    - `a432b9b` adds the tests first. The seven new or changed unit tests failed before the implementation, each for the expected reason. terminal_shell's test only had a stale expectation, since the hint was already drawn, so it passes.
+    - `bee082e` holds the implementation.
+    - The commit that adds this comment holds the records.
+  - Differential: evidence `9aa31747-216a-4aae-9142-8dec722d4cc9` checked `bee082e`.
+    - Conditions:
+      - One run per side; plan-cycle-write's comparator side ran twice.
+      - A refusing logger on 127.0.0.1:19221 recorded only the driver's 39 liveness checks.
+      - The git egress guard logged nothing.
+      - No Credential Manager target was added.
+      - The comparator's hash was checked before the first probe and after the last.
+      - The comparator's user settings disable auto mode.
+    - Matched (apart from the narrowed rows, the default footer, and the environment and attribution messages that are P16's):
+      - amend-yes, now with the cursor cell; amend-no-esc; tab-toggle;
+      - grant-outside and grant-twice, now matching in prompts, updates, markers, later requests and folders;
+      - grant-primary, grant-primary-twice and grant-already;
+      - cycle and accept-cycle-write;
+      - tty-unread-default, print-unread-accept and print-unread-default, for unread.txt;
+      - wrap-folder114, wrap-rule83 and wrap-rule100-80, in the choice rows and the cursor cell;
+      - print-user-plan, which differs only as ADR 0025 decides.
+    - plan-start-write and plan-cycle-write: both sides ask for the Write and write nothing. Two differences remain:
+      - the prompt's diff, question and '(shift+tab)', which P22 and `editShortcut` hold;
+      - in plan mode reached by Shift+Tab, the comparator offered only Yes and No in both of its runs (`narrowed.planMode`, queued in ticket 08).
+  - Checks at `bee082e`:
+    - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean.
+    - `cargo test --locked` gives 668 passed, 0 failed and 111 ignored, with `RYUZI_TEST_ROOT`, `TEMP` and `TMP` under the probe root.
+    - These ignored pseudo-console suites passed: terminal_shell 13 (the hint test included), terminal_access 8, terminal_context 2, terminal_help 11, terminal_model 6, terminal_retry 5, terminal_openai 6 and terminal_default_renderer 20.
+    - terminal_discovery, run serially, passed 18 of 19. `nested_and_indented_front_matter_in_the_menu` failed with its menu rows not drawn yet while other lanes ran probes, and it passed when rerun alone.
+    - terminal_composer 8 and terminal_exit 6 passed under the serial lock, because they compare millisecond bounds.
+  - Observations outside this entry:
+    - Ryuzi's transcript scrolls one row further before a third prompt (P04's scrolled-top-row class, ticket 19).
+    - The `--add-dir` dialog's paragraph wraps at another width (ADR 0003's layout rule, P21-read-prompt.json).
+    - The Write's transcript row is 'Ran 1 call' where the comparator draws 'Write(note.txt)' with its preview (P22).
+    - The comparator lists no permission_denials for Edit input errors, because it checks the input first (P22).
+    - In one print run, the comparator sent a timed 'The user hasn't heard from you in a while' nudge, and Ryuzi did not.
+  - Named for the Decide phase:
+    - No ticket builds ToolSearch and the deferred-tools list, on which plan mode's ExitPlanMode depends.
+    - No ticket builds the '?' shortcuts panel.
+    - `main` has 11 commits this branch does not carry (merge base `83ec7f1`). They are left to the Integrate phase.
+  - Unverified: the items listed above, and the plan-mode ask until the owner rules.
   - Integrated stays pending.
