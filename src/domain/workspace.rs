@@ -262,6 +262,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn outside_a_repository_a_record_above_the_workspace_trusts_it() {
         let accepted = |folder: &Path| folder == Path::new(r"D:\p\ws");
         let root = TrustRoot::Folder;

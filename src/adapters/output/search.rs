@@ -339,6 +339,7 @@ mod tests {
     /// Hidden files are searched, version control folders are not, a .gitignore applies only in
     /// a repository, and content mode gives the context and breaks asked for.
     #[test]
+    #[cfg(windows)]
     fn the_walk_and_the_lines_follow_ripgrep() {
         let scratch = Scratch::new("search-walk");
         let write = |name: &str, text: &str| {
@@ -428,6 +429,7 @@ mod tests {
     /// Glob lists files only, hidden ones too and ignored ones too, the pattern relative to the
     /// base; a pattern that leaves the base matches nothing.
     #[test]
+    #[cfg(windows)]
     fn a_listing_matches_its_pattern_from_the_base() {
         let scratch = Scratch::new("search-files");
         for name in [r"g\one.txt", r"g\sub\two.md", r"g\.hidden.txt", "top.txt"] {

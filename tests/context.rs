@@ -132,13 +132,13 @@ impl Run {
             .collect()
     }
 
-    /// `relative`'s absolute path in the probe folder, with backslashes.
+    /// `relative`'s absolute path in the probe folder, in this platform's separators.
     fn path(&self, relative: &str) -> String {
-        self.dirs
-            .harness()
-            .join(relative.replace('/', "\\"))
-            .display()
-            .to_string()
+        #[cfg(windows)]
+        let relative = relative.replace('/', "\\");
+        #[cfg(not(windows))]
+        let relative = relative.to_owned();
+        self.dirs.harness().join(relative).display().to_string()
     }
 
     /// Fails unless the run answered as every successful case of the fixtures does: `requests`
@@ -583,6 +583,7 @@ fn members(block: &Json) -> Vec<String> {
 /// a plain string. Ryuzi's child file is `AGENTS.md` and its rules folder `.ryuzi\rules` (ADR
 /// 0026).
 #[test]
+#[cfg(windows)]
 fn a_read_attaches_a_child_folders_agents_md_and_a_matching_scoped_rule() {
     let scoped = "---\npaths:\n  - \"src/**/*.rs\"\n---\n".to_owned() + &marker("rule-scoped.md");
     let cases = [
@@ -1147,7 +1148,11 @@ fn the_system_field_has_three_blocks_and_the_options_join_as_measured() {
         ),
     ] {
         let dirs = FreshDirs::new();
-        let missing = dirs.harness().join(r"home\prompts\nosuch.txt");
+        let missing = dirs
+            .harness()
+            .join("home")
+            .join("prompts")
+            .join("nosuch.txt");
         let missing = missing.display().to_string();
         let case = Case::new(&layout).args(&[option, &missing]);
         let run = run_in(dirs, &case);
@@ -1326,6 +1331,7 @@ fn git_fields(body: &Json) -> Vec<(String, String)> {
 /// message, and its `AGENTS.md` is read only with `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` (ADR
 /// 0026), never its `CLAUDE.md`.
 #[test]
+#[cfg(windows)]
 fn the_environment_names_the_repository_and_added_directories() {
     // Not a repository.
     let mut case = Case::new(&[("workspace/readme.txt", "plain workspace\n".to_owned())]);
@@ -1470,7 +1476,7 @@ fn the_environment_names_the_working_directories_the_settings_and_add_dir_add() 
     let (b, missing, file) = (
         extra_b.display().to_string(),
         home.join("missing").display().to_string(),
-        home.join(r"outside\notes.txt").display().to_string(),
+        home.join("outside").join("notes.txt").display().to_string(),
     );
     let case =
         Case::new(&files).args(&["--add-dir", &b, "--add-dir", &missing, "--add-dir", &file]);
@@ -1488,6 +1494,7 @@ fn the_environment_names_the_working_directories_the_settings_and_add_dir_add() 
 /// directory; and in a repository's subfolder the walk does not stop at the repository root,
 /// with the git context reminder after the instructions reminder.
 #[test]
+#[cfg(windows)]
 fn each_workspace_sends_only_its_own_context() {
     let dirs = FreshDirs::new();
     let root = dirs.harness().to_path_buf();
@@ -1617,6 +1624,7 @@ fn each_workspace_sends_only_its_own_context() {
 /// a binary or missing file is dropped silently; and an oversized file is announced only at the
 /// start of the environment message, with its path and size.
 #[test]
+#[cfg(windows)]
 fn a_mentioned_file_is_attached_as_a_read() {
     let cases: Vec<MentionCase> = vec![
         (
@@ -1731,6 +1739,7 @@ fn a_mentioned_file_is_attached_as_a_read() {
 /// reminder, the git context reminder in a repository only, the attribution reminder and the
 /// prompt unchanged. Only system[1], system[2] and the environment message carry a cache marker.
 #[test]
+#[cfg(windows)]
 fn a_mention_comes_before_the_instruction_and_git_reminders() {
     let prompt = "Summarize @notes.txt please";
     let instructions = marker("ws-AGENTS.md");

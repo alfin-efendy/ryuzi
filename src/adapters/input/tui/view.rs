@@ -1368,6 +1368,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn the_header_shows_a_workspace_in_home_relative_to_it() {
         let home = Path::new(r"D:\p\home");
         assert_eq!(shown_workspace(&home.join("A"), Some(home)), r"~\A");

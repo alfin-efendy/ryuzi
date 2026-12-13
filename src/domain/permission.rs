@@ -1373,6 +1373,7 @@ mod tests {
     /// workspace-relative entries name directories; settings and `--add-dir` add up, missing
     /// directories and an untrusted workspace's project entries are left out, each directory once.
     #[test]
+    #[cfg(windows)]
     fn a_launchs_working_directories_add_up() {
         let places = places();
         assert_eq!(
@@ -1426,6 +1427,7 @@ mod tests {
     /// print-default-mode). A path that starts with a slash but names no drive stays on the
     /// project root's drive, as Windows reads it.
     #[test]
+    #[cfg(windows)]
     fn a_file_commands_git_bash_drive_path_names_the_drives_folder() {
         let mut places = places();
         places.add(PathBuf::from(r"D:\p\extraA"));
@@ -1559,6 +1561,7 @@ mod tests {
     /// fixtures/authorization/bash-default-deny-print.json, bash-allowed-tools-print.json and
     /// the compound group of permission-rule-forms-print.json.
     #[test]
+    #[cfg(windows)]
     fn a_command_runs_only_when_every_part_is_allowed() {
         let places = places();
         let open = Policy::default();
@@ -1808,6 +1811,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn file_changes_follow_deny_plan_allow_then_accept_edits() {
         let places = places();
         let file = PathBuf::from(r"D:\p\ws\note.txt");
@@ -1982,6 +1986,7 @@ mod tests {
     /// default mode asks, naming the first path; a path outside is asked about in either mode,
     /// naming the first path outside and the working directories.
     #[test]
+    #[cfg(windows)]
     fn file_commands_run_under_accept_edits_inside_and_ask_outside() {
         let places = places();
         let accept = policy(

@@ -13,11 +13,6 @@ icu_normalizer = { version = "2.4.0", default-features = false, features = ["com
 form_urlencoded = "1.2.2"
 ring = "0.17.14"
 crossterm = "0.28.1"
-# TLS/HTTP2 impersonation for the OpenCode Free lane only: its free tier keys on the
-# CLI's fingerprint (ClientHello cipher list, HTTP/2), which the platform stacks
-# (SChannel) and a plain BoringSSL handshake do not match. Pinned to the RC because
-# every stable wreq/rquest release was yanked from crates.io.
-wreq = { version = "=6.0.0-rc.31", features = ["stream"] }
 tokio = { version = "1", features = ["rt", "time"] }
 futures-util = "0.3"
 # Ripgrep's own walker, for the Grep and Glob tools: its ignore files, hidden files, file types
@@ -53,6 +48,24 @@ winapi-util = "0.1.11"
 [target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))'.dependencies]
 # Exclusive publication on volumes without hard links.
 rustix = { version = "1.1.6", features = ["fs"] }
+
+# TLS/HTTP2 impersonation for the OpenCode Free lane only: its free tier keys on the
+# CLI's fingerprint (ClientHello cipher list, HTTP/2), which the platform stacks
+# (SChannel) and a plain BoringSSL handshake do not match. Pinned to the RC because
+# every stable wreq/rquest release was yanked from crates.io.
+#
+# On Linux, BoringSSL (btls-sys through wreq) and the system OpenSSL
+# (openssl-sys through native-tls) both provide libssl, and the linker picks
+# BoringSSL's archive, which lacks OpenSSL's SSL_read_ex family, so the final
+# link fails. The prefix-symbols feature renames BoringSSL's symbols out of
+# the way (it needs `nm` and `objcopy` at build time). It stays Linux-only:
+# btls-sys skips the renaming on Windows and macOS while still prefixing its
+# bindings there, so enabling it elsewhere breaks the link.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+wreq = { version = "=6.0.0-rc.31", features = ["stream"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wreq = { version = "=6.0.0-rc.31", features = ["stream", "prefix-symbols"] }
 
 [dev-dependencies]
 rcgen = "0.13.2"

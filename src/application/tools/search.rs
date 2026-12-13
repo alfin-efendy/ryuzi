@@ -514,6 +514,7 @@ mod tests {
     /// grep-tool-results-print.json, the order cases: files most recently modified first;
     /// content and count in path order.
     #[test]
+    #[cfg(windows)]
     fn files_go_newest_first_and_lines_in_path_order() {
         let found = [
             hits(
@@ -563,6 +564,7 @@ mod tests {
     /// Paging cuts the list and names the limit it applied and the offset; a long line is left
     /// out with the comparator's note; one file's lines show without its path.
     #[test]
+    #[cfg(windows)]
     fn paging_long_lines_and_one_file() {
         let cwd = cwd();
         let many: Vec<FileHits> = (0..5)

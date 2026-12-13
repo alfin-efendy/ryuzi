@@ -415,6 +415,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(windows)]
     fn paths_normalize_and_compare_as_windows_does() {
         assert_eq!(
             normalize(Path::new(r"D:\h\proj\ws\..\outside.md")),
@@ -438,6 +439,7 @@ mod tests {
     /// outside in turn; not the user file's, nor those that stay inside. Without the approval
     /// none of them loads.
     #[test]
+    #[cfg(windows)]
     fn imports_from_outside_are_listed_for_the_approval() {
         let scratch = Scratch::new("external-imports");
         let home = scratch.0.join("home");

@@ -116,6 +116,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn accepting_trust_records_this_workspace_only() {
         let mut profile = onboarded();
         let mut opening = open(&mut profile, "A", TrustRoot::Folder);

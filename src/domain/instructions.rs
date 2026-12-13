@@ -326,6 +326,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn import_paths_resolve_from_the_importing_folder_the_home_or_as_absolute() {
         let base = Path::new(r"D:\w");
         let home = Some(Path::new(r"D:\h"));

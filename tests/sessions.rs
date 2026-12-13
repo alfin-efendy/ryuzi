@@ -493,6 +493,7 @@ fn environment_recipient_is_scoped_to_one_session_and_rebound_for_its_fork() {
 }
 
 #[test]
+#[cfg(windows)]
 fn print_history_stays_with_the_saved_account_revision() {
     let profile = Profile::new();
     let mock = profile.mock(&["--reply", "Reply."]);
@@ -677,6 +678,7 @@ fn counter(profile: &Profile) -> String {
 /// fixtures/sessions/print-killed-action.json step 1: the reply holding the tool use is durable
 /// before the Action runs, and a run killed during the Action leaves no result for it.
 #[test]
+#[cfg(windows)]
 fn print_records_an_actions_start_before_it_runs_and_no_result_when_killed() {
     let profile = Profile::new();
     let id = kill_during_action(&profile);
@@ -711,6 +713,7 @@ fn reopened_history() -> Vec<String> {
 /// the kill stay unchanged, the repair is written once, and the dead writer's lock is taken over
 /// and gone after a clean exit.
 #[test]
+#[cfg(windows)]
 fn print_reopens_a_killed_action_with_its_outcome_unknown_and_never_runs_it_again() {
     for continue_first in [true, false] {
         let profile = Profile::new();

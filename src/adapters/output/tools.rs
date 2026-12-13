@@ -272,9 +272,18 @@ pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
         .filter(|bash| bash.exists())
 }
 
-/// bash on `PATH`, where Git for Windows is not the shell.
+/// The system bash where Git for Windows is not the shell: the usual install locations
+/// first (a scrubbed `PATH`, as in service units and test harnesses, still finds it, as
+/// the Windows defaults above do), then bash on `PATH`.
 #[cfg(not(windows))]
 pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    if let Some(found) = ["/bin/bash", "/usr/bin/bash"]
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.exists())
+    {
+        return Some(found);
+    }
     let path = var("PATH")?;
     std::env::split_paths(&path)
         .map(|dir| dir.join("bash"))

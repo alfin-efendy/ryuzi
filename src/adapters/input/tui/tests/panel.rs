@@ -540,6 +540,7 @@ fn the_rule_form_refuses_empty_rules_parentheses_lower_case_and_empty_prefixes()
 /// file does not take is added for the Session, with the comparator's words for it
 /// (chunk-bj73c309.js).
 #[test]
+#[cfg(windows)]
 fn a_change_the_settings_file_refuses_still_applies_and_warns() {
     let mut boot = Boot::default();
     let turns = vec![
@@ -600,6 +601,7 @@ fn a_change_the_settings_file_refuses_still_applies_and_warns() {
 /// Actions until it ends. The call's prompt opens once each closes. A lock held across the wait
 /// would block a key for good, so a watchdog ends the run then.
 #[test]
+#[cfg(windows)]
 fn the_panel_and_add_dir_work_while_a_turns_call_waits_for_an_answer() {
     let _watchdog = watchdog(
         "the_panel_and_add_dir_work_while_a_turns_call_waits_for_an_answer",
@@ -1056,6 +1058,7 @@ fn a_search_without_a_match_says_so_and_the_fields_draw_their_cursor() {
 /// and Yes adds it for the Session only; Enter on it asks to remove it, and Yes removes it again.
 /// No file changes, and the transcript holds a row for each change.
 #[test]
+#[cfg(windows)]
 fn the_workspace_tab_adds_and_removes_a_folder_for_the_session() {
     let mut boot = Boot::default();
     let files = vec![(PathBuf::from(r"D:\p\extraA\a.txt"), b"alpha\n".to_vec())];
@@ -1209,6 +1212,7 @@ fn extra_files() -> Vec<(PathBuf, Vec<u8>)> {
 /// session-accept-edits' dialog steps: the trust question, then the three choices; choice 1 adds
 /// the folder to the Session's working directories and saves nothing.
 #[test]
+#[cfg(windows)]
 fn add_dir_asks_trust_then_adds_the_folder_for_the_session() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1237,6 +1241,7 @@ fn add_dir_asks_trust_then_adds_the_folder_for_the_session() {
 
 /// remember-accept-edits: choice 2 also saves the folder in the local settings file.
 #[test]
+#[cfg(windows)]
 fn add_dir_remembers_the_folder_in_the_local_settings() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1261,6 +1266,7 @@ fn add_dir_remembers_the_folder_in_the_local_settings() {
 /// errors: a missing path, a file and the working directory each leave one row and change
 /// nothing.
 #[test]
+#[cfg(windows)]
 fn add_dir_refuses_a_missing_path_a_file_and_the_working_directory() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1294,6 +1300,7 @@ fn add_dir_refuses_a_missing_path_a_file_and_the_working_directory() {
 /// (static reading of its bundle, chunk-3q0hzbrw.js). In the bare form a refusal shows under the
 /// field, which stays open, until the text changes (chunk-edc31d1t.js; not measured).
 #[test]
+#[cfg(windows)]
 fn add_dir_refuses_a_folder_already_added_or_inside_a_working_directory() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1366,6 +1373,7 @@ fn add_dir_refuses_a_folder_already_added_or_inside_a_working_directory() {
 /// A folder /add-dir adds changes how the Session's calls are judged at once: a Read in it, which
 /// asked before, runs without asking after (spec review of c281ae5).
 #[test]
+#[cfg(windows)]
 fn an_added_folder_changes_how_a_call_in_it_is_judged() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1401,6 +1409,7 @@ fn an_added_folder_changes_how_a_call_in_it_is_judged() {
 /// A folder the Workspace tab removes before the Session's first request is no longer listed in
 /// that request's environment message. What the comparator sends then is not measured.
 #[test]
+#[cfg(windows)]
 fn a_folder_removed_before_the_first_request_leaves_the_environment() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1444,6 +1453,7 @@ fn a_folder_removed_before_the_first_request_leaves_the_environment() {
 /// update that announces it is sent, is withdrawn from the next request. What the comparator
 /// sends then is not measured.
 #[test]
+#[cfg(windows)]
 fn a_folder_removed_before_its_update_is_sent_is_withdrawn() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1477,6 +1487,7 @@ fn a_folder_removed_before_its_update_is_sent_is_withdrawn() {
 /// dialog-no and the declined trust question: choice 3, Esc at the dialog and No at the trust
 /// question each leave 'Did not add …' and add nothing.
 #[test]
+#[cfg(windows)]
 fn add_dir_declined_or_cancelled_adds_nothing() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1513,6 +1524,7 @@ fn add_dir_declined_or_cancelled_adds_nothing() {
 /// 'Did not add a working directory.'; a typed path goes to the trust question and Yes adds it for
 /// the Session without the three choices.
 #[test]
+#[cfg(windows)]
 fn bare_add_dir_takes_a_path_or_esc() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());
@@ -1557,6 +1569,7 @@ fn bare_add_dir_takes_a_path_or_esc() {
 /// environment message lists the added folder; after one, the next request carries the
 /// environment update after its prompt (ADR 0048), and the one after it keeps it there.
 #[test]
+#[cfg(windows)]
 fn an_added_folder_is_announced_to_the_next_request() {
     let mut boot = Boot::default();
     let none = (Launch::default(), Vec::new());

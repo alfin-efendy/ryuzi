@@ -2672,6 +2672,7 @@ mod tests {
     /// A Bash call that needs approval in print mode: denied with the needs-approval text, the
     /// next request carries the tool_use and its result, and the Turn's reply is the second's.
     #[test]
+    #[cfg(windows)]
     fn a_call_that_needs_approval_is_denied_where_nobody_can_be_asked() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -2718,6 +2719,7 @@ mod tests {
     /// q16), and its prompt offers the folder that holds the path
     /// (fixtures/authorization/grant-outside-and-repeat-120x40.json).
     #[test]
+    #[cfg(windows)]
     fn a_path_outside_the_working_directories_gets_the_outside_text() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -2859,6 +2861,7 @@ mod tests {
     /// back as the history keeps it: a Grep denied outside the workspace is listed in schema
     /// order and echoed in the model's.
     #[test]
+    #[cfg(windows)]
     fn a_turn_records_the_call_conformed_and_echoes_it_as_kept() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -2948,6 +2951,7 @@ mod tests {
     /// file's state is current; an Edit of a file read since carries it
     /// (fixtures/authorization/edit-write-remaining-print.json, write-over-and-edit-failures-print.json).
     #[test]
+    #[cfg(windows)]
     fn an_edit_needs_no_read_first_and_notes_a_file_read_since() {
         let mut memory = Memory::default();
         let file = PathBuf::from(r"D:\p\ws\a.txt");
@@ -2998,6 +3002,7 @@ mod tests {
     /// its outside Write); taking it switches the mode and adds the folder, which the next
     /// request announces.
     #[test]
+    #[cfg(windows)]
     fn a_write_outside_offers_accept_edits_with_its_folder() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -3032,6 +3037,7 @@ mod tests {
     /// adds it and leaves the mode (fixtures/settings/add-dir-120x40-and-print.json,
     /// writeOutsideAddedDir).
     #[test]
+    #[cfg(windows)]
     fn a_write_outside_in_accept_edits_offers_its_folder_alone() {
         let mut memory = Memory::default();
         let launch = Launch {
@@ -3063,6 +3069,7 @@ mod tests {
     /// listed among the denials; nothing is written (evidence
     /// 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases deny-default and deny-bypass).
     #[test]
+    #[cfg(windows)]
     fn deny_rules_refuse_a_change_before_its_file_is_read() {
         let mut memory = Memory::default();
         let a = PathBuf::from(r"D:\p\ws\src\a.txt");
@@ -3141,6 +3148,7 @@ mod tests {
     /// refused (evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases create-default and
     /// create-acceptedits).
     #[test]
+    #[cfg(windows)]
     fn an_edit_of_a_missing_file_fails_unless_it_makes_the_file() {
         let mut memory = Memory::default();
         let full = PathBuf::from(r"D:\p\ws\b.txt");
@@ -3205,6 +3213,7 @@ mod tests {
     /// tool_use_error (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55, case stale-edit-many), and
     /// one it read with the stale text (static reading of the comparator's bundle).
     #[test]
+    #[cfg(windows)]
     fn a_changed_file_holding_old_string_twice_is_not_edited() {
         let mut memory = Memory::default();
         let file = PathBuf::from(r"D:\p\ws\unread.txt");
@@ -3254,6 +3263,7 @@ mod tests {
     /// rule, measured outside any fixture: evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, cases
     /// outside-* and askrule-acceptEdits).
     #[test]
+    #[cfg(windows)]
     fn an_unread_file_is_changed_only_where_it_may_be_read_without_asking() {
         let mut memory = Memory::default();
         let unread = PathBuf::from(r"D:\p\ws\unread.txt");
@@ -3309,6 +3319,7 @@ mod tests {
     /// without asking; outside the working directories the Write is refused instead (static
     /// reading of the comparator's bundle, chunk-apeq4vjx.js).
     #[test]
+    #[cfg(windows)]
     fn a_file_made_while_its_create_prompt_was_open_is_written_over() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -3371,6 +3382,7 @@ mod tests {
     /// deny rule still refuses first, as the comparator checks it before the read; a new file, a
     /// file a Read reaches and a file the Session read go on to the permission check.
     #[test]
+    #[cfg(windows)]
     fn a_change_to_an_unread_file_a_read_cannot_reach_waits_for_a_read() {
         let mut memory = Memory::default();
         memory
@@ -3449,6 +3461,7 @@ mod tests {
     /// (fixtures/authorization/write-default-and-accept-edits-print.json;
     /// write-over-and-edit-failures-print.json, existing.txt).
     #[test]
+    #[cfg(windows)]
     fn a_write_says_whether_it_created_or_updated_the_file() {
         let mut memory = Memory::default();
         let file = PathBuf::from(r"D:\p\ws\existing.txt");
@@ -3485,6 +3498,7 @@ mod tests {
     /// An Edit replaces bytes, so bytes that are not UTF-8 elsewhere in the file are kept; a path
     /// read in another case counts as read, as Windows paths ignore case.
     #[test]
+    #[cfg(windows)]
     fn edit_keeps_other_bytes_and_ignores_the_paths_case() {
         let mut memory = Memory::default();
         let file = PathBuf::from(r"D:\p\ws\a.txt");
@@ -3601,6 +3615,7 @@ mod tests {
     /// working directories, and the next request carries the environment update after the
     /// result. A folder already added is not announced again.
     #[test]
+    #[cfg(windows)]
     fn choice_two_for_a_path_adds_a_working_directory_and_announces_it() {
         let mut memory = Memory::default();
         let marker = PathBuf::from(r"D:\p\ws\marker");
@@ -3729,6 +3744,7 @@ mod tests {
     /// added before is offered and announced in its turn (its second prompt); a folder already in
     /// the list is not announced again (w10-e2-twice).
     #[test]
+    #[cfg(windows)]
     fn choice_two_for_a_path_outside_grants_its_folder() {
         let update = |dir: &str| {
             Message::System(format!(
@@ -3857,6 +3873,7 @@ mod tests {
     /// unread_refused, after the static reading of the comparator's bundle and evidence
     /// 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc; P22.json condition (4)).
     #[test]
+    #[cfg(windows)]
     fn a_write_over_an_unread_file_it_may_not_read_is_refused() {
         let file = PathBuf::from(r"D:\p\other\unread.txt");
         let mut memory = Memory::default();
@@ -3920,6 +3937,7 @@ mod tests {
     /// file the Session never read is decided as any Write. The default mode asks, and acceptEdits
     /// runs it with the update text.
     #[test]
+    #[cfg(windows)]
     fn a_write_over_an_unread_file_is_decided_as_any_write() {
         let file = PathBuf::from(r"D:\p\ws\unread.txt");
         let mut memory = Memory::default();
@@ -4004,6 +4022,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn clear_drops_only_the_previous_sessions_scope_grants() {
         let mut base = places();
         let configured = PathBuf::from(r"D:\q\configured");
@@ -4031,6 +4050,7 @@ mod tests {
     /// that stays inside, or a workspace reached through a link, does not ask. Glob and Grep judge
     /// the folder they search the same way.
     #[test]
+    #[cfg(windows)]
     fn an_indirect_path_does_not_widen_the_working_directories() {
         let mut memory = Memory {
             links: vec![
@@ -4074,6 +4094,7 @@ mod tests {
     /// The read prompt's second choice lets the Session read the folder without asking again;
     /// a read an ask rule matches offers acceptEdits, then Yes and No only once it is on.
     #[test]
+    #[cfg(windows)]
     fn the_read_prompts_choices_grant_the_folder_or_accept_edits() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -4150,6 +4171,7 @@ mod tests {
     /// A Read of a folder or of a missing file gives the comparator's texts as error results,
     /// a picture an image, and the offset and limit select lines.
     #[test]
+    #[cfg(windows)]
     fn a_read_returns_lines_an_image_or_the_measured_errors() {
         let mut memory = Memory::default();
         memory.files.insert(

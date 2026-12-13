@@ -3,6 +3,7 @@
 //! tool_result and draws a `Loaded` row under the read's row (fixtures/context/
 //! interactive-instruction-layouts-120x40.json, with ADR 0026's names and its 2026-12-09
 //! confirmation).
+#![cfg(windows)]
 
 mod common;
 

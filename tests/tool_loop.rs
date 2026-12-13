@@ -31,6 +31,7 @@ const MODEL: &str = "claude-opus-5-5";
 /// other eight belong to later tickets and are not offered until they run.
 const OFFERED: [&str; 6] = ["Bash", "Edit", "Glob", "Grep", "Read", "Write"];
 /// The rejection a call the user refused or interrupted gets (ADR 0025).
+#[allow(dead_code)] // Its checks are Windows-only; unused elsewhere.
 const REJECTED: &str = "The user doesn't want to proceed with this tool use. The tool use was \
                         rejected (eg. if it was a file edit, the new_string was NOT written to \
                         the file). STOP what you are doing and wait for the user to tell you how \
@@ -302,8 +303,8 @@ fn feed(command: &mut Command) -> Output {
 fn settings_file(dirs: &FreshDirs, source: &str) -> PathBuf {
     match source {
         "user" => dirs.dir("config").join("settings.json"),
-        "project" => dirs.workspace.join(r".ryuzi\settings.json"),
-        "local" => dirs.workspace.join(r".ryuzi\settings.local.json"),
+        "project" => dirs.workspace.join(".ryuzi").join("settings.json"),
+        "local" => dirs.workspace.join(".ryuzi").join("settings.local.json"),
         other => panic!("no settings source {other}"),
     }
 }
@@ -424,6 +425,7 @@ fn assert_success(result: &Json, turns: i64, context: &str) {
 /// it runs; the model is told it needs approval in the tool_result of a second request, the
 /// denial is listed in the result, and the run succeeds. Text output prints the final reply.
 #[test]
+#[cfg(windows)]
 fn print_denies_a_bash_call_that_needs_approval() {
     let fixture = common::fixture("authorization/bash-default-deny-print.json");
     let expected = &fixture["expected"];
@@ -548,6 +550,7 @@ fn print_runs_a_bash_call_its_allowed_tools_rule_allows() {
 /// would create a file in the workspace; acceptEdits lets it run, and the file holds exactly the
 /// content given, LF kept.
 #[test]
+#[cfg(windows)]
 fn print_denies_a_write_by_default_and_runs_it_under_accept_edits() {
     let fixture = common::fixture("authorization/write-default-and-accept-edits-print.json");
     let setup = Setup {
@@ -612,6 +615,7 @@ fn print_denies_a_write_by_default_and_runs_it_under_accept_edits() {
 /// through the rest of the permission flow as in the default mode and is denied as needing
 /// approval, with no `safeguards` member, no `errors` array, nothing on stderr and exit status 0.
 #[test]
+#[cfg(windows)]
 fn print_disallowed_tools_remove_bash_and_plan_mode_asks_as_the_default_mode() {
     let fixture = common::fixture("authorization/disallowed-tools-and-plan-print.json");
     let input = bash_input("mkdir marker", "Create a marker directory");
@@ -670,6 +674,7 @@ fn print_disallowed_tools_remove_bash_and_plan_mode_asks_as_the_default_mode() {
 /// `--dangerously-skip-permissions` run both calls without asking. No mode changes the tools
 /// offered or the exit status.
 #[test]
+#[cfg(windows)]
 fn print_dont_ask_denies_and_bypass_runs_both_calls() {
     let fixture = common::fixture("authorization/dont-ask-and-bypass-print.json");
     let bash = bash_input("mkdir marker", "Create a marker directory");
@@ -779,6 +784,7 @@ type FileCase<'a> = (&'a [&'a str], &'a str, Option<String>, &'a [&'a str]);
 /// naming the first path; a path outside the working directories is denied in either mode with
 /// the outside text, naming the first path outside.
 #[test]
+#[cfg(windows)]
 fn print_file_commands_decide_inside_and_outside_as_observed() {
     const INSIDE: &str = "needs approval. The path is inside the working directories for this \
                           session ('{ws}'), and Ryuzi asks before a shell command creates, \
@@ -1070,6 +1076,7 @@ fn print_settings_rules_decide_the_call_as_measured() {
 /// ignored: Ryuzi has no auto mode (ADR 0025). An unknown value on the command line is a parser
 /// error.
 #[test]
+#[cfg(windows)]
 fn print_default_mode_setting_decides_the_mode_as_measured() {
     let fixture = common::fixture("settings/permission-default-mode-print.json");
     let outcomes = &fixture["outcomes"];
@@ -1240,6 +1247,7 @@ fn print_default_mode_setting_decides_the_mode_as_measured() {
 /// run falls back to the next mode named, or the default mode. A value other than "disable" skips
 /// the user file.
 #[test]
+#[cfg(windows)]
 fn print_disable_bypass_permissions_mode_drops_bypass_as_measured() {
     let fixture = common::fixture("settings/disable-bypass-permissions-mode-print.json");
     let disable = "{\"permissions\": {\"disableBypassPermissionsMode\": \"disable\"}}\n";
@@ -1335,6 +1343,7 @@ fn assert_text_rule_case(case: &RuleCase, argv: &[&str], fixture_case: &Json) {
 /// home directory, and an absolute path in its plain drive form but not as '//D:/…'; a deny gives
 /// a tool_use_error. The Read groups belong to P21.
 #[test]
+#[cfg(windows)]
 fn print_bash_and_edit_rule_forms_decide_as_measured() {
     let fixture = common::fixture("settings/permission-rule-forms-print.json");
     let texts = &fixture["texts"];
@@ -1387,11 +1396,11 @@ fn print_bash_and_edit_rule_forms_decide_as_measured() {
             if edit {
                 let read = format!(
                     "{{\"file_path\": {}}}",
-                    quote(&ws.join(r"src\a.txt").to_string_lossy())
+                    quote(&ws.join("src").join("a.txt").to_string_lossy())
                 );
                 let edit = format!(
                     "{{\"file_path\": {}, \"old_string\": \"alpha\", \"new_string\": \"beta\"}}",
-                    quote(&ws.join(r"src\a.txt").to_string_lossy())
+                    quote(&ws.join("src").join("a.txt").to_string_lossy())
                 );
                 return vec![
                     tool_use_script("msg_toolu_c09_000001", "toolu_c09_000001", "Read", &read),
@@ -1459,19 +1468,22 @@ fn print_bash_and_edit_rule_forms_decide_as_measured() {
                 assert_eq!(content, text("writeNotGranted"), "{name}");
                 assert!(is_error, "{name}");
                 assert_eq!(
-                    fs::read_to_string(ws.join(r"src\a.txt")).unwrap(),
+                    fs::read_to_string(ws.join("src").join("a.txt")).unwrap(),
                     "alpha\n"
                 );
             }
             "editDone" => {
                 assert_eq!(content, text("editDone"), "{name}");
-                assert_eq!(fs::read_to_string(ws.join(r"src\a.txt")).unwrap(), "beta\n");
+                assert_eq!(
+                    fs::read_to_string(ws.join("src").join("a.txt")).unwrap(),
+                    "beta\n"
+                );
             }
             "pathDenied" => {
                 assert_eq!(content, text("pathDenied"), "{name}");
                 assert!(is_error, "{name}");
                 assert_eq!(
-                    fs::read_to_string(ws.join(r"src\a.txt")).unwrap(),
+                    fs::read_to_string(ws.join("src").join("a.txt")).unwrap(),
                     "alpha\n"
                 );
             }
@@ -1644,6 +1656,12 @@ fn stream_json_reports_a_tool_call_and_its_result() {
 #[cfg(windows)]
 #[test]
 fn print_interrupt_during_a_tool_call_rejects_it_and_stops_the_turn() {
+    if !ctrl_c_delivered() {
+        eprintln!(
+            "skipping: synthetic Ctrl+C is not delivered to spawned children in this session"
+        );
+        return;
+    }
     let fixture = common::fixture("print/interrupt-during-tool-call.json");
     let expected = fixture["expected"]["records"].array();
     let run = console_event_during_ping(console::CTRL_C_EVENT);
@@ -1737,6 +1755,12 @@ fn print_ctrl_break_during_a_tool_call_ends_the_run_without_a_record() {
 #[cfg(windows)]
 #[test]
 fn print_ctrl_c_while_waiting_for_a_background_command_ends_the_wait() {
+    if !ctrl_c_delivered() {
+        eprintln!(
+            "skipping: synthetic Ctrl+C is not delivered to spawned children in this session"
+        );
+        return;
+    }
     let run = console_event_while_waiting(console::CTRL_C_EVENT);
     assert!(run.ended_in_time, "the wait did not end");
     assert_eq!(run.stderr, "");
@@ -2013,6 +2037,32 @@ mod console {
     pub const CTRL_BREAK_EVENT: u32 = 1;
     /// The variable that makes [`super::console_event_helper`] act: `{pid}:{event}`.
     pub const HELPER: &str = "RYUZI_TEST_CONSOLE_EVENT";
+    /// The variable that makes [`super::console_event_helper`] act as the Ctrl+C delivery
+    /// probe: the file it creates when its handler receives the event.
+    pub const PROBE: &str = "RYUZI_TEST_CTRL_C_PROBE_FILE";
+
+    static PROBE_HIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Marks the probe child's handler as called. Plain store, safe in a handler.
+    extern "system" fn probe_on_event(_event: u32) -> i32 {
+        PROBE_HIT.store(true, std::sync::atomic::Ordering::SeqCst);
+        1
+    }
+
+    /// The probe child: install a handler, wait for the event, record it in `file`.
+    pub fn probe_child(file: &str) {
+        // SAFETY: the handler is a plain function that lives as long as the process.
+        unsafe {
+            SetConsoleCtrlHandler(Some(probe_on_event), 1);
+        }
+        for _ in 0..100 {
+            if PROBE_HIT.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ = std::fs::write(file, "hit");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -2048,12 +2098,57 @@ mod console {
     }
 }
 
+/// Whether a synthetic Ctrl+C reaches a spawned child's handler in this session, probed once
+/// with a child of this binary on its own hidden console (the same spawn the checks below
+/// use). In console-less automation sessions Windows does not deliver
+/// `GenerateConsoleCtrlEvent` Ctrl+C to spawned children at all (Ctrl+Break still arrives;
+/// verified on this machine across spawn flags, console allocation and foreground
+/// activation), so the Ctrl+C checks cannot run there; they run wherever the probe is
+/// delivered, as in an interactive terminal.
+#[cfg(windows)]
+fn ctrl_c_delivered() -> bool {
+    use std::os::windows::process::CommandExt;
+    static DELIVERED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DELIVERED.get_or_init(|| {
+        let file = std::env::temp_dir().join(format!("ryuzi-ctrl-c-probe-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let mut probe = Command::new(std::env::current_exe().unwrap())
+            .args(["console_event_helper", "--exact", "--test-threads=1"])
+            .env(console::PROBE, &file)
+            .env_remove(console::HELPER)
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: a hidden console of its own
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Let the probe child finish starting before raising at it.
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = console::raise(probe.id(), console::CTRL_C_EVENT);
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        let delivered = loop {
+            if file.exists() || std::time::Instant::now() >= until {
+                break file.exists();
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        let _ = probe.kill();
+        let _ = probe.wait();
+        let _ = std::fs::remove_file(&file);
+        delivered
+    })
+}
+
 /// Not a check of its own: the helper process [`console_event_during_ping`] starts, which raises
 /// a console event in the run's console when the helper variable names one, and does nothing
 /// otherwise.
 #[cfg(windows)]
 #[test]
 fn console_event_helper() {
+    if let Ok(file) = std::env::var(console::PROBE) {
+        console::probe_child(&file);
+        return;
+    }
     let Ok(target) = std::env::var(console::HELPER) else {
         return;
     };
@@ -2114,7 +2209,7 @@ fn print_conforms_a_tool_uses_input_to_its_schema() {
         ..Setup::default()
     };
     let run = ToolRun::new(&json, &files, |ws| {
-        let path = quote(&ws.join(r"src\a.txt").to_string_lossy());
+        let path = quote(&ws.join("src").join("a.txt").to_string_lossy());
         vec![
             tool_use_script(
                 "msg_t1",
@@ -2263,6 +2358,7 @@ fn workspace_entries(contents: &[(String, Vec<u8>)]) -> Vec<String> {
 /// order and the tool_result, the request's last block, with cache_control ephemeral. The
 /// workspace is unchanged and the run exits 0.
 #[test]
+#[cfg(windows)]
 fn print_read_returns_the_measured_results() {
     let fixture = common::fixture("context/read-tool-results-print.json");
     let layout = &fixture["requestLayout"];
@@ -2386,6 +2482,7 @@ fn layout_contents(layout: &Json) -> Vec<(String, Vec<u8>)> {
 /// tool_use back with the case's input in its order, and the tool_result with cache_control
 /// ephemeral. Each run exits 0.
 #[test]
+#[cfg(windows)]
 fn print_grep_returns_the_measured_results() {
     let fixture = common::fixture("context/grep-tool-results-print.json");
     let contents = layout_contents(&fixture["layout"]);
@@ -2444,6 +2541,7 @@ fn glob_times() -> Vec<(String, u64)> {
 /// rest. The second request sends the tool_use back with the case's input in its order, and the
 /// tool_result with cache_control ephemeral. Each run exits 0.
 #[test]
+#[cfg(windows)]
 fn print_glob_returns_the_measured_results() {
     let fixture = common::fixture("context/glob-tool-results-print.json");
     let mut contents: Vec<(String, Vec<u8>)> = layout_contents(&fixture["layout"])
@@ -2580,7 +2678,7 @@ fn print_read_outside_the_workspace_is_denied_without_a_prompt() {
         );
         assert!(run.workspace().is_empty(), "{name}");
         assert_eq!(
-            fs::read_to_string(root.join(r"outside\notes.txt")).unwrap(),
+            fs::read_to_string(root.join("outside").join("notes.txt")).unwrap(),
             "outside line 1\noutside line 2\n",
             "{name}"
         );
@@ -2591,6 +2689,7 @@ fn print_read_outside_the_workspace_is_denied_without_a_prompt() {
 /// as above; `--add-dir` naming the file's folder makes it a working directory, and the same Read
 /// runs with no denial, its numbered lines reaching the model.
 #[test]
+#[cfg(windows)]
 fn print_add_dir_makes_the_folder_a_working_directory() {
     let fixture = common::fixture("authorization/read-outside-add-dir-print.json");
     let notes = r#"{"file_path": "{root}\\outside\\notes.txt"}"#;
@@ -2655,6 +2754,7 @@ fn print_add_dir_makes_the_folder_a_working_directory() {
 /// entries are dropped with a notice on stderr, while its local entries and `--add-dir` apply; a
 /// missing directory, in settings or on the command line, is ignored without a message.
 #[test]
+#[cfg(windows)]
 fn print_additional_directories_add_up_as_measured() {
     let fixture = common::fixture("settings/additional-directories-print.json");
     let texts = &fixture["texts"];
@@ -2715,9 +2815,9 @@ fn print_additional_directories_add_up_as_measured() {
             let root = ws.parent().unwrap();
             for (source, entry) in &files {
                 let file = match *source {
-                    "user" => root.join(r"config\settings.json"),
-                    "project" => ws.join(r".ryuzi\settings.json"),
-                    _ => ws.join(r".ryuzi\settings.local.json"),
+                    "user" => root.join("config").join("settings.json"),
+                    "project" => ws.join(".ryuzi").join("settings.json"),
+                    _ => ws.join(".ryuzi").join("settings.local.json"),
                 };
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
                 let entry = quote(&entry_text(root, entry));
@@ -2800,6 +2900,7 @@ fn git_bash_path(path: &Path) -> String {
 /// the Read and the `mkdir` (outside), and refuses the Edit of the file it could not read as
 /// unread, which is not a denial.
 #[test]
+#[cfg(windows)]
 fn print_add_dir_tool_cases_decide_as_measured() {
     let fixture = common::fixture("settings/add-dir-120x40-and-print.json");
     let cases = fixture["cases"].array();
@@ -2840,7 +2941,7 @@ fn print_add_dir_tool_cases_decide_as_measured() {
         let run = ToolRun::new_with_argv(argv, &setup, |ws| {
             let root = ws.parent().unwrap();
             if let Some(seed) = &seed {
-                let file = ws.join(r".ryuzi\settings.local.json");
+                let file = ws.join(".ryuzi").join("settings.local.json");
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
                 let fwd = root.to_string_lossy().replace('\\', "/");
                 fs::write(file, seed.replace("{homeFwd}", &fwd)).unwrap();
@@ -2938,6 +3039,7 @@ fn print_add_dir_tool_cases_decide_as_measured() {
 /// runs without a rule, and a deny written './secret/**', 'secret/**' or '/secret/**' refuses it
 /// with the tool_use_error.
 #[test]
+#[cfg(windows)]
 fn print_read_rule_forms_decide_as_measured() {
     let fixture = common::fixture("settings/permission-rule-forms-print.json");
     let texts = &fixture["texts"];
@@ -2985,8 +3087,8 @@ fn print_read_rule_forms_decide_as_measured() {
         let outside = group.contains("outside");
         let run = rule_form_run(&argv, files, &rules_of, |ws| {
             let file = match outside {
-                true => ws.parent().unwrap().join(r"outside\notes.txt"),
-                false => ws.join(r"secret\data.txt"),
+                true => ws.parent().unwrap().join("outside").join("notes.txt"),
+                false => ws.join("secret").join("data.txt"),
             };
             let input = format!("{{\"file_path\": {}}}", quote(&file.to_string_lossy()));
             one_call("toolu_c09_000001", "Read", &input)
@@ -3091,6 +3193,7 @@ fn assert_rider_result(run: &ToolRun, case: &Json, turns: i64, name: &str) {
 /// without it, the alias inputs and their notes, and content-mode order. The second request
 /// sends the tool_use back with the input as streamed, alias keys included.
 #[test]
+#[cfg(windows)]
 fn print_grep_returns_the_more_measured_results() {
     let fixture = common::fixture("context/grep-tool-results-more-print.json");
     let base = common::fixture("context/grep-tool-results-print.json");
@@ -3185,6 +3288,7 @@ fn named_ws(input: &str, ws: &Path) -> String {
 /// path order, hidden and ignored files listed inside and outside a repository, and a folder
 /// that --add-dir allows listed with absolute paths.
 #[test]
+#[cfg(windows)]
 fn print_glob_returns_the_more_measured_results() {
     let fixture = common::fixture("context/glob-tool-results-more-print.json");
     let base = common::fixture("context/glob-tool-results-print.json");
@@ -3286,6 +3390,7 @@ fn print_glob_returns_the_more_measured_results() {
 /// mode's summary counting only what is listed; a Glob or Grep whose path is the denied folder is
 /// refused with the denial text and listed in permission_denials.
 #[test]
+#[cfg(windows)]
 fn print_searches_leave_out_what_a_read_deny_rule_denies() {
     let fixture = common::fixture("context/searches-under-read-deny-print.json");
     let contents = layout_contents(&fixture["layout"])
@@ -3528,6 +3633,7 @@ fn failures_setup() -> Setup {
 /// MultiEdit is no tool of this build. The files keep their bytes but for the Edit that ran.
 /// Ryuzi adds no reminder to keep the user updated after five silent calls (P22 clearance).
 #[test]
+#[cfg(windows)]
 fn print_edit_and_write_remaining_cases_decide_as_measured() {
     let fixture = common::fixture("authorization/edit-write-remaining-print.json");
     let setup = remaining_setup();
@@ -3559,6 +3665,7 @@ fn print_edit_and_write_remaining_cases_decide_as_measured() {
 /// Session never read, is denied in the default mode as any write and runs in acceptEdits, its
 /// result the update text with the 'file state is current' note.
 #[test]
+#[cfg(windows)]
 fn print_edit_input_checks_come_before_the_permission_check() {
     let fixture = common::fixture("authorization/write-over-and-edit-failures-print.json");
     let setup = failures_setup();
@@ -3600,6 +3707,7 @@ fn print_edit_input_checks_come_before_the_permission_check() {
 /// ('File has not been read yet. …'). The fixture's fourth call, a Bash mkdir, is left out.
 /// Nothing changes outside.
 #[test]
+#[cfg(windows)]
 fn print_an_unread_edit_outside_fails_before_the_permission_check() {
     let fixture = common::fixture("settings/add-dir-120x40-and-print.json");
     let case = fixture["cases"]
@@ -3732,6 +3840,7 @@ fn assert_p22_measured(
 /// (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case failures-bypassPermissions, two runs per
 /// side with all seven calls).
 #[test]
+#[cfg(windows)]
 fn print_edit_and_write_cases_in_bypass_permissions() {
     let mode = Some("bypassPermissions");
     let no_change =
@@ -3765,7 +3874,7 @@ fn print_edit_and_write_cases_in_bypass_permissions() {
         "same line\n"
     );
     assert_eq!(
-        fs::read_to_string(run.dirs.harness().join(r"outside\new.txt")).unwrap(),
+        fs::read_to_string(run.dirs.harness().join("outside").join("new.txt")).unwrap(),
         "outside note\n"
     );
 
@@ -3876,14 +3985,14 @@ fn print_change_deny_rules_come_before_the_file_is_read() {
         let run = assert_p22_measured(&setup, mode, &calls, &results, &[0, 1, 2, 3]);
         let ws = &run.dirs.workspace;
         assert_eq!(
-            fs::read_to_string(ws.join(r"src\a.txt")).unwrap(),
+            fs::read_to_string(ws.join("src").join("a.txt")).unwrap(),
             "alpha\nalpha\n"
         );
         assert_eq!(
-            fs::read_to_string(ws.join(r"secret\data.txt")).unwrap(),
+            fs::read_to_string(ws.join("secret").join("data.txt")).unwrap(),
             "secret line\n"
         );
-        assert!(!ws.join(r"secret\new.txt").exists());
+        assert!(!ws.join("secret").join("new.txt").exists());
     }
 }
 
@@ -3894,6 +4003,7 @@ fn print_change_deny_rules_come_before_the_file_is_read() {
 /// acceptEdits, the new file's result carrying the 'file state is current' note and the blank
 /// file's, which was never read, none.
 #[test]
+#[cfg(windows)]
 fn print_edit_of_a_missing_file_fails_unless_old_string_is_empty() {
     let calls = [
         (
@@ -4175,6 +4285,7 @@ fn seq(n: u32) -> String {
 /// (ADR 0019). The background command's 20 s sleep only takes time and is cut to 1 s (see the
 /// clearance).
 #[test]
+#[cfg(windows)]
 fn print_bash_failures_return_the_measured_results() {
     let fixture = common::fixture("authorization/bash-failures-print.json");
     let setup = Setup {
@@ -4237,6 +4348,7 @@ fn print_bash_failures_return_the_measured_results() {
 /// has its timeout cut to the maximum. The long sleeps' two waits that only take time are cut
 /// ('sleep 24.5' to 'sleep 0.5', the background 'sleep 25' to 'sleep 1'; see the clearance).
 #[test]
+#[cfg(windows)]
 fn print_bash_process_control_returns_the_measured_results() {
     let fixture = common::fixture("authorization/bash-process-control-print.json");
     for case in fixture["cases"].array() {

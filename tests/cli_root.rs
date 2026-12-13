@@ -102,14 +102,21 @@ fn version_verbose_without_git_metadata() {
     let package = build.harness().join("package");
     copy_package(Path::new(env!("CARGO_MANIFEST_DIR")), &package);
     let target = build.harness().join("target");
-    let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+    let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command
         .args(["build", "--quiet", "--locked", "--offline"])
         .arg("--manifest-path")
         .arg(package.join("Cargo.toml"))
         .arg("--target-dir")
-        .arg(&target)
-        .status()
-        .expect("run cargo to build the copy");
+        .arg(&target);
+    if cfg!(windows) {
+        // A fresh BoringSSL configure fails on Windows with CMake 4.x whether
+        // nasm is present or not; see tools/cmake/no-asm-toolchain.cmake.
+        let toolchain =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/cmake/no-asm-toolchain.cmake");
+        command.env("CMAKE_TOOLCHAIN_FILE", toolchain);
+    }
+    let status = command.status().expect("run cargo to build the copy");
     assert!(status.success(), "building the copy failed: {status}");
     let binary = target
         .join("debug")

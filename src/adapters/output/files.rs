@@ -539,6 +539,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(windows)]
     fn mentions_attach_files_lines_and_folders_with_their_rows() {
         let scratch = super::super::profile::tests::Scratch::new("mention-attachments");
         let working = scratch.0.join("ws");
@@ -599,6 +600,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn a_subfolder_sees_git_paths_relative_to_it() {
         let root = Path::new(r"D:\o\repo");
         let sub = Path::new(r"D:\o\repo\sub");

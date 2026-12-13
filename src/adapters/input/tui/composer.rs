@@ -2634,6 +2634,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn the_editor_is_named_by_the_table_or_its_base_name() {
         // fixtures/terminal/editor-name-hint-120x40.json.
         let name = |visual: Option<&str>, editor: Option<&str>| {

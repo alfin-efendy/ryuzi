@@ -752,6 +752,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn a_plugin_dir_key_is_its_folders_name() {
         assert_eq!(folder_key(Path::new(r"D:\w\c10-plugin")), "c10-plugin");
         assert_eq!(folder_key(Path::new(r"D:\w\c10-plugin.zip")), "c10-plugin");

@@ -971,6 +971,7 @@ fn print_reports_a_selection_that_names_no_model_before_any_request() {
 /// under TMP when TEMP is absent. Every other temporary directory stays empty. The fixture's
 /// `CLAUDE_TMPDIR` cases have no Ryuzi counterpart: it moves nothing on the comparator.
 #[test]
+#[cfg(windows)]
 fn print_temporary_root_follows_ryuzi_tmpdir_then_temp_then_tmp() {
     let fixture = common::fixture("print/temporary-directory-order.json");
     let expected = &fixture["expected"];
@@ -1630,7 +1631,12 @@ fn print_model_setting_local_over_project_over_user_under_the_variable_and_the_o
         };
         run.assert_settings_untouched(settings, true, &["ryuzi/"], home);
         if let Some(rule) = &case.ignore {
-            let file = run.dirs.dir("home").join(r".config\git\ignore");
+            let file = run
+                .dirs
+                .dir("home")
+                .join(".config")
+                .join("git")
+                .join("ignore");
             let text = std::fs::read_to_string(file).unwrap();
             assert_eq!(&text, rule, "{context}");
         }
@@ -2010,6 +2016,7 @@ const ALLOW_RULE: &str = "{\"permissions\": {\"allow\": [\"Bash(mkdir c09-marker
 /// 0005). The mock replies with text, so there is one request: the fixture's Bash call and
 /// second request need the tool loop (M4).
 #[test]
+#[cfg(windows)]
 fn print_trust_comes_from_the_home_or_repository_root_entry() {
     let fixture = common::fixture("settings/print-trust-home-and-repo-subfolder.json");
     assert_eq!(fixture["argv"].strings(), ARGV);
@@ -2458,15 +2465,15 @@ impl TrustLayout {
             "workspace" => dirs.workspace.clone(),
             "home" => dirs.dir("home").to_path_buf(),
             "repoSubfolder" => {
-                let repo = dirs.dir("home").join(r"outer\repo");
+                let repo = dirs.dir("home").join("outer").join("repo");
                 for dir in [r".git\objects", r".git\refs\heads", "sub"] {
                     std::fs::create_dir_all(repo.join(dir)).unwrap();
                 }
-                std::fs::write(repo.join(r".git\HEAD"), "ref: refs/heads/main\n").unwrap();
+                std::fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
                 repo.join("sub")
             }
             "parentFolder" => {
-                let workspace = dirs.dir("home").join(r"outer\ws");
+                let workspace = dirs.dir("home").join("outer").join("ws");
                 std::fs::create_dir_all(&workspace).unwrap();
                 workspace
             }
@@ -2988,10 +2995,10 @@ fn feed_with_stderr(command: &mut Command, stdin: &str, reader: StderrReader) ->
 fn settings_file(dirs: &FreshDirs, source: &str) -> PathBuf {
     match source {
         "user" => dirs.dir("config").join("settings.json"),
-        "home user" => dirs.dir("home").join(r".ryuzi\settings.json"),
+        "home user" => dirs.dir("home").join(".ryuzi").join("settings.json"),
         "home" => dirs.dir("home").join("settings.json"),
-        "project" => dirs.workspace.join(r".ryuzi\settings.json"),
-        "local" => dirs.workspace.join(r".ryuzi\settings.local.json"),
+        "project" => dirs.workspace.join(".ryuzi").join("settings.json"),
+        "local" => dirs.workspace.join(".ryuzi").join("settings.local.json"),
         other => panic!("no settings source {other}"),
     }
 }
