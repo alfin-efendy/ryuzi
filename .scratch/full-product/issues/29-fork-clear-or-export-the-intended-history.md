@@ -82,3 +82,7 @@ The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records
 ### 2026-12-13 independent review follow-up
 
 Known values require 16 bytes for free-text matches. Explicit credential fields also protect shorter values. Environment recipients now use a profile secret and a Session-specific tag. The shell resets Session-only state on clear. See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P15-review.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.
+
+### 2026-12-13 recheck of 7e2ccc4
+
+The [recheck](../waves/p15-p17-p25-p29-recheck.md) covers R1 and R4 through R7. Exports keep ordinary prose and dotted identifiers. Explicit headers, failed connections and rotated grants have additional masking checks. See the [P15 results](../evidence/P15-review.md).

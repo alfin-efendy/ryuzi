@@ -1,5 +1,7 @@
 # P15, P17, P25 and P29 review follow-up
 
+The [recheck of 7e2ccc4](p15-p17-p25-p29-recheck.md) records the later findings, the large-folder comparison and the final verification.
+
 This report follows the [first review](p15-p17-p25-p29-review.md) of `557c85f`. The owner supplied three further reports, `p15-p17.md`, `p25-p29.md` and `standards.md`. Their finding IDs are mapped to checks and limitations in the four evidence records below. Two independent reviewers examined the combined changes through `c583aaf`. Commit `e33e0cb` addresses their code findings and the final compaction decision. This report completes the ticket links.
 
 ## Scope on rewrite/p15-p17-p25-p29

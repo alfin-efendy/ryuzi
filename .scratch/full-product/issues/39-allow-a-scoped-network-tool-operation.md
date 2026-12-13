@@ -50,3 +50,7 @@ The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records
 ### 2026-12-13 independent review follow-up
 
 The repeat checks cover invalid hosts, Unicode domain decisions, changed destinations and interactive approval. WebSearch stays Anthropic-only with explicit permission. The Esc-only prompt and the same-origin redirect rule are recorded differences. See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P25-review.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.
+
+### 2026-12-13 recheck of 7e2ccc4
+
+The owner chose matching in both Unicode and Punycode for deny, ask and allow rules. The [recheck](../waves/p15-p17-p25-p29-recheck.md) covers [WebFetch permissions](../evidence/P25-review.md) and the [paired search result checks](../evidence/P25-web-search.md), including multiple result sets.

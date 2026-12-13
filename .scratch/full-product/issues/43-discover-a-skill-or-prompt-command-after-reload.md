@@ -52,3 +52,7 @@ The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records
 ### 2026-12-13 independent review follow-up
 
 User contributions default to the profile directory. A pending selection retains its origin through live refresh, a transfer or Esc. Skill metadata cannot grant permission. The scope includes interactive selection and reload. The standalone skills panel and print invocation remain outside this entry. See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P29-review.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.
+
+### 2026-12-13 recheck of 7e2ccc4
+
+The [recheck](../waves/p15-p17-p25-p29-recheck.md) covers the highlighted row after Tab, stale selections and [large command folders with linked files](../evidence/P29-review.md#large-command-folders-and-links). See the [P29 results](../evidence/P29-review.md). Earlier builds scanned `~/skills` and `~/commands`. The [profile instructions](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md#user-contributions) explain where to put user files.

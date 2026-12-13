@@ -484,7 +484,8 @@ fn dismissing_the_menu_and_unknown_commands() {
         sleep("pause", 1500),
         keys("armed", &["Esc"]),
         sleep("expired", 1200),
-        text("x", "x"),
+        text("type x", "x"),
+        wait_for("x", "No commands match \"/hxe\""),
         keys("backspace", &["Backspace"]),
         keys("closed", &["Esc"]),
         keys_apart("cleared", &["Esc", "Esc"], 150),
@@ -2033,7 +2034,8 @@ fn contributed_commands(size: (usize, usize), column: usize) {
         keys("bad tab", &["Tab"]),
         cleared("c4", 11),
         text("team", "/team"),
-        keys("team down", &["Down"]),
+        keys("move down", &["Down"]),
+        wait_for("team down", "❯ /team-onboarding"),
         keys("team tab", &["Tab"]),
         cleared("c5", 17),
         text("leaf", "/leaf"),
@@ -3147,7 +3149,16 @@ fn each_refusal_names_its_arguments_with_secrets_masked() {
         let launch = launch_of(&fixture, name);
         let fixture_steps = launch["steps"].array();
         let mut steps = vec![composer()];
-        steps.extend(fixture_steps.iter().map(replayed));
+        for step in fixture_steps {
+            if let Some(typed) = step["input"].get("text") {
+                let label = step["label"].str();
+                steps.push(text(&format!("type {label}"), &invented(typed.str())));
+                // The last line of the draft also identifies the wrapped argument case.
+                steps.push(wait_for(label, &invented(step["rowsChanged"]["37"].str())));
+            } else {
+                steps.push(replayed(step));
+            }
+        }
         steps.extend([keys("exit", &["Ctrl+C", "Ctrl+C"]), wait_exit("exited")]);
         let capture = probe.launch(&workspace, (120, 40), &steps);
         for step in fixture_steps {

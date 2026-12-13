@@ -50,3 +50,7 @@ The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records
 ### 2026-12-13 independent review follow-up
 
 The read-only viewer now scrolls. The report uses real sections and a measured reference scale. The journal writes outstanding repairs before a manual summary and retains cancelled and stopped command rows. The paired repeat and the classic restart check supersede the earlier layout and restart notes. See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P17.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.
+
+### 2026-12-13 recheck of 7e2ccc4
+
+The [recheck](../waves/p15-p17-p25-p29-recheck.md) covers R2, R3 and the unanswered-prompt case of R7. The [P17 results](../evidence/P17.md) include a home-relative selector row under a long test root, the reference scale, deferred counts and the new journal assertion.
