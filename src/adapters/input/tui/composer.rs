@@ -258,6 +258,7 @@ pub struct Composer {
     /// while it is the draft's highest-numbered placeholder.
     last_paste: Option<(usize, String)>,
     catalog: Catalog,
+    completed_prompt: Option<CompletedPrompt>,
     classic: bool,
     /// The command menu's description column, from the names the renderer's catalog lists.
     column: usize,
@@ -289,6 +290,14 @@ struct Browse {
     index: usize,
     entry: String,
     saved: Option<String>,
+    saved_completion: Option<CompletedPrompt>,
+}
+
+/// The contribution selected by Tab, kept until the draft's command token changes.
+#[derive(Debug)]
+struct CompletedPrompt {
+    typed: String,
+    command: Command,
 }
 
 impl Composer {
@@ -407,6 +416,13 @@ impl Composer {
             .paste_hint
             .take()
             .filter(|(placeholder, _)| text.contains(placeholder.as_str()));
+        if self.completed_prompt.as_ref().is_some_and(|completion| {
+            text.strip_prefix('/')
+                .and_then(|line| line.split_once(char::is_whitespace))
+                .is_none_or(|(name, _)| name != completion.typed)
+        }) {
+            self.completed_prompt = None;
+        }
         // A cleared draft, by Ctrl+C, Esc twice or a command, leaves the history.
         if text.is_empty() {
             self.browsing = None;
@@ -502,14 +518,19 @@ impl Composer {
             return;
         };
         let entry = entry.clone();
-        let saved = match self.browsing.take() {
-            Some(browse) => browse.saved,
-            None => Some(self.draft.text()).filter(|text| !text.trim().is_empty()),
+        let completion = self.completed_prompt.take();
+        let (saved, saved_completion) = match self.browsing.take() {
+            Some(browse) => (browse.saved, browse.saved_completion),
+            None => (
+                Some(self.draft.text()).filter(|text| !text.trim().is_empty()),
+                completion,
+            ),
         };
         self.draft.set(&entry, true);
         self.browsing = Some(Browse {
             index,
             saved,
+            saved_completion,
             entry,
         });
     }
@@ -520,7 +541,9 @@ impl Composer {
         let Some(browse) = self.browsing.take() else {
             return;
         };
+        self.completed_prompt = None;
         if browse.index == 1 {
+            self.completed_prompt = browse.saved_completion;
             self.draft
                 .set(browse.saved.as_deref().unwrap_or_default(), false);
             return;
@@ -588,6 +611,11 @@ impl Composer {
                 let typed = self.typed(&found);
                 self.draft.clear();
                 self.draft.insert(&format!("/{typed} "));
+                let command = self.catalog.get(found.index);
+                self.completed_prompt = command.file.as_ref().map(|_| CompletedPrompt {
+                    typed,
+                    command: command.clone(),
+                });
                 Some((Vec::new(), true))
             }
             (
@@ -767,7 +795,7 @@ impl Composer {
         if name.is_empty() || self.draft.cursor() != text.chars().count() {
             return None;
         }
-        let choices = self.catalog.find(name)?.choices();
+        let choices = self.command_for_draft(name)?.choices();
         (!choices.is_empty()).then_some(List::Choices {
             choices,
             selected: None,
@@ -838,16 +866,18 @@ impl Composer {
         if name.is_empty() {
             return Vec::new();
         }
-        if matches!(
-            name,
-            "setup" | "account" | "quota" | "combo" | "models" | "test" | "reset-credit"
-        ) {
+        if self.completed_prompt.is_none()
+            && matches!(
+                name,
+                "setup" | "account" | "quota" | "combo" | "models" | "test" | "reset-credit"
+            )
+        {
             let action = Effect::AccountCommand(text.to_owned());
             self.draft.clear();
             self.list = None;
             return history.into_iter().chain([action]).collect();
         }
-        match self.catalog.find(name).cloned() {
+        match self.command_for_draft(name).cloned() {
             Some(command) => self.run(&command, name, args, history).unwrap_or_default(),
             None => {
                 let notice = match self.catalog.suggest(name) {
@@ -909,6 +939,11 @@ impl Composer {
             return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
+            _ if command.file.is_some() => Effect::SubmitCommand {
+                command: command.clone(),
+                args: args.to_owned(),
+                line: line.clone(),
+            },
             ("memory", _) => Effect::Memory,
             ("context", args) => Effect::Context {
                 line: line.clone(),
@@ -917,11 +952,6 @@ impl Composer {
             ("compact", args) => Effect::Compact {
                 line: line.clone(),
                 args: args.to_owned(),
-            },
-            _ if command.file.is_some() => Effect::SubmitCommand {
-                command: command.clone(),
-                args: args.to_owned(),
-                line: line.clone(),
             },
             ("reload-skills", _) => Effect::ReloadSkills(line.clone()),
             ("exit", _) => Effect::Exit,
@@ -1009,7 +1039,15 @@ impl Composer {
         if name.is_empty() || name.contains(char::is_whitespace) {
             return None;
         }
-        self.catalog.find(name)?.hint.clone()
+        self.command_for_draft(name)?.hint.clone()
+    }
+
+    fn command_for_draft(&self, name: &str) -> Option<&Command> {
+        self.completed_prompt
+            .as_ref()
+            .filter(|completion| completion.typed == name)
+            .map(|completion| &completion.command)
+            .or_else(|| self.catalog.find(name))
     }
 
     /// Inserts a paste, or a placeholder for it when it is long. A paste of the last placeholder's
