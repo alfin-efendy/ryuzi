@@ -1459,8 +1459,10 @@ pub(super) mod tests {
                     if header == "\r\n" {
                         break;
                     }
-                    if let Some(value) = header.strip_prefix("Content-Length: ") {
-                        length = value.trim().parse().unwrap();
+                    if let Some((name, value)) = header.split_once(':') {
+                        if name.eq_ignore_ascii_case("Content-Length") {
+                            length = value.trim().parse().unwrap();
+                        }
                     }
                     head.push_str(&header);
                 }

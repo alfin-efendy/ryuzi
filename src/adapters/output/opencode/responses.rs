@@ -174,7 +174,9 @@ fn exchange(
     if interrupt.is_set() {
         return Err(TurnError::Interrupted);
     }
-    let streaming = streaming == Streaming::On;
+    // The free lane refuses `stream: false`; even the unstreamed last resort
+    // goes out streamed and is reassembled from the stream.
+    let streaming = streaming == Streaming::On || matches!(target.access, Access::Zen);
     let body = input::body(request, follow_up, streaming, target.access)?;
     let authorization = match target.access {
         Access::Zen => "Bearer public".to_owned(),

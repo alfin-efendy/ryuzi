@@ -219,6 +219,35 @@ fn opencode_free_429_explicit_refusal_overrides_the_retry_header() {
     assert_eq!(worker.join().unwrap().len(), 1);
 }
 
+/// The free lane refuses `stream: false`, so even the retry engine's unstreamed
+/// last resort goes out streamed on Zen (Codex keeps refusing it locally).
+#[test]
+fn zen_unstreamed_exchange_still_streams() {
+    let (endpoint, worker) = mock(vec![sse(&[final_text("OK")])]);
+    let target = Target {
+        endpoint: &endpoint,
+        access: Access::Zen,
+    };
+    let interrupt = Interrupt::default();
+    let mut sinks = Sinks {
+        delta: &mut |_| {},
+        event: &mut |_| {},
+    };
+    let reply = exchange(
+        target,
+        &request(),
+        None,
+        Streaming::Off,
+        &mut sinks,
+        &interrupt,
+    )
+    .unwrap();
+    assert_eq!(reply.text, "OK");
+    let requests = worker.join().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].json["stream"], true);
+}
+
 #[test]
 fn registered_codex_stream_uses_native_tools_and_codex_identity() {
     let mut key = Credential::api_key("synthetic-plan");

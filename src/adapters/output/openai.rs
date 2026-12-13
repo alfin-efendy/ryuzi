@@ -160,6 +160,13 @@ impl OpenAi {
         if interrupt.is_set() {
             return Err(TurnError::Interrupted);
         }
+        // The free lane refuses `stream: false`; even the unstreamed last resort
+        // goes out streamed and is reassembled from the stream.
+        let streaming = if self.free_session.is_some() {
+            Streaming::On
+        } else {
+            streaming
+        };
         let Exchange {
             effort,
             request,

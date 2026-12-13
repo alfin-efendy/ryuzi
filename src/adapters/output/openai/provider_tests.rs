@@ -640,3 +640,28 @@ fn opencode_free_usage_limit_429_is_not_retried() {
     assert_eq!(answer.kind.as_deref(), Some("FreeUsageLimitError"));
     assert_eq!(server.join().unwrap().len(), 1);
 }
+
+/// The free lane refuses `stream: false` outright, so the unknown-model probe's
+/// unstreamed retry must still go out streamed (and be parsed as a stream).
+#[test]
+fn opencode_free_unstreamed_fallback_still_streams() {
+    const UNKNOWN: &str = r#"{"error":{"message":"No such model","type":"invalid_request_error","code":"model_not_found"}}"#;
+    let (adapter, server) = mock_head(vec![
+        ("404 Not Found", "", UNKNOWN),
+        ("200 OK", "", RESPONSE),
+    ]);
+    let result = adapter
+        .opencode_free(FREE_SESSION.to_owned())
+        .stream(
+            &request(),
+            &Credential::api_key("public"),
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default(),
+        )
+        .unwrap();
+    assert_eq!(result.text, "Reply.");
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].1["stream"], true);
+}

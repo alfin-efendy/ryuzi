@@ -221,6 +221,13 @@ impl Anthropic {
             credential,
             streaming,
         } = *exchange;
+        // The free lane refuses `stream: false`; even the unstreamed last resort
+        // goes out streamed and is reassembled from the stream.
+        let streaming = if self.free_session.is_some() {
+            Streaming::On
+        } else {
+            streaming
+        };
         let model = request.model;
         let custom_headers = self
             .custom_headers
@@ -2130,6 +2137,34 @@ mod tests {
         };
         assert_eq!(answer.status, 429);
         assert_eq!(worker.join().unwrap().len(), 1);
+    }
+
+    /// The free lane refuses `stream: false`, so even the retry engine's
+    /// unstreamed last resort goes out streamed and is parsed as a stream.
+    #[test]
+    fn opencode_free_unstreamed_exchange_still_streams() {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "200 OK",
+            "text/event-stream",
+            FREE_SSE.into(),
+        )]);
+        let client = free_client(&endpoint);
+        let credential = Credential::api_key("public");
+        let messages = [Message::User("hello".into())];
+        let outbound = outbound("fixture", &messages);
+        let exchange = Exchange {
+            effort: None,
+            request: &outbound,
+            follow_up: None,
+            credential: &credential,
+            streaming: Streaming::Off,
+        };
+        let reply = client
+            .exchange(&exchange, &mut |_| {}, &mut |_| {}, &Interrupt::default())
+            .unwrap();
+        assert_eq!(reply.text, "OK");
+        let req = worker.join().unwrap().pop().unwrap();
+        assert_eq!(req.body["stream"], true, "body={}", req.body);
     }
 
     #[test]
