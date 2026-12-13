@@ -138,6 +138,43 @@ pub fn user_settings_file() -> Option<PathBuf> {
     Some(profile::data_dir()?.join("settings.json"))
 }
 
+/// The proxy endpoints the OpenCode Free lane may rotate through, from the user
+/// settings file's `zenProxies` list: each entry as written, with `http://`
+/// supplied when it names no scheme, blanks and non-strings skipped, repeats
+/// dropped. An absent, unreadable or invalid file, and any other shape of the
+/// setting, configure no proxies.
+pub fn zen_proxies() -> Vec<String> {
+    let settings = user_settings_file()
+        .and_then(|file| fs::read(file).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    settings.as_ref().map_or_else(Vec::new, zen_proxies_in)
+}
+
+fn zen_proxies_in(settings: &Value) -> Vec<String> {
+    let Some(entries) = settings.get("zenProxies").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut proxies: Vec<String> = Vec::new();
+    for entry in entries {
+        let Some(entry) = entry.as_str() else {
+            continue;
+        };
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let entry = if entry.contains("://") {
+            entry.to_owned()
+        } else {
+            format!("http://{entry}")
+        };
+        if !proxies.contains(&entry) {
+            proxies.push(entry);
+        }
+    }
+    proxies
+}
+
 /// The project settings file of `workspace`, relative to it.
 pub const PROJECT_FILE: &str = ".ryuzi/settings.json";
 
@@ -328,6 +365,26 @@ mod tests {
     fn a_blank_file_is_absent() {
         assert_eq!(parse(file(), b""), ProjectSettings::Absent);
         assert_eq!(parse(file(), b" \r\n"), ProjectSettings::Absent);
+    }
+
+    #[test]
+    fn zen_proxies_reads_the_user_settings_list() {
+        let settings: Value = serde_json::from_str(
+            r#"{"zenProxies": [" 127.0.0.1:18090 ", "https://user:pass@proxy.example.com:3128", "", 7, "127.0.0.1:18090", "http://127.0.0.1:18090"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            zen_proxies_in(&settings),
+            [
+                "http://127.0.0.1:18090",
+                "https://user:pass@proxy.example.com:3128"
+            ]
+        );
+        assert!(zen_proxies_in(&serde_json::json!({"model": "m"})).is_empty());
+        assert!(
+            zen_proxies_in(&serde_json::json!({"zenProxies": "http://127.0.0.1:18090"})).is_empty()
+        );
+        assert!(zen_proxies_in(&Value::Null).is_empty());
     }
 
     #[test]

@@ -348,19 +348,167 @@ fn resolve_order(addrs: Vec<std::net::SocketAddr>, seed: u64) -> Vec<std::net::S
 /// addresses by [`resolve_order`]; empty when resolution fails, so the caller
 /// keeps the transport's own resolution.
 fn ordered_addresses(endpoint: &Endpoint) -> Vec<std::net::SocketAddr> {
-    use std::hash::BuildHasher;
     use std::net::ToSocketAddrs;
     let resolved = (endpoint.hostname(), endpoint.port).to_socket_addrs();
     let Ok(addrs) = resolved else {
         return Vec::new();
     };
+    resolve_order(addrs.collect(), seed_now())
+}
+
+/// A shuffle seed from the clock and process, for [`resolve_order`] and the
+/// egress pool's own shuffling.
+fn seed_now() -> u64 {
+    use std::hash::BuildHasher;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos() as u64)
         .unwrap_or(0);
-    let seed = std::collections::hash_map::RandomState::new()
-        .hash_one(nanos ^ ((std::process::id() as u64) << 32));
-    resolve_order(addrs.collect(), seed)
+    std::collections::hash_map::RandomState::new()
+        .hash_one(nanos ^ ((std::process::id() as u64) << 32))
+}
+
+/// One way out of the impersonated lane: the direct connection, or one
+/// configured proxy endpoint. `key` names it in the retirement map — the proxy
+/// URL as written, or `direct`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Egress {
+    key: String,
+    proxy: Option<String>,
+}
+
+fn direct_egress() -> Egress {
+    Egress {
+        key: "direct".to_owned(),
+        proxy: None,
+    }
+}
+
+/// The lane's egress candidates in the order they are tried: the environment's
+/// proxy when one is set, else direct, then the configured `zenProxies` in
+/// random order (the environment's own repeated once is dropped). A `NO_PROXY`
+/// bypass leaves direct as the only egress, as it does for every other lane.
+fn egress_candidates(
+    env_proxy: Option<String>,
+    configured: Vec<String>,
+    bypass: bool,
+    seed: u64,
+) -> Vec<Egress> {
+    if bypass {
+        return vec![direct_egress()];
+    }
+    let mut configured = configured;
+    let mut state = seed;
+    for i in (1..configured.len()).rev() {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        configured.swap(i, (state >> 33) as usize % (i + 1));
+    }
+    let mut candidates = match env_proxy {
+        Some(url) => vec![Egress {
+            key: url.clone(),
+            proxy: Some(url),
+        }],
+        None => vec![direct_egress()],
+    };
+    for url in configured {
+        if candidates
+            .iter()
+            .all(|egress| egress.proxy.as_deref() != Some(url.as_str()))
+        {
+            candidates.push(Egress {
+                key: url.clone(),
+                proxy: Some(url),
+            });
+        }
+    }
+    candidates
+}
+
+/// When each egress was last refused for its quota or gate, held for this
+/// process only: an allowance resets daily at 00:00 UTC, well past any single
+/// run, so nothing is written to disk.
+static EGRESS_RETIRED: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, Instant>>,
+> = std::sync::OnceLock::new();
+
+fn retired_egress() -> &'static std::sync::Mutex<std::collections::HashMap<String, Instant>> {
+    EGRESS_RETIRED.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn retire_egress(key: &str, until: Instant) {
+    if let Ok(mut retired) = retired_egress().lock() {
+        retired.insert(key.to_owned(), until);
+    }
+}
+
+#[cfg(test)]
+fn egress_retired_until(key: &str) -> Option<Instant> {
+    let retired = retired_egress().lock().ok()?;
+    retired
+        .get(key)
+        .copied()
+        .filter(|until| *until > Instant::now())
+}
+
+#[cfg(test)]
+fn clear_egress_retirement(key: &str) {
+    if let Ok(mut retired) = retired_egress().lock() {
+        retired.remove(key);
+    }
+}
+
+/// The candidates still within their allowance at `now`; when every one is
+/// retired the first is kept, tried anyway, so the refusal itself is what the
+/// user sees rather than a synthesized one.
+fn live_egress(
+    candidates: &[Egress],
+    retired: &std::collections::HashMap<String, Instant>,
+    now: Instant,
+) -> Vec<Egress> {
+    let live: Vec<Egress> = candidates
+        .iter()
+        .filter(|egress| retired.get(&egress.key).is_none_or(|until| *until <= now))
+        .cloned()
+        .collect();
+    if live.is_empty() {
+        candidates.iter().take(1).cloned().collect()
+    } else {
+        live
+    }
+}
+
+fn refusal_kind(body: &[u8]) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_slice(body).ok()?;
+    super::catalog::zen_refusal(&json).map(str::to_owned)
+}
+
+/// Whether a refusal is the egress's own exhausted allowance (429 quota) or a
+/// gate refusal (403) — the two shapes worth answering through another egress.
+/// A generic rate limit keeps the retry engine's backoff instead.
+fn rotatable_refusal(status: u16, body: &[u8]) -> bool {
+    match status {
+        429 => refusal_kind(body).as_deref() == Some("FreeUsageLimitError"),
+        403 => refusal_kind(body).as_deref() == Some("FreeTierError"),
+        _ => false,
+    }
+}
+
+fn retry_after_secs(headers: &[(String, String)]) -> Option<u64> {
+    headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("retry-after"))
+        .and_then(|(_, value)| value.trim().parse().ok())
+}
+
+/// How long a refused egress stays retired: the wait the lane itself reports,
+/// else an hour for quota and ten minutes for a gate refusal.
+fn cooldown_until(status: u16, headers: &[(String, String)], now: Instant) -> Instant {
+    let secs = retry_after_secs(headers)
+        .unwrap_or(if status == 429 { 3600 } else { 600 })
+        .min(7 * 24 * 3600);
+    now + Duration::from_secs(secs)
 }
 
 /// A response body pulled from the impersonated transport's thread: each read
@@ -420,13 +568,11 @@ fn wreq_post(
     headers: &[(&str, &str)],
     body: &[u8],
 ) -> Result<Response, Failure> {
-    use futures_util::StreamExt;
-    let scheme = match endpoint.scheme {
-        Scheme::Http => "http",
-        Scheme::Https => "https",
-    };
-    let url = format!("{scheme}://{}{target}", endpoint.host_header());
-    let proxy_url = proxy_for(endpoint, |name| env::var(name).ok())
+    let bypass = env::var("no_proxy")
+        .ok()
+        .or_else(|| env::var("NO_PROXY").ok())
+        .is_some_and(|entries| endpoint.bypasses_proxy(&entries));
+    let env_proxy = proxy_for(endpoint, |name| env::var(name).ok())
         .map_err(Failure::Connect)?
         .map(|proxy| {
             let proxy_scheme = match proxy.scheme {
@@ -435,17 +581,51 @@ fn wreq_post(
             };
             format!("{proxy_scheme}://{}", proxy.authority())
         });
+    let configured = if bypass {
+        Vec::new()
+    } else {
+        super::settings::zen_proxies()
+    };
+    let candidates = egress_candidates(env_proxy, configured, bypass, seed_now());
+    // With a proxy the proxy resolves the name; only a direct first egress gets
+    // the ordered destinations.
+    let addresses = if candidates
+        .first()
+        .is_some_and(|egress| egress.proxy.is_none())
+    {
+        ordered_addresses(endpoint)
+    } else {
+        Vec::new()
+    };
+    wreq_post_with(endpoint, target, headers, body, candidates, addresses)
+}
+
+fn wreq_post_with(
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    candidates: Vec<Egress>,
+    addresses: Vec<std::net::SocketAddr>,
+) -> Result<Response, Failure> {
+    use futures_util::StreamExt;
+    let scheme = match endpoint.scheme {
+        Scheme::Http => "http",
+        Scheme::Https => "https",
+    };
+    let url = format!("{scheme}://{}{target}", endpoint.host_header());
     let headers: Vec<(String, String)> = headers
         .iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect();
     let body: Vec<u8> = body.to_vec();
-    // With a proxy the proxy resolves the name; only a direct lane gets the
-    // ordered destinations.
-    let resolve_host = (proxy_url.is_none()).then(|| endpoint.hostname().to_owned());
-    let addresses = resolve_host
-        .as_ref()
-        .map_or_else(Vec::new, |_| ordered_addresses(endpoint));
+    let host = endpoint.hostname().to_owned();
+    let now = Instant::now();
+    let retired = retired_egress()
+        .lock()
+        .map(|retired| retired.clone())
+        .unwrap_or_default();
+    let candidates = live_egress(&candidates, &retired, now);
     let (head_tx, head_rx) = std::sync::mpsc::sync_channel(1);
     let (chunk_tx, chunk_rx) = std::sync::mpsc::sync_channel(8);
     std::thread::Builder::new()
@@ -469,65 +649,110 @@ fn wreq_post(
                             .build(),
                     )
                     .build(wreq::Group::default());
-                let mut builder = wreq::Client::builder()
-                    .emulation(emulation)
-                    .timeout(WREQ_TIMEOUT);
-                if let Some(proxy_url) = &proxy_url {
-                    match wreq::Proxy::all(proxy_url.as_str()) {
-                        Ok(proxy) => builder = builder.proxy(proxy),
-                        Err(error) => {
-                            let _ = head_tx.send(Err(format!("invalid proxy: {error}")));
-                            return;
+                let mut failure: Option<String> = None;
+                let last = candidates.len().saturating_sub(1);
+                for (index, egress) in candidates.iter().enumerate() {
+                    let mut builder = wreq::Client::builder()
+                        .emulation(emulation.clone())
+                        .timeout(WREQ_TIMEOUT);
+                    match &egress.proxy {
+                        Some(proxy_url) => match wreq::Proxy::all(proxy_url.as_str()) {
+                            Ok(proxy) => builder = builder.proxy(proxy),
+                            Err(error) => {
+                                failure = Some(format!("invalid proxy: {error}"));
+                                continue;
+                            }
+                        },
+                        None => {
+                            if !addresses.is_empty() {
+                                builder = builder.resolve_to_addrs(host.clone(), addresses.clone());
+                            }
                         }
                     }
-                } else if let (Some(host), false) = (&resolve_host, addresses.is_empty()) {
-                    builder = builder.resolve_to_addrs(host.clone(), addresses.clone());
-                }
-                let client = match builder.build() {
-                    Ok(client) => client,
-                    Err(error) => {
-                        let _ = head_tx.send(Err(format!("TLS setup failed: {error}")));
-                        return;
-                    }
-                };
-                let mut request = client.post(&url);
-                for (name, value) in &headers {
-                    request = request.header(name.as_str(), value.as_str());
-                }
-                let response = match request.body(body).send().await {
-                    Ok(response) => response,
-                    Err(error) => {
-                        let _ = head_tx.send(Err(format!("{error}")));
-                        return;
-                    }
-                };
-                let status = response.status().as_u16();
-                let response_headers: Vec<(String, String)> = response
-                    .headers()
-                    .iter()
-                    .map(|(name, value)| {
-                        (
-                            name.as_str().to_owned(),
-                            value.to_str().unwrap_or_default().to_owned(),
-                        )
-                    })
-                    .collect();
-                if head_tx.send(Ok((status, response_headers))).is_err() {
-                    return;
-                }
-                let mut stream = response.bytes_stream();
-                while let Some(chunk) = stream.next().await {
-                    let chunk = match chunk {
-                        Ok(chunk) => chunk.to_vec(),
+                    let client = match builder.build() {
+                        Ok(client) => client,
                         Err(error) => {
-                            let _ = chunk_tx.send(Err(invalid(format!("{error}"))));
-                            return;
+                            failure = Some(format!("TLS setup failed: {error}"));
+                            continue;
                         }
                     };
-                    if chunk_tx.send(Ok(chunk)).is_err() {
+                    let mut request = client.post(&url);
+                    for (name, value) in &headers {
+                        request = request.header(name.as_str(), value.as_str());
+                    }
+                    let response = match request.body(body.clone()).send().await {
+                        Ok(response) => response,
+                        Err(error) => {
+                            failure = Some(format!("{error}"));
+                            if index < last {
+                                retire_egress(
+                                    &egress.key,
+                                    Instant::now() + Duration::from_secs(60),
+                                );
+                                continue;
+                            }
+                            break;
+                        }
+                    };
+                    let status = response.status().as_u16();
+                    let response_headers: Vec<(String, String)> = response
+                        .headers()
+                        .iter()
+                        .map(|(name, value)| {
+                            (
+                                name.as_str().to_owned(),
+                                value.to_str().unwrap_or_default().to_owned(),
+                            )
+                        })
+                        .collect();
+                    // A quota or gate refusal answers through the next egress
+                    // while one remains; this egress is retired for the wait
+                    // the lane itself reports.
+                    if index < last && matches!(status, 403 | 429) {
+                        match response.bytes().await {
+                            Ok(bytes) => {
+                                if rotatable_refusal(status, &bytes) {
+                                    retire_egress(
+                                        &egress.key,
+                                        cooldown_until(status, &response_headers, Instant::now()),
+                                    );
+                                    continue;
+                                }
+                                if head_tx.send(Ok((status, response_headers))).is_err() {
+                                    return;
+                                }
+                                if !bytes.is_empty() && chunk_tx.send(Ok(bytes.to_vec())).is_err() {
+                                    return;
+                                }
+                                return;
+                            }
+                            Err(error) => {
+                                failure = Some(format!("{error}"));
+                                continue;
+                            }
+                        }
+                    }
+                    if head_tx.send(Ok((status, response_headers))).is_err() {
                         return;
                     }
+                    let mut stream = response.bytes_stream();
+                    while let Some(chunk) = stream.next().await {
+                        let chunk = match chunk {
+                            Ok(chunk) => chunk.to_vec(),
+                            Err(error) => {
+                                let _ = chunk_tx.send(Err(invalid(format!("{error}"))));
+                                return;
+                            }
+                        };
+                        if chunk_tx.send(Ok(chunk)).is_err() {
+                            return;
+                        }
+                    }
+                    return;
                 }
+                let _ = head_tx.send(Err(
+                    failure.unwrap_or_else(|| "no egress available".to_owned())
+                ));
             });
         })
         .map_err(|error| Failure::Connect(invalid(format!("TLS thread failed: {error}"))))?;
@@ -934,6 +1159,211 @@ mod tests {
         }
         assert!(resolve_order(vec![], 7).is_empty());
         assert_eq!(resolve_order(vec![v6a], 7), vec![v6a]);
+    }
+
+    #[test]
+    fn egress_candidates_put_direct_or_the_env_proxy_first() {
+        let direct = egress_candidates(None, vec![], false, 7);
+        assert_eq!(direct, vec![direct_egress()]);
+        // NO_PROXY bypass ignores both the env proxy and the configured pool.
+        assert_eq!(
+            egress_candidates(
+                Some("http://127.0.0.1:8080".into()),
+                vec!["http://127.0.0.1:18090".into()],
+                true,
+                7,
+            ),
+            vec![direct_egress()]
+        );
+        let pooled = egress_candidates(
+            None,
+            vec![
+                "http://127.0.0.1:18090".into(),
+                "http://127.0.0.1:18091".into(),
+            ],
+            false,
+            7,
+        );
+        assert_eq!(pooled[0], direct_egress());
+        assert_eq!(pooled.len(), 3);
+        let env_first = egress_candidates(
+            Some("http://127.0.0.1:8080".into()),
+            vec![
+                "http://127.0.0.1:8080".into(),
+                "http://127.0.0.1:18090".into(),
+            ],
+            false,
+            7,
+        );
+        assert_eq!(
+            env_first[0],
+            Egress {
+                key: "http://127.0.0.1:8080".into(),
+                proxy: Some("http://127.0.0.1:8080".into()),
+            }
+        );
+        assert_eq!(env_first.len(), 2);
+    }
+
+    #[test]
+    fn live_egress_drops_retired_blocks_and_falls_back_to_the_first() {
+        use std::collections::HashMap;
+        use std::time::{Duration, Instant};
+        let proxied = Egress {
+            key: "http://127.0.0.1:18090".into(),
+            proxy: Some("http://127.0.0.1:18090".into()),
+        };
+        let candidates = vec![direct_egress(), proxied.clone()];
+        let now = Instant::now();
+        let retired = HashMap::from([("direct".to_owned(), now + Duration::from_secs(3600))]);
+        assert_eq!(live_egress(&candidates, &retired, now), vec![proxied]);
+        let all_retired = HashMap::from([
+            ("direct".to_owned(), now + Duration::from_secs(3600)),
+            (
+                "http://127.0.0.1:18090".to_owned(),
+                now + Duration::from_secs(3600),
+            ),
+        ]);
+        assert_eq!(
+            live_egress(&candidates, &all_retired, now),
+            vec![direct_egress()],
+            "with every egress retired the first is tried anyway"
+        );
+        let expired = HashMap::from([("direct".to_owned(), now - Duration::from_secs(1))]);
+        assert_eq!(live_egress(&candidates, &expired, now).len(), 2);
+    }
+
+    #[test]
+    fn only_quota_and_gate_refusals_rotate_to_the_next_egress() {
+        let quota =
+            br#"{"error":{"type":"FreeUsageLimitError","message":"Free usage limit reached."}}"#;
+        let gate = br#"{"error":{"type":"FreeTierError","message":"can only be used from within OpenCode"}}"#;
+        let slow = br#"{"error":{"type":"rate_limit_error","message":"Slow down."}}"#;
+        assert!(rotatable_refusal(429, quota));
+        assert!(rotatable_refusal(403, gate));
+        assert!(!rotatable_refusal(429, slow));
+        assert!(!rotatable_refusal(403, quota));
+        assert!(!rotatable_refusal(200, quota));
+        assert!(!rotatable_refusal(429, b"not json"));
+        let headers = vec![
+            ("Retry-After".to_owned(), "3600".to_owned()),
+            ("Content-Type".to_owned(), "application/json".to_owned()),
+        ];
+        assert_eq!(retry_after_secs(&headers), Some(3600));
+        assert_eq!(
+            retry_after_secs(&[("retry-after".into(), "soon".into())]),
+            None
+        );
+        assert_eq!(retry_after_secs(&[]), None);
+    }
+
+    /// One direct refusal of the quota kind retires that egress and the same
+    /// request is answered through the next egress (the configured proxy).
+    #[test]
+    fn wreq_rotation_retires_a_quota_refusal_and_answers_through_the_next_egress() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+        fn read_body(reader: &mut BufReader<std::net::TcpStream>) -> usize {
+            let mut length = None;
+            let mut chunked = false;
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                let line = line.trim_end();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("Content-Length") {
+                        length = value.trim().parse().ok();
+                    } else if name.eq_ignore_ascii_case("Transfer-Encoding") {
+                        chunked = value.to_ascii_lowercase().contains("chunked");
+                    }
+                }
+            }
+            if chunked {
+                loop {
+                    let mut size = String::new();
+                    assert_ne!(reader.read_line(&mut size).unwrap(), 0);
+                    let size = usize::from_str_radix(size.trim(), 16).unwrap_or(0);
+                    if size == 0 {
+                        let mut trailer = String::new();
+                        let _ = reader.read_line(&mut trailer);
+                        return 1;
+                    }
+                    let mut buf = vec![0u8; size + 2];
+                    reader.read_exact(&mut buf).unwrap();
+                }
+            }
+            match length {
+                Some(0) | None => 0,
+                Some(count) => {
+                    let mut buf = vec![0u8; count];
+                    reader.read_exact(&mut buf).unwrap();
+                    count
+                }
+            }
+        }
+        fn serve_once(response: String) -> (u16, thread::JoinHandle<usize>) {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let worker = thread::spawn(move || {
+                let (socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(10)))
+                    .unwrap();
+                let mut reader = BufReader::new(socket);
+                let count = read_body(&mut reader);
+                reader.get_mut().write_all(response.as_bytes()).unwrap();
+                count
+            });
+            (port, worker)
+        }
+        let quota =
+            r#"{"error":{"type":"FreeUsageLimitError","message":"Free usage limit reached."}}"#;
+        let (direct_port, direct_server) = serve_once(format!(
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 3600\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{quota}",
+            quota.len()
+        ));
+        let stream = "data: {\"ok\":true}\n\n";
+        let (proxy_port, proxy_server) = serve_once(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{stream}",
+            stream.len()
+        ));
+        let mut endpoint = Endpoint::parse(&format!("http://127.0.0.1:{direct_port}")).unwrap();
+        endpoint.set_impersonated();
+        let proxy_url = format!("http://127.0.0.1:{proxy_port}");
+        let candidates = vec![
+            direct_egress(),
+            Egress {
+                key: proxy_url.clone(),
+                proxy: Some(proxy_url),
+            },
+        ];
+        let response = wreq_post_with(
+            &endpoint,
+            "/v1/chat/completions",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", "Bearer public"),
+            ],
+            br#"{"model":"big-pickle","stream":true}"#,
+            candidates,
+            Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(response.status, 200);
+        let mut body = String::new();
+        response.body().read_to_string(&mut body).unwrap();
+        assert!(body.contains("\"ok\":true"), "{body}");
+        assert!(direct_server.join().unwrap() > 0);
+        assert!(proxy_server.join().unwrap() > 0);
+        // The refused direct egress stays retired for later requests, until the
+        // test clears it so parallel tests in this process are unaffected.
+        let retired_direct = egress_retired_until("direct").is_some();
+        clear_egress_retirement("direct");
+        assert!(retired_direct);
     }
 
     #[test]
