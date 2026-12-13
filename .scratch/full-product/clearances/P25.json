@@ -32,7 +32,7 @@
   "localChecks": [
     "tests/tool_loop.rs::print_denies_webfetch_without_a_matching_rule",
     "tests/tool_loop.rs::print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation",
-    "tests/tool_loop.rs::print_webfetch_stops_at_a_redirect_to_a_different_port",
+    "tests/tool_loop.rs::print_webfetch_follows_only_the_recorded_same_origin_redirects",
     "tests/tool_loop.rs::print_webfetch_does_not_summarize_an_incomplete_page",
     "src/adapters/output/web_fetch.rs::webfetch_times_out_incomplete_and_silent_responses",
     "tests/tool_loop.rs::print_webfetch_saves_binary_results_under_the_session",

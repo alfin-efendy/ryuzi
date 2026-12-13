@@ -1,5 +1,7 @@
 # Review of P15, P17, P25 and P29
 
+This is the historical review through `557c85f`. The [follow-up](p15-p17-p25-p29-follow-up.md) supersedes its verification claims.
+
 This review covers the work after `c205170` on `rewrite/p15-p17-p25-p29`. The two reviewers examined the changes independently and rechecked their findings after fixes. The scoped clearance records describe the owner's accepted behavior. Integration into main is pending.
 
 ## Standards
