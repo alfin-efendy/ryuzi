@@ -1,0 +1,104 @@
+{
+  "case": "tty-resume-unknown-id-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "eee4de47-22b0-4c2b-bbd0-fab782dbd722",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "size": {"columns": 120, "rows": 40},
+  "argv": ["--resume", "{unknownId}"],
+  "stdinUtf8": null,
+  "conditions": [
+    "every directory of a run (workspaces ws-a and ws-b, home, profile, app data, TEMP and TMP) is new and lies under a probe root on another drive than the account's home, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any ancestor; ws-a is empty and is the working directory",
+    "the environment is built from scratch as in interactive-forks-and-ids-120x40.json: a minimal PATH without git, a random dummy key in ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL at a loopback mock, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_PROXY=127.0.0.1,localhost, HTTPS_PROXY and HTTP_PROXY at the node's loopback port, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, the git egress guard (it logged nothing) and WT_SESSION",
+    "{unknownId} is a fresh random version-4 UUID per run; the profile holds no Session at all",
+    "the mock (tools/mock-provider --target-model claude-opus-5-5) received no request in any run",
+    "keys are win32-input-mode records; terminal queries are left unanswered",
+    "no Credential Manager target was added or removed"
+  ],
+  "variants": {
+    "trusted": {
+      "precondition": "the profile's .claude.json is seeded: hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved, and ws-a and ws-b with hasTrustDialogAccepted true",
+      "steps": [
+        {
+          "input": null,
+          "rows": {"0": "No conversation found with session ID: {unknownId}"},
+          "note": "nothing else is drawn first: no welcome, no dialog, no alternate screen. The line is written at the top of the cleared main screen and followed by CR LF; the comparator then resets the mouse modes (1016, 1006, 1003, 1002, 1000), modifyOtherKeys (CSI >4m), 2031, bracketed paste (2004) and the kitty keyboard flags (CSI <u), twice, and sets an empty title (OSC 0;)",
+          "cursor": {"row": 1, "col": 0, "visible": true},
+          "buffer": "main",
+          "exitCode": 1
+        }
+      ],
+      "files": "profile: .claude.json modified (startup bookkeeping), backups/.claude.json.backup.{timestamp} and an empty sessions/ added; temp: claude/ added. No session file and no project directory"
+    },
+    "untrusted": {
+      "precondition": "as trusted, but no projects entry: onboarding is complete and ws-a has never been trusted",
+      "steps": [
+        {
+          "input": null,
+          "rows": {
+            "1": "{ruleFullWidth}",
+            "2": " Accessing workspace:",
+            "4": " {workspace}",
+            "6": " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source",
+            "7": " project, or work from your team). If not, take a moment to review what's in this folder first.",
+            "9": " {productName}'ll be able to read, edit, and execute files here.",
+            "11": " Security guide",
+            "13": " ❯ No, exit",
+            "14": "   Yes, I trust this folder",
+            "16": " Enter to confirm · Esc to cancel"
+          },
+          "cursor": {"row": 16, "col": 33, "visible": false},
+          "note": "the trust dialog of first-run-120x40.json comes first; the unknown ID is not reported before it"
+        },
+        {"input": "Down", "rows": {"13": "   No, exit", "14": " ❯ Yes, I trust this folder"}, "cursor": {"row": 14, "col": 2, "visible": false}},
+        {
+          "input": "Enter",
+          "rows": {"0": "No conversation found with session ID: {unknownId}"},
+          "note": "the dialog's rows 0 to 17 are erased (CSI H, then CSI K and CR LF per row), the line is written at row 0, the same mode resets follow, then CR LF, an empty title and the cursor shown (DECSET 25)",
+          "cursor": {"row": 1, "col": 0, "visible": true},
+          "buffer": "main",
+          "exitCode": 1
+        }
+      ],
+      "files": "as trusted, and the trust is kept: .claude.json's projects entry for ws-a has hasTrustDialogAccepted true (with allowedTools [], mcpContextUris [], mcpServers {}, enabledMcpjsonServers [], disabledMcpjsonServers [], hasClaudeMdExternalIncludesApproved false, hasClaudeMdExternalIncludesWarningShown false)"
+    },
+    "freshProfile": {
+      "precondition": "an empty profile (no .claude.json). The proxy port holds a loopback responder that answers only the two startup reachability checks: CONNECT api.anthropic.com:443 and platform.claude.com:443 get 200, the tunnel ends locally under a probe CA made for this batch and trusted through NODE_EXTRA_CA_CERTS, and GET /api/hello and GET /v1/oauth/hello inside get 200 'ok'. Nothing is forwarded; every other request would get 403",
+      "steps": [
+        {"input": null, "screen": "the theme picker of first-run-120x40.json (rows 0 to 36)"},
+        {"input": "Enter", "screen": "the API key prompt of first-run-120x40.json, 'No (recommended)' focused"},
+        {"input": "Up, Enter", "screen": "the security notes of first-run-120x40.json"},
+        {"input": "Enter", "screen": "the trust dialog, as the untrusted variant's first step (the welcome art is erased)", "cursor": {"row": 16, "col": 33, "visible": false}},
+        {"input": "Down, Enter", "rows": {"0": "No conversation found with session ID: {unknownId}"}, "cursor": {"row": 1, "col": 0, "visible": true}, "buffer": "main", "exitCode": 1, "note": "the same erase, line and resets as the untrusted variant"}
+      ],
+      "files": "profile: .claude.json added (onboarding complete, the key tail approved, ws-a trusted), backups/ and an empty sessions/ added; settings.json {\"theme\": \"auto\"} added. No session file"
+    }
+  },
+  "negativePath": {
+    "condition": "an empty profile with the reachability checks refused (the proxy port answers 403 to every CONNECT)",
+    "rows": {
+      "0": "Welcome to {productName} v{version}",
+      "17": " Unable to connect to Anthropic services",
+      "19": " Failed to connect to api.anthropic.com: ERR_PROXY_TUNNEL",
+      "21": " A proxy is configured via https_proxy. Check that it allows connections to the host above. See",
+      "22": " https://code.claude.com/docs/en/network-config",
+      "24": " Check your internet connection and network settings.",
+      "26": " {productName} might not be available in your country. Check supported countries at",
+      "27": " https://anthropic.com/supported-countries"
+    },
+    "cursor": {"row": 28, "col": 0, "visible": true},
+    "exitCode": 1,
+    "note": "first-run-120x40.json's negative path: the process exits before the theme picker, and the unknown ID is never reported. The two refused CONNECTs (api.anthropic.com:443 and platform.claude.com:443) reached only the loopback logger. Runs unk-fresh/run-1 and run-2 of evidenceId"
+  },
+  "requests": "none in any variant: the comparator neither starts a Session nor asks for a title",
+  "static": "chunk-sk23fbq3.js writes `No conversation found with session ID: ${id}` (plus an SSH or WSL hint that is empty here) through the interactive exit path with exit code 1 and the resume hint suppressed. The trust dialog and onboarding run before it",
+  "decisions": "ADR 0010's owner edit (2026-12-12): main's refusal for --continue and --resume comes before the console opens, while the interaction contract evaluates trust before a Session is resumed; this fixture shows where the comparator reports a Session it cannot resume: after onboarding and the trust dialog, at row 0 of the cleared main screen, exit code 1",
+  "normalizations": [
+    "Substitute {unknownId}, {workspace} (the absolute path of ws-a), the dummy key's 20-character tail on the API key prompt ({keyTail20}), {productName}, {version} and {ruleFullWidth}.",
+    "Compare the rows, the cursor (row, column, visibility), the buffer and the exit code; raw bytes are not compared beyond the order stated in the notes.",
+    "Timings are not compared: the trusted variant exited 522 and 724 ms after start; the others wait for the driver's input (untrusted 4288 and 4305 ms, fresh profile 13322 and 13393 ms), over runs 1 and 2 of evidenceId."
+  ],
+  "coverage": "Two runs of each variant (unk-trusted, unk-untrusted, unk-fresh-reach and the negative path unk-fresh; run-1 and run-2 of evidenceId), each in a separate fresh probe root, agreed on every distinct screen's rows, the cursor and the exit code after normalization. Each batch ran its end checks: the pin was unchanged, no Credential Manager target was added or removed, the SSH stub logged nothing and the scans found nothing. The proxy port logged only the reachability CONNECTs of the fresh-profile runs: refused (403) in unk-fresh, answered locally in unk-fresh-reach. Not covered: choosing 'No, exit' in the trust dialog, Esc in the dialog, --continue in an empty project, and a UUID that names a Session of another project."
+}
