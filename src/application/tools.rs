@@ -625,7 +625,9 @@ impl Judgement {
 }
 
 /// What `/add-dir` makes of `entry` in `places`: the folder it names, from the project root, or
-/// `~` from the home directory, and whether it can be added, `exists` and `is_dir` telling what is
+/// `~` or `~/` from the home directory, and whether it can be added. A bare tilde names home
+/// by static reading of the comparator's bundle, chunk-3q0hzbrw.js and chunk-2mqctdsf.js.
+/// `~\` stays relative (measured on 2026-12-14, ticket 41). `exists` and `is_dir` tell what is
 /// on disk (fixtures/settings/add-dir-120x40-and-print.json, errors; a folder already added, or
 /// inside a working directory, by static reading of the comparator's bundle, chunk-3q0hzbrw.js).
 pub fn folder(
@@ -634,7 +636,11 @@ pub fn folder(
     exists: impl Fn(&Path) -> bool,
     is_dir: impl Fn(&Path) -> bool,
 ) -> Folder {
-    let path = places.directory(entry);
+    let path = if entry == "~" || entry.starts_with("~/") {
+        places.directory(entry)
+    } else {
+        places.resolve(Path::new(entry))
+    };
     let root = |dir: &Path| places.root() == Some(dir);
     if let Some(working) = places
         .working

@@ -1296,6 +1296,45 @@ fn add_dir_refuses_a_missing_path_a_file_and_the_working_directory() {
     assert!(log.lock().unwrap().is_empty());
 }
 
+/// Relative paths and the two tilde separators were measured on 2026-12-14 (ticket 41).
+/// A bare tilde names home by static reading of the comparator's bundle, chunk-3q0hzbrw.js
+/// and chunk-2mqctdsf.js.
+#[test]
+#[cfg(windows)]
+fn add_dir_expands_only_a_bare_tilde_or_tilde_with_a_forward_slash() {
+    let mut boot = Boot::default();
+    let (mut shell, _, log) = refusing_shell(
+        &mut boot,
+        Vec::new(),
+        (Launch::default(), Vec::new()),
+        extra_files(),
+        None,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\p")),
+    );
+    shell.enter(r"/add-dir ~\extraB");
+    assert_eq!(
+        shell.transcript,
+        [result(
+            r"/add-dir ~\extraB",
+            r"Path D:\p\ws\~\extraB was not found."
+        )]
+    );
+    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert_eq!(shell.conversation.places().unwrap().working.len(), 1);
+    assert!(log.lock().unwrap().is_empty());
+
+    for (entry, folder) in [
+        (r"..\extraA", r"D:\p\extraA"),
+        ("~/extraB", r"D:\p\extraB"),
+        ("~", r"D:\p"),
+    ] {
+        shell.enter(&format!("/add-dir {entry}"));
+        assert_panel(&shell, &trust_question(folder, 0));
+        shell.key(Key::Esc);
+    }
+}
+
 /// A folder already added, or inside a working directory, is refused with the comparator's words
 /// (static reading of its bundle, chunk-3q0hzbrw.js). In the bare form a refusal shows under the
 /// field, which stays open, until the text changes (chunk-edc31d1t.js; not measured).
