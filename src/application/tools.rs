@@ -251,6 +251,11 @@ pub enum Report {
         grant: Grant,
         shell: Option<ShellRun>,
     },
+    /// WebFetch received a page and reported its response metadata.
+    Fetched {
+        grant: Grant,
+        receipt: web_fetch::Receipt,
+    },
     /// The call was denied: it is listed among the run's permission denials.
     Denied,
     /// The call was refused before any permission check: an unknown or disabled tool, or input
@@ -642,7 +647,15 @@ impl<E: Effects> Actions<E> {
             .fetch(&fetch, self.tool_results.as_deref(), cancel)
         {
             web_fetch::Fetched::Page(page) => {
-                let (prompt, note) = fetch.summary(&page.text);
+                let (prompt, note) = match fetch.summary(&page.text) {
+                    Ok(summary) => summary,
+                    Err(notice) => {
+                        return (
+                            ToolResult::ran(&call.id, notice, None),
+                            Report::Ran { grant, shell: None },
+                        );
+                    }
+                };
                 if cancel.is_cancelled() {
                     return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                 }
@@ -651,7 +664,19 @@ impl<E: Effects> Actions<E> {
                     return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                 }
                 match reply {
-                    Ok(reply) => (format!("{}{note}{}", reply.text, page.saved), None),
+                    Ok(reply) => {
+                        return (
+                            ToolResult::ran(
+                                &call.id,
+                                format!("{}{note}{}", reply.text, page.saved),
+                                None,
+                            ),
+                            Report::Fetched {
+                                grant,
+                                receipt: page.receipt,
+                            },
+                        );
+                    }
                     Err(TurnError::Interrupted) => {
                         return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                     }

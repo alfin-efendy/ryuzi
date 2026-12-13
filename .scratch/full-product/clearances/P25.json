@@ -33,11 +33,14 @@
     "tests/tool_loop.rs::print_webfetch_stops_at_a_redirect_to_a_different_port",
     "tests/tool_loop.rs::print_webfetch_times_out_incomplete_responses",
     "tests/tool_loop.rs::print_webfetch_saves_binary_results_under_the_session",
-    "tests/tool_loop.rs::print_webfetch_rejects_an_oversized_page_before_summarizing"
+    "tests/tool_loop.rs::print_webfetch_rejects_an_oversized_page_before_summarizing",
+    "tests/tool_loop.rs::print_webfetch_limits_the_html_and_helper_excerpts",
+    "tests/tool_loop.rs::print_webfetch_reads_pages_at_utf16_offsets"
   ],
+  "differential": "See ../waves/p25-webfetch-differential.md. Print evidence 71bf1736-a17a-4074-ac77-9b84b8c84194 and interactive evidence 33161f9c-dcd4-4b4a-8e6c-64827a7f2e42.",
   "unverified": [
-    "A fresh paired comparator run and interactive prompt and transcript parity.",
-    "The full settings wildcard matrix, cache expiry, the full idle timeout, the redirect limit boundary, large HTML Markdown and uncommon response encodings and MIME types.",
+    "Interactive clearance remains separate. The measured choices and WebFetch transcript rows are in the differential report.",
+    "The default 15-minute cache expiration and binary MIME types, encodings, redirect forms and layouts outside the measured cases.",
     "Live services and WebSearch."
   ]
 }

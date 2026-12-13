@@ -2851,9 +2851,71 @@ fn webfetch_script(id: &str, url: &str, prompt: &str) -> String {
 }
 
 #[test]
+fn print_webfetch_reads_pages_at_utf16_offsets() {
+    let receiver = FetchReceiver::new();
+    let url = receiver.url("https", "/page.txt");
+    let mut setup = fetch_setup(&receiver.cert);
+    setup.scripts_for_main_model = true;
+    setup
+        .env
+        .push(("ANTHROPIC_SMALL_FAST_MODEL", "fixture-helper".into()));
+    let page = "abc🌱🍃tail";
+    let server = receiver.receive(
+        move |_, stream| {
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: fixture-encoding\r\nContent-Length: {}\r\n\r\n{page}",
+                page.len(),
+            )
+            .unwrap();
+        },
+        1,
+    );
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| {
+            [5, 11]
+                .into_iter()
+                .map(|offset| {
+                    let id = format!("toolu_fetch_offset_{offset}");
+                    let input =
+                        serde_json::json!({"url": url, "prompt": "Read it.", "offset": offset});
+                    tool_use_script(&id, &id, "WebFetch", &input.to_string())
+                })
+                .collect()
+        },
+    );
+    server.join().unwrap();
+    let bodies = run.bodies();
+    let helper_prompt = bodies[1]["messages"].array()[0]["content"].array()[0]["text"].str();
+    assert!(
+        helper_prompt.contains("\n---\n🍃tail\n---\n"),
+        "{helper_prompt}"
+    );
+    assert_eq!(
+        bodies.len(),
+        4,
+        "the exhausted offset makes no helper request"
+    );
+    assert_eq!(
+        run.tool_results(3)[0]["content"].str(),
+        "Nothing left to read from offset 11: this page's text is 11 characters long."
+    );
+}
+
+#[test]
 fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
     let receiver = FetchReceiver::new();
-    let url = receiver.url("http", "/page.html?test=1");
+    let http_url = receiver.url("http", "/page.html?test=1");
+    let https_url = receiver.url("https", "/page.html?test=1");
     let mut setup = fetch_setup(&receiver.cert);
     setup.scripts_for_main_model = true;
     setup.env.extend([
@@ -2880,7 +2942,7 @@ fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
             ).unwrap();
             stream.write_all(&wire).unwrap();
         },
-        1,
+        2,
     );
     let run = ToolRun::new_with_argv(
         |_| {
@@ -2898,8 +2960,9 @@ fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
         &setup,
         |_| {
             vec![
-                webfetch_script("toolu_fetch_first", &url, "What is the marker?"),
-                webfetch_script("toolu_fetch_again", &url, "Read the title."),
+                webfetch_script("toolu_fetch_http", &http_url, "What is the marker?"),
+                webfetch_script("toolu_fetch_https", &https_url, "Read the title."),
+                webfetch_script("toolu_fetch_again", &https_url, "Identify the heading."),
             ]
         },
     );
@@ -2911,18 +2974,31 @@ fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
              User-Agent: ryuzi/{}\r\nAccept-Encoding: gzip, compress, deflate, br\r\n\
              Host: {}\r\nConnection: keep-alive\r\n",
             env!("CARGO_PKG_VERSION"),
-            url.split('/').nth(2).unwrap()
+            http_url.split('/').nth(2).unwrap()
         )
     );
+    assert_eq!(requests[1], requests[0]);
     let bodies = run.bodies();
     assert_eq!(
         bodies
             .iter()
             .map(|body| body["model"].str())
             .collect::<Vec<_>>(),
-        [MODEL, "fixture-helper", MODEL, "fixture-helper", MODEL]
+        [
+            MODEL,
+            "fixture-helper",
+            MODEL,
+            "fixture-helper",
+            MODEL,
+            "fixture-helper",
+            MODEL
+        ]
     );
-    for (index, question) in [(1, "What is the marker?"), (3, "Read the title.")] {
+    for (index, question) in [
+        (1, "What is the marker?"),
+        (3, "Read the title."),
+        (5, "Identify the heading."),
+    ] {
         let body = &bodies[index];
         assert!(body
             .get("tools")
@@ -2943,7 +3019,7 @@ fn print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation() {
             "Mock reply."
         );
     }
-    assert_success(&run.result(), 3, "TLS WebFetch with cache reuse");
+    assert_success(&run.result(), 4, "TLS WebFetch with cache reuse");
 }
 
 #[test]
@@ -2952,6 +3028,7 @@ fn print_webfetch_stops_at_a_redirect_to_a_different_port() {
     let other = format!("https://{}/page.html", changed.local_addr().unwrap());
     let receiver = FetchReceiver::new();
     let url = receiver.url("https", "/start");
+    let redirecting_url = receiver.url("https", "/same");
     let setup = fetch_setup(&receiver.cert);
     let destination = other.clone();
     let server = receiver.receive(
@@ -2994,6 +3071,9 @@ fn print_webfetch_stops_at_a_redirect_to_a_different_port() {
     assert!(results[0]["content"]
         .str()
         .starts_with("REDIRECT DETECTED:"));
+    assert!(results[0]["content"]
+        .str()
+        .contains(&format!("Original URL: {redirecting_url}\n")));
     assert!(results[0]["content"].str().contains(&other));
     assert_ne!(results[0].get("is_error"), Some(&Json::Bool(true)));
 }
@@ -3100,6 +3180,49 @@ fn print_webfetch_saves_binary_results_under_the_session() {
         assert_eq!(path.extension().unwrap(), "bin");
         assert_eq!(fs::read(path).unwrap(), BYTES);
     }
+}
+
+#[test]
+fn print_webfetch_limits_the_html_and_helper_excerpts() {
+    let receiver = FetchReceiver::new();
+    let url = receiver.url("https", "/large.html");
+    let setup = fetch_setup(&receiver.cert);
+    let server = receiver.receive(
+        |_, stream| {
+            let html = format!("<p>{}</p>", "a".repeat(2 * 1024 * 1024));
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{html}",
+                html.len(),
+            )
+            .unwrap();
+        },
+        1,
+    );
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Fetch.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebFetch",
+        ],
+        &setup,
+        |_| vec![webfetch_script("toolu_fetch_large", &url, "Read it.")],
+    );
+    server.join().unwrap();
+    let bodies = run.bodies();
+    let helper_prompt = bodies[1]["messages"].array()[0]["content"].array()[0]["text"].str();
+    let excerpt = helper_prompt.split("\n---\n").nth(1).unwrap();
+    assert_eq!(excerpt.split_once("\n\n").unwrap().0.len(), 100_000);
+    assert!(excerpt
+        .trim_end()
+        .ends_with("[Content truncated due to length...]"));
+    assert_eq!(
+        run.tool_results(2)[0]["content"].str(),
+        "Mock reply.\n\n[WebFetch note: this page's text is 1048611 characters long and the answer above covers only characters 0 to 100000; the final 948611 were not read — to read on, call WebFetch again with the same url and offset: 100000.]"
+    );
 }
 
 #[test]

@@ -265,6 +265,10 @@ impl Records {
                 };
                 (used, entry(("permission_decision", decision(*grant))))
             }
+            Report::Fetched { grant, .. } => (
+                string(&result.content),
+                entry(("permission_decision", decision(*grant))),
+            ),
             Report::Rejected => (
                 string("User rejected tool use"),
                 entry(("non_execution_kind", string("user-rejected"))),

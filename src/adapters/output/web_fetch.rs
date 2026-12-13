@@ -11,7 +11,7 @@ use native_tls::{Certificate, TlsConnector};
 use url::{Position, Url};
 
 use super::http::{self, Endpoint, Failure, PageClock, Response};
-use crate::application::tools::web_fetch::{Fetch, Fetched, Page};
+use crate::application::tools::web_fetch::{Fetch, Fetched, Page, Receipt, TRUNCATION_MARKER};
 use crate::application::tools::Cancel;
 
 const MAX_BODY: u64 = 10 * 1024 * 1024;
@@ -24,14 +24,14 @@ const HEADERS: &[(&str, &str)] = &[
 ];
 
 struct Cached {
-    url: Url,
+    url: String,
     page: Page,
     expires: Instant,
 }
 
 impl Cached {
     fn size(&self) -> usize {
-        self.url.as_str().len() + self.page.text.len() + self.page.saved.len()
+        self.url.len() + self.page.text.len() + self.page.saved.len()
     }
 }
 
@@ -78,7 +78,11 @@ impl Pages {
         }
         let now = Instant::now();
         self.cached.retain(|page| page.expires > now);
-        if let Some(index) = self.cached.iter().position(|page| page.url == fetch.url) {
+        if let Some(index) = self
+            .cached
+            .iter()
+            .position(|page| page.url == fetch.original)
+        {
             let page = self.cached.remove(index).expect("cached page index");
             let content = page.page.clone();
             self.cached.push_back(page);
@@ -87,7 +91,7 @@ impl Pages {
         let result = self.download(fetch, results, cancel);
         if let Fetched::Page(content) = &result {
             let page = Cached {
-                url: fetch.url.clone(),
+                url: fetch.original.to_owned(),
                 page: content.clone(),
                 expires: Instant::now() + self.ttl,
             };
@@ -165,7 +169,12 @@ impl Pages {
                         || !next.username().is_empty()
                         || next.password().is_some()
                     {
-                        return Fetched::Notice(redirect(fetch, &next, response.status));
+                        return Fetched::Notice(redirect(
+                            &url,
+                            &next,
+                            response.status,
+                            fetch.prompt,
+                        ));
                     }
                     if redirects == 10 {
                         return Fetched::Error("Too many redirects (exceeded 10)".into());
@@ -231,16 +240,16 @@ fn status(code: u16) -> String {
     format!("{code} {reason}").trim_end().to_owned()
 }
 
-fn redirect(fetch: &Fetch<'_>, next: &Url, code: u16) -> String {
+fn redirect(current: &Url, next: &Url, code: u16, prompt: &str) -> String {
     let url = serde_json::Value::String(next.to_string());
-    let prompt = serde_json::Value::String(fetch.prompt.to_owned());
+    let prompt = serde_json::Value::String(prompt.to_owned());
     format!(
         "REDIRECT DETECTED: The URL redirects to a location that was not fetched automatically.\n\n    \
-         Original URL: {}\n    Redirect URL (from the server's Location header — server-supplied, \
+         Original URL: {current}\n    Redirect URL (from the server's Location header — server-supplied, \
          not verified): {next}\n    Status: {}\n\n    To complete your request, I need to fetch \
          content from the redirected URL. Please use WebFetch again with these parameters:\n    \
          - url: {url}\n    - prompt: {prompt}",
-        fetch.original, status(code)
+        status(code)
     )
 }
 
@@ -286,6 +295,10 @@ fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> 
         return Ok(Page {
             text: String::new(),
             saved: String::new(),
+            receipt: Receipt {
+                bytes: 0,
+                status: response.status,
+            },
         });
     }
     let length = response
@@ -306,6 +319,7 @@ fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> 
         .header("content-encoding")
         .unwrap_or_default()
         .to_ascii_lowercase();
+    let status = response.status;
     let wire = bounded(response.body())?;
     if length.is_some_and(|length| length != wire.len() as u64) {
         return Err(io::ErrorKind::UnexpectedEof.into());
@@ -319,17 +333,23 @@ fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> 
             })?,
         "deflate" => bounded(flate2::read::ZlibDecoder::new(wire.as_slice()))?,
         "br" => bounded(brotli::Decompressor::new(wire.as_slice(), 8192))?,
-        "" | "identity" => wire,
-        other => {
-            return Err(io::Error::other(format!(
-                "Unsupported content encoding {other}."
-            )))
-        }
+        // Treat other encodings as raw bytes, like an unencoded response.
+        _ => wire,
     };
     let mut saved = String::new();
     let text = if media_type == "text/html" {
-        let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_HTML)]);
-        html_markdown(&text)?
+        let text = String::from_utf8_lossy(&bytes);
+        if text.len() <= MAX_HTML {
+            html_markdown(&text)?
+        } else {
+            let mut units = text.encode_utf16();
+            let excerpt: Vec<_> = units.by_ref().take(MAX_HTML).collect();
+            let mut markdown = html_markdown(&String::from_utf16_lossy(&excerpt))?;
+            if units.next().is_some() {
+                markdown.push_str(TRUNCATION_MARKER);
+            }
+            markdown
+        }
     } else {
         if let Some(folder) = results.filter(|_| !cancel.is_cancelled()) {
             let extension = match media_type.as_str() {
@@ -346,7 +366,14 @@ fn page_content(response: Response, results: Option<&Path>, cancel: &Cancel) -> 
         }
         String::from_utf8_lossy(&bytes).into_owned()
     };
-    Ok(Page { text, saved })
+    Ok(Page {
+        text,
+        saved,
+        receipt: Receipt {
+            bytes: bytes.len(),
+            status,
+        },
+    })
 }
 
 fn html_markdown(html: &str) -> io::Result<String> {
