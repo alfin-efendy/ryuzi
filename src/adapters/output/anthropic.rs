@@ -183,8 +183,29 @@ impl Anthropic {
             follow_up: None,
             credential,
             streaming: Streaming::On,
+            thinking: thinking_for(request.model),
         };
-        let reply = self.attempts(&exchange, delta, event, interrupt)?;
+        let reply = match self.attempts(&exchange, delta, event, interrupt) {
+            Ok(reply) => reply,
+            Err(error) => {
+                // A model that rejects `thinking: disabled` names its replacement (see
+                // `Thinking`): send the request again with that type, once.
+                let required = match &error {
+                    TurnError::Answered(answer) if request.search.is_none() => {
+                        Thinking::required(&answer.message)
+                    }
+                    _ => None,
+                };
+                match required {
+                    Some(required) if required != exchange.thinking => {
+                        remember_thinking(request.model, required);
+                        exchange.thinking = required;
+                        self.attempts(&exchange, delta, event, interrupt)?
+                    }
+                    _ => return Err(error),
+                }
+            }
+        };
         if request.search.is_some() {
             return Ok(reply);
         }
@@ -250,6 +271,7 @@ impl Anthropic {
             follow_up,
             credential,
             streaming,
+            thinking,
         } = *exchange;
         // The free lane refuses `stream: false`; even the unstreamed last resort
         // goes out streamed and is reassembled from the stream.
@@ -269,13 +291,20 @@ impl Anthropic {
             .map_err(|why| failed(format!("cannot reach the Provider: {why}")))?;
         let mut body = request_body(request, follow_up, streaming);
         let settings = self.effort.levels(Self::PROVIDER, model);
-        if effort.is_some() || settings.max_output_tokens.is_some() {
+        if effort.is_some()
+            || settings.max_output_tokens.is_some()
+            || thinking != Thinking::Disabled
+        {
             let mut json: Value = serde_json::from_str(&body).map_err(|e| failed(e.to_string()))?;
             if let Some(effort) = effort {
                 json["output_config"] = json!({"effort":effort});
             }
             if let Some(max) = settings.max_output_tokens {
                 json["max_tokens"] = json!(max);
+            }
+            // The search body has no thinking member to rewrite.
+            if thinking != Thinking::Disabled && request.search.is_none() {
+                json["thinking"] = json!({"type": thinking.name()});
             }
             body = json.to_string();
         }
@@ -529,6 +558,62 @@ fn answered<'a>(
     }))
 }
 
+/// The thinking mode the request body names. Most models take the comparator's `disabled`;
+/// newer ones reject it and name the replacement in their error instead (sonnet-5-5:
+/// `between_tools`; opus and fable 5: `adaptive`, controlled with `output_config.effort`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Thinking {
+    Disabled,
+    BetweenTools,
+    Adaptive,
+}
+
+impl Thinking {
+    fn name(self) -> &'static str {
+        match self {
+            Thinking::Disabled => "disabled",
+            Thinking::BetweenTools => "between_tools",
+            Thinking::Adaptive => "adaptive",
+        }
+    }
+
+    /// The thinking type an error message names as the replacement for `disabled`, if any.
+    fn required(message: &str) -> Option<Thinking> {
+        if message.contains("between_tools") {
+            Some(Thinking::BetweenTools)
+        } else if message.contains("adaptive") {
+            Some(Thinking::Adaptive)
+        } else {
+            None
+        }
+    }
+}
+
+/// The thinking types models have required in this process, learned from their errors, so a
+/// Session does not spend a rejected request per Turn on a model that needs one.
+static THINKING_REQUIRED: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Thinking>>> =
+    std::sync::OnceLock::new();
+
+/// The thinking mode `model` requires, or `disabled` while none is known for it.
+fn thinking_for(model: &str) -> Thinking {
+    THINKING_REQUIRED
+        .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get(model)
+        .copied()
+        .unwrap_or(Thinking::Disabled)
+}
+
+/// Records that `model` requires `thinking`, for the rest of this process.
+fn remember_thinking(model: &str, thinking: Thinking) {
+    THINKING_REQUIRED
+        .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(model.to_owned(), thinking);
+}
+
 /// One request of a Turn: its content, the follow-up's text, if any, the key it is sent with, and
 /// whether it is streamed.
 #[derive(Clone, Copy)]
@@ -538,6 +623,7 @@ struct Exchange<'a> {
     follow_up: Option<&'static str>,
     credential: &'a Credential,
     streaming: Streaming,
+    thinking: Thinking,
 }
 
 /// The reply of a request sent without streaming: one JSON message, whose text blocks are reported
@@ -2407,6 +2493,7 @@ mod tests {
             follow_up: None,
             credential: &credential,
             streaming: Streaming::Off,
+            thinking: Thinking::Disabled,
         };
         let reply = client
             .exchange(&exchange, &mut |_| {}, &mut |_| {}, &Interrupt::default())
@@ -2414,6 +2501,42 @@ mod tests {
         assert_eq!(reply.text, "OK");
         let req = worker.join().unwrap().pop().unwrap();
         assert_eq!(req.body["stream"], true, "body={}", req.body);
+    }
+
+    #[test]
+    fn a_model_rejecting_disabled_thinking_is_retried_with_the_type_it_names() {
+        // Newer models reject `"thinking": {"type": "disabled"}` and name the replacement
+        // (sonnet-5-5: `between_tools`): the request goes out again with that type, and the
+        // model keeps it for the rest of the process.
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![
+            (
+                "400 Bad Request",
+                "application/json",
+                json!({"error": {"type": "invalid_request_error", "message": "To turn thinking off on this model, send \"thinking\": {\"type\": \"between_tools\"} instead of {\"type\": \"disabled\"}."}})
+                    .to_string(),
+            ),
+            ("200 OK", "text/event-stream", FREE_SSE.into()),
+        ]);
+        let base = format!("http://{}", endpoint.host_header());
+        let client = Anthropic::new(|name| (name == "ANTHROPIC_BASE_URL").then(|| base.clone()));
+        let reply = client
+            .send(
+                &outbound("thinking-retry-fixture", &[Message::User("hello".into())]),
+                &Credential::api_key("fixture"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap();
+        assert_eq!(reply.text, "OK");
+        let requests = worker.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].body["thinking"]["type"], "disabled");
+        assert_eq!(requests[1].body["thinking"]["type"], "between_tools");
+        assert_eq!(
+            thinking_for("thinking-retry-fixture"),
+            Thinking::BetweenTools
+        );
     }
 
     #[test]
@@ -3157,6 +3280,69 @@ mod tests {
             .unwrap();
             assert_eq!(body["messages"][1]["role"], "system", "{model}");
         }
+    }
+
+    #[test]
+    fn a_compacted_history_sends_the_summary_and_an_empty_system_turn() {
+        // fixtures/context/compact-120x40.json, the first request after compaction: the
+        // summary message as a string, an empty system turn, the kept reply, then the prompt
+        // with its reminders; the environment follows it carrying the cache marker.
+        let context = Context {
+            compacting: false,
+            system: Vec::new(),
+            reminders: vec!["A reminder.".into()],
+            environment: Some("Environment.".into()),
+        };
+        let messages = [
+            Message::Summary("Earlier turns were condensed.".into()),
+            Message::Assistant("Reply two.".into()),
+            Message::User("Next prompt.".into()),
+        ];
+        let request = Outbound {
+            context: &context,
+            ..outbound("fixture", &messages)
+        };
+        let body: Value =
+            serde_json::from_str(&request_body(&request, None, Streaming::On)).unwrap();
+        assert_eq!(
+            body["messages"],
+            serde_json::json!([
+                {"role": "user", "content": "Earlier turns were condensed."},
+                {"role": "system", "content": []},
+                {"role": "assistant", "content": [{"type": "text", "text": "Reply two."}]},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "A reminder."},
+                    {"type": "text", "text": "Next prompt."},
+                ]},
+                {"role": "system", "content": [
+                    {"type": "text", "text": "Environment.", "cache_control": {"type": "ephemeral"}},
+                ]},
+            ])
+        );
+
+        // The compaction request itself: the marker sits on the last reply before the
+        // compaction prompt, which stays a plain string (the same fixture).
+        let context = Context {
+            compacting: true,
+            ..NONE.clone()
+        };
+        let messages = [
+            Message::User("One.".into()),
+            Message::Assistant("Two.".into()),
+            Message::User("Condense.".into()),
+        ];
+        let request = Outbound {
+            context: &context,
+            ..outbound("fixture", &messages)
+        };
+        let body: Value =
+            serde_json::from_str(&request_body(&request, None, Streaming::On)).unwrap();
+        assert_eq!(body["messages"][0]["content"], "One.");
+        assert_eq!(
+            body["messages"][1]["content"][0]["cache_control"],
+            serde_json::json!({"type": "ephemeral"})
+        );
+        assert_eq!(body["messages"][2]["content"], "Condense.");
     }
 
     #[test]

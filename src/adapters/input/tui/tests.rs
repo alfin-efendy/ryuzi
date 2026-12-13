@@ -1333,6 +1333,7 @@ fn a_model_that_cannot_be_saved_is_set_for_this_session_only() {
 }
 
 #[test]
+#[cfg(windows)]
 fn an_unsaved_model_names_the_file_and_why() {
     let home = PathBuf::from(r"D:\h");
     let file = home.join(".ryuzi").join("settings.json");
@@ -1525,7 +1526,10 @@ fn clipboard_and_file_share_the_same_redacted_transcript() {
         clipboard = text.to_owned();
         Ok(())
     });
-    assert!(clipboard.contains("Before\t<token> after."));
+    // As drawn (fixtures/sessions/clear-and-export-120x40.json, exportFiles.rendering; a tab
+    // moves to the next multiple of 8 cells, fixtures/terminal/reply-wrap-and-markdown.json):
+    // "Before" takes two blanks, and the token is masked.
+    assert!(clipboard.contains("Before  <token> after."));
     assert!(!clipboard.contains(&token));
     assert_eq!(clipboard, std::fs::read_to_string(&target).unwrap());
     let again = shell.export_to(&target, false).unwrap_err();
@@ -1680,12 +1684,16 @@ fn export_masks_header_values_with_or_without_json_whitespace() {
     }
 }
 
+/// The export is the transcript as drawn (fixtures/sessions/clear-and-export-120x40.json,
+/// exportFiles.rendering). A tab inside a line takes the width the screen gives it: it moves to
+/// the next multiple of 8 cells from the text's first column
+/// (fixtures/terminal/reply-wrap-and-markdown.json). Terminal controls are not drawn.
 #[test]
-fn export_keeps_tab_separated_text_and_drops_terminal_controls() {
+fn export_draws_a_tab_as_the_screen_does_and_drops_terminal_controls() {
     let entries = [Entry::Reply("Name\tValue\x07\nBefore\x1bAfter".into())];
     let exported = view::export("workspace", None, &entries, &Default::default());
-    assert!(exported.contains("Name\tValue"), "{exported:?}");
-    assert!(exported.contains("BeforeAfter"), "{exported:?}");
+    assert!(exported.contains("● Name    Value"), "{exported:?}");
+    assert!(exported.contains("  BeforeAfter"), "{exported:?}");
     assert!(!exported.contains(['\x07', '\x1b']));
 }
 
@@ -3456,11 +3464,17 @@ fn tool_shell<'a>(
     tool_shell_in(boot, turns, policy, held, places, Vec::new())
 }
 
+/// After /clear the Session's read state is gone. An Edit of a file outside the working
+/// directories is then refused as unread, because reading it needs asking: where reading
+/// needs no ask the file is changed unread instead (fixtures/authorization/
+/// write-over-and-edit-failures-print.json, unread.txt in acceptEdits;
+/// fixtures/settings/add-dir-120x40-and-print.json, the outside Edit in acceptEdits).
 #[test]
+#[cfg(windows)]
 fn clear_requires_the_model_to_read_again_before_editing() {
     let scratch = Scratch::new("clear-read-before-edit");
     let mut boot = Boot::default();
-    let file = r"D:\p\ws\a.txt";
+    let file = r"D:\p\extraA\a.txt";
     let edit = Content::ToolUse(ToolUse {
         id: "edit_after_clear".into(),
         name: "Edit".into(),
@@ -3489,7 +3503,11 @@ fn clear_requires_the_model_to_read_again_before_editing() {
         places,
         vec![(file.into(), b"before".to_vec())],
     );
-    shell.prompt("Read the file.");
+    // Reading the outside file asks; Yes reads it at once.
+    shell.enter("Read the file.");
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
     assert!(matches!(
         record.provider.requests()[1].messages.last(),
         Some(Message::UserBlocks(blocks)) if matches!(
@@ -3904,6 +3922,7 @@ fn the_shell_asks_for_a_write_in_plan_mode() {
 /// target lies outside the working directories offers the folder that holds it, written in full;
 /// choice 2 runs the command and the next request announces that folder after the result.
 #[test]
+#[cfg(windows)]
 fn choice_two_for_a_path_outside_offers_its_folder() {
     let mut boot = Boot::default();
     let call = bash_call(
@@ -4254,6 +4273,7 @@ fn queued_login_does_not_cover_a_tool_permission_prompt() {
 /// the prompt and the row of the auto-mode choice Ryuzi leaves out (ADR 0025) blank under it; after
 /// Esc it returns to its place, and nothing is sent.
 #[test]
+#[cfg(windows)]
 fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     let mut boot = Boot::default();
     let mkdir = |id: &str| bash_call(id, "mkdir -p marker", "Create a marker directory");
@@ -5025,6 +5045,7 @@ const OUTSIDE_CHOICES: [&str; 3] = [
 /// Yes reads the file at once: the group collapses to 'Read 1 file' above the reply, and the
 /// result request carries the numbered lines.
 #[test]
+#[cfg(windows)]
 fn a_read_outside_the_workspace_asks_with_the_folder_choice() {
     let mut boot = Boot::default();
     let call = read_call("toolu_c08_081301", OUTSIDE);
@@ -5096,6 +5117,7 @@ fn a_read_outside_the_workspace_asks_with_the_folder_choice() {
 /// prompt reads nothing and sends nothing: the group leaves 'Read 1 file' and the interruption.
 /// The next prompt's request carries the rejection, the interruption with its LF and the prompt.
 #[test]
+#[cfg(windows)]
 fn esc_at_the_read_prompt_denies_the_read() {
     let mut boot = Boot::default();
     let call = read_call("toolu_c08_081301", OUTSIDE);
@@ -5148,6 +5170,7 @@ fn esc_at_the_read_prompt_denies_the_read() {
 /// and allows reading its folder for the rest of the Session, so the next Read of it runs without
 /// a prompt; nothing is saved.
 #[test]
+#[cfg(windows)]
 fn choice_two_allows_reading_the_folder_for_the_session() {
     let mut boot = Boot::default();
     let turns = vec![
@@ -5193,6 +5216,7 @@ fn choice_two_allows_reading_the_folder_for_the_session() {
 /// matches asks, with choice 2 switching the Session to acceptEdits; it reads the file. The same
 /// Read asks again in acceptEdits with Yes and No only, one row lower, and Esc ends the Turn.
 #[test]
+#[cfg(windows)]
 fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
     let mut boot = Boot::default();
     let source = r"D:\p\ws\src\a.txt";
@@ -5339,6 +5363,7 @@ fn root_of(length: usize) -> (String, String) {
 /// it up by one. (2) From 69 characters, where the call's summary reaches 100 characters, the
 /// blank rows around the dashed rules are left out. One blank row stays above the prompt.
 #[test]
+#[cfg(windows)]
 fn the_outside_read_prompt_follows_the_root_length_layouts() {
     for length in [48, 61, 62, 68, 69, 70, 74, 75, 81, 82, 85, 86, 93] {
         let (home, posix) = root_of(length);
@@ -5400,6 +5425,7 @@ fn the_outside_read_prompt_follows_the_root_length_layouts() {
 /// '{workspace}\src\a.txt' reaches 100 characters, both before and after the switch to accept
 /// edits. Choice 2's label (99 characters) does not wrap.
 #[test]
+#[cfg(windows)]
 fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
     let accept = "   2. Yes, and switch to accept edits (auto-approve file edits and common file \
                   commands) for this session";
@@ -5608,6 +5634,7 @@ fn file_prompt(
 ///
 /// Each added row moves the rows above it up by one, and one blank row stays above the rule.
 #[test]
+#[cfg(windows)]
 fn the_read_prompt_follows_the_long_root_offset_and_short_screen_layouts() {
     #[derive(Clone, Copy)]
     enum Case {
@@ -5763,6 +5790,7 @@ fn the_read_prompt_follows_the_long_root_offset_and_short_screen_layouts() {
 /// alone reads from line 1, an offset of 0 names no line, pages are named, and an input with a
 /// key the renderer does not draw is shown as its summary.
 #[test]
+#[cfg(windows)]
 fn a_read_row_names_its_lines_and_breaks_at_the_width() {
     let cases = [
         (
@@ -5878,10 +5906,8 @@ fn the_first_enter_draws_the_prompt_before_the_journal_records_it() {
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(shell.screen()[8], "● Done.");
     assert_eq!(record.provider.requests().len(), 1);
-    assert_eq!(
-        records.lock().unwrap()[0],
-        Record::Message(user("Say done."))
-    );
+    // The prompt's record names the Model the shell sent it to.
+    assert_eq!(records.lock().unwrap()[0], routed("Say done."));
     assert!(!gave_up.load(std::sync::atomic::Ordering::SeqCst));
 }
 
@@ -5952,6 +5978,7 @@ const REJECTED_WRITE: [&str; 3] = [
 /// the content it would have written, the file unchanged, nothing sent until the next prompt,
 /// which carries the rejection, the interruption and the prompt.
 #[test]
+#[cfg(windows)]
 fn an_overwrite_asks_with_its_diff_and_esc_or_no_reject_it() {
     let mut boot = Boot::default();
     let path = r"D:\p\ws\existing.txt";
@@ -6010,6 +6037,7 @@ fn an_overwrite_asks_with_its_diff_and_esc_or_no_reject_it() {
 /// folder to the switch to acceptEdits, its label breaking after 'Yes, and' with its second row
 /// six cells in. Esc rejects it and nothing is made.
 #[test]
+#[cfg(windows)]
 fn a_write_outside_asks_to_create_it_with_a_grant_for_its_folder() {
     let mut boot = Boot::default();
     let path = r"D:\p\outside\new.txt";
@@ -6054,6 +6082,7 @@ fn a_write_outside_asks_to_create_it_with_a_grant_for_its_folder() {
 /// outside the working directories asks with choice 2 the session grant for its folder alone,
 /// leaving out ' (shift+tab)' (P20: the key is not offered yet).
 #[test]
+#[cfg(windows)]
 fn a_write_outside_in_accept_edits_offers_its_folder_for_the_session() {
     let mut boot = Boot::default();
     let path = r"D:\p\extraB\note.txt";
@@ -6100,6 +6129,7 @@ fn a_write_outside_in_accept_edits_offers_its_folder_for_the_session() {
 /// Session never read asks as any edit, with no read-first error: 'Edit file', the file, the line
 /// diff and the question. Esc leaves 'Rejected update to …' and the diff, the file unchanged.
 #[test]
+#[cfg(windows)]
 fn an_edit_of_an_unread_file_asks_with_its_diff() {
     let mut boot = Boot::default();
     let path = r"D:\p\ws\unread.txt";
@@ -6140,6 +6170,7 @@ fn an_edit_of_an_unread_file_asks_with_its_diff() {
 /// tool of this build: neither asks. The Edit draws its row and "Couldn't edit file"; the
 /// MultiEdit error follows with no row of its own and no blank row before it.
 #[test]
+#[cfg(windows)]
 fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
     let mut boot = Boot::default();
     let path = r"D:\p\ws\same.txt";
@@ -6200,6 +6231,7 @@ fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
 /// under its row (static reading of the comparator's bundle, chunk-2b7sfn90.js; no fixture
 /// measures the row).
 #[test]
+#[cfg(windows)]
 fn an_edit_of_a_missing_file_draws_file_not_found() {
     let mut boot = Boot::default();
     let path = r"D:\p\ws\missing.txt";
@@ -6237,6 +6269,7 @@ fn an_edit_of_a_missing_file_draws_file_not_found() {
 /// an Edit of a file outside the working directories that the Session never read are refused, the
 /// Write drawing "Couldn't write file" and the Edit 'File must be read first'.
 #[test]
+#[cfg(windows)]
 fn an_unread_file_outside_draws_its_refusal_rows() {
     let mut boot = Boot::default();
     let (missing, outside) = (r"D:\p\ws\zz-missing.txt", r"D:\p\outside\old.txt");
@@ -6295,6 +6328,7 @@ fn an_unread_file_outside_draws_its_refusal_rows() {
 /// diff, and Yes writes it, drawing the Edit-style summary, as the comparator does in the default
 /// mode (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case unread-overwrite, two runs per side).
 #[test]
+#[cfg(windows)]
 fn yes_on_an_overwrite_of_an_unread_file_writes_it() {
     let mut boot = Boot::default();
     let path = r"D:\p\ws\unread.txt";
@@ -6439,6 +6473,7 @@ fn long_write_rows() -> Vec<String> {
 /// Write of the new file draws its first ten lines and '… +50 lines'; the Edit and the Overwrite
 /// draw every row of their hunks.
 #[test]
+#[cfg(windows)]
 fn a_long_prompt_shows_its_end_and_yes_draws_the_comparators_rows() {
     let mut boot = Boot::default();
     let long = r"D:\p\ws\long.txt";
@@ -6526,6 +6561,7 @@ fn a_long_prompt_shows_its_end_and_yes_draws_the_comparators_rows() {
 /// ten lines and '… +50 lines'; Esc on the Edit prompt of a 40-line edit draws every row of its
 /// hunks (evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-no, two runs).
 #[test]
+#[cfg(windows)]
 fn a_rejected_long_write_draws_its_first_ten_lines_and_an_edit_every_row() {
     let mut boot = Boot::default();
     let long = r"D:\p\ws\long.txt";
@@ -6586,6 +6622,7 @@ fn multi_prompt() -> Vec<String> {
 /// the replace_all Edit asks with both removed lines, then both added lines, and Yes draws its
 /// summary. The results reach the next requests with the comparator's texts.
 #[test]
+#[cfg(windows)]
 fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
     let mut boot = Boot::default();
     let (existing, multi) = (r"D:\p\ws\existing.txt", r"D:\p\ws\multi.txt");
@@ -6720,6 +6757,7 @@ fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
 /// still there the edit is made on the changed file, noting the other changes when the Session
 /// had read the file.
 #[test]
+#[cfg(windows)]
 fn a_stale_preview_is_applied_only_where_it_still_applies() {
     let stale = "File content has changed since it was last read. This commonly happens when a \
                  linter or formatter run via Bash rewrites the file. Call Read on this file to \

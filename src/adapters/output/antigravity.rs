@@ -1754,6 +1754,48 @@ mod tests {
     }
 
     #[test]
+    fn a_compacted_history_opens_with_the_summary_as_a_user_turn() {
+        // The summary is the first user turn; the reminders belong to the next prompt,
+        // and the environment travels with the system instruction.
+        let mut request = request(
+            vec![
+                Message::Summary("Earlier turns were condensed.".into()),
+                Message::Assistant("Reply two.".into()),
+                Message::User("Next prompt.".into()),
+            ],
+            Vec::new(),
+        );
+        request.context = Arc::new(Context {
+            compacting: false,
+            system: Vec::new(),
+            reminders: vec!["A reminder.".into()],
+            environment: Some("Environment facts.".into()),
+        });
+        let body: Value =
+            serde_json::from_str(&build_body(&request, None, "proj-1", "acct-1")).unwrap();
+        let contents = body["request"]["contents"].as_array().unwrap();
+        assert_eq!(contents.len(), 3, "{contents:?}");
+        assert_eq!(contents[0]["role"], "user");
+        assert_eq!(
+            contents[0]["parts"][0]["text"],
+            "Earlier turns were condensed."
+        );
+        assert_eq!(contents[1]["role"], "model");
+        assert_eq!(contents[1]["parts"][0]["text"], "Reply two.");
+        assert_eq!(contents[2]["role"], "user");
+        assert_eq!(
+            contents[2]["parts"][0]["text"],
+            "A reminder.\n\nNext prompt."
+        );
+        let system = body["request"]["systemInstruction"]["parts"]
+            .as_array()
+            .unwrap();
+        assert!(system
+            .iter()
+            .any(|part| part["text"] == "Environment facts."));
+    }
+
+    #[test]
     fn discovery_can_be_interrupted_after_response_headers() {
         use std::io::Write;
         use std::net::TcpListener;

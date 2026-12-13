@@ -358,6 +358,7 @@ mod tests {
             messages: vec![Message::User("Say only: hi".into())],
             tools: vec![crate::application::tools::TOOLS[0]],
             context: Context {
+                compacting: false,
                 system: vec![SystemBlock {
                     text: "Local instructions.".into(),
                     cached: false,

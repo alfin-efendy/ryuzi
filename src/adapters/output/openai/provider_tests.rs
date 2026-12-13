@@ -126,6 +126,49 @@ fn sends_context_and_tools_and_reports_completed_blocks_with_request_id() {
 }
 
 #[test]
+fn a_compacted_history_sends_the_summary_as_the_first_user_message() {
+    // The summary opens the conversation as a user message; the reminders and the
+    // environment belong to the first real prompt after it, never to the summary.
+    let (adapter, server) = mock(vec![("200 OK", "X-Request-Id: req-1\r\n", RESPONSE)]);
+    let mut request = request();
+    request.messages = vec![
+        Message::Summary("Earlier turns were condensed.".into()),
+        Message::Assistant("Reply two.".into()),
+        Message::User("Next prompt.".into()),
+    ];
+    request.context = Context {
+        compacting: false,
+        system: vec![SystemBlock {
+            text: "System.".into(),
+            cached: false,
+        }],
+        reminders: vec!["Reminder.".into()],
+        environment: Some("Environment.".into()),
+    }
+    .into();
+    adapter
+        .stream(
+            &request,
+            &Credential::api_key(KEY),
+            &mut |_| {},
+            &mut |_| {},
+            &Interrupt::default(),
+        )
+        .unwrap();
+    let requests = server.join().unwrap();
+    assert_eq!(
+        requests[0]["messages"],
+        json!([
+            {"role":"system","content":"System."},
+            {"role":"user","content":"Earlier turns were condensed."},
+            {"role":"assistant","content":"Reply two."},
+            {"role":"user","content":"Reminder.\n\nNext prompt."},
+            {"role":"system","content":"Environment."},
+        ])
+    );
+}
+
+#[test]
 fn follows_up_an_empty_reply_once_and_combines_usage() {
     let (adapter, server) = mock(vec![("200 OK", "", EMPTY), ("200 OK", "", EMPTY)]);
     let mut events = Vec::new();

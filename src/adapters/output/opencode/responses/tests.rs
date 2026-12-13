@@ -73,6 +73,39 @@ fn request() -> Request {
     }
 }
 
+#[test]
+fn a_compacted_history_opens_with_the_summary_and_keeps_the_environment_after_the_prompt() {
+    // The summary is the first user item; the reminders belong to the next prompt, and
+    // the environment follows that prompt as system (Zen) or developer (Codex).
+    let mut request = request();
+    request.messages = vec![
+        Message::Summary("Earlier turns were condensed.".into()),
+        Message::Assistant("Reply two.".into()),
+        Message::User("Next prompt.".into()),
+    ];
+    let credential = Credential::api_key(TOKEN);
+    for (access, environment_role) in [
+        (Access::Zen, "system"),
+        (Access::Codex(&credential, None), "developer"),
+    ] {
+        let body: Value =
+            serde_json::from_str(&input::body(&request, None, true, access).unwrap()).unwrap();
+        let items = body["input"].as_array().unwrap();
+        assert_eq!(items.len(), 4, "{body}");
+        assert_eq!(items[0]["role"], "user", "{body}");
+        assert_eq!(
+            items[0]["content"], "Earlier turns were condensed.",
+            "{body}"
+        );
+        assert_eq!(items[1]["role"], "assistant", "{body}");
+        assert_eq!(items[1]["content"], "Reply two.", "{body}");
+        assert_eq!(items[2]["role"], "user", "{body}");
+        assert_eq!(items[2]["content"], "A reminder.\n\nNext prompt.", "{body}");
+        assert_eq!(items[3]["role"], environment_role, "{body}");
+        assert_eq!(items[3]["content"], "Environment facts.", "{body}");
+    }
+}
+
 fn sse(events: &[Value]) -> (&'static str, String) {
     (
         "200 OK",
