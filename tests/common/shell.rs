@@ -54,6 +54,15 @@ pub fn wait_for_within(label: &str, text: &str, timeout_ms: u64) -> Step {
     ))
 }
 
+/// Observes whether text appears before the timeout, including when absence is expected.
+pub fn observe_text(label: &str, text: &str, timeout_ms: u64) -> Step {
+    Step(format!(
+        r#"{{"label": {}, "waitFor": {}, "timeoutMs": {timeout_ms}}}"#,
+        quote(label),
+        quote(text)
+    ))
+}
+
 /// Sends keys such as `Down`, `Enter`, `Esc` or `Ctrl+C`, then lets the output settle.
 pub fn keys(label: &str, names: &[&str]) -> Step {
     let names: Vec<String> = names.iter().map(|name| quote(name)).collect();

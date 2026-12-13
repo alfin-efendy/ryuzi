@@ -1,0 +1,195 @@
+//! Keeps live contribution discovery and submission checks off the terminal thread.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Instant;
+
+use crate::adapters::output::{commands, plugins};
+use crate::domain::command::{Catalog, Command, Origin};
+
+use commands::watch::Watch;
+
+/// The source selected in the composer, with the exact name and arguments the user entered.
+pub(super) struct Invocation {
+    pub command: Command,
+    pub args: String,
+    pub line: String,
+}
+
+impl Invocation {
+    pub fn typed(&self) -> &str {
+        self.line
+            .strip_prefix('/')
+            .and_then(|line| line.split_whitespace().next())
+            .unwrap_or_default()
+    }
+}
+
+enum Request {
+    Input,
+    Reload(String),
+    Check(Invocation, bool),
+}
+
+pub(super) enum Update {
+    Catalog(Catalog, Option<String>),
+    Checked {
+        invocation: Invocation,
+        transfer: bool,
+        expanded: Option<(String, String)>,
+    },
+}
+
+pub(super) struct Skills {
+    pub catalog: Catalog,
+    requests: Sender<Request>,
+    updates: Receiver<Update>,
+    input: Arc<Mutex<Option<Instant>>>,
+    pub pending: bool,
+}
+
+impl Skills {
+    pub fn start(
+        workspace: PathBuf,
+        plugin_dirs: Vec<String>,
+        plugin_commands: Vec<Command>,
+        wake: impl Fn() + Send + 'static,
+    ) -> Skills {
+        let watch = Watch::new(&workspace, Instant::now());
+        let catalog = catalog(&workspace, &watch, plugin_commands);
+        let (requests, work) = mpsc::channel();
+        let (publish, updates) = mpsc::channel();
+        let input = Arc::new(Mutex::new(None));
+        let worker_input = input.clone();
+        thread::spawn(move || {
+            let worker = Watcher {
+                workspace,
+                plugin_dirs,
+                watch,
+            };
+            worker.run(work, &worker_input, &|update| {
+                if publish.send(update).is_ok() {
+                    wake();
+                }
+            });
+        });
+        Skills {
+            catalog,
+            requests,
+            updates,
+            input,
+            pending: false,
+        }
+    }
+
+    pub fn input(&self, now: Instant) {
+        // Keep at most one queued notification even if disk I/O is slow.
+        if self.input.lock().unwrap().replace(now).is_none() {
+            let _ = self.requests.send(Request::Input);
+        }
+    }
+
+    pub fn reload(&mut self, line: String) {
+        self.pending = self.requests.send(Request::Reload(line)).is_ok();
+    }
+
+    pub fn check(&mut self, invocation: Invocation, transfer: bool) {
+        self.pending = self
+            .requests
+            .send(Request::Check(invocation, transfer))
+            .is_ok();
+    }
+
+    pub fn update(&mut self) -> Option<Update> {
+        let update = self.updates.try_recv().ok()?;
+        if matches!(update, Update::Checked { .. } | Update::Catalog(_, Some(_))) {
+            self.pending = false;
+        }
+        Some(update)
+    }
+}
+
+struct Watcher {
+    workspace: PathBuf,
+    plugin_dirs: Vec<String>,
+    watch: Watch,
+}
+
+impl Watcher {
+    fn run(
+        mut self,
+        requests: Receiver<Request>,
+        input: &Mutex<Option<Instant>>,
+        publish: &impl Fn(Update),
+    ) {
+        loop {
+            let next = match self.watch.deadline() {
+                Some(at) => requests.recv_timeout(at.saturating_duration_since(Instant::now())),
+                None => requests.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            let now = Instant::now();
+            match next {
+                Ok(Request::Input) => {
+                    let last = input.lock().unwrap().take();
+                    if last.is_some_and(|last| self.watch.input(&self.workspace, last)) {
+                        publish(Update::Catalog(self.catalog(), None));
+                    }
+                }
+                Ok(Request::Reload(line)) => {
+                    self.watch.discover(&self.workspace, now);
+                    publish(Update::Catalog(self.catalog(), Some(line)));
+                }
+                Ok(Request::Check(invocation, transfer)) => {
+                    let expanded = self.expand(&invocation);
+                    if expanded.is_none() {
+                        publish(Update::Catalog(self.catalog(), None));
+                    }
+                    publish(Update::Checked {
+                        invocation,
+                        transfer,
+                        expanded,
+                    });
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            if self.watch.poll(Instant::now()) {
+                publish(Update::Catalog(self.catalog(), None));
+            }
+        }
+    }
+
+    fn catalog(&self) -> Catalog {
+        catalog(
+            &self.workspace,
+            &self.watch,
+            plugins::prompt_commands(&self.workspace, &self.plugin_dirs),
+        )
+    }
+
+    fn expand(&self, invocation: &Invocation) -> Option<(String, String)> {
+        let fresh = if invocation.command.origin == Origin::Plugin {
+            // Plugin manifests can change the name, location or enablement of the selected file.
+            self.catalog()
+        } else {
+            let (user, project) = commands::named(
+                &self.workspace,
+                |folder| self.watch.watches(folder),
+                invocation.typed(),
+            );
+            Catalog::new(user, project, false)
+        };
+        let current = fresh.find(invocation.typed())?;
+        if !invocation.command.same_entry(current) {
+            return None;
+        }
+        commands::expand(current, &invocation.args)
+    }
+}
+
+fn catalog(workspace: &Path, watch: &Watch, plugins: Vec<Command>) -> Catalog {
+    let (user, project) = commands::contributions(workspace, |folder| watch.watches(folder));
+    Catalog::new(user, project, false).with_plugins(plugins)
+}

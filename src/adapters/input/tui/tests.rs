@@ -79,6 +79,131 @@ fn combo_rejects_effort_before_the_first_turn() {
         if result == &["Effort not supported for a Combo"]));
 }
 
+fn contribution_shell<'a>(
+    boot: &'a mut Boot,
+    conversation: Conversation,
+    workspace: &Path,
+) -> Shell<'a> {
+    let mut shell = shell(boot, conversation);
+    shell.workspace = workspace.to_owned();
+    let skills = Skills::start(workspace.to_owned(), Vec::new(), Vec::new(), || {});
+    shell
+        .composer
+        .set_catalog(skills.catalog.clone(), Instant::now());
+    shell.skills = Some(skills);
+    shell
+}
+
+fn skill_workspace(label: &str) -> (Scratch, PathBuf) {
+    let workspace = Scratch::new(label);
+    let skill = workspace.0.join(".ryuzi/skills/p29-skill/SKILL.md");
+    std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    std::fs::write(&skill, "The original skill. $ARGUMENTS\n").unwrap();
+    (workspace, skill)
+}
+
+fn refused_skill(shell: &Shell<'_>) -> bool {
+    shell
+        .transcript
+        .iter()
+        .any(|entry| matches!(entry, Entry::Notice(text) if text == "Unknown command: /p29-skill"))
+}
+
+#[test]
+fn transfer_approval_checks_that_the_selected_skill_is_still_available() {
+    use crate::application::combo::parse_combos;
+
+    let (workspace, skill) = skill_workspace("p29-transfer");
+    let first = anthropic().shared();
+    let second = openai().shared();
+    let mut chat = chat(&[first.clone(), second.clone()]);
+    let settings = serde_json::json!({
+        "combos":{"team":{"strategy":"round-robin","targets":[
+            {"provider":"anthropic","model":"anthropic-default","account":"first"},
+            {"provider":"openai","model":"openai-default","account":"second"}
+        ]}}
+    });
+    let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+    chat.select_combo(
+        combo,
+        vec![
+            Credential::api_key(ANTHROPIC_KEY),
+            Credential::api_key(OPENAI_KEY),
+        ],
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0);
+
+    shell.prompt("Establish the first destination.");
+    assert_eq!(first.requests().len(), 1);
+    shell.enter("/p29-skill marker");
+    shell.wait(|shell| {
+        shell
+            .screen()
+            .iter()
+            .any(|row| row.contains("Send conversation history to openai"))
+    });
+    std::fs::remove_file(skill).unwrap();
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.wait(|shell| refused_skill(shell) || !second.requests().is_empty());
+    assert!(
+        second.requests().is_empty(),
+        "the deleted skill reached the transfer destination"
+    );
+    assert!(refused_skill(&shell));
+
+    shell.enter("A new submission.");
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Send conversation history to openai")));
+    shell.key(Key::Esc);
+    assert!(second.requests().is_empty());
+}
+
+#[test]
+fn a_withdrawn_skill_cannot_rebind_to_a_same_named_command() {
+    let (workspace, skill) = skill_workspace("p29-withdraw");
+    let legacy = workspace.0.join(".ryuzi/commands/p29-skill.md");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::write(legacy, "The fallback command. $ARGUMENTS\n").unwrap();
+
+    let (provider, release) = anthropic().gated(&["Reply."]);
+    let provider = provider.shared();
+    let mut chat = chat(&[provider.clone()]);
+    chat.login("anthropic").unwrap();
+    let mut boot = Boot::default();
+    let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0);
+
+    shell.enter("/p29-skill old marker");
+    shell.wait(|_| provider.requests().len() == 1);
+    shell.key(Key::Esc);
+    assert_eq!(shell.composer.draft().text(), "/p29-skill old marker");
+    std::fs::remove_file(skill).unwrap();
+    shell.wait(|shell| {
+        shell
+            .skills
+            .as_ref()
+            .and_then(|skills| skills.catalog.find("p29-skill"))
+            .and_then(|command| command.file.as_ref())
+            .is_some_and(|file| !file.skill)
+    });
+    shell.enter("");
+    drop(release);
+    shell.wait(|shell| refused_skill(shell) || provider.requests().len() > 1);
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "the fallback command received the old draft"
+    );
+    assert!(refused_skill(&shell));
+    assert!(shell.transcript.iter().any(|entry| {
+        matches!(entry, Entry::Notice(text) if text == "Args from unknown skill: old marker")
+    }));
+}
+
 /// The selections saved as the `model` user setting.
 type Saved = Arc<Mutex<Vec<String>>>;
 

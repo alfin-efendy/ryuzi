@@ -60,6 +60,17 @@ pub enum Listing {
 }
 
 impl Command {
+    /// Whether this is the same menu entry after a catalog refresh.
+    pub fn same_entry(&self, other: &Command) -> bool {
+        self.name == other.name
+            && self.origin == other.origin
+            && match (&self.file, &other.file) {
+                (Some(old), Some(new)) => old.path == new.path && old.skill == new.skill,
+                (None, None) => true,
+                _ => false,
+            }
+    }
+
     /// How the menu lists the command: the built-in hidden ones of [`HIDDEN`] and [`UNLISTED`]
     /// as the comparator lists them (ADR 0038), every other as listed.
     pub fn listing(&self) -> Listing {

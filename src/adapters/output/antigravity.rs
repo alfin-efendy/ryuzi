@@ -673,9 +673,17 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
     for message in &request.messages {
         match message {
             Message::Summary(text) => push_turn(&mut contents, "user", vec![text_part(text)]),
-            Message::User(_) | Message::ExpandedPrompt { .. } => {
+            Message::User(prompt)
+            | Message::ExpandedPrompt {
+                metadata: prompt, ..
+            } => {
+                let body = match message {
+                    Message::ExpandedPrompt { body, .. } => Some(body.as_str()),
+                    _ => None,
+                };
                 let (_, text) = crate::adapters::output::plain_prompt(
-                    message,
+                    prompt,
+                    body,
                     &mut first_prompt,
                     &context.reminders,
                 );

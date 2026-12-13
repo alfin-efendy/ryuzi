@@ -14,6 +14,7 @@ mod markdown;
 mod memory;
 mod mentions;
 mod menu;
+mod skills;
 mod terminal;
 mod view;
 mod wrap;
@@ -51,6 +52,7 @@ use conversation::{Conversation, Pin, Save, SaveRule, SharedActions};
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
+use skills::{Invocation, Skills, Update};
 pub use terminal::name_console;
 use terminal::{Console, Event};
 use view::{DraftView, Entry, Frame};
@@ -347,13 +349,12 @@ fn session<P: Profile>(
     let failures = chat.login_all();
     let loaded = plugins::load(&workspace, &launch.plugin_dirs);
     let skills = launch.slash_commands.then(|| {
-        let watch = commands::watch::Watch::new(&workspace, Instant::now());
-        let catalog = command_catalog(&workspace, &watch, loaded.commands());
-        Skills {
-            watch,
-            plugin_dirs: launch.plugin_dirs,
-            catalog,
-        }
+        Skills::start(
+            workspace.clone(),
+            launch.plugin_dirs,
+            loaded.commands(),
+            console.waker(),
+        )
     });
     let catalog = skills
         .as_ref()
@@ -789,31 +790,6 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     Ok(answer)
 }
 
-fn command_catalog(
-    workspace: &Path,
-    watch: &commands::watch::Watch,
-    plugins: Vec<crate::domain::command::Command>,
-) -> Catalog {
-    let (user, project) = commands::contributions(workspace, |folder| watch.watches(folder));
-    Catalog::new(user, project, false).with_plugins(plugins)
-}
-
-struct Skills {
-    watch: commands::watch::Watch,
-    plugin_dirs: Vec<String>,
-    catalog: Catalog,
-}
-
-impl Skills {
-    fn read(&self, workspace: &Path) -> Catalog {
-        command_catalog(
-            workspace,
-            &self.watch,
-            plugins::load(workspace, &self.plugin_dirs).commands(),
-        )
-    }
-}
-
 /// The composer, the conversation and what they need to act on their effects.
 struct Shell<'a> {
     workspace: PathBuf,
@@ -898,10 +874,8 @@ impl Shell<'_> {
             }
             return Vec::new();
         }
-        if let Some(skills) = &mut self.skills {
-            if skills.watch.input(&self.workspace, now) {
-                self.refresh_skills(now);
-            }
+        if let Some(skills) = &self.skills {
+            skills.input(now);
         }
         match input {
             Input::Key(key)
@@ -909,7 +883,12 @@ impl Shell<'_> {
                     .conversation
                     .key(key, (width, height), &mut self.transcript) =>
             {
-                return Vec::new()
+                if let Some(invocation) = self.conversation.take_approved_command() {
+                    if let Some(skills) = &mut self.skills {
+                        skills.check(invocation, true);
+                    }
+                }
+                return Vec::new();
             }
             Input::Key(key @ (Key::PageUp | Key::PageDown | Key::CtrlEnd)) => {
                 self.page(key, width, height);
@@ -922,10 +901,10 @@ impl Shell<'_> {
             // Esc before any reply content withdraws the Turn and gives its prompt back to the
             // composer.
             Input::Key(Key::Esc) if self.conversation.busy() => {
-                if let Some(prompt) = self.conversation.withdraw(&mut self.transcript) {
-                    if self.composer.draft().is_empty() {
-                        self.composer.restore(&prompt);
-                    }
+                if let Some((prompt, invocation)) = self.conversation.withdraw(&mut self.transcript)
+                {
+                    self.composer
+                        .restore(&prompt, invocation.map(|invocation| invocation.command));
                 }
                 self.drain_queue(now);
                 return Vec::new();
@@ -940,7 +919,9 @@ impl Shell<'_> {
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Clear(line) | Effect::Export { line, .. }
-                    if self.conversation.busy() || !self.queue.is_empty() =>
+                    if self.conversation.busy()
+                        || self.checking_skills()
+                        || !self.queue.is_empty() =>
                 {
                     self.transcript.push(Entry::Submitted {
                         line,
@@ -949,7 +930,9 @@ impl Shell<'_> {
                 }
                 Effect::Export { line, filename } => self.export(line, &filename),
                 Effect::Model { selector, line }
-                    if self.queue.is_empty() && !self.conversation.operation_pending() =>
+                    if self.queue.is_empty()
+                        && !self.checking_skills()
+                        && !self.conversation.operation_pending() =>
                 {
                     self.conversation
                         .model(&selector, line, &mut self.transcript)
@@ -972,8 +955,12 @@ impl Shell<'_> {
         effects
     }
 
+    fn checking_skills(&self) -> bool {
+        self.skills.as_ref().is_some_and(|skills| skills.pending)
+    }
+
     fn drain_queue(&mut self, now: Instant) {
-        while !self.conversation.busy() && !self.conversation.modal() {
+        while !self.conversation.busy() && !self.conversation.modal() && !self.checking_skills() {
             let Some(effect) = self.queue.pop_front() else {
                 break;
             };
@@ -1004,43 +991,20 @@ impl Shell<'_> {
                     args,
                     line,
                 } => {
-                    let current = self
-                        .skills
-                        .as_ref()
-                        .map(|skills| skills.read(&self.workspace));
-                    let selected = current.as_ref().and_then(|catalog| {
-                        let fresh = catalog.find(&command.name)?;
-                        let selected = command.file.as_ref()?;
-                        let available = fresh.file.as_ref()?;
-                        (available.path == selected.path && available.skill == selected.skill)
-                            .then_some(fresh)
-                    });
-                    if let Some((metadata, body)) =
-                        selected.and_then(|fresh| commands::expand(fresh, &args))
-                    {
-                        self.begin_submission();
-                        self.conversation.submit_command(
-                            line,
-                            metadata,
-                            body,
-                            now,
-                            &mut self.transcript,
+                    if let Some(skills) = &mut self.skills {
+                        skills.check(
+                            Invocation {
+                                command,
+                                args,
+                                line,
+                            },
+                            false,
                         );
-                    } else {
-                        self.transcript
-                            .push(Entry::Notice(format!("Unknown command: /{}", command.name)));
-                        self.refresh_skills(now);
                     }
                 }
                 Effect::ReloadSkills(line) => {
                     if let Some(skills) = &mut self.skills {
-                        skills.watch.discover(&self.workspace, now);
-                    }
-                    if let Some(result) = self.refresh_skills(now) {
-                        self.transcript.push(Entry::Submitted {
-                            line,
-                            result: vec![result],
-                        });
+                        skills.reload(line);
                     }
                 }
                 Effect::Login { provider, line } => {
@@ -1156,10 +1120,23 @@ impl Shell<'_> {
     }
 
     /// Replaces the catalog and reports the name changes since the previous load.
-    fn refresh_skills(&mut self, now: Instant) -> Option<String> {
-        let skills = self.skills.as_mut()?;
-        let fresh = skills.read(&self.workspace);
-        let old = skills.catalog.reloadable_prompts();
+    fn refresh_skills(&mut self, fresh: Catalog, line: Option<String>, now: Instant) {
+        let Some(skills) = &mut self.skills else {
+            return;
+        };
+        let result = line.map(|line| Entry::Submitted {
+            line,
+            result: vec![Self::reload_result(&skills.catalog, &fresh)],
+        });
+        if fresh != skills.catalog {
+            self.composer.set_catalog(fresh.clone(), now);
+            skills.catalog = fresh;
+        }
+        self.transcript.extend(result);
+    }
+
+    fn reload_result(old: &Catalog, fresh: &Catalog) -> String {
+        let old = old.reloadable_prompts();
         let new = fresh.reloadable_prompts();
         let count: usize = new.values().sum();
         let added: usize = new
@@ -1178,14 +1155,8 @@ impl Shell<'_> {
             (0, removed) => format!("{removed} removed"),
             (added, removed) => format!("{added} added, {removed} removed"),
         };
-        if fresh != skills.catalog {
-            self.composer.set_catalog(fresh.clone(), now);
-            skills.catalog = fresh;
-        }
         let noun = if count == 1 { "skill" } else { "skills" };
-        Some(format!(
-            "Reloaded skills: {count} {noun} available ({changes})."
-        ))
+        format!("Reloaded skills: {count} {noun} available ({changes}).")
     }
 
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
@@ -1206,12 +1177,35 @@ impl Shell<'_> {
     /// Takes the running Turn's events at `now`, reporting whether any were taken.
     fn tick(&mut self, now: Instant) -> bool {
         let took = self.conversation.poll(now, &mut self.transcript);
-        if self
-            .skills
-            .as_mut()
-            .is_some_and(|skills| skills.watch.poll(now))
-        {
-            self.refresh_skills(now);
+        while let Some(update) = self.skills.as_mut().and_then(Skills::update) {
+            match update {
+                Update::Catalog(fresh, line) => self.refresh_skills(fresh, line, now),
+                Update::Checked {
+                    invocation,
+                    transfer,
+                    expanded,
+                } => {
+                    if transfer {
+                        self.conversation
+                            .answer_command_transfer(expanded.is_some());
+                    }
+                    if let Some((metadata, body)) = expanded {
+                        self.begin_submission();
+                        self.conversation.submit_command(
+                            invocation,
+                            metadata,
+                            body,
+                            now,
+                            &mut self.transcript,
+                        );
+                    } else {
+                        self.transcript.extend(
+                            self.composer
+                                .unknown_command(invocation.typed(), &invocation.args),
+                        );
+                    }
+                }
+            }
         }
         self.drain_queue(now);
         took
@@ -1245,9 +1239,6 @@ impl Shell<'_> {
             let deadline = [
                 self.composer.deadline(),
                 self.boot.deadline(),
-                self.skills
-                    .as_ref()
-                    .and_then(|skills| skills.watch.deadline()),
                 self.conversation.deadline(Instant::now()),
             ]
             .into_iter()

@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 
 use super::settings::{self, Unloadable};
 use super::{agents, commands, digest, instructions, process, profile};
-use crate::domain::command::Origin;
+use crate::domain::command::{Command, Origin};
 use crate::domain::plugin::market::{self, EntrySource};
 use crate::domain::plugin::name::{self, Operand, Unbacked};
 use crate::domain::plugin::{self, json as engine, Failure, Inventory, Plugin, Scope, Source};
@@ -34,11 +34,25 @@ const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
 /// `data/{name}-{market}` folder only when one of its hooks runs (evidence
 /// 8460b317-c0a0-413d-bac5-98d350b3115f), which is P30's.
 pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
+    load_with(workspace, dirs, true)
+}
+
+/// Reloads the prompt contributions with the same plugin resolution as launch.
+pub fn prompt_commands(workspace: &Path, dirs: &[String]) -> Vec<Command> {
+    load_with(workspace, dirs, false).commands()
+}
+
+fn load_with(workspace: &Path, dirs: &[String], read_extensions: bool) -> Inventory {
     let enabled = settings::enabled_plugins(workspace);
     let mut inventory = Inventory::default();
     for (index, dir) in dirs.iter().enumerate() {
         let root = instructions::normalize(&workspace.join(dir));
-        match read(&root, Source::Inline, format!("inline[{index}]")) {
+        match read(
+            &root,
+            Source::Inline,
+            format!("inline[{index}]"),
+            read_extensions,
+        ) {
             Ok(mut plugin) => {
                 if let Some(on) = plugin::enabled(&enabled, &plugin.source, &plugin.key()) {
                     plugin.enabled = on;
@@ -75,7 +89,7 @@ pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
         let Some(root) = root.or_else(|| install_path(records)) else {
             continue;
         };
-        match read(&root, source, key.clone()) {
+        match read(&root, source, key.clone(), read_extensions) {
             Ok(mut plugin) => {
                 plugin.enabled = on;
                 inventory.plugins.push(plugin);
@@ -106,7 +120,7 @@ fn within(path: &Path, workspace: &Path) -> bool {
 }
 
 /// The plugin in `root` from `source`, or why it failed to load, reported as `id`.
-fn read(root: &Path, source: Source, id: String) -> Result<Plugin, Failure> {
+fn read(root: &Path, source: Source, id: String, read_extensions: bool) -> Result<Plugin, Failure> {
     if !root.is_dir() {
         let shown = root.display().to_string();
         return Err(Failure::missing(id, &shown, root.into()));
@@ -141,18 +155,26 @@ fn read(root: &Path, source: Source, id: String) -> Result<Plugin, Failure> {
                 plugin::command(&name, skill)
             }),
     );
-    let agents = agents::read_folder(&root.join("agents"))
-        .into_iter()
-        .map(|agent| plugin::agent(&name, agent))
-        .collect();
+    let (agents, hooks, servers) = if read_extensions {
+        (
+            agents::read_folder(&root.join("agents"))
+                .into_iter()
+                .map(|agent| plugin::agent(&name, agent))
+                .collect(),
+            hook_handlers(&root.join("hooks").join("hooks.json")),
+            servers(&root.join(".mcp.json")),
+        )
+    } else {
+        Default::default()
+    };
     Ok(Plugin {
         version: text("version"),
         root: root.to_path_buf(),
         source,
         commands,
         agents,
-        hooks: hook_handlers(&root.join("hooks").join("hooks.json")),
-        servers: servers(&root.join(".mcp.json")),
+        hooks,
+        servers,
         enabled: Default::default(),
         name,
     })

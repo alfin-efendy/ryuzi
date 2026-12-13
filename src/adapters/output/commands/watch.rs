@@ -58,9 +58,12 @@ impl Watch {
 
     /// Discovers a newly created, populated root only when the user interacts.
     pub fn input(&mut self, workspace: &Path, now: Instant) -> bool {
-        if !self.roots.is_empty() && now.duration_since(self.last_input) >= IDLE_AFTER {
-            self.next_poll = now + ACTIVE;
-            // Returning from idle reconciles the catalog, including files outside watch depth.
+        if !self.roots.is_empty()
+            && now.duration_since(self.last_input) >= IDLE_AFTER
+            && self.settling.is_none()
+        {
+            // Poll first: any observed write still needs to settle before reconciliation.
+            self.next_poll = now;
             self.reload = Some(now + DEBOUNCE);
         }
         self.last_input = now;
@@ -68,7 +71,7 @@ impl Watch {
             return false;
         }
         self.last_discovery = now;
-        self.discover(workspace, now)
+        self.discover(workspace, now) && self.settling.is_none()
     }
 
     /// A manual reload can discover populated directories before the input poll is due.
@@ -141,4 +144,32 @@ fn snapshot(roots: &[PathBuf]) -> Snapshot {
             Some((path, (metadata.modified().ok(), metadata.len())))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn returning_from_idle_preserves_an_in_progress_settle() {
+        let scratch = super::super::super::profile::tests::Scratch::new("skill-settle");
+        let start = Instant::now();
+        let mut watch = Watch {
+            roots: vec![scratch.0.clone()],
+            observed: Snapshot::new(),
+            next_poll: start,
+            last_input: start - IDLE_AFTER,
+            last_discovery: start,
+            settling: None,
+            reload: None,
+        };
+        let prompt = scratch.0.join("sample.md");
+        fs::write(prompt, "First write.").unwrap();
+        assert!(!watch.poll(start));
+        assert!(!watch.input(&scratch.0, start + STABILITY_POLL));
+        assert!(!watch.poll(start + STABILITY_POLL));
+        assert!(!watch.poll(start + STABILITY_POLL + DEBOUNCE));
+        assert!(!watch.poll(start + SETTLE));
+        assert!(watch.poll(start + SETTLE + DEBOUNCE));
+    }
 }
