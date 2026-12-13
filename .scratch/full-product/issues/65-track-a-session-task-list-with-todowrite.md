@@ -1,0 +1,35 @@
+# P51: Track a Session task list with TodoWrite
+
+ID: P51
+
+Status: needs-triage
+
+Milestone: M4
+
+Families: F02, F06, F08
+
+Seams: S2, S3, S4
+
+Requires gates: D0, M2
+
+Predecessors: P20
+
+Clearance: pending
+
+Integrated: pending
+
+Blocked by: [P20](34-approve-or-deny-a-particular-action.md) and accepted comparator contracts for each mode under [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+
+## Delivery
+
+Follow one Session’s checklist from the first proposal to completion. TodoWrite updates a list. It does not by itself start a Task or grant an Action.
+
+- [ ] Characterize when the Model is offered TodoWrite versus TaskCreate, TaskGet, TaskList and TaskUpdate. Keep the latter tools distinct and record unavailable configurations.
+- [ ] Submit two ordered updates with pending, in_progress and completed items. Compare displayed labels, activeForm, ordering, replacement, clearing and the correlated result at the recording Provider.
+- [ ] Compare invalid input, cancellation, a second Session, a resume and /clear. Verify which list survives each transition and that a refused update leaves the previous list intact.
+
+Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C06](06-characterize-session-lifecycle.md), [C08](08-characterize-action-authorization.md). Compare at the [approved seams](../spec.md#testing-decisions-acceptance-seams) and record remaining gaps in the [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-13. Initial scope from the rewrite request and a static reading of the 2.1.337 reference. Verify the tool surface, inputs and negative paths with project-owned fixtures before clearance.
