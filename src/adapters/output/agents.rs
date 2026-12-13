@@ -39,7 +39,7 @@ fn user_folder() -> Option<PathBuf> {
     profile::profile_dir().map(|dir| dir.join("agents"))
 }
 
-fn read_folder(folder: &Path) -> Vec<Agent> {
+pub(super) fn read_folder(folder: &Path) -> Vec<Agent> {
     files::markdown_files(folder)
         .iter()
         .filter_map(|(_, path)| agent(&fs::read_to_string(path).ok()?))

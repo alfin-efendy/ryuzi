@@ -179,6 +179,39 @@ pub fn is_whitespace(c: char) -> bool {
     SINGLES.contains(c) || ('\u{2000}'..='\u{200A}').contains(&c)
 }
 
+/// Whether `c` is a control character (Cc), U+2028, U+2029 or a format character (Cf) of the
+/// comparator's runtime's Unicode tables (evidence f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj
+/// and x-all-json, which cover every code point of the BMP and of planes 1 and 14; Unicode places
+/// no format character in the other planes).
+pub fn is_control_or_format(c: char) -> bool {
+    const RANGES: [(char, char); 23] = [
+        ('\u{0}', '\u{1F}'),
+        ('\u{7F}', '\u{9F}'),
+        ('\u{AD}', '\u{AD}'),
+        ('\u{600}', '\u{605}'),
+        ('\u{61C}', '\u{61C}'),
+        ('\u{6DD}', '\u{6DD}'),
+        ('\u{70F}', '\u{70F}'),
+        ('\u{890}', '\u{891}'),
+        ('\u{8E2}', '\u{8E2}'),
+        ('\u{180E}', '\u{180E}'),
+        ('\u{200B}', '\u{200F}'),
+        ('\u{2028}', '\u{202E}'),
+        ('\u{2060}', '\u{2064}'),
+        ('\u{2066}', '\u{206F}'),
+        ('\u{FEFF}', '\u{FEFF}'),
+        ('\u{FFF9}', '\u{FFFB}'),
+        ('\u{110BD}', '\u{110BD}'),
+        ('\u{110CD}', '\u{110CD}'),
+        ('\u{13430}', '\u{1343F}'),
+        ('\u{1BCA0}', '\u{1BCA3}'),
+        ('\u{1D173}', '\u{1D17A}'),
+        ('\u{E0001}', '\u{E0001}'),
+        ('\u{E0020}', '\u{E007F}'),
+    ];
+    RANGES.iter().any(|(low, high)| (*low..=*high).contains(&c))
+}
+
 /// What a streamed reply reports as its events arrive, for print mode's stream-json records.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {

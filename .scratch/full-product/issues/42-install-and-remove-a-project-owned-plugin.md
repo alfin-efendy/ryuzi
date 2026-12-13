@@ -14,17 +14,33 @@ Requires gates: D0, M3, M4
 
 Predecessors: none
 
-Clearance: pending
+Clearance: recorded
 
 Integrated: pending
 
-Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md).
+Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). Wave 10 cleared four entries in part, each in the scope its clearance names ([P28.json](../clearances/P28.json): a directory marketplace's add and a project- or user-scope install, as file effects through the CLI forms; [P28-plugin-dir.json](../clearances/P28-plugin-dir.json): `--plugin-dir` in print mode and in the 120x40 menu; [P28-enabled-plugins-and-panel.json](../clearances/P28-enabled-plugins-and-panel.json): `enabledPlugins` in the user, project and local settings; [P28-untrusted-print.json](../clearances/P28-untrusted-print.json): ADR 0052's withheld plugin hooks and servers in print mode). Still blocked by the open built-in plugin catalog (register, F10): the `/plugin` panel's offline rows and the interactive install, disable, enable and uninstall screens. Integration is pending with the owner.
 
 ## Delivery
 
 - [ ] Per lifecycle operation, validate provenance/compatibility, discover without execution, enable and remove in an isolated registry. Invalid manifests and failed updates leave unrelated commands usable.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 - [ ] In print mode, run nothing that only an untrusted Workspace's own files enable ([ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md), D54). A plugin that those files enable contributes no hook and starts no server there, with a stderr notice in the ADR's form.
+- [ ] With `enabledPlugins` `{"c10-plugin@inline": true}` in the user, project or local settings, write `plugins/installed_plugins.json` as the comparator does: `{\n  "version": 2,\n  "plugins": {}\n}`, 35 bytes, no final LF. Ryuzi writes nothing (evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8).
+- [ ] When the local settings file enables a user-installed plugin, add the local-scope record the comparator adds to `installed_plugins.json`: `{scope "local", installPath, version, installedAt, lastUpdated, projectPath}` (evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8).
+- [ ] Read a `--plugin-dir` folder named `*.zip` as the comparator does (it reads it as an archive: `Failed to load plugin: EISDIR: illegal operation on a directory, read`), and check the manifest's schema (a control character in the name: `has an invalid manifest file … Validation errors: name: …`, and no plugin). Evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch A, cases a77 and a84.
+- [ ] In an untrusted Workspace, when both the user's and the project's file hold `enabledPlugins` true for a user-installed plugin, add the project-scope record the comparator adds to `installed_plugins.json`: `{scope "project", installPath, version, installedAt, lastUpdated, projectPath}`. With only the project's true it adds none. Ryuzi adds none in either case (evidence 50908b2a-9545-411e-b2ae-6ede57ebf654, observation c', case u-user-true-project).
+- [ ] When an install is refused for its marketplace entry or its entry folder, write what the comparator writes. It writes `"enabledPlugins": {}` to the scope's settings file: the project's file at project scope. In a file it reads through its schema the key takes the schema's place, so it comes before `extraKnownMarketplaces`; in another file it comes last. It also makes an empty `plugins/cache/`, except for an entry it refuses as outside. Ryuzi writes nothing.
+  - The refusals: an entry without a source, a source that does not start with './', a bare name without `metadata.pluginRoot`, a './' path it refuses as outside, an entry folder that is missing, and one that is a file.
+  - Evidence 658ce079-33e2-4c9d-bda6-35eca8539af4: c36, d01, d02, d03. Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e28, e29, e31 to e33, f04, f08. Evidence 1f29efce-6959-4b90-8109-ce8517823f23: g01 to g05, g23 to g26.
+- [x] Refuse an entry path with a part of only dots and spaces that starts with a dot, even one that stays inside. Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e28, f04. Fixed in 0bacde0. In evidence 1f29efce-6959-4b90-8109-ce8517823f23 they are equal except for the refused install's writes above.
+- [x] Read the entry path `./plugins\c10-plugin` as the comparator does: it installs (e30). Fixed in 0bacde0, and equal in evidence 1f29efce-6959-4b90-8109-ce8517823f23.
+- [x] Refuse an entry folder that is missing with 'Source path does not exist: {path}', and one that is a file with "ENOTDIR: not a directory, scandir '{path}'". Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e32, f08. Fixed in 0bacde0. In evidence 1f29efce-6959-4b90-8109-ce8517823f23 stdout, stderr and the exit status are equal, and only the refused install's writes above differ.
+- [x] Rewrite a settings file the comparator reads through its schema with its keys in the schema's order, so that `marketplace add` puts `enabledPlugins` first. Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: f01, e38. Fixed in 0bacde0 for the top level, and equal in evidence 1f29efce-6959-4b90-8109-ce8517823f23.
+- [x] End a repeated install's line with "; `ryuzi plugin update {key}[ --scope project]` re-records its version, {recorded} to {version}" when the version changed. Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: f02, e38. Fixed in 0bacde0, and equal in evidence 1f29efce-6959-4b90-8109-ce8517823f23 (g12 to g14, g19).
+- [ ] Order the nested objects of a settings file the comparator reads through its schema, as it does. Examples: `permissions` `{deny, allow}` is written `{allow, deny}`, and a marketplace's source `{path, source}` is written `{source, path}`. Ryuzi orders the top level only (evidence 1f29efce-6959-4b90-8109-ce8517823f23: g16, g20).
+- [ ] When a plugin form changes a settings file, warn about any member that does not load, as the comparator does. In g18 it says 'its "model" is not valid'. Ryuzi warns only about `enabledPlugins`, and keeps such a file's order as the comparator does (evidence 1f29efce-6959-4b90-8109-ce8517823f23, g18).
+- [ ] Deliver the forms that the refusals' advice names: `ryuzi plugin marketplace update {market}`, `ryuzi plugin disable`, and the `/plugin` panel's Marketplaces tab. Until then the advice keeps the comparator's words with Ryuzi's names ([P28.json](../clearances/P28.json)), and the forms it names answer 'unsupported invocation'.
+- [ ] Register a plugin's commands and skills in print mode: init's slash_commands and skills, and the request's skill listing ('The following skills are available for use with the Skill tool:'). They stay empty under P08's rule until print mode runs commands and skills, which no ticket builds yet ([P28-plugin-dir.json](../clearances/P28-plugin-dir.json)).
 
 Contract tracks: [C10](10-characterize-extension-lifecycle.md). A track being open or partially measured is not clearance for this slice.
 
@@ -39,3 +55,123 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - [ADR 0037](../../../docs/adr/0037-keep-protocol-keys-and-substitute-product-values.md) rules the `.mcp.json` half, and the owner has been asked whether it stands together with the hooks half.
   - Until the owner answers, nothing delivers an untrusted Workspace's project or local hooks, or its `.mcp.json` servers, in print mode. A project-owned plugin's hooks and servers delivered before then run only where the Workspace is trusted, and the clearance lists the untrusted print case as not delivered, pending D54.
 - 2026-12-12, owner ruling given by the owner in person: D54 is settled by [ADR 0052](../../../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md). In print mode Ryuzi runs nothing that an untrusted Workspace's own files declare. The comment above that calls D54 open is superseded, and the last Delivery item carries the plugin case.
+- 2026-12-12, wave 10 (branch `p28/w10-p28-plugin-lifecycle`), differential in evidence 8460b317-c0a0-413d-bac5-98d350b3115f, against b5bb63d. The comparator and Ryuzi matched on these:
+  - both `plugin` CLI forms' lines, √ and ✔;
+  - the user and project settings, `known_marketplaces.json` and `installed_plugins.json` byte for byte, the cache copy and `marketplaces/`;
+  - system/init's plugins and plugin_errors for `--plugin-dir` and for an installed plugin, whose path is the marketplace's source folder;
+  - `enabledPlugins` false in the user and project files.
+
+  One difference was found and fixed. The comparator makes `plugins/data/{name}-{source}/` only when a hook of the plugin runs, so loading writes nothing and the folder is left to P30.
+
+  Not delivered, each with its reason in the clearances:
+  - the interactive `/plugin` screens, because the built-in plugin catalog is open;
+  - disable, enable and uninstall, which have no characterized entry point outside those screens;
+  - init's slash_commands and skills and the request's skill listing, kept empty under P08's rule until print mode runs commands and skills;
+  - running hooks and servers, which belong to P30 and P31;
+  - the comparator's pluginUsage entry in its state file.
+
+  The ADR 0052 plugin notice is a deliberate difference and has no comparator counterpart.
+- 2026-12-13, wave 10 fix (branch `p28/w10-p28-plugin-lifecycle`). The checks of bfbe422 failed. The parity check is evidence 3a2172c6-cf68-430e-8e6c-5dffecfee5b8; the standards and spec reviews have no evidence ID.
+  - The parse-error detail differed from the comparator for 7 of 12 manifests.
+  - install() built the cache path from an unchecked version and marketplace name.
+  - update() overwrote an installed_plugins.json or known_marketplaces.json that it could not read.
+  - ADR 0052's "only" rule was not applied: a plugin enabled in both the user and the project file was withheld.
+  - The clearances relied on observations of 8460b317-c0a0-413d-bac5-98d350b3115f that no fixture holds.
+
+  Fixed in be335f1:
+  - The detail now follows JavaScriptCore's JSON.parse (`src/domain/plugin/json.rs`), and the message passes through the comparator's display rule. The differential is evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch A: 84 manifests, two comparator runs that agreed, and run 3 against be335f1. Ryuzi matched 82, with the product names normalized. The two cases that differ are not delivered, and are queued above: a `*.zip` folder and a schema error.
+  - install() names the cache folder as the comparator does and refuses a target outside `plugins/cache`. It checks everything before it writes, and replaces a stale copy whole. Test cases cover a hostile version and a `+` version.
+  - An unreadable installed_plugins.json is now kept as a `.kept` file before it is written anew. An unreadable known_marketplaces.json refuses the command and stays as it is.
+  - The forms print the comparator's reasons, with Ryuzi's names.
+  - Differential: 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B, run 3 against be335f1. Ryuzi matched all 32 steps of both comparator runs: output, exit status, files and trees.
+  - ADR 0052: a plugin is now withheld only when no value in the user's file enables it, with a test for a user true together with a project or local true.
+  - Minor:
+    - the loading rule moved to the domain;
+    - load() reads each file once;
+    - LOCAL_FILE moved to settings.rs;
+    - withheld() lost its trusted parameter;
+    - main.rs and cli.rs no longer call print_trust or dirs_only twice;
+    - the long doc lines were wrapped.
+
+  Checks on be335f1, all passing:
+  - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`;
+  - `cargo test --locked`: 681 passed, 112 ignored;
+  - `cargo test --test terminal_plugins -- --ignored`.
+
+  Queued:
+  - observations a and b of 3a2172c6-cf68-430e-8e6c-5dffecfee5b8, as Delivery items above;
+  - the observations of 8460b317-c0a0-413d-bac5-98d350b3115f, 3a2172c6-cf68-430e-8e6c-5dffecfee5b8 and 2d8470be-a9e6-41ba-8299-52f8784963d2 that no fixture holds, as Measurement items in C10.
+- 2026-12-13, wave 10 fix, round 2 (branch `p28/w10-p28-plugin-lifecycle`). The checks of d75e7a5 failed. The parity check is evidence 50908b2a-9545-411e-b2ae-6ede57ebf654, against d75e7a5; the standards and spec reviews have no evidence ID.
+  - Parity, P28.json: a version character beyond U+FFFF gave one '-' in the cache folder where the comparator gives one per UTF-16 unit (n02). Ryuzi added marketplaces whose names the comparator's schema refuses (n03, n13, n14), installed an entry whose name has a space (n15), and gave the other not-found advice for a marketplace name with a space (n16).
+  - Parity, P28-plugin-dir.json: an `enabledPlugins` false in the user's file did not hide an invalid `--plugin-dir` manifest's plugin_errors entry (dir-invalid-off, dio-repeat, dio-folder-key).
+  - Standards: the invalid-manifest test depended on the test root's letters and length. Minor: a link cycle in a plugin folder, settings members of other types, the load fallback to the cache copy, a link test that skipped itself, and layering (the cache path, `Refusal` and SHA-256).
+  - Spec: the enabledPlugins fixture's `--include-hook-events` was not narrowed out. Minor: P28-plugin-dir.json did not say it is partial; two gaps had no Delivery item; some untested conditions were not stated; the 8460b317 comment did not name its commit.
+
+  Fixed in 23d073c:
+  - The marketplace manifest passes the comparator's schema, with its issues in its order and words. The name rules, the vendor's own names, plugin-id parts, inherited names and plain folder names refuse an add. An entry whose name the schema refuses is left out. An entry's source must be a './' path that stays inside the marketplace, or a bare name under `metadata.pluginRoot`.
+  - The operand is read as the comparator reads it: `@inline`, `@skills-dir` and `@synced` refuse; without '@' the first marketplace added that offers the plugin is used; the not-found advice follows the marketplace's name.
+  - The cache folder counts UTF-16 units.
+  - The forms change a settings file as the comparator does (an array is kept and warned about, another value starts anew, `enabledPlugins` and `extraKnownMarketplaces` of other types), and the add writes `known_marketplaces.json` first and repoints a name added from another folder.
+  - An `enabledPlugins` false hides a `--plugin-dir` failure by the folder's key and the file that holds it, and a missing folder is `path-not-found`.
+  - The copy refuses a link to a folder it is copying, and its tests use a junction; the loader falls back to the cache copy when the marketplace's folder is gone; the domain returns the cache folder's names; `Refusal` is the adapter's; SHA-256 is its own module.
+  - The invalid-manifest test compares the measured words around the run path.
+
+  Records in this commit: `--include-hook-events` is narrowed out to P30, whose ticket carries it; P28-plugin-dir.json says it is partial; the gaps have Delivery items above; the clearances state what groups b, c, d, q and p measured and what stays unverified.
+
+  Differential: evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, against 23d073c (one comparator run per case).
+  - Group b (batch B and the parity check's n01-n16): 33 of 33 equal.
+  - Group c: 55 of 56 equal. Group d: 23 of 26 equal. The four that differ (c36, d01, d02, d03) are the entry refusals' settings member and cache folder, queued above.
+  - Group q (`--plugin-dir` failures and `enabledPlugins` false, a missing folder, a project-scope install and its launch): 14 of 14 equal on the raw bytes.
+  - Group p (the parity check's print cases): 22 of 31 equal. The other 9 differ only in observations a, b and c', in ADR 0052's notice, and in the comparator running the plugin's hook (P30's).
+
+  Checks on 23d073c:
+  - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`;
+  - `cargo test --locked --no-fail-fast`: 703 tests and 112 ignored. The first full run, on the working tree that became 23d073c, passed all 703. The run on 23d073c itself passed 701; the 2 that failed passed when each was rerun alone, and neither touches this change: `a_persistent_401_counts_down_each_wait_and_ends_with_the_invalid_key_row`, whose frame was one state early, and `print_temporary_root_without_temp_or_tmp_is_temp_in_systemroot_then_windir`, which found a session `.lock` file beside the journal;
+  - `cargo test --locked --test terminal_plugins -- --ignored`: 1 passed.
+
+  Queued:
+  - observation c' of 50908b2a-9545-411e-b2ae-6ede57ebf654, the entry refusals' writes, the forms the advice names, and print-mode registration of commands and skills, as Delivery items above;
+  - `--include-hook-events`, as a Delivery item in P30's ticket;
+  - groups c, d and q of 658ce079-33e2-4c9d-bda6-35eca8539af4, observation c', and the vendor-directory CONNECT of an operand without '@', as Measurement items in C10.
+- 2026-12-13, wave 10 fix, round 3 (branch `p28/w10-p28-plugin-lifecycle`). The parity check of ce78b77 failed. Its evidence is 23f61f70-2f68-4074-b55f-cbc682e4957f, and P28.json differed in five classes. P28-plugin-dir.json, P28-enabled-plugins-and-panel.json and P28-untrusted-print.json matched.
+  1. Entry paths with a '..' or '.' part that stay inside: e28, f04.
+  2. The entry path `./plugins\c10-plugin`: e30.
+  3. "Source path does not exist: {path}" (e32) and "ENOTDIR: not a directory, scandir '{path}'" (f08).
+  4. `marketplace add` rewrites the user settings with `enabledPlugins` first: f01, e38.
+  5. The repeated install's version-change suffix: f02, e38.
+
+  First, the comparator alone ran group g of evidence 1f29efce-6959-4b90-8109-ce8517823f23 (25 cases) to settle the rules behind each class. A static reading of the bundled schema gave its top-level key order.
+
+  Fixed in 0bacde0. The test files are tests/plugins.rs and the unit tests of `market.rs`, `cli/plugin.rs` and `settings.rs`.
+  - An entry path is read as the comparator reads it. Every separator after its leading dot is dropped. '\' separates its parts. Doubled separators count as one, and a final separator is kept. A drive, or a part of only dots and spaces that starts with a dot, refuses it, even when the path stays inside.
+  - An entry folder that is missing, or that is a file, refuses the install with the comparator's words. The check runs after the repeated-install and settings checks.
+  - A plugin form first puts the top-level keys of a settings file the comparator reads through its schema in the schema's order. Keys it adds come last.
+  - A repeated install names `ryuzi plugin update {key}[ --scope project]` when the version it recorded and the plugin's version differ. That version is the manifest's, unless blank; otherwise the entry's.
+
+  Red: on ce78b77's source, the five new and extended tests of tests/plugins.rs failed for these reasons (that evidence's logs/red.log).
+
+  Differential: evidence 1f29efce-6959-4b90-8109-ce8517823f23, against 0bacde0. Equal cases per group:
+  - b: 33 of 33;
+  - c: 55 of 56;
+  - d: 23 of 26;
+  - e: 35 of 40;
+  - f: 6 of 8;
+  - g: 13 of 25;
+  - q: 12 of 14 on the raw bytes.
+
+  All of e30, e38, f01 and f02 are now equal. e28, e32, f04 and f08 have equal stdout, stderr and exit status, and like c36 and d01 to d03 they differ only in the refused install's writes. The remaining g cases differ in the items queued above: the refused install's writes, the nested key order (g16, g20) and the warning about another settings member (g18). Group p's 30 cases differ only as before. Groups a, r and t were not rerun, because the `--plugin-dir` path did not change.
+
+  Checks on the tree that became 0bacde0:
+  - `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`;
+  - `cargo test --locked --no-fail-fast`: 711 passed, 0 failed, 112 ignored;
+  - the ignored suites terminal_plugins (1), print (1) and stream_json (2): all passed.
+
+  Queued:
+  - as Delivery items above: the refused install's writes (now including e28 to e33, f04, f08 and the project-scope file), the nested key order, and the warning about another settings member;
+  - as Measurement items in C10: the five classes' rules and group g.
+
+  Unverified, and stated in P28.json:
+  - a plugin without a version in a git checkout (a static reading says the comparator records a 12-digit commit);
+  - versions with control characters;
+  - a repeated install whose entry folder is gone;
+  - settings files the schema refuses for other members.

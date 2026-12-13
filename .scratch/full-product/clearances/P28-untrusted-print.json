@@ -1,0 +1,40 @@
+{
+  "ticket": "P28",
+  "entry": "ADR 0052: in print mode a plugin that only an untrusted Workspace's own files enable contributes no hook and starts no server there, with a stderr notice in the ADR's form. Running a plugin's hooks and MCP servers stays with P30 and P31.",
+  "seam": "S5 through S1 and S3 (the packaged binary piped, with tools/mock-provider)",
+  "conditions": "Contract: ADR 0052 (D54, a deliberate difference; the comparator's record is fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json, evidence 0144fd6d-0b43-45b6-8330-4daa1c738d5a, case print-untrusted), its Consequence that a plugin only an untrusted Workspace's own files enable is P28's, and ADR 0005's notice form. A plugin is enabled only by the Workspace's own files, and withheld, when its effective enabledPlugins value is true and comes from .ryuzi/settings.local.json or .ryuzi/settings.json (P28-enabled-plugins-and-panel.json), and no value in the user's file enables it. A user-file true is the user's own, so a plugin it enables is not withheld, whatever a Workspace file says as well: a user true with a project or local true is not withheld, and a user false with a project true is. A --plugin-dir plugin comes from the command line and is not withheld. In print mode, when the print trust record (as print mode reads it for ADR 0005) does not trust the Workspace, such a plugin's hook commands (each handler in hooks/hooks.json) and MCP servers (each member of .mcp.json's mcpServers) are withheld: none is started, and before the request stderr gets, for each kind it has, one line: 'Ignoring {n} hooks from plugin {key}, which {file} enables: this workspace has not been trusted. Run Ryuzi interactively here once and accept the trust dialog, or set projects[\"{project key}\"].hasTrustDialogAccepted: true in {state file}.' and the same with 'MCP servers'; the noun is singular for one ('hook', 'MCP server'), {file} is the file whose value enables it, and the lines follow the ADR 0005 and ADR 0006 notices. The plugin still loads (init.plugins, commands, skills); the run goes on with the reply and exit status of a run without them, and no trust record is written. In a trusted Workspace no line is written. Narrowed out: running any plugin hook or server, which no ticket has built yet (P30, P31): the test checks that no hook command of the withheld plugin runs, by a marker its hook would write. Unverified: hooks or servers that a plugin manifest declares inline or at another path.",
+  "evidence": {
+    "F10": [
+      "docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md",
+      "docs/adr/0005-project-settings-under-ryuzi-directory.md",
+      "fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json",
+      "fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json",
+      "evidence 0144fd6d-0b43-45b6-8330-4daa1c738d5a"
+    ]
+  },
+  "gates": [
+    "D0"
+  ],
+  "predecessors": [],
+  "conditionalPrerequisites": "Additional prerequisites M3 and M4: under ADR 0029 their Status does not hold the ticket back. The entry uses print mode's trust reading (P02, P05) and its Session journal (P13), integrated on main (0337d40).",
+  "builtOn": "main at 83ec7f1",
+  "testName": [
+    "an_untrusted_workspace_withholds_the_hooks_and_servers_of_a_plugin_it_enables",
+    "only_a_workspace_file_alone_withholds_a_marketplace_plugin"
+  ],
+  "read": [
+    "docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md"
+  ],
+  "tests": [
+    "tests/plugins.rs",
+    "src/domain/plugin.rs"
+  ],
+  "source": [
+    "src/domain/plugin.rs",
+    "src/adapters/output/plugins.rs",
+    "src/adapters/input/print.rs",
+    "src/main.rs"
+  ],
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

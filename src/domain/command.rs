@@ -20,6 +20,9 @@ pub enum Origin {
     User,
     /// A Markdown file in a project commands folder.
     Project,
+    /// A plugin's command or skill; listed among the built-in prompt ones
+    /// (fixtures/discovery/plugin-contributions-120x40.json).
+    Plugin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,6 +274,13 @@ impl Catalog {
         catalog
     }
 
+    /// The catalog with the commands and skills of the launch's plugins added after the others.
+    pub fn with_plugins(mut self, commands: Vec<Command>) -> Catalog {
+        self.all.extend(commands.iter().cloned());
+        self.commands.extend(commands);
+        self
+    }
+
     /// Offers the commands of the classic renderer, or of the fullscreen one.
     pub fn set_classic(&mut self, classic: bool) {
         self.commands = self
@@ -286,14 +296,20 @@ impl Catalog {
     }
 
     /// Every command in menu order: the built-in local ones, the user's, the project's, then the
-    /// built-in prompt ones, each group in ASCII order of the names.
+    /// built-in prompt ones with the plugins', each group in ASCII order of the names.
     pub fn listed(&self) -> Vec<Found> {
         let mut listed = Vec::new();
-        for origin in [Origin::Local, Origin::User, Origin::Project, Origin::Prompt] {
+        let groups: [&[Origin]; 4] = [
+            &[Origin::Local],
+            &[Origin::User],
+            &[Origin::Project],
+            &[Origin::Prompt, Origin::Plugin],
+        ];
+        for origins in groups {
             let mut group: Vec<usize> = (0..self.commands.len())
                 .filter(|index| {
                     let command = &self.commands[*index];
-                    command.origin == origin && command.listing() == Listing::Listed
+                    origins.contains(&command.origin) && command.listing() == Listing::Listed
                 })
                 .collect();
             group.sort_by(|a, b| self.commands[*a].name.cmp(&self.commands[*b].name));
