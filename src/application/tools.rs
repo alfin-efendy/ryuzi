@@ -576,6 +576,8 @@ pub enum Folder {
 pub struct Judgement {
     pub policy: Policy,
     pub places: Places,
+    /// How many additional working directories still precede the primary directory's grant.
+    root_granted: Option<usize>,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -588,6 +590,17 @@ pub fn judged(shared: &SharedJudgement) -> MutexGuard<'_, Judgement> {
 }
 
 impl Judgement {
+    /// Removes an additional directory, keeping the remaining grants in their original order.
+    pub(super) fn remove_directory(&mut self, folder: &Path) -> bool {
+        let Some(removed) = self.places.remove(folder) else {
+            return false;
+        };
+        if let Some(at) = self.root_granted.filter(|&at| removed < at) {
+            self.root_granted = Some(at - 1);
+        }
+        true
+    }
+
     /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
     /// `shell`; none without a workspace to judge calls against.
     pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
@@ -644,8 +657,7 @@ pub fn folder(
 
 /// The Actions of a Session: the judgement calls are judged against, the effects they may have,
 /// the files read or written so far, the change the last checked Write or Edit proposed, with
-/// its call's ID, what a read attaches, where among the additional working directories an
-/// answer granted the primary one, how long a command may run, whether the shell is
+/// its call's ID, what a read attaches, how long a command may run, whether the shell is
 /// interactive, the Session's ID and the folder long outputs are saved in, and the background
 /// commands still running.
 pub struct Actions<E: Effects> {
@@ -655,7 +667,6 @@ pub struct Actions<E: Effects> {
     proposed: Option<(String, Change)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
-    root_granted: Option<usize>,
     timeouts: Timeouts,
     interactive: bool,
     session: Option<(String, PathBuf)>,
@@ -691,13 +702,16 @@ const FOLDER_CHOICE_CAP: usize = 160;
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         Actions {
-            judgement: Arc::new(Mutex::new(Judgement { policy, places })),
+            judgement: Arc::new(Mutex::new(Judgement {
+                policy,
+                places,
+                root_granted: None,
+            })),
             effects,
             read: Vec::new(),
             proposed: None,
             attachments: None,
             tool_results: None,
-            root_granted: None,
             timeouts: Timeouts::default(),
             interactive: false,
             session: None,
@@ -826,7 +840,7 @@ impl<E: Effects> Actions<E> {
     pub fn advertised(&self) -> Vec<PathBuf> {
         let judged = self.judged();
         let mut additional = judged.places.additional().to_vec();
-        if let (Some(at), Some(root)) = (self.root_granted, judged.places.root()) {
+        if let (Some(at), Some(root)) = (judged.root_granted, judged.places.root()) {
             additional.insert(at.min(additional.len()), root.to_path_buf());
         }
         additional
@@ -1099,15 +1113,14 @@ impl<E: Effects> Actions<E> {
                     .places
                     .root()
                     .is_some_and(|root| permission::same_path(root, dir));
-                let additional = judged.places.additional().len();
-                drop(judged);
                 let added = match primary {
                     true => {
-                        let new = self.root_granted.is_none();
-                        self.root_granted.get_or_insert(additional);
+                        let new = judged.root_granted.is_none();
+                        let additional = judged.places.additional().len();
+                        judged.root_granted.get_or_insert(additional);
                         new
                     }
-                    false => self.grant_directory(dir.clone()),
+                    false => judged.places.add(dir.clone()),
                 };
                 (Grant::Rule(Source::Session), added.then(|| dir.clone()))
             }
@@ -4148,6 +4161,61 @@ mod tests {
             actions.accept(&Offer::Directory(root)),
             (Grant::Rule(Source::Session), None)
         );
+    }
+
+    /// The granted primary directory stays where its grant put it among the additional ones
+    /// when the /permissions panel removes a folder granted before it, one granted after it, or
+    /// every one of them. The comparator keeps all granted folders in one map in the order of
+    /// their grants (chunk-ck34z4n7.js, `additionalWorkingDirectories:new Map`); what it lists
+    /// after such a removal was read there, not measured.
+    #[test]
+    fn a_granted_primary_directory_keeps_its_place_when_folders_are_removed() {
+        use crate::application::policy::{Editor, Files, NotSaved};
+        use crate::domain::permission::Kind;
+
+        struct NoFiles;
+        impl Files for NoFiles {
+            fn add_rule(&mut self, _: Source, _: Kind, _: &Rule) -> Result<(), NotSaved> {
+                unreachable!()
+            }
+            fn delete_rule(&mut self, _: Source, _: Kind, _: &Rule) -> Result<(), NotSaved> {
+                unreachable!()
+            }
+            fn remember_directory(&mut self, _: &Path) -> Result<(), NotSaved> {
+                unreachable!()
+            }
+            fn exists(&self, _: &Path) -> bool {
+                unreachable!()
+            }
+            fn is_dir(&self, _: &Path) -> bool {
+                unreachable!()
+            }
+        }
+
+        let base = places();
+        let root = base.root().unwrap().to_path_buf();
+        let [first, last, extra] = ["first", "last", "extra"].map(PathBuf::from);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), base, &mut memory);
+        let mut editor = Editor::new(actions.judgement(), Box::new(NoFiles), false);
+        for dir in [&first, &root, &last, &extra] {
+            actions.accept(&Offer::Directory(dir.clone()));
+        }
+
+        assert!(editor.remove_directory(&extra));
+        actions.clear_session();
+        assert_eq!(
+            actions.advertised(),
+            [first.clone(), root.clone(), last.clone()]
+        );
+        assert!(editor.remove_directory(&first));
+        actions.clear_session();
+        assert_eq!(actions.advertised(), [root.clone(), last.clone()]);
+        assert!(editor.remove_directory(&last));
+        actions.clear_session();
+        assert_eq!(actions.advertised(), std::slice::from_ref(&root));
+        actions.accept(&Offer::Directory(first.clone()));
+        assert_eq!(actions.advertised(), [root, first]);
     }
 
     /// A path inside the workspace that leads outside through a link or a junction is judged by

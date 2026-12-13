@@ -127,6 +127,6 @@ impl Editor {
     /// Removes `folder` from the Session's working directories besides the project root; whether
     /// it was one.
     pub fn remove_directory(&mut self, folder: &Path) -> bool {
-        judged(&self.judgement).places.remove(folder)
+        judged(&self.judgement).remove_directory(folder)
     }
 }

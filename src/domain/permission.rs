@@ -197,16 +197,14 @@ impl Places {
         new
     }
 
-    /// Removes `dir` from the working directories other than the project root; whether it was
-    /// one of them.
-    pub fn remove(&mut self, dir: &Path) -> bool {
-        let before = self.working.len();
-        let mut index = 0;
-        self.working.retain(|known| {
-            index += 1;
-            index == 1 || !same_path(known, dir)
-        });
-        self.working.len() != before
+    /// Removes `dir` if it is an additional working directory and returns its index among them.
+    pub fn remove(&mut self, dir: &Path) -> Option<usize> {
+        let index = self
+            .additional()
+            .iter()
+            .position(|known| same_path(known, dir))?;
+        self.working.remove(index + 1);
+        Some(index)
     }
 
     /// The working directory that holds `path`, if one does.
