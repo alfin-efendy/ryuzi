@@ -513,6 +513,10 @@ pub enum Entry {
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
     Submitted { line: String, result: Vec<String> },
+    /// A row drawn as it is, and the rows of a result under it, wrapped as a submitted line's
+    /// result is: a file change's call and its error (the comparator at 120x40, evidence
+    /// ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-write).
+    Answered { row: String, result: Vec<String> },
     /// A reply's text: '● ' before its first row and two spaces before the others
     /// (fixtures/terminal/stream-two-chunks-120x40.json), its markdown rendered.
     Reply(String),
@@ -547,16 +551,11 @@ impl Entry {
                         0 => format!("❯ {row}"),
                         _ => format!("  {row}"),
                     });
-                let result = result
-                    .iter()
-                    .flat_map(|row| wrap::hard(row, width.saturating_sub(RESULT_INDENT)))
-                    .enumerate()
-                    .map(|(index, row)| match index {
-                        0 => format!("  ⎿ \u{a0}{row}"),
-                        _ => format!("     {row}"),
-                    });
-                echo.chain(result).collect()
+                echo.chain(result_rows(result, width)).collect()
             }
+            Entry::Answered { row, result } => std::iter::once(row.clone())
+                .chain(result_rows(result, width))
+                .collect(),
             Entry::Reply(text) => markdown::rows(text, width.saturating_sub(2))
                 .into_iter()
                 .enumerate()
@@ -567,6 +566,20 @@ impl Entry {
                 .collect(),
         }
     }
+}
+
+/// The rows of a `result` under the row it belongs to, the first after '⎿', a space and a
+/// no-break space, the others five cells in, each wrapping in a column that starts
+/// [`RESULT_INDENT`] cells in and ends at the right edge.
+fn result_rows(result: &[String], width: usize) -> impl Iterator<Item = String> + '_ {
+    result
+        .iter()
+        .flat_map(move |row| wrap::hard(row, width.saturating_sub(RESULT_INDENT)))
+        .enumerate()
+        .map(|(index, row)| match index {
+            0 => format!("  ⎿ \u{a0}{row}"),
+            _ => format!("     {row}"),
+        })
 }
 
 /// The command echoed after '❯' and an ordinary space, and the result of /tui naming the
@@ -671,14 +684,16 @@ impl Widget for &Frame<'_> {
         };
         let (above, prompts) = self.above(width);
         let height = usize::from(area.height);
-        // The consent panel takes the place of the composer and its footer; the detailed
-        // transcript leaves only the lower rule and its own footer.
+        // The consent panel takes the place of the composer and its footer, showing its end when
+        // it is taller than the screen ([`fitted`]); the detailed transcript leaves only the
+        // lower rule and its own footer.
         let bottom = match (&self.panel, self.detailed) {
             (Some(panel), _) => Some(panel.clone()),
             (None, true) => Some(vec![rule(width), DETAILED_FOOTER.to_owned()]),
             (None, false) => None,
         };
         if let Some(bottom) = bottom {
+            let (bottom, hidden) = fitted(bottom, height);
             let top = height.saturating_sub(bottom.len());
             let skipped = above.len().saturating_sub(top);
             for (row, text) in above[skipped..].iter().enumerate() {
@@ -687,8 +702,12 @@ impl Widget for &Frame<'_> {
             for (index, text) in bottom.iter().enumerate() {
                 put(top + index, text);
             }
-            if let (Some(_), Some((row, column))) = (&self.panel, self.panel_cursor) {
-                let at = (u16::try_from(column), u16::try_from(top + row));
+            let cursor = self.panel_cursor.and_then(|(row, column)| {
+                let row = row.checked_sub(hidden)?;
+                Some((column, top + row))
+            });
+            if let (Some(_), Some((column, row))) = (&self.panel, cursor) {
+                let at = (u16::try_from(column), u16::try_from(row));
                 if let (Ok(x), Ok(y)) = at {
                     if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
                         cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
@@ -778,6 +797,34 @@ impl Widget for &Frame<'_> {
             }
         }
     }
+}
+
+/// The rows of a panel on a screen `height` rows tall, and how many of its rows are above the
+/// screen: a panel taller than the screen shows its last rows, as the comparator scrolls its
+/// permission dialog to its end. Once more than the panel's first row is hidden, the lowest blank
+/// row on the screen below the first says how many rows are above the screen, not counting the
+/// panel's first: ' ↑ 33 more lines' in place of the blank row above ' Esc to cancel' (evidence
+/// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no: the Create, Edit and
+/// Overwrite prompts of 60-line changes at 120x40). With no such blank row a row is added at the
+/// end for it (static reading of the comparator's bundle, chunk-7efwbsvy.js).
+fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usize) {
+    if rows.len() <= height + 1 {
+        let hidden = rows.len().saturating_sub(height);
+        return (rows.split_off(hidden), hidden);
+    }
+    let first = rows.len() - height;
+    let blank = (first + 1..rows.len())
+        .rev()
+        .find(|&at| rows[at].is_empty());
+    let at = blank.unwrap_or_else(|| {
+        rows.push(String::new());
+        rows.len() - 1
+    });
+    let hidden = rows.len() - height;
+    let count = hidden - 1;
+    let lines = if count == 1 { "line" } else { "lines" };
+    rows[at] = format!(" ↑ {count} more {lines}");
+    (rows.split_off(hidden), hidden)
 }
 
 impl Frame<'_> {
@@ -2239,5 +2286,25 @@ mod tests {
         assert_eq!(wrapped.len(), 2);
         assert!(wrapped[0].ends_with(" · use /add-dir to add a"));
         assert_eq!(wrapped[1], "  directory");
+    }
+
+    /// A panel that fits, or hides only its first row, is drawn without the count; a taller one
+    /// shows its end with the count in its lowest blank row below the screen's first, or in a row
+    /// added at the end when it has none there (static reading of chunk-7efwbsvy.js).
+    #[test]
+    fn a_panel_taller_than_the_screen_shows_its_end_and_counts_the_rows_above() {
+        let panel = |rows: &[&str]| rows.iter().map(|row| (*row).to_owned()).collect::<Vec<_>>();
+        let tall = panel(&["", "a", "b", "c", "", "d", "", "e"]);
+        assert_eq!(fitted(tall.clone(), 8), (tall.clone(), 0));
+        assert_eq!(fitted(tall.clone(), 7), (tall[1..].to_vec(), 1));
+        let (shown, hidden) = fitted(tall.clone(), 4);
+        assert_eq!(hidden, 4);
+        assert_eq!(shown, panel(&["", "d", " ↑ 3 more lines", "e"]));
+        let (shown, hidden) = fitted(tall, 2);
+        assert_eq!((shown, hidden), (panel(&["e", " ↑ 6 more lines"]), 7));
+        let (shown, hidden) = fitted(panel(&["", "a", "b", "c"]), 2);
+        assert_eq!((shown, hidden), (panel(&["c", " ↑ 2 more lines"]), 3));
+        let (shown, hidden) = fitted(panel(&["", "a", "b", "c"]), 1);
+        assert_eq!((shown, hidden), (panel(&[" ↑ 3 more lines"]), 4));
     }
 }

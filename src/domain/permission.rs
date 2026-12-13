@@ -280,6 +280,8 @@ pub enum Denial {
     Command(String),
     /// A deny rule matches the file.
     Path,
+    /// A Read deny rule matches the file a Write or an Edit would change.
+    ReadRule,
     /// Plan mode refuses a change to this file.
     Plan(PathBuf),
     /// dontAsk mode refuses what would need approval.
@@ -460,6 +462,24 @@ impl Policy {
             Some(grant) => Decision::Allow(grant),
             None => Decision::Ask(Ask::Command(command.trim().to_owned())),
         }
+    }
+
+    /// Why a change to the file at `path` by `tool` is refused before the file is read: an Edit
+    /// rule (or a Write rule, for a Write) denies it, or else a Read rule does, which keeps a file
+    /// the Session may not read from being changed blind or probed through the change's checks.
+    /// The comparator's Write and Edit refuse both in their input checks, before they read the
+    /// file (evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases deny-default and deny-bypass).
+    pub fn denies_change(&self, tool: &str, path: &Path, places: &Places) -> Option<Denial> {
+        let denied = |tools: &[&str]| {
+            find(&self.deny, tools, |pattern| {
+                path_matches(pattern, path, places)
+            })
+            .is_some()
+        };
+        if denied(edit_rule_tools(tool)) {
+            return Some(Denial::Path);
+        }
+        denied(&["Read"]).then_some(Denial::ReadRule)
     }
 
     /// A change to a file: a deny rule refuses it, an ask rule asks, bypassPermissions runs it,
@@ -1370,6 +1390,47 @@ mod tests {
             Policy::default().decide(Call::Read(&outside), &places),
             Decision::Ask(Ask::Read(outside))
         );
+    }
+
+    /// A change is refused before its file is read when an Edit rule, a Write rule for a Write,
+    /// or a Read rule denies the file, the change's own rules first; an allow rule or the mode
+    /// does not lift it.
+    #[test]
+    fn a_change_is_denied_by_its_own_rules_then_by_a_read_rule() {
+        let places = places();
+        let file = PathBuf::from(r"D:\p\ws\secret\a.txt");
+        let with = |deny: &[&str]| {
+            policy(
+                Launch {
+                    mode: Some(Mode::BypassPermissions),
+                    ..Launch::default()
+                },
+                &[(
+                    Source::User,
+                    SourceSettings {
+                        deny: deny.iter().map(|text| rule(text)).collect(),
+                        ..allow(&["Edit", "Write"])
+                    },
+                )],
+                true,
+            )
+        };
+        let denies = |deny: &[&str], tool| with(deny).denies_change(tool, &file, &places);
+        assert_eq!(denies(&[], "Edit"), None);
+        assert_eq!(denies(&["Edit(secret/**)"], "Edit"), Some(Denial::Path));
+        assert_eq!(denies(&["Edit(secret/**)"], "Write"), Some(Denial::Path));
+        assert_eq!(denies(&["Write(secret/**)"], "Write"), Some(Denial::Path));
+        assert_eq!(denies(&["Write(secret/**)"], "Edit"), None);
+        assert_eq!(denies(&["Read(secret/**)"], "Edit"), Some(Denial::ReadRule));
+        assert_eq!(
+            denies(&["Read(secret/**)"], "Write"),
+            Some(Denial::ReadRule)
+        );
+        assert_eq!(
+            denies(&["Read(secret/**)", "Edit(secret/**)"], "Edit"),
+            Some(Denial::Path)
+        );
+        assert_eq!(denies(&["Read(other/**)"], "Edit"), None);
     }
 
     /// A lone `&` runs what follows as a command of its own, so it splits like `;`; the `&` of a

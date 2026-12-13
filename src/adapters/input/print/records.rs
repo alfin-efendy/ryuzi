@@ -234,7 +234,7 @@ impl Records {
             format!("[{}]", object(&[("id", string(&call.id)), member]))
         };
         let (used, meta) = match report {
-            Report::Ran { grant, shell } => {
+            Report::Ran { grant, shell, .. } => {
                 let used = match shell {
                     Some(run) => object(&[
                         ("stdout", string(run.stdout.trim_end_matches(['\n', '\r']))),

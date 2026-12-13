@@ -219,10 +219,12 @@ pub trait Attachments {
 /// What happened to a call, as records report it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Report {
-    /// The tool ran under this grant; a Bash call with its run.
+    /// The tool ran under this grant; a Bash call with its run, a Write or an Edit with the
+    /// change it made.
     Ran {
         grant: Grant,
         shell: Option<ShellRun>,
+        change: Option<Change>,
     },
     /// The call was denied: it is listed among the run's permission denials.
     Denied,
@@ -246,13 +248,82 @@ pub enum Check {
     Ask(Question),
 }
 
-/// What a call that needs approval is put to the user with: why it needs approval, and what the
-/// prompt's second choice offers.
+/// What a call that needs approval is put to the user with: why it needs approval, what the
+/// prompt's second choice offers, and the change a Write or an Edit would make, which its prompt
+/// previews.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     pub ask: Ask,
     pub offer: Offer,
+    pub change: Option<Change>,
 }
+
+/// A file change a Write or an Edit proposes: its file, the file's bytes before it (none when
+/// the file does not exist) and after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub path: PathBuf,
+    pub before: Option<Vec<u8>>,
+    pub after: Vec<u8>,
+}
+
+/// What running a Write or an Edit makes of its file: the change, and the note its result ends
+/// with; or nothing written, with the text the call fails with.
+enum Applying {
+    Make(Change, &'static str),
+    Stale(String),
+}
+
+/// What a Read or an Edit of a file that does not exist fails with, before the working directory
+/// and a full stop (fixtures/context/read-tool-results-print.json).
+pub const MISSING_FILE: &str = "File does not exist. Note: your current working directory is";
+
+/// The input check an Edit whose old_string equals its new_string fails, before anything else
+/// about its file is looked at (fixtures/authorization/edit-write-remaining-print.json).
+const NO_CHANGE: &str = "No changes to make: old_string and new_string are exactly the same.";
+
+/// Whether the Edit `call` changes nothing: its old_string equals its new_string.
+fn unchanged(call: &ToolUse) -> bool {
+    call.text("old_string").unwrap_or_default() == call.text("new_string").unwrap_or_default()
+}
+
+/// The input check an Edit fails whose old_string the file holds `count` times without
+/// replace_all (fixtures/authorization/write-over-and-edit-failures-print.json).
+fn many_matches(count: usize, old: &str) -> String {
+    format!(
+        "Found {count} matches of the string to replace, but replace_all is false. To replace \
+         all occurrences, set replace_all to true. To replace only one occurrence, please \
+         provide more context to uniquely identify the instance.\nString: {old}"
+    )
+}
+
+/// The result of a Write whose file changed on disk while its prompt was open, and of an Edit of
+/// a file the Session read whose old_string is gone since, which write nothing (the comparator at
+/// 120x40, evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases stale-write and stale-edit-read).
+const STALE: &str =
+    "File content has changed since it was last read. This commonly happens when a \
+                     linter or formatter run via Bash rewrites the file. Call Read on this file to \
+                     refresh, then retry the edit.";
+
+/// The result of an Edit of a file the Session never read whose old_string is gone since its
+/// prompt opened (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-edit).
+const NOT_APPLIED: &str = "String not found in file. Failed to apply edit.";
+
+/// The input check a Write or an Edit of an existing file the Session never read fails where the
+/// Session may not read that file without asking (fixtures/settings/add-dir-120x40-and-print.json,
+/// print-accept-edits-not-added, its Edit).
+pub const NOT_READ: &str = "File has not been read yet. Read it first before writing to it.";
+
+/// The note a Write's result, and an Edit's of a file the Session read, ends with
+/// (fixtures/authorization/write-over-and-edit-failures-print.json).
+const CURRENT: &str = " (file state is current in your context — no need to Read it back)";
+
+/// The note an Edit's result ends with when the file the Session read changed while its prompt
+/// was open and the edit was made on what it holds now (evidence
+/// ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-edit-read-kept).
+const MODIFIED: &str = " (note: the file had been modified on disk since you last read it — the \
+                        edit applied cleanly, but the file contains other changes not in your \
+                        context. Read it before edits that depend on surrounding content.)";
 
 /// What a prompt's second choice does besides running the call
 /// (fixtures/authorization/bash-repeat-approval-120x40.json,
@@ -269,6 +340,14 @@ pub enum Offer {
     /// Switches the Session to acceptEdits: for a file change, and for a read an ask rule matches
     /// (fixtures/settings/webfetch-read-ask-prompt-120x40.json, read-user-ask-accept-edits).
     AcceptEdits,
+    /// Switches the Session to acceptEdits and adds this folder to its working directories: for
+    /// a file change outside them, the folder that holds the file
+    /// (fixtures/authorization/edit-write-remaining-120x40.json, its outside Write).
+    AcceptEditsIn(PathBuf),
+    /// Adds this folder to the Session's working directories: for a file change outside them
+    /// in acceptEdits, the folder that holds the file
+    /// (fixtures/settings/add-dir-120x40-and-print.json, writeOutsideAddedDir).
+    SessionFolder(PathBuf),
     /// Lets the Session read anything in this folder, saving nothing: for a read outside the
     /// working directories (fixtures/authorization/read-outside-prompt-120x40.json,
     /// webfetch-read-ask-prompt-120x40.json, read-outside-session).
@@ -370,13 +449,15 @@ fn directories_added(dirs: &[PathBuf]) -> String {
 }
 
 /// The Actions of a Session: the policy and places calls are judged against, the effects they
-/// may have, the files read so far, which Edit may change, what a read attaches, and whether an
-/// answer granted the primary working directory.
+/// may have, the files read or written so far, the change the last checked Write or Edit
+/// proposed, with its call's ID, what a read attaches, and whether an answer granted the
+/// primary working directory.
 pub struct Actions<E: Effects> {
     policy: Policy,
     places: Places,
     effects: E,
     read: Vec<PathBuf>,
+    proposed: Option<(String, Change)>,
     attachments: Option<Box<dyn Attachments + Send>>,
     root_granted: bool,
 }
@@ -392,6 +473,7 @@ impl<E: Effects> Actions<E> {
             places,
             effects,
             read: Vec::new(),
+            proposed: None,
             attachments: None,
             root_granted: false,
         }
@@ -429,13 +511,175 @@ impl<E: Effects> Actions<E> {
             .any(|known| permission::same_path(known, path))
     }
 
+    /// Whether a Write or an Edit of the existing file at `path` must be refused with
+    /// [`NOT_READ`]: the Session never read it, and may not read it without asking. Where it may,
+    /// the file is changed unread (fixtures/authorization/write-over-and-edit-failures-print.json,
+    /// unread.txt in acceptEdits; edit-write-remaining-print.json, the unread Edit); where it may
+    /// not, the change is refused (add-dir-120x40-and-print.json, an Edit outside the working
+    /// directories in acceptEdits). Static reading of the comparator's bundle, chunk-apeq4vjx.js,
+    /// gives the rule for both tools; evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc measured it
+    /// outside any fixture for a Write and an Edit outside the working directories in the default
+    /// mode, acceptEdits and bypassPermissions, and under a Read ask rule in acceptEdits.
+    fn unread_refused(&self, path: &Path) -> bool {
+        !self.was_read(path) && !matches!(self.read_decision(path), Decision::Allow(_))
+    }
+
+    /// The bytes of the file at `path`, none when there is no file there or it cannot be read.
+    fn bytes(&mut self, path: &Path) -> Option<Vec<u8>> {
+        match self.effects.exists(path) {
+            true => self.effects.read(path).ok(),
+            false => None,
+        }
+    }
+
+    /// The change the Write or Edit `call` proposes to the file at `path`, read only once
+    /// [`Actions::check`] found no deny rule for it. A Write over an existing file the Session
+    /// never read and may not read without asking is refused with [`NOT_READ`]. An Edit's input
+    /// checks look at the file, each refused with the comparator's text: old_string equal to
+    /// new_string, before the file is read; a file that does not exist, with the Read tool's text
+    /// (fixtures/context/read-tool-results-print.json), unless old_string is empty, which makes
+    /// the file; an empty old_string over a file that holds more than whitespace (these two
+    /// measured outside any fixture, evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4); a file the
+    /// Session never read and may not read without asking, as for a Write; then an old_string
+    /// the file does not hold, or holds more than once without replace_all. None for an Edit of a
+    /// file that exists but cannot be read, whose run then fails.
+    fn propose(&mut self, call: &ToolUse, path: &Path) -> Result<Option<Change>, String> {
+        let change = |before, after| Change {
+            path: path.to_path_buf(),
+            before,
+            after,
+        };
+        if call.name == "Write" {
+            if self.effects.exists(path) && self.unread_refused(path) {
+                return Err(NOT_READ.into());
+            }
+            let content = call.text("content").unwrap_or_default();
+            return Ok(Some(change(self.bytes(path), content.as_bytes().to_vec())));
+        }
+        if unchanged(call) {
+            return Err(NO_CHANGE.into());
+        }
+        let old = call.text("old_string").unwrap_or_default();
+        let new = call.text("new_string").unwrap_or_default();
+        if !self.effects.exists(path) {
+            return match old.is_empty() {
+                true => Ok(Some(change(None, new.as_bytes().to_vec()))),
+                false => Err(format!("{MISSING_FILE} {}.", self.cwd().display())),
+            };
+        }
+        // The edit works on the file's bytes, so that bytes that are not UTF-8 elsewhere in it
+        // are kept as they are.
+        let Ok(bytes) = self.effects.read(path) else {
+            return Ok(None);
+        };
+        if old.is_empty() {
+            return match String::from_utf8_lossy(&bytes).trim().is_empty() {
+                true => Ok(Some(change(Some(bytes), new.as_bytes().to_vec()))),
+                false => Err("Cannot create new file - file already exists.".into()),
+            };
+        }
+        if self.unread_refused(path) {
+            return Err(NOT_READ.into());
+        }
+        let all = call
+            .input
+            .get("replace_all")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        match occurrences(&bytes, old.as_bytes()) {
+            0 => Err(format!(
+                "String to replace not found in file.\nString: {old}"
+            )),
+            count if count == 1 || all => {
+                let edited = replace_bytes(&bytes, old.as_bytes(), new.as_bytes());
+                Ok(Some(change(Some(bytes), edited)))
+            }
+            many => Err(many_matches(many, old)),
+        }
+    }
+
+    /// What running the Write or Edit `call` makes of the file at `path`: the change its check
+    /// proposed, or one proposed now (an input check's text when it fails), as it stands against
+    /// the file now, as the comparator applies it (the P22 clearance P22-stale-and-unknown.json,
+    /// evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2). A Write is judged against the Session's
+    /// read of its file, not against its proposal: one whose file the Session read and which no
+    /// longer holds the bytes its change was proposed from writes nothing (case stale-write); one
+    /// whose file the Session never read writes its content over what the file holds now, its
+    /// rows the diff against that (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55 and
+    /// 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case stale-write-new: the file was made while the
+    /// Create prompt was open), unless it may not
+    /// read that file without asking (static reading). An Edit whose file changed is made again
+    /// on what the file holds now: where its old_string is gone nothing is written, and where it
+    /// is still there the edit is made, its result noting, for a file the Session read, that the
+    /// file holds other changes. Where it is there more than once without replace_all nothing is
+    /// written: a file the Session never read fails with the input check's text (evidence
+    /// d9f504d6-edd5-4b44-b7e2-e21ae4159e55, case stale-edit-many), one it read with the stale
+    /// text (static reading of the comparator's bundle, chunk-apeq4vjx.js). An Edit that makes a
+    /// new file carries the note that its state is current, as a Write does (evidence
+    /// 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, case create-acceptedits). An Edit of a file that
+    /// exists but cannot be read fails with the read's error.
+    fn change_for(&mut self, call: &ToolUse, path: &Path) -> Result<Applying, String> {
+        let proposed = match self.proposed.take() {
+            Some((id, change)) if id == call.id => Some(change),
+            _ => self.propose(call, path)?,
+        };
+        let Some(change) = proposed else {
+            let error = self.effects.read(path).err();
+            return Err(error.map_or_else(|| STALE.to_owned(), |error| error.to_string()));
+        };
+        let read = self.was_read(path);
+        let now = self.bytes(path);
+        if now == change.before {
+            let note = if read || call.name == "Write" || change.before.is_none() {
+                CURRENT
+            } else {
+                ""
+            };
+            return Ok(Applying::Make(change, note));
+        }
+        if call.name == "Write" {
+            return match (read, now) {
+                (true, _) => Ok(Applying::Stale(STALE.to_owned())),
+                (false, Some(_)) if self.unread_refused(path) => Err(NOT_READ.into()),
+                (false, now) => Ok(Applying::Make(
+                    Change {
+                        before: now,
+                        ..change
+                    },
+                    CURRENT,
+                )),
+            };
+        }
+        let Some(now) = now else {
+            return Ok(Applying::Stale(STALE.to_owned()));
+        };
+        let old = call.text("old_string").unwrap_or_default();
+        let new = call.text("new_string").unwrap_or_default();
+        let all = call.input.get("replace_all").and_then(Value::as_bool) == Some(true);
+        match occurrences(&now, old.as_bytes()) {
+            count if count == 1 || (count > 1 && all) => {
+                let after = replace_bytes(&now, old.as_bytes(), new.as_bytes());
+                let change = Change {
+                    path: path.to_path_buf(),
+                    before: Some(now),
+                    after,
+                };
+                Ok(Applying::Make(change, if read { MODIFIED } else { "" }))
+            }
+            _ if read => Ok(Applying::Stale(STALE.to_owned())),
+            0 => Ok(Applying::Stale(NOT_APPLIED.to_owned())),
+            many => Ok(Applying::Stale(many_matches(many, old))),
+        }
+    }
+
     /// The question a call that needs approval for `ask` is put with: what its prompt's second
-    /// choice offers. A command that changes a path, in a working directory or outside them all,
-    /// offers the path when it is a folder and otherwise the folder that holds it
-    /// (fixtures/authorization/bash-repeat-approval-120x40.json, grant-outside-and-repeat-120x40.json);
-    /// a folder longer than [`FOLDER_CHOICE_CAP`] characters gives the rule for the command's first
-    /// word instead.
-    fn question(&self, call: &ToolUse, ask: Ask) -> Question {
+    /// choice offers, and the `change` it previews. A command that changes a path, in a working
+    /// directory or outside them all, offers the path when it is a folder and otherwise the folder
+    /// that holds it (fixtures/authorization/bash-repeat-approval-120x40.json,
+    /// grant-outside-and-repeat-120x40.json); a folder longer than [`FOLDER_CHOICE_CAP`]
+    /// characters gives the rule for the command's first word instead. A file change outside them
+    /// is offered acceptEdits with its folder, or in acceptEdits its folder alone.
+    fn question(&self, call: &ToolUse, ask: Ask, change: Option<Change>) -> Question {
         let folder = |path: &PathBuf| match self.effects.is_dir(path) {
             true => path.clone(),
             false => path
@@ -457,10 +701,18 @@ impl<E: Effects> Actions<E> {
             // (webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.afterAcceptEdits).
             (Ask::Rule, _) if reading && self.policy.mode == Mode::AcceptEdits => Offer::Nothing,
             (Ask::Rule, _) if reading => Offer::AcceptEdits,
+            // In acceptEdits only the folder is offered (fixtures/settings/
+            // add-dir-120x40-and-print.json, writeOutsideAddedDir).
+            (Ask::Edit(path), "Write" | "Edit") if self.places.holding(path).is_none() => {
+                match self.policy.mode {
+                    Mode::AcceptEdits => Offer::SessionFolder(folder(path)),
+                    _ => Offer::AcceptEditsIn(folder(path)),
+                }
+            }
             (_, "Write" | "Edit") => Offer::AcceptEdits,
             _ => Offer::Nothing,
         };
-        Question { ask, offer }
+        Question { ask, offer, change }
     }
 
     /// Does what an answer's offer says: saves its rule as a local one, adds its directory to the
@@ -474,7 +726,7 @@ impl<E: Effects> Actions<E> {
                 self.policy.allow(rule.clone(), Source::Local);
                 (Grant::Rule(Source::Local), None)
             }
-            Offer::Directory(dir) => {
+            Offer::Directory(dir) | Offer::SessionFolder(dir) => {
                 let primary = self
                     .places
                     .root()
@@ -488,6 +740,13 @@ impl<E: Effects> Actions<E> {
             Offer::AcceptEdits => {
                 self.set_mode(Mode::AcceptEdits);
                 (Grant::Mode, None)
+            }
+            Offer::AcceptEditsIn(dir) => {
+                self.set_mode(Mode::AcceptEdits);
+                (
+                    Grant::Mode,
+                    self.places.add(dir.clone()).then(|| dir.clone()),
+                )
             }
             Offer::ReadFolder(dir) => {
                 self.policy
@@ -524,8 +783,17 @@ impl<E: Effects> Actions<E> {
             .collect()
     }
 
-    /// The decision for `call` before any effect.
-    pub fn check(&self, call: &ToolUse) -> Check {
+    /// The decision for `call` before any effect. A Write or an Edit reads its file to propose
+    /// its change, which its input checks look at first ([`Actions::propose`]): a call they refuse
+    /// is refused before the ask and allow decision (fixtures/authorization/
+    /// write-over-and-edit-failures-print.json, edit-write-remaining-print.json). Its deny rules
+    /// come before the file is read, after only the check that an Edit changes something, so that
+    /// a denied file is neither read nor described by the checks' texts
+    /// (fixtures/settings/permission-rule-forms-print.json; the deny rules before the file's
+    /// checks and the Read rule's refusal measured outside any fixture in the default mode and
+    /// bypassPermissions, evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4; the no-change check
+    /// before the deny rules by static reading of the comparator's bundle, chunk-apeq4vjx.js).
+    pub fn check(&mut self, call: &ToolUse) -> Check {
         let name = call.name.as_str();
         if !self.offered().iter().any(|tool| tool.name == name) {
             let text = match TOOLS.iter().any(|tool| tool.name == name) {
@@ -563,6 +831,32 @@ impl<E: Effects> Actions<E> {
         let path = call
             .text("file_path")
             .map(|path| self.places.resolve(Path::new(path)));
+        let refused = |text: String| {
+            let text = format!("<tool_use_error>{text}</tool_use_error>");
+            Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
+        };
+        let denied = |denial| {
+            Check::Refuse(
+                ToolResult::not_run(&call.id, denial_text(name, &denial)),
+                Report::Denied,
+            )
+        };
+        let change = match (name, &path) {
+            ("Write" | "Edit", Some(path)) => {
+                if name == "Edit" && unchanged(call) {
+                    return refused(NO_CHANGE.into());
+                }
+                if let Some(denial) = self.policy.denies_change(name, path, &self.places) {
+                    return denied(denial);
+                }
+                match self.propose(call, path) {
+                    Ok(change) => change,
+                    Err(text) => return refused(text),
+                }
+            }
+            _ => None,
+        };
+        self.proposed = change.clone().map(|change| (call.id.clone(), change));
         let decision = match (name, call.text("command"), path.as_deref()) {
             ("Bash", Some(command), _) => self.policy.decide(Call::Bash(command), &self.places),
             ("Write" | "Edit", _, Some(path)) => self
@@ -579,7 +873,7 @@ impl<E: Effects> Actions<E> {
         };
         match decision {
             Decision::Allow(grant) => Check::Run(grant),
-            Decision::Ask(ask) => Check::Ask(self.question(call, ask)),
+            Decision::Ask(ask) => Check::Ask(self.question(call, ask, change)),
             // A search in a folder a Read deny rule denies names the folder
             // (fixtures/context/searches-under-read-deny-print.json, the negative cases).
             Decision::Deny(Denial::Path) if matches!(name, "Glob" | "Grep") => {
@@ -590,10 +884,7 @@ impl<E: Effects> Actions<E> {
                 let text = format!("Permission to read {} has been denied.", target.display());
                 Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
             }
-            Decision::Deny(denial) => {
-                let text = denial_text(name, &denial);
-                Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
-            }
+            Decision::Deny(denial) => denied(denial),
         }
     }
 
@@ -607,6 +898,8 @@ impl<E: Effects> Actions<E> {
                 Report::Refused,
             )
         };
+        // A file change that no longer applies fails with its text as it is.
+        let stale = |text: &str| (ToolResult::not_run(&call.id, text), Report::Refused);
         let path = call
             .text("file_path")
             .map(|path| self.places.resolve(Path::new(path)));
@@ -628,31 +921,24 @@ impl<E: Effects> Actions<E> {
                             Report::Ran {
                                 grant,
                                 shell: Some(run),
+                                change: None,
                             },
                         )
                     }
                     Err(error) => failed(error),
                 }
             }
-            // A Write over a file says it updated it, whether or not the Session read the file
-            // (fixtures/authorization/write-over-and-edit-failures-print.json, existing.txt and
-            // unread.txt). A file the Session never read and may not read without asking is not
-            // written over: P22's rule (its unread_refused, after the static reading of the
-            // comparator's bundle, chunk-apeq4vjx.js, and evidence
-            // 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc), which refuses it before the prompt. The
-            // overwrite's 'Overwrite file' prompt and its preview are P22's too.
+            // A Write over an existing file says it updated it, whether the Session read it or
+            // not (fixtures/authorization/write-over-and-edit-failures-print.json, existing.txt
+            // and unread.txt).
             ("Write", Some(path)) => {
                 let existed = self.effects.exists(&path);
-                if existed
-                    && !self.was_read(&path)
-                    && !matches!(self.read_decision(&path), Decision::Allow(_))
-                {
-                    return failed(
-                        "File has not been read yet. Read it first before writing to it.".into(),
-                    );
-                }
-                let content = call.text("content").unwrap_or_default();
-                match self.effects.write(&path, content.as_bytes()) {
+                let (change, note) = match self.change_for(call, &path) {
+                    Ok(Applying::Make(change, note)) => (change, note),
+                    Ok(Applying::Stale(text)) => return stale(&text),
+                    Err(text) => return failed(text),
+                };
+                match self.effects.write(&path, &change.after) {
                     Ok(()) => {
                         let text = match existed {
                             true => format!(
@@ -662,11 +948,12 @@ impl<E: Effects> Actions<E> {
                             false => format!("File created successfully at: {}", path.display()),
                         };
                         self.read.push(path);
-                        let text = format!(
-                            "{text} (file state is current in your context — no need to Read it \
-                             back)"
-                        );
-                        (ran(text, None), Report::Ran { grant, shell: None })
+                        let report = Report::Ran {
+                            grant,
+                            shell: None,
+                            change: Some(change),
+                        };
+                        (ran(format!("{text}{note}"), None), report)
                     }
                     Err(error) => failed(error.to_string()),
                 }
@@ -674,49 +961,39 @@ impl<E: Effects> Actions<E> {
             ("Read", Some(path)) => self.run_read(call, &path, grant),
             ("Glob", _) => self.run_glob(call, grant),
             ("Grep", _) => self.run_grep(call, grant),
+            // An Edit of a file the Session never read runs as any other, its result without the
+            // note that the file's state is current; replace_all says it replaced every occurrence
+            // (fixtures/authorization/edit-write-remaining-print.json,
+            // write-over-and-edit-failures-print.json).
             ("Edit", Some(path)) => {
-                if !self.was_read(&path) {
-                    return failed(
-                        "File has not been read yet. Read it first before writing to it.".into(),
-                    );
-                }
-                let old = call.text("old_string").unwrap_or_default();
-                let new = call.text("new_string").unwrap_or_default();
-                // The edit works on the file's bytes, so that bytes that are not UTF-8 elsewhere
-                // in it are kept as they are.
-                let bytes = match self.effects.read(&path) {
-                    Ok(bytes) => bytes,
-                    Err(error) => return failed(error.to_string()),
+                let (change, note) = match self.change_for(call, &path) {
+                    Ok(Applying::Make(change, note)) => (change, note),
+                    Ok(Applying::Stale(text)) => return stale(&text),
+                    Err(text) => return failed(text),
                 };
-                let all = call
-                    .input
-                    .get("replace_all")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                match occurrences(&bytes, old.as_bytes()) {
-                    0 => failed(format!(
-                        "String to replace not found in file.\nString: {old}"
-                    )),
-                    count if count == 1 || all => {
-                        let edited = replace_bytes(&bytes, old.as_bytes(), new.as_bytes());
-                        match self.effects.write(&path, &edited) {
-                            Ok(()) => {
-                                let text = format!(
-                                    "The file {} has been updated successfully. (file state is \
-                                 current in your context — no need to Read it back)",
-                                    path.display()
-                                );
-                                (ran(text, None), Report::Ran { grant, shell: None })
-                            }
-                            Err(error) => failed(error.to_string()),
-                        }
+                match self.effects.write(&path, &change.after) {
+                    Ok(()) => {
+                        let all = call.input.get("replace_all").and_then(Value::as_bool);
+                        let text = match all {
+                            Some(true) => format!(
+                                "The file {} has been updated. All occurrences were successfully \
+                                 replaced.",
+                                path.display()
+                            ),
+                            _ => format!(
+                                "The file {} has been updated successfully.",
+                                path.display()
+                            ),
+                        };
+                        self.read.push(path);
+                        let report = Report::Ran {
+                            grant,
+                            shell: None,
+                            change: Some(change),
+                        };
+                        (ran(format!("{text}{note}"), None), report)
                     }
-                    many => failed(format!(
-                        "Found {many} matches of the string to replace, but replace_all is \
-                         false. To replace all occurrences, set replace_all to true. To replace \
-                         only one occurrence, please provide more context to uniquely identify \
-                         the instance.\nString: {old}"
-                    )),
+                    Err(error) => failed(error.to_string()),
                 }
             }
             _ => failed(format!(
@@ -842,10 +1119,7 @@ impl<E: Effects> Actions<E> {
         let bytes = match self.effects.read(path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return failed(format!(
-                    "File does not exist. Note: your current working directory is {}.",
-                    self.cwd().display()
-                ))
+                return failed(format!("{MISSING_FILE} {}.", self.cwd().display()))
             }
             Err(error) => return failed(error.to_string()),
         };
@@ -858,7 +1132,14 @@ impl<E: Effects> Actions<E> {
                 ..ToolResult::ran(&call.id, "", None)
             },
         };
-        (result, Report::Ran { grant, shell: None })
+        (
+            result,
+            Report::Ran {
+                grant,
+                shell: None,
+                change: None,
+            },
+        )
     }
 
     /// Runs a Glob listing: the files its pattern matches, least recently modified first, at most
@@ -901,7 +1182,11 @@ impl<E: Effects> Actions<E> {
                 let text = search::glob_text(found, &cwd);
                 (
                     ToolResult::ran(&call.id, text, None),
-                    Report::Ran { grant, shell: None },
+                    Report::Ran {
+                        grant,
+                        shell: None,
+                        change: None,
+                    },
                 )
             }
             Err(message) => failed(search::rejected(&message)),
@@ -990,7 +1275,11 @@ impl<E: Effects> Actions<E> {
                 };
                 (
                     ToolResult::ran(&call.id, text, None),
-                    Report::Ran { grant, shell: None },
+                    Report::Ran {
+                        grant,
+                        shell: None,
+                        change: None,
+                    },
                 )
             }
             Err(message) => failed(search::rejected(&message)),
@@ -1059,6 +1348,18 @@ fn denial_text(tool: &str, denial: &Denial) -> String {
         Denial::Path => "<tool_use_error>File is in a directory that is denied by your \
                          permission settings.</tool_use_error>"
             .to_owned(),
+        // Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases deny-default and deny-bypass; no
+        // fixture records it yet.
+        Denial::ReadRule => {
+            let verb = match tool {
+                "Write" => "written",
+                _ => "edited",
+            };
+            format!(
+                "<tool_use_error>File is covered by a Read deny rule in your permission settings \
+                 and cannot be {verb}.</tool_use_error>"
+            )
+        }
         Denial::Plan(path) => format!("Cannot write to {} while in plan mode.", path.display()),
         Denial::DontAsk => format!(
             "Permission to use {tool} has been denied because Ryuzi is running in don't ask \
@@ -1627,7 +1928,7 @@ mod tests {
     #[test]
     fn a_path_outside_the_working_directories_gets_the_outside_text() {
         let mut memory = Memory::default();
-        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         let rm = call("t1", "Bash", r#"{"command": "rm ../outside.txt"}"#);
         let Check::Ask(question) = actions.check(&rm) else {
             panic!("rm outside needs approval")
@@ -1836,8 +2137,11 @@ mod tests {
         }
     }
 
+    /// An Edit of a file the Session never read runs, its result without the note that the
+    /// file's state is current; an Edit of a file read since carries it
+    /// (fixtures/authorization/edit-write-remaining-print.json, write-over-and-edit-failures-print.json).
     #[test]
-    fn edit_needs_a_read_first_and_replaces_one_occurrence() {
+    fn an_edit_needs_no_read_first_and_notes_a_file_read_since() {
         let mut memory = Memory::default();
         let file = PathBuf::from(r"D:\p\ws\a.txt");
         memory.files.insert(file.clone(), "alpha\n".into());
@@ -1846,22 +2150,412 @@ mod tests {
             ..Launch::default()
         };
         let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
-        let edit = call(
-            "t2",
-            "Edit",
-            r#"{"file_path": "D:\\p\\ws\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        let edit = |id: &str, old: &str, new: &str| {
+            let input = format!(
+                r#"{{"file_path": "D:\\p\\ws\\a.txt", "old_string": "{old}", "new_string": "{new}"}}"#
+            );
+            call(id, "Edit", &input)
+        };
+        let (result, report) = actions.run(
+            &edit("t1", "alpha", "beta"),
+            Grant::Mode,
+            &Cancel::default(),
         );
-        let (result, _) = actions.run(&edit, Grant::Mode, &Cancel::default());
-        assert_eq!(result.outcome, Outcome::NotRun);
-        let read = call("t1", "Read", r#"{"file_path": "D:\\p\\ws\\a.txt"}"#);
+        assert_eq!(
+            result.content,
+            r"The file D:\p\ws\a.txt has been updated successfully."
+        );
+        let change = Change {
+            path: file.clone(),
+            before: Some(b"alpha\n".to_vec()),
+            after: b"beta\n".to_vec(),
+        };
+        assert!(matches!(report, Report::Ran { change: Some(made), .. } if made == change));
+        let read = call("t2", "Read", r#"{"file_path": "D:\\p\\ws\\a.txt"}"#);
         let (result, _) = actions.run(&read, Grant::Workspace, &Cancel::default());
-        assert_eq!(result.content, "1\talpha\n2\t");
-        let (result, _) = actions.run(&edit, Grant::Mode, &Cancel::default());
+        assert_eq!(result.content, "1\tbeta\n2\t");
+        let (result, _) = actions.run(
+            &edit("t3", "beta", "gamma"),
+            Grant::Mode,
+            &Cancel::default(),
+        );
         assert_eq!(
             result.content,
             r"The file D:\p\ws\a.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
         );
-        assert_eq!(memory.files[&file], b"beta\n");
+        assert_eq!(memory.files[&file], b"gamma\n");
+    }
+
+    /// A Write of a new file outside the working directories asks with its change and offers
+    /// acceptEdits with the file's folder (fixtures/authorization/edit-write-remaining-120x40.json,
+    /// its outside Write); taking it switches the mode and adds the folder, which the next
+    /// request announces.
+    #[test]
+    fn a_write_outside_offers_accept_edits_with_its_folder() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let write = call(
+            "t1",
+            "Write",
+            r#"{"file_path": "D:\\p\\outside\\new.txt", "content": "outside note\n"}"#,
+        );
+        let Check::Ask(question) = actions.check(&write) else {
+            panic!("a Write asks in the default mode")
+        };
+        let folder = PathBuf::from(r"D:\p\outside");
+        assert_eq!(question.offer, Offer::AcceptEditsIn(folder.clone()));
+        let change = Change {
+            path: PathBuf::from(r"D:\p\outside\new.txt"),
+            before: None,
+            after: b"outside note\n".to_vec(),
+        };
+        assert_eq!(question.change, Some(change));
+        assert_eq!(
+            actions.accept(&question.offer),
+            (Grant::Mode, Some(folder.clone()))
+        );
+        assert_eq!(actions.mode(), Mode::AcceptEdits);
+        assert_eq!(
+            actions.places().holding(&folder.join("new.txt")),
+            Some(folder.as_path())
+        );
+    }
+
+    /// In acceptEdits, a Write outside the working directories offers its folder alone, which
+    /// adds it and leaves the mode (fixtures/settings/add-dir-120x40-and-print.json,
+    /// writeOutsideAddedDir).
+    #[test]
+    fn a_write_outside_in_accept_edits_offers_its_folder_alone() {
+        let mut memory = Memory::default();
+        let launch = Launch {
+            mode: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let write = call(
+            "t1",
+            "Write",
+            r#"{"file_path": "D:\\p\\extraB\\note.txt", "content": "c09 note\n"}"#,
+        );
+        let Check::Ask(question) = actions.check(&write) else {
+            panic!("a Write outside asks in acceptEdits")
+        };
+        let folder = PathBuf::from(r"D:\p\extraB");
+        assert_eq!(question.offer, Offer::SessionFolder(folder.clone()));
+        assert_eq!(
+            actions.accept(&question.offer),
+            (Grant::Rule(Source::Session), Some(folder.clone()))
+        );
+        assert_eq!(actions.mode(), Mode::AcceptEdits);
+        assert!(actions.places().holding(&folder.join("note.txt")).is_some());
+    }
+
+    /// A Write's or an Edit's deny rules come before its file is read, after only the check that
+    /// an Edit changes something: an Edit rule refuses an Edit whatever its old_string would find,
+    /// and a Read rule refuses a change to a file the Session may not read, in every mode, each
+    /// listed among the denials; nothing is written (evidence
+    /// 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases deny-default and deny-bypass).
+    #[test]
+    fn deny_rules_refuse_a_change_before_its_file_is_read() {
+        let mut memory = Memory::default();
+        let a = PathBuf::from(r"D:\p\ws\src\a.txt");
+        let secret = PathBuf::from(r"D:\p\ws\secret\data.txt");
+        memory.files.insert(a.clone(), b"alpha\nalpha\n".to_vec());
+        memory
+            .files
+            .insert(secret.clone(), b"secret line\n".to_vec());
+        let launch = Launch {
+            mode: Some(Mode::BypassPermissions),
+            deny: vec![
+                Rule::parse("Edit(src/a.txt)").unwrap(),
+                Rule::parse("Read(secret/**)").unwrap(),
+            ],
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let edit = |file: &str, old: &str, new: &str| {
+            let input = format!(
+                r#"{{"file_path": "D:\\p\\ws\\{file}", "old_string": "{old}", "new_string": "{new}"}}"#
+            );
+            call("t1", "Edit", &input)
+        };
+        let write = |file: &str| {
+            let input = format!(r#"{{"file_path": "D:\\p\\ws\\{file}", "content": "x\n"}}"#);
+            call("t1", "Write", &input)
+        };
+        let refusal = |actions: &mut Actions<_>, call: &ToolUse| match actions.check(call) {
+            Check::Refuse(result, report) => (result.content, report),
+            other => panic!("{} is refused: {other:?}", call.input["file_path"]),
+        };
+        let path_denied = "<tool_use_error>File is in a directory that is denied by your \
+                           permission settings.</tool_use_error>";
+        for old in ["zeta", "alpha", r"alpha\nalpha"] {
+            assert_eq!(
+                refusal(&mut actions, &edit(r"src\\a.txt", old, "beta")),
+                (path_denied.to_owned(), Report::Denied),
+                "{old:?}"
+            );
+        }
+        assert_eq!(
+            refusal(&mut actions, &edit(r"src\\a.txt", "alpha", "alpha")),
+            (
+                format!("<tool_use_error>{NO_CHANGE}</tool_use_error>"),
+                Report::Refused
+            )
+        );
+        let read_denied = |verb: &str| {
+            format!(
+                "<tool_use_error>File is covered by a Read deny rule in your permission settings \
+                 and cannot be {verb}.</tool_use_error>"
+            )
+        };
+        for old in ["secret line", "absent"] {
+            assert_eq!(
+                refusal(&mut actions, &edit(r"secret\\data.txt", old, "x")),
+                (read_denied("edited"), Report::Denied),
+                "{old:?}"
+            );
+        }
+        for file in [r"secret\\data.txt", r"secret\\new.txt"] {
+            assert_eq!(
+                refusal(&mut actions, &write(file)),
+                (read_denied("written"), Report::Denied),
+                "{file}"
+            );
+        }
+        assert_eq!(memory.files[&a], b"alpha\nalpha\n");
+        assert_eq!(memory.files[&secret], b"secret line\n");
+        assert_eq!(memory.files.len(), 2);
+    }
+
+    /// An Edit of a file that does not exist is refused before the permission check with the Read
+    /// tool's text, unless its old_string is empty, which makes the file and says it updated it,
+    /// its state current; an empty old_string over a file that holds more than whitespace is
+    /// refused (evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases create-default and
+    /// create-acceptedits).
+    #[test]
+    fn an_edit_of_a_missing_file_fails_unless_it_makes_the_file() {
+        let mut memory = Memory::default();
+        let full = PathBuf::from(r"D:\p\ws\b.txt");
+        let blank = PathBuf::from(r"D:\p\ws\blank.txt");
+        memory.files.insert(full.clone(), b"beta line\n".to_vec());
+        memory.files.insert(blank.clone(), b"  \n".to_vec());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let edit = |file: &str, old: &str, new: &str| {
+            let input = format!(
+                r#"{{"file_path": "D:\\p\\ws\\{file}", "old_string": "{old}", "new_string": "{new}"}}"#
+            );
+            call("t1", "Edit", &input)
+        };
+        let refused = |text: &str| {
+            Check::Refuse(
+                ToolResult::not_run("t1", format!("<tool_use_error>{text}</tool_use_error>")),
+                Report::Refused,
+            )
+        };
+        assert_eq!(
+            actions.check(&edit("missing.txt", "x", "y")),
+            refused(r"File does not exist. Note: your current working directory is D:\p\ws.")
+        );
+        assert_eq!(
+            actions.check(&edit("b.txt", "", "z")),
+            refused("Cannot create new file - file already exists.")
+        );
+        let Check::Ask(question) = actions.check(&edit("made.txt", "", "made\\n")) else {
+            panic!("an Edit that makes a file asks in the default mode")
+        };
+        let made = PathBuf::from(r"D:\p\ws\made.txt");
+        assert_eq!(
+            question.change,
+            Some(Change {
+                path: made.clone(),
+                before: None,
+                after: b"made\n".to_vec(),
+            })
+        );
+        let (result, _) = actions.run(
+            &edit("made.txt", "", "made\\n"),
+            Grant::Rule(Source::Session),
+            &Cancel::default(),
+        );
+        assert_eq!(
+            result.content,
+            r"The file D:\p\ws\made.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        );
+        let Check::Ask(question) = actions.check(&edit("blank.txt", "", "filled\\n")) else {
+            panic!("an Edit of a blank file asks in the default mode")
+        };
+        assert_eq!(
+            question.change.map(|change| change.after),
+            Some(b"filled\n".to_vec())
+        );
+        assert_eq!(memory.files[&made], b"made\n");
+        assert_eq!(memory.files[&full], b"beta line\n");
+    }
+
+    /// An Edit whose file changed while its prompt was open so that it holds old_string twice
+    /// writes nothing: a file the Session never read fails with the input check's text, not as a
+    /// tool_use_error (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55, case stale-edit-many), and
+    /// one it read with the stale text (static reading of the comparator's bundle).
+    #[test]
+    fn a_changed_file_holding_old_string_twice_is_not_edited() {
+        let mut memory = Memory::default();
+        let file = PathBuf::from(r"D:\p\ws\unread.txt");
+        memory.files.insert(file.clone(), b"unread line\n".to_vec());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let edit = call(
+            "t1",
+            "Edit",
+            r#"{"file_path": "D:\\p\\ws\\unread.txt", "old_string": "unread line", "new_string": "edited line"}"#,
+        );
+        assert!(matches!(actions.check(&edit), Check::Ask(_)));
+        let twice = b"unread line\nunread line\n".to_vec();
+        actions.effects.files.insert(file.clone(), twice.clone());
+        let (result, report) = actions.run(&edit, Grant::Rule(Source::Session), &Cancel::default());
+        assert_eq!(report, Report::Refused);
+        assert_eq!(result.outcome, Outcome::NotRun);
+        assert_eq!(result.content, many_matches(2, "unread line"));
+        let read_file = PathBuf::from(r"D:\p\ws\read.txt");
+        actions
+            .effects
+            .files
+            .insert(read_file.clone(), b"one\n".to_vec());
+        let read = call("t2", "Read", r#"{"file_path": "D:\\p\\ws\\read.txt"}"#);
+        actions.run(&read, Grant::Workspace, &Cancel::default());
+        let edit = call(
+            "t3",
+            "Edit",
+            r#"{"file_path": "D:\\p\\ws\\read.txt", "old_string": "one", "new_string": "two"}"#,
+        );
+        assert!(matches!(actions.check(&edit), Check::Ask(_)));
+        actions
+            .effects
+            .files
+            .insert(read_file.clone(), b"one\none\n".to_vec());
+        let (result, _) = actions.run(&edit, Grant::Rule(Source::Session), &Cancel::default());
+        assert_eq!(result.content, STALE);
+        assert_eq!(memory.files[&file], twice);
+        assert_eq!(memory.files[&read_file], b"one\none\n");
+    }
+
+    /// A Write or an Edit of an existing file the Session never read is judged by its Read
+    /// permission: where the Session may read the file without asking, the file is changed unread
+    /// (fixtures/authorization/write-over-and-edit-failures-print.json, unread.txt in
+    /// acceptEdits); where it may not, the call is refused before the permission check
+    /// (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits-not-added, its Edit;
+    /// the Write and the Edit outside in the default mode and acceptEdits, and under a Read ask
+    /// rule, measured outside any fixture: evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, cases
+    /// outside-* and askrule-acceptEdits).
+    #[test]
+    fn an_unread_file_is_changed_only_where_it_may_be_read_without_asking() {
+        let mut memory = Memory::default();
+        let unread = PathBuf::from(r"D:\p\ws\unread.txt");
+        let outside = PathBuf::from(r"D:\p\extraA\a.txt");
+        memory
+            .files
+            .insert(unread.clone(), b"unread original\n".to_vec());
+        memory.files.insert(outside.clone(), b"alpha\n".to_vec());
+        let launch = Launch {
+            mode: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let not_read = Check::Refuse(
+            ToolResult::not_run("t1", format!("<tool_use_error>{NOT_READ}</tool_use_error>")),
+            Report::Refused,
+        );
+        let outside_edit = call(
+            "t1",
+            "Edit",
+            r#"{"file_path": "D:\\p\\extraA\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        );
+        assert_eq!(actions.check(&outside_edit), not_read);
+        let outside_write = call(
+            "t1",
+            "Write",
+            r#"{"file_path": "D:\\p\\extraA\\a.txt", "content": "beta\n"}"#,
+        );
+        assert_eq!(actions.check(&outside_write), not_read);
+        let inside = call(
+            "t2",
+            "Write",
+            r#"{"file_path": "D:\\p\\ws\\unread.txt", "content": "unread replaced\n"}"#,
+        );
+        assert_eq!(actions.check(&inside), Check::Run(Grant::Mode));
+        let (result, _) = actions.run(&inside, Grant::Mode, &Cancel::default());
+        assert_eq!(
+            result,
+            ToolResult::ran(
+                "t2",
+                r"The file D:\p\ws\unread.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+                None
+            )
+        );
+        assert_eq!(memory.files[&unread], b"unread replaced\n");
+        assert_eq!(memory.files[&outside], b"alpha\n");
+    }
+
+    /// A file made while a Write's Create prompt was open, which the Session never read, is
+    /// written over, the change being the diff against what the file held then (evidence
+    /// d9f504d6-edd5-4b44-b7e2-e21ae4159e55 and 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case
+    /// stale-write-new), where the Session may read it
+    /// without asking; outside the working directories the Write is refused instead (static
+    /// reading of the comparator's bundle, chunk-apeq4vjx.js).
+    #[test]
+    fn a_file_made_while_its_create_prompt_was_open_is_written_over() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let write = call(
+            "t1",
+            "Write",
+            r#"{"file_path": "D:\\p\\ws\\fresh.txt", "content": "new line\n"}"#,
+        );
+        let Check::Ask(question) = actions.check(&write) else {
+            panic!("a Write asks in the default mode")
+        };
+        assert_eq!(question.change.and_then(|change| change.before), None);
+        let fresh = PathBuf::from(r"D:\p\ws\fresh.txt");
+        actions
+            .effects
+            .files
+            .insert(fresh.clone(), b"made meanwhile\n".to_vec());
+        let (result, report) =
+            actions.run(&write, Grant::Rule(Source::Session), &Cancel::default());
+        assert_eq!(
+            result,
+            ToolResult::ran(
+                "t1",
+                r"The file D:\p\ws\fresh.txt has been updated successfully. (file state is current in your context — no need to Read it back)",
+                None
+            )
+        );
+        let change = Change {
+            path: fresh.clone(),
+            before: Some(b"made meanwhile\n".to_vec()),
+            after: b"new line\n".to_vec(),
+        };
+        assert!(matches!(report, Report::Ran { change: Some(made), .. } if made == change));
+
+        let outside = call(
+            "t2",
+            "Write",
+            r#"{"file_path": "D:\\p\\outside\\new.txt", "content": "outside note\n"}"#,
+        );
+        assert!(matches!(actions.check(&outside), Check::Ask(_)));
+        let made = PathBuf::from(r"D:\p\outside\new.txt");
+        actions
+            .effects
+            .files
+            .insert(made.clone(), b"made meanwhile\n".to_vec());
+        let (result, report) =
+            actions.run(&outside, Grant::Rule(Source::Session), &Cancel::default());
+        assert_eq!(
+            result,
+            ToolResult::not_run("t2", format!("<tool_use_error>{NOT_READ}</tool_use_error>"))
+        );
+        assert_eq!(report, Report::Refused);
+        assert_eq!(memory.files[&fresh], b"new line\n");
+        assert_eq!(memory.files[&made], b"made meanwhile\n");
     }
 
     /// A Write of a new file says it created it; a Write over a file that was read says it updated
@@ -2030,7 +2724,7 @@ mod tests {
         let marker = PathBuf::from(r"D:\p\ws\marker");
         let mkdir = call("t1", "Bash", r#"{"command": "mkdir -p marker"}"#);
         {
-            let actions = Actions::new(Policy::default(), places(), &mut memory);
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
             let Check::Ask(question) = actions.check(&mkdir) else {
                 panic!("mkdir needs approval")
             };
@@ -2142,7 +2836,7 @@ mod tests {
                 "# Environment update\n - Additional working directories added:\n  - {dir}"
             ))
         };
-        let offer = |actions: &Actions<&mut Memory>, command: &str| {
+        let offer = |actions: &mut Actions<&mut Memory>, command: &str| {
             let bash = call(
                 "t1",
                 "Bash",
@@ -2158,7 +2852,7 @@ mod tests {
         memory.folders.push(PathBuf::from(r"D:\p"));
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         assert_eq!(
-            offer(&actions, "mkdir -p ../x"),
+            offer(&mut actions, "mkdir -p ../x"),
             Offer::Directory(PathBuf::from(r"D:\p"))
         );
         assert_eq!(
@@ -2170,7 +2864,7 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         actions.places.add(PathBuf::from(r"D:\p"));
         assert_eq!(
-            offer(&actions, "mkdir -p ../x"),
+            offer(&mut actions, "mkdir -p ../x"),
             Offer::Directory(PathBuf::from(r"D:\p\x"))
         );
         assert_eq!(
@@ -2182,7 +2876,7 @@ mod tests {
         memory.folders.push(PathBuf::from(r"D:\p\x"));
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         assert_eq!(
-            offer(&actions, "mkdir -p ../x/y"),
+            offer(&mut actions, "mkdir -p ../x/y"),
             Offer::Directory(PathBuf::from(r"D:\p\x"))
         );
         assert_eq!(
@@ -2190,7 +2884,7 @@ mod tests {
             Some(&update(r"D:\p\x"))
         );
         assert_eq!(
-            offer(&actions, "mkdir -p ../x/z"),
+            offer(&mut actions, "mkdir -p ../x/z"),
             Offer::Directory(PathBuf::from(r"D:\p\x"))
         );
         let sent = granted(&mut actions, "mkdir -p ../x/z");
@@ -2302,7 +2996,7 @@ mod tests {
                 working: vec![root.clone()],
                 home: None,
             };
-            let actions = Actions::new(Policy::default(), places, &mut memory);
+            let mut actions = Actions::new(Policy::default(), places, &mut memory);
             let d = "d".repeat(length);
             let mkdir = call(
                 "t1",
@@ -2424,7 +3118,7 @@ mod tests {
             ],
             ..Memory::default()
         };
-        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         let read = |path: &str| call("t1", "Read", &format!(r#"{{"file_path": {path:?}}}"#));
         let Check::Ask(question) = actions.check(&read(r"D:\p\ws\out\key.txt")) else {
             panic!("a read through the link asks")
@@ -2502,7 +3196,7 @@ mod tests {
     #[test]
     fn number_inputs_are_checked_before_the_call() {
         let mut memory = Memory::default();
-        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         let grep = call("t1", "Grep", r#"{"pattern": "x", "head_limit": -1}"#);
         assert_eq!(
             actions.check(&grep),
@@ -2590,7 +3284,7 @@ mod tests {
             working: vec![PathBuf::new()],
             home: None,
         };
-        let actions = Actions::new(Policy::default(), empty, &mut memory);
+        let mut actions = Actions::new(Policy::default(), empty, &mut memory);
         assert!(actions.offered().is_empty());
         let read = call("t1", "Read", r#"{"file_path": "D:\\p\\ws\\a.txt"}"#);
         assert!(matches!(
