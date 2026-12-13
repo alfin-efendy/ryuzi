@@ -6984,6 +6984,204 @@ fn websearch_shows_the_filter_before_consent() {
     assert!(screen.contains("Blocked domains: example.net"), "{screen}");
 }
 
+fn bird_search() -> Content {
+    Content::ToolUse(ToolUse {
+        id: "toolu_search".into(),
+        name: "WebSearch".into(),
+        input: serde_json::json!({"query":"garden birds"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    })
+}
+
+/// The WebSearch prompt's rows from its rule to its hint in D:\p\ws, with `focus` on a choice
+/// from 0: the comparator's generic tool prompt, whose hint offers Tab to amend while Yes or No
+/// has focus (fixtures/authorization/web-tools-120x40.json, the WebSearch steps).
+fn bird_search_prompt(focus: usize) -> Vec<String> {
+    let marker = |index| if index == focus { '❯' } else { ' ' };
+    let mut rows = vec![
+        "─".repeat(WIDTH),
+        " Tool use".to_owned(),
+        " │ Ryuzi wants to search the web for: garden birds".to_owned(),
+        "╌".repeat(WIDTH),
+        " Web Search(\"garden birds\")".to_owned(),
+        "╌".repeat(WIDTH),
+        " Do you want to proceed?".to_owned(),
+    ];
+    let choices = [
+        "Yes",
+        r"Yes, and don't ask again for Web Search commands in D:\p\ws",
+        "No",
+    ];
+    for (index, label) in choices.iter().enumerate() {
+        rows.push(format!(" {} {}. {label}", marker(index), index + 1));
+    }
+    let hint = match focus {
+        1 => " Esc to cancel",
+        _ => " Esc to cancel · Tab to amend",
+    };
+    rows.extend([String::new(), hint.to_owned()]);
+    rows
+}
+
+/// fixtures/authorization/web-tools-120x40.json, the WebSearch steps: the hint offers Tab to amend
+/// on Yes and on No and not on choice 2. Tab turns Yes or No into an input as on the Bash prompt
+/// (bash-prompt-amend-120x40.json), with the generic tool prompt's placeholders, which have no
+/// 'and' (the comparator's bundle: chunk-kjvk014p.js gives its Yes and No a feedback input whose
+/// placeholders are 'tell Claude what to do next' and 'tell Claude what to do differently').
+#[test]
+fn the_websearch_prompt_offers_tab_to_amend_on_yes_and_no() {
+    let mut boot = Boot::default();
+    let turns = vec![vec![bird_search()]];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Find a bird.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[28..], bird_search_prompt(0));
+    shell.key(Key::Tab);
+    let screen = shell.screen();
+    assert_eq!(screen[35], " ❯ 1. Yes, tell Ryuzi what to do next");
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), [(35, 11)]);
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[28..], bird_search_prompt(0));
+    assert_eq!(shell.inverse(), []);
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[28..], bird_search_prompt(1));
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[28..], bird_search_prompt(1));
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[28..], bird_search_prompt(2));
+    shell.key(Key::Tab);
+    let screen = shell.screen();
+    assert_eq!(screen[37], " ❯ 3. No, tell Ryuzi what to do differently");
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), [(37, 10)]);
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+/// An amended Yes on the WebSearch prompt runs the search and sends the words after its result in
+/// the same message, as an amended Yes does for any tool (the comparator's bundle passes an
+/// allow's feedback on as a text block whatever the tool; bash-prompt-amend-120x40.json, the Yes
+/// case, measured it on Bash). The words are drawn as a prompt row under the call's row. This
+/// shell's Provider answers no search, so the result is the search's failure; the pseudo-console
+/// test websearch_amended_answers_send_the_users_words covers a search that is answered.
+#[test]
+fn a_websearch_yes_with_words_runs_the_search_and_sends_them_after_its_result() {
+    let mut boot = Boot::default();
+    let call = bird_search();
+    let turns = vec![vec![call.clone()], text("Search done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Find a bird.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Then cite the pages.");
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then cite the pages.");
+    assert_eq!(shell.inverse(), [(35, 31)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[10], "❯ Then cite the pages.");
+    assert_eq!(screen[12], "● Search done.");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let last = requests.last().unwrap();
+    let Some(Message::UserBlocks(blocks)) = last.messages.last() else {
+        panic!("{:?}", last.messages);
+    };
+    assert!(
+        matches!(
+            &blocks[..],
+            [Content::ToolResult(result), Content::Text(words)]
+                if result.tool_use_id == "toolu_search"
+                    && result.content.starts_with("WebSearch requires a successful search")
+                    && words == "Then cite the pages."
+        ),
+        "{blocks:?}"
+    );
+    assert_eq!(
+        last.messages[last.messages.len() - 2],
+        Message::AssistantBlocks(vec![call])
+    );
+}
+
+/// An amended No on the WebSearch prompt refuses the search with the words as the reason and the
+/// Turn goes on, as on the Bash prompt (bash-prompt-amend-120x40.json, the steps; the
+/// comparator's bundle passes a deny's feedback on whatever the tool). No search is sent.
+#[test]
+fn a_websearch_no_with_words_refuses_the_search_and_the_turn_goes_on() {
+    let mut boot = Boot::default();
+    let call = bird_search();
+    let turns = vec![vec![call.clone()], text("Second answer.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Find a bird.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Use the notes instead.");
+    assert_eq!(shell.screen()[37], " ❯ 3. No, Use the notes instead.");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(shell.screen().iter().any(|row| row == "● Second answer."));
+    let said =
+        "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. \
+                if it was a file edit, the new_string was NOT written to the file). To tell you \
+                how to proceed, the user said:\nUse the notes instead.";
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+                "toolu_search",
+                said
+            ))]),
+        ]
+    );
+}
+
+/// The WebFetch prompt has its own choices and no hint row, and Tab opens nothing on it
+/// (fixtures/authorization/web-tools-120x40.json, the WebFetch steps: 'No hint row is drawn';
+/// the comparator's bundle, chunk-7efwbsvy.js, gives the Fetch dialog plain choices and
+/// hasNoHintLine).
+#[test]
+fn the_webfetch_prompt_offers_no_amend() {
+    let mut boot = Boot::default();
+    let fetch = Content::ToolUse(ToolUse {
+        id: "toolu_fetch".into(),
+        name: "WebFetch".into(),
+        input: serde_json::json!({"url":"https://example.invalid/page.html","prompt":"Summarize the page."})
+            .as_object()
+            .unwrap()
+            .clone(),
+    });
+    let (mut shell, _) = tool_shell(&mut boot, vec![vec![fetch]], Policy::default(), None);
+    shell.enter("Fetch the page.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let before = shell.screen();
+    assert_eq!(
+        before[37..],
+        [
+            " ❯ 1. Yes",
+            "   2. Yes, and don't ask again for example.invalid",
+            "   3. No, and tell Ryuzi what to do differently (esc)",
+        ]
+    );
+    for focus in 0..3 {
+        let shown = shell.screen();
+        shell.key(Key::Tab);
+        assert_eq!(shell.screen(), shown, "Tab on choice {}", focus + 1);
+        assert_eq!(shell.inverse(), []);
+        shell.key(Key::Down);
+    }
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
 #[test]
 fn websearch_does_not_offer_a_saved_grant_to_an_unsupported_provider() {
     let mut boot = Boot::default();

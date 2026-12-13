@@ -54,3 +54,11 @@ The repeat checks cover invalid hosts, Unicode domain decisions, changed destina
 ### 2026-12-13 recheck of 7e2ccc4
 
 The owner chose matching in both Unicode and Punycode for deny, ask and allow rules. The [recheck](../waves/p15-p17-p25-p29-recheck.md) covers [WebFetch permissions](../evidence/P25-review.md) and the [paired search result checks](../evidence/P25-web-search.md), including multiple result sets.
+
+### 2026-12-14 Tab to amend on the web prompts (P25-3)
+
+Stock: the WebSearch prompt is the generic tool prompt, and its hint reads ` Esc to cancel · Tab to amend` on choices 1 and 3 and ` Esc to cancel` on choice 2 ([web-tools-120x40](../../../fixtures/authorization/web-tools-120x40.json), the WebSearch steps). Read from the reference's bundle, not measured: that prompt gives Yes and No a feedback input whose placeholders are `tell Claude what to do next` and `tell Claude what to do differently`, without the Bash prompt's `and` (`chunk-kjvk014p.js`, the `Tpe` component), and an allow's or a deny's words are passed on whatever the tool (`chunk-9mrg4cy5.js`, `acceptFeedback`). The WebFetch prompt has plain choices, no hint row and no input (the same fixture; `chunk-7efwbsvy.js`, `hasNoHintLine`), so it stays as it was.
+
+Fix: the WebSearch prompt is amendable like the Bash prompt ([P20-amend](../clearances/P20-amend.json)), with the generic placeholders. Yes with words searches and sends the words as a text block after the search's result; No with words sends no search, refuses the call with the words and the Turn goes on. The words of a Yes are drawn as a prompt row under the search's rows. `tests/terminal_web_search.rs` and the shell's unit tests check the hint, the inputs and both requests.
+
+Unverified: no stock screen of Tab on the WebSearch prompt was captured, so the placeholders, the cursor cell and the rows an amended search leaves in the transcript rest on the bundle and on the Bash measurement. The rows a refused-with-words search leaves are Ryuzi's own.

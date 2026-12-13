@@ -446,6 +446,14 @@ impl Running {
                     format!("  ⎿ \u{a0}{status}"),
                 ]));
                 self.call = None;
+                // The words added to its Yes follow its rows as a prompt row, as under a call
+                // that collapses ([`Self::collapse_call`]; not measured for a search).
+                if let Some(line) = self.said.take() {
+                    transcript.push(Entry::Submitted {
+                        line,
+                        result: Vec::new(),
+                    });
+                }
             }
             Report::Fetched { receipt, .. } => {
                 transcript.push(Entry::Rows(vec![
@@ -1078,22 +1086,31 @@ impl Prompt {
     }
 
     /// Whether Tab turns choice `index` into an input for the user's words: Yes and No do
-    /// (fixtures/authorization/bash-prompt-amend-120x40.json), except on a web tool's prompt,
-    /// whose amendment is still deferred.
+    /// (fixtures/authorization/bash-prompt-amend-120x40.json), on the WebSearch prompt too
+    /// (web-tools-120x40.json: its hint offers Tab on choices 1 and 3). The WebFetch prompt has
+    /// plain choices and no hint row (the same fixture; the comparator's Fetch dialog passes
+    /// its choices no feedback input, chunk-7efwbsvy.js).
     fn amendable(&self, index: usize) -> bool {
-        !tools::is_web_tool(&self.call.name) && (index == 0 || index + 1 == self.choices().len())
+        self.call.name != "WebFetch" && (index == 0 || index + 1 == self.choices().len())
     }
 
     /// The label of choice `index` while it is an input: its word, a comma, and the words typed
-    /// or the placeholder; and how many cells come before the words.
+    /// or the placeholder; and how many cells come before the words. The placeholders of the
+    /// generic tool prompt, which asks about a WebSearch, have no 'and' (the comparator's bundle,
+    /// chunk-kjvk014p.js: 'tell Claude what to do next', 'tell Claude what to do differently';
+    /// not measured on a screen).
     fn amend_label(&self, index: usize, words: &str) -> (String, usize) {
         let (word, placeholder) = match index {
-            0 => ("Yes", "and tell Ryuzi what to do next"),
-            _ => ("No", "and tell Ryuzi what to do differently"),
+            0 => ("Yes", "tell Ryuzi what to do next"),
+            _ => ("No", "tell Ryuzi what to do differently"),
+        };
+        let and = match self.call.name.as_str() {
+            "WebSearch" => "",
+            _ => "and ",
         };
         let shown = match words.is_empty() {
-            true => placeholder,
-            false => words,
+            true => format!("{and}{placeholder}"),
+            false => words.to_owned(),
         };
         (format!("{word}, {shown}"), word.len() + 2)
     }
