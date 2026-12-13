@@ -149,6 +149,81 @@ fn reload_selects_the_skill_that_shadows_a_prompt_command() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_completed_skill_does_not_submit_its_arguments_to_a_same_named_command() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(r#"{"model":"claude-opus-5-5"}"#);
+    let skill = probe.profile.join("skills/probe-choice/SKILL.md");
+    write(&skill, "An owned skill.\n");
+    write(
+        &probe.profile.join("commands/probe-choice.md"),
+        "An owned command with $ARGUMENTS.\n",
+    );
+    let url = changes(vec![Box::new(move || fs::remove_file(skill).unwrap())]);
+    let mock = MockProvider::start(&probe.dir("mock"), "An owned command replied.");
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("seed history", "/unused-history-probe"),
+        keys("submit local input", &["Enter"]),
+        wait_for_within(
+            "history input",
+            "Unknown command: /unused-history-probe",
+            3_000,
+        ),
+        text("filter skill", "/probe-choic"),
+        wait_for_within("skill", "An owned skill. (user)", 3_000),
+        keys("complete skill", &["Tab"]),
+        text("draft argument", "old markeX"),
+        post("remove the skill", &url),
+        sleep("watcher refreshes", 4_000),
+        keys("recall history", &["Up"]),
+        keys("return to draft", &["Down"]),
+        keys("edit argument", &["End", "Backspace"]),
+        text("edited argument", "r"),
+        keys("submit stale completion", &["Enter"]),
+        sleep("stale result", 1_000),
+        text("filter command", "/probe-choic"),
+        wait_for_within(
+            "command fallback",
+            "An owned command with $ARGUMENTS. (user)",
+            3_000,
+        ),
+        keys("complete command", &["Tab"]),
+        text("new argument", "approved marker"),
+        keys("submit selected command", &["Enter"]),
+        wait_for_within("command reply", "An owned command replied.", 5_000),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let requests = mock.finish();
+    assert_eq!(
+        requests.len(),
+        1,
+        "the stale completion reached the Provider"
+    );
+    assert!(capture.screen("stale result")["rows"]
+        .strings()
+        .iter()
+        .any(|row| row.contains("Unknown command: /probe-choice")));
+    let body = Json::parse(requests[0]["bodyUtf8"].str());
+    let blocks = body["messages"][0]["content"].array();
+    assert_eq!(
+        blocks.last().unwrap()["text"].str(),
+        "An owned command with approved marker.\n"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn an_open_menu_updates_for_existing_directories_and_new_ones_wait_for_input() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");
