@@ -251,6 +251,8 @@ pub enum Report {
         grant: Grant,
         shell: Option<ShellRun>,
     },
+    /// The search completed. A provider may answer without a server-side search.
+    Searched { grant: Grant, requests: u64 },
     /// WebFetch received a page and reported its response metadata.
     Fetched {
         grant: Grant,

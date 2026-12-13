@@ -317,7 +317,7 @@ impl Running {
             command: None,
             description: None,
             file: None,
-            url: None,
+            web_target: None,
             phase,
             started: now,
             loaded: Vec::new(),
@@ -326,7 +326,7 @@ impl Running {
         shown.command = call.text("command").map(str::to_owned);
         shown.description = call.text("description").map(str::to_owned);
         shown.file = call.text("file_path").map(|path| shown_file(path, places));
-        shown.url = call.text("url").map(str::to_owned);
+        shown.web_target = Call::web_target(call);
         shown.phase = phase;
     }
 
@@ -341,6 +341,18 @@ impl Running {
         };
         match report {
             Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Searched { requests, .. } => {
+                let status = match requests {
+                    0 => "Did no searches".to_owned(),
+                    1 => "Did 1 search".to_owned(),
+                    n => format!("Did {n} searches"),
+                };
+                transcript.push(Entry::Rows(vec![
+                    format!("● {}", call.web_title()),
+                    format!("  ⎿ \u{a0}{status}"),
+                ]));
+                self.call = None;
+            }
             Report::Fetched { receipt, .. } => {
                 let reason = http::StatusCode::from_u16(receipt.status)
                     .ok()
@@ -348,7 +360,7 @@ impl Running {
                     .unwrap_or_default();
                 let status = format!("{} {reason}", receipt.status);
                 transcript.push(Entry::Rows(vec![
-                    format!("● {}", call.fetch_title()),
+                    format!("● {}", call.web_title()),
                     format!(
                         "  ⎿ \u{a0}Received {} bytes ({})",
                         receipt.bytes,
@@ -366,9 +378,9 @@ impl Running {
                 ]));
                 self.call = None;
             }
-            Report::Rejected if call.tool == "WebFetch" => {
+            Report::Rejected if matches!(call.tool.as_str(), "WebFetch" | "WebSearch") => {
                 transcript.push(Entry::Rows(vec![
-                    format!("● {}", call.fetch_title()),
+                    format!("● {}", call.web_title()),
                     format!("  ⎿ \u{a0}{INTERRUPTION}"),
                 ]));
                 self.call = None;
@@ -428,7 +440,7 @@ struct Call {
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
-    url: Option<String>,
+    web_target: Option<String>,
     phase: Phase,
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
@@ -477,8 +489,22 @@ enum Phase {
 }
 
 impl Call {
-    fn fetch_title(&self) -> String {
-        format!("Fetch({})", self.url.as_deref().unwrap_or_default())
+    fn web_target(call: &ToolUse) -> Option<String> {
+        match call.name.as_str() {
+            "WebFetch" => call.text("url"),
+            "WebSearch" => call.text("query"),
+            _ => None,
+        }
+        .map(str::to_owned)
+    }
+
+    fn web_title(&self) -> String {
+        let target = self.web_target.as_deref().unwrap_or_default();
+        if self.tool == "WebSearch" {
+            format!("Web Search(\"{target}\")")
+        } else {
+            format!("Fetch({target})")
+        }
     }
 
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
@@ -496,8 +522,11 @@ impl Call {
             .as_ref()
             .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
         let title = match (self.phase, &self.description, reading) {
-            (phase, _, _) if self.tool == "WebFetch" && phase != Phase::Streaming => {
-                self.fetch_title()
+            (phase, _, _)
+                if matches!(self.tool.as_str(), "WebFetch" | "WebSearch")
+                    && phase != Phase::Streaming =>
+            {
+                self.web_title()
             }
             (_, _, Some(file)) => format!("Reading {file}"),
             (Phase::Asking | Phase::Running | Phase::Ran, Some(description), _) => {
@@ -601,7 +630,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 command: call.text("command").map(str::to_owned),
                                 description: call.text("description").map(str::to_owned),
                                 file: call.text("file_path").map(|path| shown_file(path, places)),
-                                url: call.text("url").map(str::to_owned),
+                                web_target: Call::web_target(call),
                                 phase: Phase::Running,
                                 started: Instant::now(),
                                 loaded: Vec::new(),
@@ -1676,7 +1705,9 @@ impl Conversation {
                 if key == Key::Esc && call.is_some_and(|call| call.phase == Phase::Running) {
                     if let Some(running) = running {
                         running.cancel.cancel();
-                        if call.is_some_and(|call| call.tool == "WebFetch") {
+                        if call.is_some_and(|call| {
+                            matches!(call.tool.as_str(), "WebFetch" | "WebSearch")
+                        }) {
                             running.interrupt.set();
                         }
                     }
@@ -2315,7 +2346,7 @@ impl Conversation {
                         command: None,
                         description: None,
                         file: None,
-                        url: None,
+                        web_target: None,
                         phase: Phase::Streaming,
                         started: now,
                         loaded: Vec::new(),

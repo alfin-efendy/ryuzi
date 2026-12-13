@@ -265,7 +265,7 @@ impl Records {
                 };
                 (used, entry(("permission_decision", decision(*grant))))
             }
-            Report::Fetched { grant, .. } => (
+            Report::Fetched { grant, .. } | Report::Searched { grant, .. } => (
                 string(&result.content),
                 entry(("permission_decision", decision(*grant))),
             ),

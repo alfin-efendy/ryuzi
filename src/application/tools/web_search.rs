@@ -61,16 +61,31 @@ pub(super) fn run(
     if cancel.is_cancelled() {
         return rejected();
     }
-    let (text,error) = match reply {
-        Ok(reply) if !reply.text.is_empty() => (format!(
-            "Web search results for query: \"{}\"\n\n{}\n\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
-            search.query, reply.text
-        ), None),
-        Err(TurnError::Interrupted) => return rejected(),
-        _ => ("WebSearch requires a successful search from the active Anthropic Model.".to_owned(),Some(true)),
+    let failure = || {
+        (
+            ToolResult::ran(
+                &call.id,
+                "WebSearch requires a successful search from the active Anthropic Model."
+                    .to_owned(),
+                Some(true),
+            ),
+            Report::Ran { grant, shell: None },
+        )
     };
+    let reply = match reply {
+        Ok(reply) if !reply.text.is_empty() => reply,
+        Err(TurnError::Interrupted) => return rejected(),
+        _ => return failure(),
+    };
+    let text=format!(
+        "Web search results for query: \"{}\"\n\n{}\n\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
+        search.query, reply.text
+    );
     (
-        ToolResult::ran(&call.id, text, error),
-        Report::Ran { grant, shell: None },
+        ToolResult::ran(&call.id, text, None),
+        Report::Searched {
+            grant,
+            requests: reply.usage.web_search_requests,
+        },
     )
 }
