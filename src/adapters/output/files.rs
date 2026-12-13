@@ -5,6 +5,7 @@
 //! index is git's tracked files and its untracked files that are not ignored; otherwise a walk
 //! of the Workspace, hidden files included and version-control folders left out.
 
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -172,94 +173,144 @@ pub fn project_folders(workspace: &Path, name: &str) -> Vec<PathBuf> {
     folders
 }
 
-/// The Markdown files in `folder` and the folders below it, each with the names of the folders
-/// that lead to it from `folder`. Linked folders are followed, as the comparator lists its
-/// command and agent folders (a static reading: ripgrep's `--files --hidden --follow --glob
-/// *.md`), except a link back to a folder the walk is already in.
+/// Agent folders follow links except those back to an ancestor. Each path can name an agent.
 pub fn markdown_files(folder: &Path) -> Vec<(Vec<String>, PathBuf)> {
-    markdown_to_depth(folder, usize::MAX)
+    agent_markdown(folder, WALK_MOST)
 }
 
-/// The Markdown files up to `depth` directories below `folder`.
+fn agent_markdown(folder: &Path, limit: usize) -> Vec<(Vec<String>, PathBuf)> {
+    MarkdownScan::Agents { remaining: limit }.collect(folder, usize::MAX)
+}
+
+/// Command files up to `depth` directories below `folder`.
 pub(super) fn markdown_to_depth(folder: &Path, depth: usize) -> Vec<(Vec<String>, PathBuf)> {
-    matching_markdown(folder, depth, None)
+    MarkdownScan::Commands {
+        files: HashSet::new(),
+    }
+    .collect(folder, depth)
 }
 
-/// Matches only paths whose names contribute the specified colon-delimited command name.
+/// Choose the same path for each physical command before filtering by its invocation name.
+/// Otherwise a hidden alias could still run when the composer validates a selection.
 pub(super) fn matching_markdown(
     folder: &Path,
     depth: usize,
     name: Option<&str>,
 ) -> Vec<(Vec<String>, PathBuf)> {
-    let mut found = Vec::new();
-    let mut remaining = WALK_MOST;
-    walk_markdown(
-        folder,
-        depth,
-        name,
-        &mut Vec::new(),
-        &mut Vec::new(),
-        &mut remaining,
-        &mut found,
-    );
+    let mut found = markdown_to_depth(folder, depth);
+    if let Some(name) = name {
+        found.retain(|(parts, _)| parts.join(":") == name);
+    }
     found
 }
 
-/// One folder of [`markdown_files`]. Track ancestor paths to avoid cycles and share the entry
-/// budget across all branches, even when links reach the same folder by multiple paths.
-fn walk_markdown(
-    folder: &Path,
-    depth: usize,
-    target: Option<&str>,
-    parts: &mut Vec<String>,
-    inside: &mut Vec<PathBuf>,
-    remaining: &mut usize,
-    found: &mut Vec<(Vec<String>, PathBuf)>,
-) {
-    let Ok(real) = fs::canonicalize(folder) else {
-        return;
-    };
-    if inside.contains(&real) {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    inside.push(real);
-    for entry in entries {
-        if *remaining == 0 {
-            // This extra entry proves the root exceeds the limit. Publishing a prefix
-            // would make selection depend on the filesystem's enumeration order.
+enum MarkdownScan {
+    Agents { remaining: usize },
+    Commands { files: HashSet<(u64, u64)> },
+}
+
+impl MarkdownScan {
+    fn collect(mut self, folder: &Path, depth: usize) -> Vec<(Vec<String>, PathBuf)> {
+        let mut found = Vec::new();
+        if self
+            .walk(
+                folder,
+                depth,
+                &mut Vec::new(),
+                &mut HashMap::new(),
+                &mut found,
+            )
+            .is_none()
+        {
+            // An incomplete agent root would depend on filesystem enumeration order.
             found.clear();
-            break;
         }
-        *remaining -= 1;
-        let Ok(entry) = entry else {
-            continue;
+        found
+    }
+
+    /// Keep the greatest remaining depth for each command folder. A shorter path may
+    /// reach new descendants, but sibling aliases cannot multiply the same work.
+    fn walk(
+        &mut self,
+        folder: &Path,
+        depth: usize,
+        parts: &mut Vec<String>,
+        folders: &mut HashMap<PathBuf, usize>,
+        found: &mut Vec<(Vec<String>, PathBuf)>,
+    ) -> Option<()> {
+        let Ok(real) = fs::canonicalize(folder) else {
+            return Some(());
         };
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if path.is_dir() {
-            if depth > 0 {
-                parts.push(name);
-                walk_markdown(&path, depth - 1, target, parts, inside, remaining, found);
-                parts.pop();
+        if folders.get(&real).is_some_and(|seen| *seen >= depth) {
+            return Some(());
+        }
+        let Ok(entries) = fs::read_dir(folder) else {
+            return Some(());
+        };
+        folders.insert(real.clone(), depth);
+        let mut candidates = Vec::new();
+        for entry in entries {
+            if let Self::Agents { remaining } = self {
+                *remaining = remaining.checked_sub(1)?;
             }
-        } else if let Some(stem) = name.strip_suffix(".md") {
-            // Count the same paths toward the limit in both modes. Only collect matching files
-            // for a named lookup so callers can revalidate without reading unrelated prompts.
-            if target.is_none_or(|target| {
-                parts.iter().try_fold(target, |tail, part| {
-                    tail.strip_prefix(part)?.strip_prefix(':')
-                }) == Some(stem)
-            }) {
+            let Ok(entry) = entry else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let directory = kind.is_dir() || (kind.is_symlink() && entry.path().is_dir());
+            let name = entry.file_name();
+            if (directory && depth > 0) || (!directory && name.as_encoded_bytes().ends_with(b".md"))
+            {
+                candidates.push((name, directory));
+            }
+        }
+        if matches!(self, Self::Commands { .. }) {
+            candidates.sort_unstable();
+        }
+        for (name, directory) in candidates {
+            let path = folder.join(&name);
+            let name = name.to_string_lossy();
+            if directory {
+                parts.push(name.into_owned());
+                self.walk(&path, depth - 1, parts, folders, found)?;
+                parts.pop();
+            } else if let Some(stem) = name.strip_suffix(".md") {
+                if let Self::Commands { files } = self {
+                    if file_identity(&path).is_some_and(|id| !files.insert(id)) {
+                        continue;
+                    }
+                }
                 let mut named = parts.clone();
                 named.push(stem.to_owned());
                 found.push((named, path));
             }
         }
+        if matches!(self, Self::Agents { .. }) {
+            folders.remove(&real);
+        }
+        Some(())
     }
-    inside.pop();
+}
+
+/// Compare file identities without reading prompt bodies or keeping handles open.
+#[cfg(windows)]
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let file = fs::OpenOptions::new().access_mode(0).open(path).ok()?;
+    let info = winapi_util::file::information(&file).ok()?;
+    (info.file_index() != 0).then(|| (info.volume_serial_number(), info.file_index()))
+}
+
+#[cfg(unix)]
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let info = fs::metadata(path).ok()?;
+    Some((info.dev(), info.ino()))
+}
+
+#[cfg(not(any(windows, unix)))]
+fn file_identity(_: &Path) -> Option<(u64, u64)> {
+    None
 }
 
 /// The index a query searches: the Workspace's paths, and the absolute paths of the `config`
@@ -463,73 +514,91 @@ mod tests {
     }
 
     #[test]
-    fn markdown_lookup_uses_the_same_walk_budget_as_discovery() {
-        let scratch = super::super::profile::tests::Scratch::new("markdown-lookup-budget");
+    fn markdown_lookup_and_discovery_keep_distinct_commands_with_the_same_text() {
+        let scratch = super::super::profile::tests::Scratch::new("markdown-lookup");
         for sub in ["first", "second"] {
             let folder = scratch.0.join(sub);
             fs::create_dir_all(&folder).unwrap();
             fs::write(folder.join("deploy.md"), "Probe command.").unwrap();
         }
-
-        let walk = |target, mut budget| {
-            let mut found = Vec::new();
-            walk_markdown(
-                &scratch.0,
-                64,
-                target,
-                &mut Vec::new(),
-                &mut Vec::new(),
-                &mut budget,
-                &mut found,
-            );
-            found
-        };
-        assert!(walk(None, 3).is_empty(), "partial command root");
-        let discovered = walk(None, 4);
+        let discovered = markdown_to_depth(&scratch.0, 64);
         assert_eq!(discovered.len(), 2);
-        for target in ["first:deploy", "second:deploy"] {
-            let expected: Vec<_> = discovered
-                .iter()
-                .filter(|(parts, _)| parts.join(":") == target)
-                .cloned()
-                .collect();
-            assert!(
-                walk(Some(target), 3).is_empty(),
-                "partial lookup for {target}"
-            );
-            assert_eq!(walk(Some(target), 4), expected, "{target}");
+        for entry in discovered {
+            let target = entry.0.join(":");
+            assert_eq!(matching_markdown(&scratch.0, 64, Some(&target)), [entry]);
         }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn hard_linked_commands_have_only_one_invocable_name() {
+        let scratch = super::super::profile::tests::Scratch::new("markdown-hard-links");
+        let later = scratch.0.join("second.md");
+        let first = scratch.0.join("first.md");
+        fs::write(&later, "Probe command.").unwrap();
+        fs::hard_link(&later, &first).unwrap();
+        let discovered = markdown_to_depth(&scratch.0, 64);
+        assert_eq!(discovered, [(vec!["first".to_owned()], first)]);
+        assert_eq!(matching_markdown(&scratch.0, 64, Some("first")), discovered);
+        assert!(matching_markdown(&scratch.0, 64, Some("second")).is_empty());
     }
 
     #[cfg(windows)]
     #[test]
-    fn markdown_walk_shares_an_entry_budget_across_linked_folders() {
-        let scratch = super::super::profile::tests::Scratch::new("markdown-budget");
+    fn linked_command_folders_are_visited_once_before_filtering_by_name() {
+        let scratch = super::super::profile::tests::Scratch::new("markdown-command-links");
         let commands = scratch.0.join("commands");
         let elsewhere = scratch.0.join("elsewhere");
         fs::create_dir_all(&commands).unwrap();
         fs::create_dir_all(&elsewhere).unwrap();
         fs::write(elsewhere.join("linked.md"), "linked").unwrap();
-        junction(&commands.join("first"), &elsewhere);
         junction(&commands.join("second"), &elsewhere);
+        junction(&commands.join("first"), &elsewhere);
 
-        assert_eq!(markdown_to_depth(&commands, 64).len(), 2);
-        let mut remaining = 3;
-        let mut found = Vec::new();
-        walk_markdown(
-            &commands,
-            64,
-            None,
-            &mut Vec::new(),
-            &mut Vec::new(),
-            &mut remaining,
-            &mut found,
+        let discovered = markdown_to_depth(&commands, 64);
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(discovered[0].0, ["first", "linked"]);
+        assert_eq!(
+            matching_markdown(&commands, 64, Some("first:linked")),
+            discovered
         );
-        assert_eq!(remaining, 0);
-        assert!(
-            found.is_empty(),
-            "a partial root must never supply a command"
+        assert!(matching_markdown(&commands, 64, Some("second:linked")).is_empty());
+        fs::remove_dir(commands.join("first")).unwrap();
+        assert_eq!(markdown_to_depth(&commands, 64)[0].0, ["second", "linked"]);
+        assert!(matching_markdown(&commands, 64, Some("first:linked")).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_shorter_path_can_reach_commands_below_a_deep_alias() {
+        let scratch = super::super::profile::tests::Scratch::new("markdown-depth");
+        let commands = scratch.0.join("commands");
+        let target = commands.join("target");
+        fs::create_dir_all(commands.join("a")).unwrap();
+        fs::create_dir_all(target.join("sub")).unwrap();
+        fs::write(target.join("direct.md"), "A direct command.").unwrap();
+        fs::write(target.join("sub/deep.md"), "A deeper command.").unwrap();
+        junction(&commands.join("a").join("alias"), &target);
+
+        let found = markdown_to_depth(&commands, 2);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].0, ["a", "alias", "direct"]);
+        assert_eq!(found[1].0, ["target", "sub", "deep"]);
+        assert_eq!(
+            matching_markdown(&commands, 2, Some("target:sub:deep")),
+            [found[1].clone()]
         );
+    }
+
+    #[test]
+    fn the_agent_entry_limit_is_independent_of_command_discovery() {
+        let scratch = super::super::profile::tests::Scratch::new("markdown-agent-limit");
+        fs::write(scratch.0.join("a.md"), "One").unwrap();
+        fs::write(scratch.0.join("unrelated.txt"), "Two").unwrap();
+        fs::write(scratch.0.join("z.md"), "Three").unwrap();
+        assert_eq!(agent_markdown(&scratch.0, 3).len(), 2);
+        assert!(agent_markdown(&scratch.0, 2).is_empty());
+        assert_eq!(markdown_to_depth(&scratch.0, 2).len(), 2);
     }
 
     #[cfg(windows)]

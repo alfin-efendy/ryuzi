@@ -37,6 +37,8 @@ oxiarc-lzw = "0.4.2"
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.5.0"
+# The volume and file index distinguish hard links from separate prompt files.
+winapi-util = "0.1.11"
 
 [target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))'.dependencies]
 # Exclusive publication on volumes without hard links.
