@@ -621,7 +621,11 @@ impl<E: Effects> Actions<E> {
                 if cancel.is_cancelled() {
                     return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                 }
-                match summarize(&prompt) {
+                let reply = summarize(&prompt);
+                if cancel.is_cancelled() {
+                    return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
+                match reply {
                     Ok(reply) => (format!("{}{note}{}", reply.text, page.saved), None),
                     Err(TurnError::Interrupted) => {
                         return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);

@@ -1443,6 +1443,9 @@ impl Conversation {
                 if key == Key::Esc && call.is_some_and(|call| call.phase == Phase::Running) {
                     if let Some(running) = running {
                         running.cancel.cancel();
+                        if call.is_some_and(|call| call.tool == "WebFetch") {
+                            running.interrupt.set();
+                        }
                     }
                     return true;
                 }
