@@ -16,7 +16,7 @@ Predecessors: none
 
 Clearance: characterization only
 
-Integrated: 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 1 to 6. 0337d40c77f0315127c6b93f08745a56d4a18186 for entries 7 to 14 (wave 9), with the re-measured malformed-answer case of `mcp-http-faults-print.json`. Later entries: pending.
+Integrated: 219958a52c8e7c2fbb5ae152d305de3462b49396 for entries 1 to 6. 0337d40c77f0315127c6b93f08745a56d4a18186 for entries 7 to 14 (wave 9), with the re-measured malformed-answer case of `mcp-http-faults-print.json`. 47e3d056818b57d1cbc77e238a1aadf62dd8ec42 for entries 15 to 17 (wave 10), with their re-measured retries (independent check `4dbb56a8-bf78-424a-8b88-c07f3998009c` at `640f31f`). Later entries: pending.
 
 Blocked by: none. [D0](../../../plans/README.md) is Approved.
 
@@ -449,3 +449,7 @@ These are comparator observations, not verification of a Ryuzi binary. F11 is pa
     - The check is in `relatedEvidence`, and `remeasure` became a list with a second record and its correction.
   - Fixture changes in `mcp-https-connect-403-print.json`: the schedule rule counts only the steps that dial the server ("two for a type http server that lives past the third step, not four") and states the in-flight attempt the same way. Its late case states the landing as seen in every run (`7378f8c2-…` and the check), and its `tool_result` timing as the rule. The check is in `relatedEvidence`.
   - Ticket changes: entry 16's retry schedule and call bullets, entry 17's header, retries and call bullets, a new late-case bullet, the static notes, the wave 10 conditions, and the register proposal's two rows and evidence line. One new open Measurement item: the wave 10 fix comment above left entry 10's refused case in a comment alone.
+- 2026-12-13, integration under owner delegation (wave 10): `w10/tip` (`03899ed`), which carries `c11/w10-c11-mcp-http-403-407` (`640f31f`) and the [wave 10 report](../waves/w10.md), was merged into `main` with `--no-ff` as `47e3d056818b57d1cbc77e238a1aadf62dd8ec42`. `main` (`71e1019`, the owner's terminal customization tickets) was first merged into the tip as `03899ed`, without conflict; the merge's tree equals `03899ed`'s. On `03899ed`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked --no-fail-fast` pass (bin 779 passed, 1 ignored; every integration binary ok), and so do fmt, clippy `-D warnings` and the tests of the tools packages `conpty-capture`, `mcp-peer` and `mock-provider`. The `--include-ignored` lanes did not run again on the merged code; the consolidation's run and its failures are in the wave 10 report.
+  - Integrated: entries 15 to 17 (wave 10), 3 fixtures, with their re-measured retries. They record the comparator's behavior; they are not a Ryuzi delivery. The consolidation (`ef4e2d2`) applied the wave 10 register proposal of this ticket to the [register](../../../plans/compatibility-register.md) and added the fixtures to the M0 exit cell of the [delivery map](../../../plans/README.md).
+  - The final independent check, which no committed file cited before this comment (wave 10 report, finding 2): `4dbb56a8-bf78-424a-8b88-c07f3998009c` at `640f31f`, 3 fixtures, all confirmed.
+  - Still open: the unchecked Measurement items above, those wave 10 added included, and the ticket's lists of what stays open after wave 10.

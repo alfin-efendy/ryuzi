@@ -31,6 +31,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P03: Edit a draft and 
   - `the_menu_and_mention_keys_in_the_default_renderer`: 'mention keys 80x24 alp6 up2: row 18' read '    + alpha.txt' where '  ❯ + alpha.txt' was awaited.
 
   A rerun passed 19 of 19. Nothing in P27's diff touches the mention list or these tests. Find which state each step reads before the row it asserts, and make it wait for that state.
+- [ ] Open (wave 10 integration, 2026-12-13; [wave 10 report](../waves/w10.md), finding 6): two tests of `tests/terminal_discovery.rs` depend on the test root's letters. In the consolidation's `--include-ignored` run on `w10/tip` (code of `ef4e2d2`, on `main` since 47e3d056818b57d1cbc77e238a1aadf62dd8ec42), `the_mention_list_for_a_folder_a_line_range_and_a_spaced_path` (added in `63e3890`) and `agent_rows_in_the_mention_list` (added in `edff218`) failed once, and both passed under a test root whose path holds no 'h'. A test's outcome must not depend on the letters or length of `RYUZI_TEST_ROOT`: find which query or row the root's letters reach (a fuzzy match on the root path is likely) and make the test independent of them, then run it under two roots of different letters and lengths.
 
 Contract tracks: [C02](02-characterize-terminal-input-and-restoration.md), [C03](03-characterize-command-and-mention-discovery.md). A track being open or partially measured is not clearance for this slice.
 
