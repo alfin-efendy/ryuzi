@@ -74,6 +74,13 @@ pub enum Effect {
     Transcript(Entry),
     /// Submits this prompt.
     Submit(String),
+    /// Clears the Session's history and starts a new Session.
+    Clear(String),
+    /// Exports the transcript, with an explicit file name or a dialog.
+    Export {
+        line: String,
+        filename: String,
+    },
     /// `/login <provider>`, typed as `line`.
     Login {
         provider: String,
@@ -847,6 +854,11 @@ impl Composer {
         }
         let effect = match (command.name.as_str(), args) {
             ("exit", _) => Effect::Exit,
+            ("clear", "") if !self.busy => Effect::Clear(line.clone()),
+            ("export", filename) if !self.busy => Effect::Export {
+                line: line.clone(),
+                filename: filename.to_owned(),
+            },
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),
             // Bare /login lists the Providers and bare /logout disconnects the active one (P07);

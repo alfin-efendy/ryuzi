@@ -21,10 +21,12 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use serde_json::{json, Map, Value};
 
 use super::{history, process};
-use crate::application::session::{Journal, Saved, Store, Unopened};
+use crate::application::session::{
+    Journal, Opened, Recorder, Refusal, Saved, Store, Unopened, Unsaved,
+};
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Attachment;
-use crate::domain::journal::{Record, NO_RESPONSE};
+use crate::domain::journal::{self, Record, NO_RESPONSE};
 use crate::domain::session::Message;
 
 /// The Model a reply the reopened Session wrote itself names, as the comparator's synthetic reply
@@ -183,7 +185,7 @@ impl Store for Projects {
     }
 
     fn find(&self, id: &str) -> Option<Saved> {
-        saved(&find(&self.data, id)?)
+        saved(&path(&self.data, &self.workspace, id)).or_else(|| saved(&find(&self.data, id)?))
     }
 
     fn latest(&self, shell: bool) -> Option<Saved> {
@@ -206,6 +208,41 @@ impl Store for Projects {
 
     fn read(&self, saved: &Saved) -> Vec<Record> {
         read(&saved.location)
+    }
+
+    fn fork(&self, saved: &Saved, id: &str, persist: bool) -> Result<Opened, Refusal> {
+        let child = path(&self.data, &self.workspace, id);
+        if saved.location.parent() != child.parent() {
+            return Err(Refusal::CrossWorkspaceFork(saved.id.clone()));
+        }
+        let bytes = fs::read(&saved.location).map_err(|error| Refusal::Unreadable {
+            id: saved.id.clone(),
+            error: error.to_string(),
+        })?;
+        let mut copies = Vec::new();
+        let mut records = Vec::new();
+        for line in bytes.split(|byte| *byte == b'\n') {
+            let Some(object) = checked_object(line) else {
+                continue;
+            };
+            if object.get("uuid").and_then(Value::as_str).is_some() {
+                records.extend(record_from(&object));
+                copies.push(object);
+            }
+        }
+        let reopened = journal::reopen(records);
+        let recorder = if persist {
+            let mut writer = Writer::create(child, &self.workspace, self.entrypoint);
+            writer.stage_fork(copies, &saved.id);
+            Recorder::forked(Box::new(writer), &reopened)
+        } else {
+            Recorder::forked(Box::new(Unsaved), &reopened)
+        };
+        Ok(Opened {
+            id: id.to_owned(),
+            reopened,
+            recorder,
+        })
     }
 }
 
@@ -250,6 +287,10 @@ pub struct Writer {
     leaf: Option<String>,
     /// Whether the journal ends inside a line, which the next record ends first.
     open_line: bool,
+    /// The parent's copied records, published together at the child's first write.
+    fork: Option<Vec<u8>>,
+    /// The forking invocation's prompt ID, shared by the copied and new user records it writes.
+    prompt_id: Option<String>,
 }
 
 impl Writer {
@@ -266,6 +307,8 @@ impl Writer {
             owned: false,
             leaf: None,
             open_line: false,
+            fork: None,
+            prompt_id: None,
         }
     }
 
@@ -294,6 +337,81 @@ impl Writer {
     /// Whether the lock still holds this writer's nonce.
     fn holds(&self) -> bool {
         owner(&self.lock).is_some_and(|owner| owner.nonce == self.nonce)
+    }
+
+    fn stage_fork(&mut self, copies: Vec<Map<String, Value>>, parent: &str) {
+        let prompt_id = history::new_session_id();
+        let mut bytes = Vec::new();
+        for mut record in copies {
+            record.insert("sessionId".into(), json!(self.session));
+            match record.get("type").and_then(Value::as_str) {
+                Some("user") => {
+                    record.insert("promptId".into(), json!(prompt_id));
+                }
+                Some("assistant") => {
+                    record
+                        .entry("requestSessionId")
+                        .or_insert_with(|| json!(parent));
+                }
+                _ => {}
+            }
+            self.leaf = record
+                .get("uuid")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            bytes.extend_from_slice(with_checksum(record).as_bytes());
+            bytes.push(b'\n');
+        }
+        self.fork = Some(bytes);
+        self.prompt_id = Some(prompt_id);
+    }
+
+    fn own_new(&mut self) -> io::Result<()> {
+        if !self.owned {
+            if let Some(project) = self.journal.parent() {
+                fs::create_dir_all(project)?;
+            }
+            acquire(&self.lock, &self.nonce).map_err(|error| match error {
+                OpenError::Io(error) => error,
+                OpenError::InUse(pid) => io::Error::other(format!("in use by process {pid}")),
+            })?;
+            let available = match fs::symlink_metadata(&self.journal) {
+                Ok(_) => Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "Session already exists",
+                )),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error),
+            };
+            if available.is_err() && self.holds() {
+                let _ = fs::remove_file(&self.lock);
+            }
+            available?;
+            self.owned = true;
+        }
+        if !self.holds() {
+            return Err(io::Error::other(NOT_OWNER));
+        }
+        Ok(())
+    }
+
+    fn publish_fork(&mut self) -> io::Result<()> {
+        let Some(bytes) = self.fork.as_ref().filter(|bytes| !bytes.is_empty()) else {
+            return Ok(());
+        };
+        let copy = self.journal.with_extension(format!("{}.fork", self.nonce));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&copy)?;
+        let written = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        // Publishing a link exposes the entire copy at once and refuses a destination that exists.
+        let published = written.and_then(|()| fs::hard_link(&copy, &self.journal));
+        let _ = fs::remove_file(&copy);
+        published?;
+        self.fork = None;
+        Ok(())
     }
 
     /// The line of `record`, with `uuid`.
@@ -336,6 +454,14 @@ impl Writer {
                     .collect();
                 ("attachment", vec![("files", Value::Array(files))])
             }
+            Record::Command { line, result } => (
+                "system",
+                vec![
+                    ("subtype", json!("local_command")),
+                    ("line", json!(line)),
+                    ("result", json!(result)),
+                ],
+            ),
             Record::NoResponse => (
                 "assistant",
                 vec![(
@@ -368,31 +494,18 @@ impl Writer {
         object.insert("cwd".into(), json!(self.cwd));
         object.insert("entrypoint".into(), json!(self.entrypoint.name()));
         object.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
+        if let Some(prompt_id) = self.prompt_id.as_ref().filter(|_| kind == "user") {
+            object.insert("promptId".into(), json!(prompt_id));
+        }
         for (name, value) in members {
             object.insert(name.into(), value);
         }
-        let body = Value::Object(object).to_string();
-        format!(
-            "{},\"crc\":\"{:08x}\"}}",
-            &body[..body.len() - 1],
-            crc32(body.as_bytes())
-        )
+        with_checksum(object)
     }
 
     fn write(&mut self, record: &Record) -> io::Result<()> {
-        if !self.owned {
-            if let Some(project) = self.journal.parent() {
-                fs::create_dir_all(project)?;
-            }
-            acquire(&self.lock, &self.nonce).map_err(|error| match error {
-                OpenError::Io(error) => error,
-                OpenError::InUse(pid) => io::Error::other(format!("in use by process {pid}")),
-            })?;
-            self.owned = true;
-        }
-        if !self.holds() {
-            return Err(io::Error::other(NOT_OWNER));
-        }
+        self.own_new()?;
+        self.publish_fork()?;
         let uuid = history::new_session_id();
         let mut bytes = Vec::new();
         if self.open_line {
@@ -521,11 +634,17 @@ fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
 /// The record a line holds, with its uuid: `None` for a line that fails its checksum, does not
 /// parse or holds no record this journal knows.
 fn decode(line: &[u8]) -> Option<(Record, String)> {
-    let body = checked(std::str::from_utf8(line).ok()?)?;
-    let Value::Object(record) = serde_json::from_str(&body).ok()? else {
-        return None;
-    };
+    let record = checked_object(line)?;
     let uuid = record.get("uuid")?.as_str()?.to_owned();
+    Some((record_from(&record)?, uuid))
+}
+
+fn checked_object(line: &[u8]) -> Option<Map<String, Value>> {
+    let body = checked(std::str::from_utf8(line).ok()?)?;
+    serde_json::from_str(&body).ok()
+}
+
+fn record_from(record: &Map<String, Value>) -> Option<Record> {
     let message = record.get("message");
     let content = || message?.get("content");
     let decoded = match record.get("type")?.as_str()? {
@@ -550,6 +669,10 @@ fn decode(line: &[u8]) -> Option<(Record, String)> {
             "message" => {
                 Record::Message(Message::System(record.get("content")?.as_str()?.to_owned()))
             }
+            "local_command" => Record::Command {
+                line: record.get("line")?.as_str()?.to_owned(),
+                result: serde_json::from_value(record.get("result")?.clone()).ok()?,
+            },
             "turn_duration" => Record::TurnEnded {
                 elapsed_ms: record.get("durationMs")?.as_u64()?,
                 clock: record.get("clock")?.as_str()?.to_owned(),
@@ -572,7 +695,16 @@ fn decode(line: &[u8]) -> Option<(Record, String)> {
         )),
         _ => return None,
     };
-    Some((decoded, uuid))
+    Some(decoded)
+}
+
+fn with_checksum(record: Map<String, Value>) -> String {
+    let body = Value::Object(record).to_string();
+    format!(
+        "{},\"crc\":\"{:08x}\"}}",
+        &body[..body.len() - 1],
+        crc32(body.as_bytes())
+    )
 }
 
 /// The record of a line whose last member is the checksum of the record without it,

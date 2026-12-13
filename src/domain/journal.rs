@@ -29,6 +29,8 @@ pub enum Record {
     Prompt { text: String, model: String },
     /// The title the user gave the Session (`--name`); the last one recorded names it.
     Title(String),
+    /// A local command and its visible result. Neither enters Conversation History.
+    Command { line: String, result: Vec<String> },
     /// The reply a reopened Session gives a Turn the journal left unanswered.
     NoResponse,
     /// A Turn finished after `elapsed_ms` at the local time `clock`, as its completion row says.
@@ -85,7 +87,7 @@ pub fn history(records: &[Record]) -> Vec<Message> {
             Record::Message(message) => message.clone(),
             Record::Prompt { text, .. } => Message::User(text.clone()),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
-            Record::TurnEnded { .. } | Record::Title(_) => continue,
+            Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
         };
         match (history.last_mut(), message) {
             (Some(Message::UserBlocks(joined)), Message::UserBlocks(blocks)) => {

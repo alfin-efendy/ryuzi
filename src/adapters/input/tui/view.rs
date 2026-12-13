@@ -462,6 +462,56 @@ impl Entry {
     }
 }
 
+/// The Session's header and visible transcript at the file export's fixed width.
+pub fn export(workspace: &str, model: Option<&str>, transcript: &[Entry]) -> String {
+    const WIDTH: usize = 80;
+    let mut rows = header(
+        WIDTH,
+        &export_text(workspace),
+        model.map(export_text).as_deref(),
+    );
+    rows.push(String::new());
+    for entry in transcript {
+        let entry = match entry {
+            Entry::Notice(text) => Entry::Notice(export_text(text)),
+            Entry::Row(row) => Entry::Row(export_text(row)),
+            Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| export_text(row)).collect()),
+            Entry::Submitted { line, result } => Entry::Submitted {
+                line: export_text(line),
+                result: result.iter().map(|row| export_text(row)).collect(),
+            },
+            Entry::Reply(text) => Entry::Reply(export_text(text)),
+        };
+        rows.push(String::new());
+        rows.extend(
+            entry
+                .rows(WIDTH)
+                .iter()
+                .map(|row| row.trim_end().to_owned()),
+        );
+    }
+    while rows.last().is_some_and(String::is_empty) {
+        rows.pop();
+    }
+    rows.join("\n")
+}
+
+/// Removes terminal control characters and masks credential-like text before wrapping it.
+pub fn export_text(text: &str) -> String {
+    use crate::domain::secret;
+
+    let plain: String = text
+        .chars()
+        .filter(|&ch| ch == '\n' || !ch.is_control())
+        .collect();
+    let masked = secret::masked(&plain);
+    if secret::holds(&masked) {
+        "<token>".into()
+    } else {
+        masked
+    }
+}
+
 /// The command echoed after '❯' and an ordinary space, and the result of /tui naming the
 /// renderer that is running, after '⎿', a space and a no-break space
 /// (fixtures/terminal/tui-noops-120x40.json).

@@ -89,6 +89,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         session: "session".into(),
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
+        export: None,
         housekeeping: None,
         transcript: Vec::new(),
         info: None,
