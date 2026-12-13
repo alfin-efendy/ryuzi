@@ -7,6 +7,7 @@
 pub mod watch;
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -16,9 +17,12 @@ use super::{files, front_matter, profile, settings};
 use crate::domain::command::{Command, Origin, PromptFile};
 use crate::domain::plugin;
 
+const MAX_PROMPT_BYTES: u64 = 1024 * 1024;
+const MAX_COMMAND_DEPTH: usize = 64;
+
 /// User and project contribution directories, nearest project folder first.
 pub fn folders(workspace: &Path, kind: &str) -> impl Iterator<Item = (PathBuf, Origin)> {
-    profile::profile_dir()
+    profile::data_dir()
         .map(|dir| (dir.join(kind), Origin::User))
         .into_iter()
         .chain(
@@ -34,6 +38,23 @@ pub fn contributions(
     workspace: &Path,
     active: impl Fn(&Path) -> bool,
 ) -> (Vec<Command>, Vec<Command>) {
+    contributions_with(workspace, active, None)
+}
+
+/// Resolves the same-name directory contributions without walking unrelated subtrees.
+pub fn named(
+    workspace: &Path,
+    active: impl Fn(&Path) -> bool,
+    name: &str,
+) -> (Vec<Command>, Vec<Command>) {
+    contributions_with(workspace, active, Some(name))
+}
+
+fn contributions_with(
+    workspace: &Path,
+    active: impl Fn(&Path) -> bool,
+    name: Option<&str>,
+) -> (Vec<Command>, Vec<Command>) {
     let enabled = settings::enabled_plugins(workspace);
     let project = workspace.join(".ryuzi").join("skills");
     folders(workspace, "skills")
@@ -41,7 +62,7 @@ pub fn contributions(
         .flat_map(|(folder, origin)| {
             let covered = origin == Origin::User || folder == project;
             let enabled = &enabled;
-            read_skills(&folder, origin)
+            skills(&folder, origin, name)
                 .into_iter()
                 .filter(move |skill| {
                     !covered
@@ -52,17 +73,16 @@ pub fn contributions(
         .chain(
             folders(workspace, "commands")
                 .filter(|(folder, _)| active(folder))
-                .flat_map(|(folder, origin)| read_folder(&folder, origin)),
+                .flat_map(|(folder, origin)| folder_commands(&folder, origin, name)),
         )
         .partition(|command| command.origin == Origin::User)
 }
 
-/// Every Markdown file in the folders the user's and the project's commands are read from.
+/// Markdown command paths within the supported directory depth, for the mention index.
 pub fn files(workspace: &Path) -> Vec<PathBuf> {
-    let user = profile::profile_dir().map(|dir| dir.join("commands"));
-    user.into_iter()
-        .chain(files::project_folders(workspace, "commands"))
-        .flat_map(|folder| files::markdown_files(&folder))
+    folders(workspace, "commands")
+        .map(|(folder, _)| folder)
+        .flat_map(|folder| files::markdown_to_depth(&folder, MAX_COMMAND_DEPTH))
         .map(|(_, path)| path)
         .collect()
 }
@@ -70,7 +90,11 @@ pub fn files(workspace: &Path) -> Vec<PathBuf> {
 /// The commands in `folder` and its subfolders; a file in a subfolder is named with ':' between
 /// the parts.
 pub(super) fn read_folder(folder: &Path, origin: Origin) -> Vec<Command> {
-    let mut found = files::markdown_files(folder);
+    folder_commands(folder, origin, None)
+}
+
+fn folder_commands(folder: &Path, origin: Origin, name: Option<&str>) -> Vec<Command> {
+    let mut found = files::matching_markdown(folder, MAX_COMMAND_DEPTH, name);
     found.sort();
     found
         .into_iter()
@@ -80,10 +104,18 @@ pub(super) fn read_folder(folder: &Path, origin: Origin) -> Vec<Command> {
 
 /// Each direct subfolder with a SKILL.md contributes one skill.
 pub(super) fn read_skills(folder: &Path, origin: Origin) -> Vec<Command> {
+    skills(folder, origin, None)
+}
+
+fn skills(folder: &Path, origin: Origin, name: Option<&str>) -> Vec<Command> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
     };
-    let mut found: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+    let mut found: Vec<_> = entries
+        .flatten()
+        .filter(|entry| name.is_none_or(|name| entry.file_name() == name))
+        .map(|entry| entry.path())
+        .collect();
     found.sort();
     found
         .into_iter()
@@ -116,8 +148,24 @@ fn read(name: String, path: PathBuf, origin: Origin, skill: bool) -> Option<Comm
 }
 
 fn read_text(path: &Path) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
-    Some(text.trim_start_matches('\u{FEFF}').replace("\r\n", "\n"))
+    let metadata = fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_PROMPT_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(MAX_PROMPT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_PROMPT_BYTES {
+        return None;
+    }
+    Some(
+        String::from_utf8_lossy(&bytes)
+            .trim_start_matches('\u{FEFF}')
+            .replace("\r\n", "\n"),
+    )
 }
 
 /// The text blocks a selected Markdown contribution sends to the Active Model.
@@ -218,6 +266,24 @@ fn command(name: String, text: &str, origin: Origin) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_contributions_use_replacement_characters_for_malformed_utf8() {
+        let scratch = super::super::profile::tests::Scratch::new("command-utf8");
+        let file = scratch.0.join("prompt.md");
+        fs::write(&file, b"Probe \xff\r\n").unwrap();
+        assert_eq!(read_text(&file).as_deref(), Some("Probe \u{fffd}\n"));
+    }
+
+    #[test]
+    fn oversized_contributions_are_not_read_as_partial_prompts() {
+        let scratch = super::super::profile::tests::Scratch::new("command-size");
+        let file = scratch.0.join("prompt.md");
+        fs::write(&file, vec![b'a'; 1024 * 1024]).unwrap();
+        assert!(read_text(&file).is_some());
+        fs::write(&file, vec![b'a'; 1024 * 1024 + 1]).unwrap();
+        assert!(read_text(&file).is_none());
+    }
 
     #[test]
     fn front_matter_gives_the_description_and_hint() {

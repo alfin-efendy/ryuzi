@@ -5,15 +5,19 @@
 mod common;
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpListener;
+use std::ops::Deref;
 use std::path::Path;
-use std::thread;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
-    keys, post, sleep, text, wait_exit, wait_for, wait_for_within, Probe, PRODUCT, VERSION,
+    assert_drawn_cursor, keys, observe_text, post, sleep, text, wait_exit, wait_for,
+    wait_for_within, Probe, PRODUCT, VERSION,
 };
 
 fn write(path: &Path, content: &str) {
@@ -21,13 +25,54 @@ fn write(path: &Path, content: &str) {
     fs::write(path, content).unwrap();
 }
 
+struct Changes {
+    url: String,
+    stop: Sender<()>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Deref for Changes {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.url
+    }
+}
+
+impl Drop for Changes {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 /// Each capture step can make a single local change before it reads the next frame.
-fn changes(actions: Vec<Box<dyn FnOnce() + Send>>) -> String {
+fn changes(actions: Vec<Box<dyn FnOnce() + Send>>) -> Changes {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
     let url = format!("http://{}/change", listener.local_addr().unwrap());
-    thread::spawn(move || {
+    let (stop, cancelled) = mpsc::channel();
+    let worker = thread::spawn(move || {
         for action in actions {
-            let (mut stream, _) = listener.accept().unwrap();
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        if cancelled.recv_timeout(Duration::from_millis(20))
+                            != Err(RecvTimeoutError::Timeout)
+                        {
+                            return;
+                        }
+                    }
+                    Err(error) => panic!("change listener failed: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
             let mut request = String::new();
             BufReader::new(&stream).read_line(&mut request).unwrap();
             assert!(request.starts_with("POST /change "));
@@ -37,7 +82,50 @@ fn changes(actions: Vec<Box<dyn FnOnce() + Send>>) -> String {
                 .unwrap();
         }
     });
-    url
+    Changes {
+        url,
+        stop,
+        worker: Some(worker),
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn default_home_uses_the_data_directory_for_user_contributions() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let state = probe.seed_profile(&[&workspace]);
+    fs::write(probe.home.join(".ryuzi.json"), state).unwrap();
+    write(
+        &probe.home.join(".ryuzi/skills/probe-home-skill/SKILL.md"),
+        "Skill from the default data directory.\n",
+    );
+    write(
+        &probe.home.join(".ryuzi/commands/probe-home-command.md"),
+        "Command from the default data directory.\n",
+    );
+    write(
+        &probe.home.join("skills/probe-home-other/SKILL.md"),
+        "Skill outside the data directory.\n",
+    );
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (120, 40),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("find contributions", "/probe-home"),
+            wait_for_within("default directory", "/probe-home-command", 3_000),
+            keys("exit", &["Ctrl+C", "Ctrl+C"]),
+            wait_exit("exited"),
+        ],
+        &[("RYUZI_CONFIG_DIR", String::new())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.waited("default directory"));
+    let rows = capture.screen("default directory")["rows"].strings();
+    assert!(rows.iter().any(|row| row.contains("/probe-home-skill")));
+    assert!(rows.iter().all(|row| !row.contains("/probe-home-other")));
 }
 
 #[test]
@@ -139,11 +227,10 @@ fn reload_selects_the_skill_that_shadows_a_prompt_command() {
         let body = Json::parse(request["bodyUtf8"].str());
         let blocks = body["messages"][0]["content"].array();
         let texts: Vec<_> = blocks.iter().map(|block| block["text"].str()).collect();
-        assert!(texts.contains(
-            &"<command-message>probe-dup</command-message>\n<command-name>/probe-dup</command-name>\n<command-args>alpha beta</command-args>\n"
-        ));
+        let attribution = "<system-reminder>\nCommit and pull request attribution: do not add a line that credits Ryuzi or the model, such as a co-author trailer or a generated-with note, to a commit message or a pull request description you write, unless the user's own instructions ask for one.\n</system-reminder>";
+        let metadata = "<command-message>probe-dup</command-message>\n<command-name>/probe-dup</command-name>\n<command-args>alpha beta</command-args>\n";
         let expected = format!("Base directory for this skill: {base}\n\nFirst: alpha. Second: beta. Skill body with alpha beta.\n");
-        assert!(texts.contains(&expected.as_str()), "{texts:?}");
+        assert_eq!(texts, [attribution, metadata, &expected]);
     }
 }
 
@@ -160,15 +247,19 @@ fn a_completed_skill_does_not_submit_its_arguments_to_a_same_named_command() {
         &probe.profile.join("commands/probe-choice.md"),
         "An owned command with $ARGUMENTS.\n",
     );
-    let url = changes(vec![Box::new(move || fs::remove_file(skill).unwrap())]);
+    let sentinel = probe.profile.join("commands/p29-watch-sentinel.md");
+    let url = changes(vec![Box::new(move || {
+        fs::remove_file(skill).unwrap();
+        write(&sentinel, "The watcher applied the change.\n");
+    })]);
     let mock = MockProvider::start(&probe.dir("mock"), "An owned command replied.");
     let steps = [
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        text("seed history", "/unused-history-probe"),
+        text("seed history", "/p29-watch-sentinel"),
         keys("submit local input", &["Enter"]),
         wait_for_within(
             "history input",
-            "Unknown command: /unused-history-probe",
+            "Unknown command: /p29-watch-sentinel",
             3_000,
         ),
         text("filter skill", "/probe-choic"),
@@ -176,13 +267,25 @@ fn a_completed_skill_does_not_submit_its_arguments_to_a_same_named_command() {
         keys("complete skill", &["Tab"]),
         text("draft argument", "old markeX"),
         post("remove the skill", &url),
-        sleep("watcher refreshes", 4_000),
         keys("recall history", &["Up"]),
-        keys("return to draft", &["Down"]),
+        wait_for_within(
+            "watcher refreshed",
+            "The watcher applied the change. (user)",
+            5_500,
+        ),
+        keys(
+            "dismiss the sentinel menu and return to draft",
+            &["Esc", "Down"],
+        ),
         keys("edit argument", &["End", "Backspace"]),
         text("edited argument", "r"),
         keys("submit stale completion", &["Enter"]),
-        sleep("stale result", 1_000),
+        wait_for_within("stale result", "Unknown command: /probe-choice", 3_000),
+        wait_for_within(
+            "stale arguments",
+            "Args from unknown skill: old marker",
+            3_000,
+        ),
         text("filter command", "/probe-choic"),
         wait_for_within(
             "command fallback",
@@ -248,7 +351,11 @@ fn an_open_menu_updates_for_existing_directories_and_new_ones_wait_for_input() {
             "An existing directory contribution. (project)",
             5_500,
         ),
-        sleep("no input after the update", 1_000),
+        observe_text(
+            "no input after the update",
+            "A new directory contribution. (project)",
+            16_000,
+        ),
         keys("interact", &["Backspace"]),
         wait_for_within(
             "new folder discovered",
@@ -260,6 +367,7 @@ fn an_open_menu_updates_for_existing_directories_and_new_ones_wait_for_input() {
     ];
     let capture = probe.launch(&workspace, (120, 40), &steps);
     assert_eq!(capture.exit_code(), 0);
+    assert!(!capture.waited("no input after the update"));
     for label in ["automatic update", "no input after the update"] {
         let rows = capture.screen(label)["rows"].strings();
         assert!(
@@ -292,7 +400,11 @@ fn a_deep_command_appears_on_reload_without_an_automatic_menu_update() {
         text("filter", "/watch-deep"),
         wait_for_within("initial menu", "No commands match", 3_000),
         post("write deep command", &url),
-        sleep("menu without input", 5_000),
+        observe_text(
+            "menu without input",
+            "A deep directory command. (project)",
+            5_000,
+        ),
         keys("clear filter", &["Backspace"; 11]),
         text("reload", "/reload-skills"),
         keys("run reload", &["Enter"]),
@@ -308,6 +420,7 @@ fn a_deep_command_appears_on_reload_without_an_automatic_menu_update() {
     ];
     let capture = probe.launch(&workspace, (120, 40), &steps);
     assert_eq!(capture.exit_code(), 0);
+    assert!(!capture.waited("menu without input"));
     assert!(capture.screen("menu without input")["rows"]
         .strings()
         .iter()
@@ -456,5 +569,193 @@ fn disabling_a_directory_skill_leaves_its_same_named_prompt_command_available() 
     assert_eq!(
         blocks.last().unwrap()["text"].str(),
         "A user command with a marker.\n"
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn skills_show_their_origins_descriptions_and_hints() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    write(
+        &probe.profile.join("skills/probe-user-skill/SKILL.md"),
+        "---\ndescription: Probe user skill for discovery checks\n---\nAnswer with the word probe.\n",
+    );
+    write(
+        &probe.profile.join("skills/hidden-user-skill/SKILL.md"),
+        "---\nuser-invocable: false\n---\nAnswer with the word hidden.\n",
+    );
+    write(
+        &workspace.join(".ryuzi/skills/probe-project-skill/SKILL.md"),
+        "---\ndescription: Probe project skill for discovery checks\nargument-hint: \"[topic]\"\n---\nAnswer with the word project.\n",
+    );
+    write(
+        &workspace.join(".ryuzi/skills/nodesc-skill/SKILL.md"),
+        "First body line of the skill without a description.\n\nMore text.\n",
+    );
+    let capture = probe.launch(
+        &workspace,
+        (120, 40),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("find both origins", "/probe-"),
+            wait_for("user row", "Probe user skill for discovery checks (user)"),
+            wait_for(
+                "project row",
+                "Probe project skill for discovery checks (project)",
+            ),
+            text("filter project skill", "p"),
+            keys("complete project skill", &["Tab"]),
+            wait_for("argument hint", "❯ /probe-project-skill  [topic]"),
+            keys("clear", &["Ctrl+C"]),
+            text("find nodesc", "/nodesc"),
+            wait_for(
+                "from body",
+                "First body line of the skill without a description. (project)",
+            ),
+            keys("clear", &["Ctrl+C"]),
+            text("find hidden", "/hidden"),
+            wait_for("hidden", "No commands match \"/hidden\""),
+            keys("exit", &["Ctrl+C", "Ctrl+C"]),
+            wait_exit("exited"),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert_drawn_cursor(
+        capture.screen("argument hint"),
+        37,
+        23,
+        "Tab-completed project skill",
+    );
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn reload_reports_removal_and_excludes_user_only_skills_from_the_total() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(r#"{"model":"claude-opus-5-5"}"#);
+    let deep = workspace.join(".ryuzi/commands/deep/child/grandchild/probe-remove.md");
+    write(&deep, "An available command.\n");
+    let skill = workspace.join(".ryuzi/skills/probe-user-only/SKILL.md");
+    write(
+        &skill,
+        "---\ndisable-model-invocation: true\n---\nUser-only skill: $1.\n",
+    );
+    let url = changes(vec![Box::new(move || fs::remove_file(deep).unwrap())]);
+    let mock = MockProvider::start(&probe.dir("mock"), "User-only skill answered.");
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (120, 40),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("reload", "/reload-skills"),
+            keys("run reload", &["Enter"]),
+            wait_for(
+                "available",
+                "Reloaded skills: 1 skill available (none added or removed).",
+            ),
+            post("remove below the watch depth", &url),
+            text("reload", "/reload-skills"),
+            keys("run reload", &["Enter"]),
+            wait_for(
+                "removed",
+                "Reloaded skills: 0 skills available (1 removed).",
+            ),
+            text("invoke the user-only skill", "/probe-user-only alpha beta"),
+            keys("send", &["Enter"]),
+            wait_for("reply", "User-only skill answered."),
+            keys("exit", &["Ctrl+C", "Ctrl+C"]),
+            wait_exit("exited"),
+        ],
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    let body = Json::parse(requests[0]["bodyUtf8"].str());
+    let base = skill.parent().unwrap().to_string_lossy().replace('/', "\\");
+    assert_eq!(
+        body["messages"][0]["content"][2]["text"].str(),
+        format!("Base directory for this skill: {base}\n\nUser-only skill: beta.\n")
+    );
+
+    let capture = probe.launch_with(
+        &["--disable-slash-commands"],
+        &workspace,
+        (120, 40),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("invoke the disabled skill", "/probe-user-only alpha beta"),
+            keys("submit", &["Enter"]),
+            wait_for("unknown", "Unknown command: /probe-user-only"),
+            keys("exit", &["Ctrl+C", "Ctrl+C"]),
+            wait_exit("exited"),
+        ],
+        &[],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn allowed_tools_front_matter_preserves_the_shells_permission_prompt() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(r#"{"model":"claude-opus-5-5"}"#);
+    let skill = workspace.join(".ryuzi/skills/probe-no-grant/SKILL.md");
+    write(
+        &skill,
+        "---\nallowed-tools: Bash\n---\nCreate a marker directory.\n",
+    );
+    let events = probe.dir("harness").join("events.sse");
+    fs::write(
+        &events,
+        tool_use_script(
+            "msg_p29",
+            "toolu_p29",
+            "Bash",
+            r#"{"command":"mkdir marker","description":"Create a marker directory"}"#,
+        ),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &["--queue-events", events.to_str().unwrap()],
+    );
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (120, 40),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("invoke the skill", "/probe-no-grant alpha beta"),
+            keys("submit", &["Enter"]),
+            wait_for("permission", "Do you want to proceed?"),
+            keys("refuse the action", &["Esc"]),
+            keys("exit", &["Ctrl+C", "Ctrl+C"]),
+            wait_exit("exited"),
+        ],
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert!(!workspace.join("marker").exists());
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    let body = Json::parse(requests[0]["bodyUtf8"].str());
+    assert_eq!(
+        body["messages"][0]["content"][1]["text"].str(),
+        "<command-message>probe-no-grant</command-message>\n<command-name>/probe-no-grant</command-name>\n<command-args>alpha beta</command-args>\n"
+    );
+    let base = skill.parent().unwrap().to_string_lossy().replace('/', "\\");
+    assert_eq!(
+        body["messages"][0]["content"][2]["text"].str(),
+        format!("Base directory for this skill: {base}\n\nCreate a marker directory.\n\n\nARGUMENTS: alpha beta")
     );
 }

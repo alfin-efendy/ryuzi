@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::keys::Key;
+use super::skills::Invocation;
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, failure, selection};
@@ -82,6 +83,7 @@ pub struct Conversation {
     warned_billing: Vec<&'static str>,
     running: Option<Running>,
     panel: Option<Panel>,
+    approved_command: Option<Invocation>,
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
     origin: Option<(String, String)>,
@@ -134,6 +136,7 @@ struct Running {
     interrupt: Interrupt,
     /// The submitted prompt, which a withdrawn Turn gives back to the composer.
     prompt: String,
+    invocation: Option<Invocation>,
     /// The wait before the request is sent again, while it lasts (ADR 0040).
     wait: Option<Wait>,
     /// Ends a running tool call (Esc).
@@ -895,6 +898,7 @@ enum Panel {
     },
     Transfer {
         prompt: Message,
+        invocation: Option<Invocation>,
         line: String,
         destination: String,
         confirm: bool,
@@ -1282,6 +1286,7 @@ impl Conversation {
             warned_billing: Vec::new(),
             running: None,
             panel: None,
+            approved_command: None,
             origin: None,
             launch_error: None,
             pin,
@@ -1625,11 +1630,22 @@ impl Conversation {
                 Key::Up | Key::Down => *confirm = !*confirm,
                 Key::Enter | Key::Esc => {
                     let accept = *confirm && key == Key::Enter;
-                    self.chat.answer_combo(accept);
-                    if let Some(Panel::Transfer { prompt, line, .. }) = self.panel.take() {
+                    if let Some(Panel::Transfer {
+                        prompt,
+                        invocation,
+                        line,
+                        ..
+                    }) = self.panel.take()
+                    {
                         if accept {
-                            self.submit_message(prompt, line, Instant::now(), transcript);
+                            if let Some(invocation) = invocation {
+                                self.approved_command = Some(invocation);
+                            } else {
+                                self.chat.answer_combo(true);
+                                self.submit_message(prompt, line, None, Instant::now(), transcript);
+                            }
                         } else {
+                            self.chat.answer_combo(false);
                             transcript.push(Entry::Submitted {
                                 line,
                                 result: vec!["Transfer cancelled. No request sent.".into()],
@@ -2165,29 +2181,39 @@ impl Conversation {
     /// or refused: with no Model after a launch whose configured Model named none, in that
     /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
     pub fn submit(&mut self, line: String, now: Instant, transcript: &mut Vec<Entry>) {
-        self.submit_message(Message::User(line.clone()), line, now, transcript);
+        self.submit_message(Message::User(line.clone()), line, None, now, transcript);
+    }
+
+    pub fn take_approved_command(&mut self) -> Option<Invocation> {
+        self.approved_command.take()
+    }
+
+    pub fn answer_command_transfer(&mut self, accept: bool) {
+        self.chat.answer_combo(accept);
     }
 
     pub fn submit_command(
         &mut self,
-        line: String,
+        invocation: Invocation,
         metadata: String,
         body: String,
         now: Instant,
         transcript: &mut Vec<Entry>,
     ) {
+        let line = invocation.line.clone();
         let message = Message::ExpandedPrompt {
             line: line.clone(),
             metadata,
             body,
         };
-        self.submit_message(message, line, now, transcript);
+        self.submit_message(message, line, Some(invocation), now, transcript);
     }
 
     fn submit_message(
         &mut self,
         prompt: Message,
         line: String,
+        invocation: Option<Invocation>,
         now: Instant,
         transcript: &mut Vec<Entry>,
     ) {
@@ -2212,7 +2238,9 @@ impl Conversation {
                     Ok(()) => {
                         let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
                         let journal = self.journal.clone();
-                        self.running = Some(start(outgoing, line.clone(), actions, journal, now));
+                        let mut running = start(outgoing, line.clone(), actions, journal, now);
+                        running.invocation = invocation;
+                        self.running = Some(running);
                         Vec::new()
                     }
                     Err(why) => {
@@ -2225,6 +2253,7 @@ impl Conversation {
             (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
                 self.panel = Some(Panel::Transfer {
                     prompt,
+                    invocation,
                     line,
                     destination: self.chat.pending_combo().unwrap(),
                     confirm: false,
@@ -2243,7 +2272,10 @@ impl Conversation {
     /// esc-during-retry-wait-120x40.json, esc-during-401-retry-120x40.json and
     /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
     /// arrived, or with no Turn running.
-    pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
+    pub fn withdraw(
+        &mut self,
+        transcript: &mut Vec<Entry>,
+    ) -> Option<(String, Option<Invocation>)> {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
             transcript.push(Entry::Submitted {
@@ -2278,7 +2310,7 @@ impl Conversation {
         {
             transcript.remove(at);
         }
-        Some(running.prompt)
+        Some((running.prompt, running.invocation))
     }
 
     /// The composer's placeholder after a Turn that failed: what to do before sending again.
@@ -3078,6 +3110,7 @@ fn start(
         events,
         interrupt,
         prompt,
+        invocation: None,
         wait: None,
         cancel,
         call: None,

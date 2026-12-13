@@ -74,8 +74,24 @@ pub fn markdown_files(folder: &Path) -> Vec<(Vec<String>, PathBuf)> {
 
 /// The Markdown files up to `depth` directories below `folder`.
 pub(super) fn markdown_to_depth(folder: &Path, depth: usize) -> Vec<(Vec<String>, PathBuf)> {
+    matching_markdown(folder, depth, None)
+}
+
+/// Matches only paths whose names contribute the specified colon-delimited command name.
+pub(super) fn matching_markdown(
+    folder: &Path,
+    depth: usize,
+    name: Option<&str>,
+) -> Vec<(Vec<String>, PathBuf)> {
     let mut found = Vec::new();
-    walk_markdown(folder, depth, &mut Vec::new(), &mut Vec::new(), &mut found);
+    walk_markdown(
+        folder,
+        depth,
+        name,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &mut found,
+    );
     found
 }
 
@@ -84,6 +100,7 @@ pub(super) fn markdown_to_depth(folder: &Path, depth: usize) -> Vec<(Vec<String>
 fn walk_markdown(
     folder: &Path,
     depth: usize,
+    target: Option<&str>,
     parts: &mut Vec<String>,
     inside: &mut Vec<PathBuf>,
     found: &mut Vec<(Vec<String>, PathBuf)>,
@@ -101,13 +118,20 @@ fn walk_markdown(
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
+        let tail = target.and_then(|target| target.strip_prefix(&name)?.strip_prefix(':'));
+        let stem = name
+            .strip_suffix(".md")
+            .filter(|stem| target.is_none_or(|target| target == *stem));
+        if target.is_some() && tail.is_none() && stem.is_none() {
+            continue;
+        }
         if path.is_dir() {
-            if depth > 0 {
+            if depth > 0 && (target.is_none() || tail.is_some()) {
                 parts.push(name);
-                walk_markdown(&path, depth - 1, parts, inside, found);
+                walk_markdown(&path, depth - 1, tail, parts, inside, found);
                 parts.pop();
             }
-        } else if let Some(stem) = name.strip_suffix(".md") {
+        } else if let Some(stem) = stem {
             let mut named = parts.clone();
             named.push(stem.to_owned());
             found.push((named, path));

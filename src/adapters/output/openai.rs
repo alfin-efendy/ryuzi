@@ -358,9 +358,17 @@ fn request_body(
         }
         match message {
             Message::Summary(text) => messages.push(json!({"role":"user","content":text})),
-            Message::User(_) | Message::ExpandedPrompt { .. } => {
+            Message::User(prompt)
+            | Message::ExpandedPrompt {
+                metadata: prompt, ..
+            } => {
+                let body = match message {
+                    Message::ExpandedPrompt { body, .. } => Some(body.as_str()),
+                    _ => None,
+                };
                 let (first, content) = crate::adapters::output::plain_prompt(
-                    message,
+                    prompt,
+                    body,
                     &mut first_prompt,
                     &context.reminders,
                 );

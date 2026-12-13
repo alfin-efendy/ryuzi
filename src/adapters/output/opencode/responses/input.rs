@@ -27,9 +27,17 @@ pub(super) fn body(
     for message in &request.messages {
         match message {
             Message::Summary(text) => input.push(text_item("user", text)),
-            Message::User(_) | Message::ExpandedPrompt { .. } => {
+            Message::User(prompt)
+            | Message::ExpandedPrompt {
+                metadata: prompt, ..
+            } => {
+                let body = match message {
+                    Message::ExpandedPrompt { body, .. } => Some(body.as_str()),
+                    _ => None,
+                };
                 let (first, text) = crate::adapters::output::plain_prompt(
-                    message,
+                    prompt,
+                    body,
                     &mut first_prompt,
                     &context.reminders,
                 );
