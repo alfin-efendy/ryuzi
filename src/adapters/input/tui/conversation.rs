@@ -849,7 +849,7 @@ impl Conversation {
         };
         if let Some((actions, _)) = self.actions.as_ref().filter(|_| self.running.is_none()) {
             if let Ok(mut actions) = actions.try_lock() {
-                actions.set_mode(self.mode);
+                actions.set_mode(deciding(self.mode));
             }
         }
     }
@@ -880,10 +880,11 @@ impl Conversation {
     /// Runs Turns with `actions`, whose tools each prompt's request offers, and saves a
     /// prompt's lasting rule with `save_rule`.
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
-        if let Ok(shared) = actions.lock() {
+        if let Ok(mut shared) = actions.lock() {
             self.chat.offer(shared.offered());
             self.places = Some(shared.places().clone());
             self.mode = shared.mode();
+            shared.set_mode(deciding(self.mode));
         }
         self.actions = Some((actions, save_rule));
         self
@@ -1333,7 +1334,7 @@ impl Conversation {
                             actions
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .set_mode(self.mode);
+                                .set_mode(deciding(self.mode));
                         }
                         let journal = self.journal.clone();
                         self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
@@ -1719,6 +1720,19 @@ impl Conversation {
     }
 }
 
+/// The mode the Actions decide the shell's calls in, for the mode its footer shows: plan mode
+/// decides them as the default mode does. With auto mode disabled, which is always Ryuzi's case,
+/// the comparator asks for plan mode's calls with the default mode's prompts
+/// (fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask). Plan mode's own
+/// instructions and dialog are not built (P20-plan-dialog.json), and whether its ask keeps ADR
+/// 0041's two-choice prompt is the owner's open question from C08's wave 10.
+fn deciding(mode: Mode) -> Mode {
+    match mode {
+        Mode::Plan => Mode::Default,
+        mode => mode,
+    }
+}
+
 /// The cells before a permission prompt's choice label, ' ❯ 2. ', which its further rows are
 /// indented by.
 const CHOICE_INDENT: usize = 6;
@@ -1885,9 +1899,14 @@ fn choice_layout(
             }
         })
         .collect();
+    // The cursor cell follows the typed text, a space at its end included, which the drawn row
+    // leaves out (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
     let cursor = before.map(|(before, empty)| match empty {
         true => (0, CHOICE_INDENT + before),
-        false => (rows.len() - 1, wrap::cells(&rows[rows.len() - 1])),
+        false => (
+            lines.len() - 1,
+            CHOICE_INDENT + wrap::cells(&lines[lines.len() - 1]),
+        ),
     });
     (rows, cursor)
 }

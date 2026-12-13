@@ -430,9 +430,11 @@ impl<E: Effects> Actions<E> {
     }
 
     /// The question a call that needs approval for `ask` is put with: what its prompt's second
-    /// choice offers. A command that changes a path outside the working directories is offered
-    /// nothing lasting: its prompt is not measured. A folder longer than [`FOLDER_CHOICE_CAP`]
-    /// characters gives the rule for the command's first word instead.
+    /// choice offers. A command that changes a path, in a working directory or outside them all,
+    /// offers the path when it is a folder and otherwise the folder that holds it
+    /// (fixtures/authorization/bash-repeat-approval-120x40.json, grant-outside-and-repeat-120x40.json);
+    /// a folder longer than [`FOLDER_CHOICE_CAP`] characters gives the rule for the command's first
+    /// word instead.
     fn question(&self, call: &ToolUse, ask: Ask) -> Question {
         let folder = |path: &PathBuf| match self.effects.is_dir(path) {
             true => path.clone(),
@@ -442,7 +444,7 @@ impl<E: Effects> Actions<E> {
         };
         let reading = matches!(call.name.as_str(), "Read" | "Glob" | "Grep");
         let offer = match (&ask, call.name.as_str()) {
-            (Ask::ShellPath { path, command, .. }, _) => {
+            (Ask::ShellPath { path, command, .. } | Ask::ShellOutside { path, command, .. }, _) => {
                 let folder = folder(path);
                 match folder.display().to_string().chars().count() > FOLDER_CHOICE_CAP {
                     true => lasting_rule(command).map_or(Offer::Nothing, Offer::Rule),
@@ -622,9 +624,21 @@ impl<E: Effects> Actions<E> {
             }
             // A Write over a file says it updated it, whether or not the Session read the file
             // (fixtures/authorization/write-over-and-edit-failures-print.json, existing.txt and
-            // unread.txt). The overwrite's 'Overwrite file' prompt and its preview are P22's.
+            // unread.txt). A file the Session never read and may not read without asking is not
+            // written over: P22's rule (its unread_refused, after the static reading of the
+            // comparator's bundle, chunk-apeq4vjx.js, and evidence
+            // 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc), which refuses it before the prompt. The
+            // overwrite's 'Overwrite file' prompt and its preview are P22's too.
             ("Write", Some(path)) => {
                 let existed = self.effects.exists(&path);
+                if existed
+                    && !self.was_read(&path)
+                    && !matches!(self.read_decision(&path), Decision::Allow(_))
+                {
+                    return failed(
+                        "File has not been read yet. Read it first before writing to it.".into(),
+                    );
+                }
                 let content = call.text("content").unwrap_or_default();
                 match self.effects.write(&path, content.as_bytes()) {
                     Ok(()) => {
@@ -1133,8 +1147,8 @@ pub struct Turn {
 /// each call as the reply gives it ([`kept`]). A call that needs approval is put to `ask`. A call
 /// the user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the
 /// same reply gets the cancellation without running, and the Turn stops there without another
-/// request. Words the user adds to an answer follow the call's result in the same message, or are
-/// the reason a refused call is given, and the Turn goes on.
+/// request. Words the user adds to a Yes follow the reply's results in the same message, and words
+/// added to a No are the reason the refused call is given; either way the Turn goes on.
 /// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
 /// stopped for another reason ends the Turn with [`MISSING`] for each.
 ///
@@ -1203,6 +1217,7 @@ pub fn run_turn<E: Effects>(
         wire.extend(blocks);
         let mut results = Vec::new();
         let mut directories = Vec::new();
+        let mut said = Vec::new();
         let mut stopped = false;
         for call in &calls {
             if stopped {
@@ -1215,7 +1230,6 @@ pub fn run_turn<E: Effects>(
                 observe(Step::Running);
                 actions.run(call, grant, cancel)
             };
-            let mut words = None;
             let (answered, report) = match actions.check(call) {
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
@@ -1225,10 +1239,10 @@ pub fn run_turn<E: Effects>(
                         Report::Denied,
                     ),
                     Answer::Yes => run(actions, Grant::Rule(Source::Session)),
-                    // The user's words follow the result in the same message
+                    // The user's words follow the results in the same message
                     // (fixtures/authorization/bash-prompt-amend-120x40.json, the Yes case).
-                    Answer::YesWith(said) => {
-                        words = Some(said);
+                    Answer::YesWith(words) => {
+                        said.push(Content::Text(words));
                         run(actions, Grant::Rule(Source::Session))
                     }
                     Answer::Always => {
@@ -1249,11 +1263,6 @@ pub fn run_turn<E: Effects>(
             }
             observe(Step::Answered(call, &answered, &report));
             results.push(Content::ToolResult(answered));
-            if let Some(words) = words {
-                let words = vec![Content::Text(words)];
-                record(&Message::UserBlocks(words.clone()))?;
-                results.extend(words);
-            }
             // A read that ran attaches what it finds after its result, in the same message, which
             // is recorded with it.
             if call.name == "Read" && matches!(report, Report::Ran { .. }) {
@@ -1273,6 +1282,13 @@ pub fn run_turn<E: Effects>(
                 }
             }
             stopped = report == Report::Rejected;
+        }
+        // Words added to a Yes come after every result of the reply, since a request's text must
+        // follow all its tool_result blocks (the Messages API's tool-use rules; more than one call
+        // is not measured).
+        if !said.is_empty() {
+            record(&Message::UserBlocks(said.clone()))?;
+            results.extend(said);
         }
         let mut messages = vec![Message::UserBlocks(results)];
         if !directories.is_empty() {
