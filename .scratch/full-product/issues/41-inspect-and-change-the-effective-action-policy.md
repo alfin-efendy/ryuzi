@@ -24,6 +24,9 @@ Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a
 
 - [ ] Exercise plan, permission and restricted modes with an allowed/denied pair. A user can inspect/reset an eligible grant; a lower-trust preference cannot override a restriction.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
+- [ ] Draw the characterized screens that wave 10's clearances narrow as known gaps, and compare them:
+  - the '⚠ Warning: … is blocked' and '… is shadowed' rows after an added allow rule ([permissions-panel-flows-120x40](../../../fixtures/settings/permissions-panel-flows-120x40.json) warningBlocked and warningShadowed; [P27.json](../clearances/P27.json) `narrowed.warnings`);
+  - the completion list of a typed path (' ❯ extraA/   directory') and its 'Tab to complete' footer. It shows in the Workspace form, in /add-dir's bare form ([add-dir-120x40-and-print](../../../fixtures/settings/add-dir-120x40-and-print.json) noarg-typed) and under the composer while '/add-dir {path}' is typed (evidence `fa23514c-4c3a-4abd-aa93-1e613cf23625`, adcheck). See `narrowed.pathCompletion` in [P27.json](../clearances/P27.json) and [P27-add-dir.json](../clearances/P27-add-dir.json).
 
 Contract tracks: [C08](08-characterize-action-authorization.md), [C09](09-characterize-settings-and-policy.md). A track being open or partially measured is not clearance for this slice.
 
@@ -55,3 +58,32 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - The prompt's and the panel's two writers of the local allow list are recorded ([P27-settings-key-order-and-detailed-view.json](../clearances/P27-settings-key-order-and-detailed-view.json) `unverified.promptWriter`).
 
   The comparator observations of `2536c73b-9e09-4414-b880-6b397057026d` and `aee0dd99-94c1-454d-9b45-46b9230430c2` that lie outside these entries are queued as Measurement items. Two go to C09 in [ticket 09](09-characterize-settings-and-policy.md). One, the `mkdir` prompt's 'always allow access' choice in an added folder, goes to C08 in [ticket 08](08-characterize-action-authorization.md).
+- 2026-12-13, wave 10 fix round 2, after the checks of `ee9370a`.
+  - The parity check, evidence `2adb76b0-bfb7-4a88-8dd0-b9692f18c668`, found the panel and the key order matching. /add-dir differed in the fixture's print tool cases: a shell command's Git Bash path '/d/…' resolved to 'D:\d\…', and an Edit of an unread file asked for approval.
+  - The standards review of `ee9370a` found print mode's /add-dir refusal panicking into a closed reader, and four minor points.
+  - `270c194` fixes both checks' findings:
+    - A file command's '/d/…' path is judged on drive D, and its approval text names the path as written and every working directory.
+    - An Edit of an unread file, or a Write over one, is refused as unread before the permission check when a Read could not reach the file without approval.
+    - The refusal goes through `cli::answer`.
+    - The prompt's and the panel's local allow-list writers go through one change.
+    - The environment text is edited by lines.
+    - The panel test has a watchdog.
+    - /add-dir looks a folder up with the places alone.
+    - The not-saved warning names the file from '~'.
+  - Evidence `fa23514c-4c3a-4abd-aa93-1e613cf23625` checked `270c194` against the comparator. Each clearance's `differential` records the results:
+    - Every print tool case matches as sent, two runs each.
+    - The interactive Bash prompt in an added folder offers choice 2, '2. Yes, and always allow access to {home}\extraA from this project'.
+    - The not-saved rows match apart from the re-wrap of Ryuzi's name.
+    - The order-* files are byte-equal.
+    - ad-default3 and ad-later's request lines are byte-equal.
+  - This records commit:
+    - narrows the warning rows and the path completion lists as known gaps, queued in Delivery above;
+    - corrects `narrowed.powerShell`;
+    - records as unverified the requests after a panel change (`panelRequests`), later requests (`laterRequests`), print mode's json and stream-json formats with `--model`, and the settings-file refusal of another shape, which the comparator was not measured doing (`otherShape`).
+  - Measurement items:
+    - [Ticket 08](08-characterize-action-authorization.md) (C08) gets the shell path forms and the unread-file refusal from 2adb76b0.
+    - [Ticket 09](09-characterize-settings-and-policy.md) (C09) gets the adcheck workspace row, the not-saved naming and 'Read(*)' from 2adb76b0, and the composer's completion row from fa23514c.
+  - Observed outside these entries, not decided:
+    - In fa23514c's ad-later-1, the comparator did not exit on a Ctrl+C pair 811 ms apart, and the harness stopped it. Ryuzi exited on a pair 790 ms apart.
+    - In ad-session-w-1, the harness sent Ryuzi's Ctrl+C pair 1911 ms apart, and then stopped it.
+    - In notsaved-2, with the machine loaded by other lanes, Ryuzi drew each step one key late. It did not exit on a Ctrl+C pair 782 ms apart.
