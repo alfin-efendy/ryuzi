@@ -221,6 +221,23 @@ impl Writer {
             Record::Message(Message::User(prompt)) => {
                 ("user", vec![("message", message("user", json!(prompt)))])
             }
+            Record::Message(Message::Command {
+                line,
+                metadata,
+                body,
+            }) => (
+                "user",
+                vec![
+                    ("commandLine", json!(line)),
+                    (
+                        "message",
+                        message(
+                            "user",
+                            json!([{"type": "text", "text": metadata}, {"type": "text", "text": body}]),
+                        ),
+                    ),
+                ],
+            ),
             Record::Message(Message::UserBlocks(blocks)) => (
                 "user",
                 vec![("message", message("user", blocks_json(blocks)))],
@@ -438,6 +455,18 @@ fn decode(line: &[u8]) -> Option<(Record, String)> {
     let message = record.get("message");
     let content = || message?.get("content");
     let decoded = match record.get("type")?.as_str()? {
+        "user" if record.contains_key("commandLine") => {
+            let line = record.get("commandLine")?.as_str()?.to_owned();
+            let blocks = content()?.as_array()?;
+            let [metadata, body] = blocks.as_slice() else {
+                return None;
+            };
+            Record::Message(Message::Command {
+                line,
+                metadata: metadata.get("text")?.as_str()?.to_owned(),
+                body: body.get("text")?.as_str()?.to_owned(),
+            })
+        }
         "user" => match content()? {
             Value::String(prompt) => Record::Message(Message::User(prompt.clone())),
             Value::Array(blocks) => Record::Message(Message::UserBlocks(blocks_from(blocks)?)),

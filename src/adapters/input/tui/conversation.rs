@@ -507,7 +507,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
     };
     for record in records {
         match record {
-            Record::Message(Message::User(prompt)) => {
+            Record::Message(Message::User(prompt) | Message::Command { line: prompt, .. }) => {
                 unrecorded(&mut calls, &mut entries);
                 entries.push(Entry::Submitted {
                     line: prompt.clone(),
@@ -1146,21 +1146,47 @@ impl Conversation {
     /// the journal has recorded it (and, in a reopened Session, what the Session owed it first),
     /// or refused: with no Model after a launch whose configured Model named none, in that
     /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
-    pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
+    pub fn submit(&mut self, line: String, now: Instant, transcript: &mut Vec<Entry>) {
+        self.submit_message(Message::User(line.clone()), line, now, transcript);
+    }
+
+    pub fn submit_command(
+        &mut self,
+        line: String,
+        metadata: String,
+        body: String,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let message = Message::Command {
+            line: line.clone(),
+            metadata,
+            body,
+        };
+        self.submit_message(message, line, now, transcript);
+    }
+
+    fn submit_message(
+        &mut self,
+        prompt: Message,
+        line: String,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
         self.placeholder = None;
-        let result = match (self.chat.submit(&prompt), &self.launch_error) {
+        let result = match (self.chat.submit_message(prompt.clone()), &self.launch_error) {
             (Ok(outgoing), _) => {
                 let recorded = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut journal = journal
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    journal.prompt(&prompt)
+                    journal.prompt_message(&prompt)
                 });
                 match recorded {
                     Ok(()) => {
                         let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
                         let journal = self.journal.clone();
-                        self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
+                        self.running = Some(start(outgoing, line.clone(), actions, journal, now));
                         Vec::new()
                     }
                     Err(why) => {
@@ -1172,10 +1198,7 @@ impl Conversation {
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
-        transcript.push(Entry::Submitted {
-            line: prompt,
-            result,
-        });
+        transcript.push(Entry::Submitted { line, result });
     }
 
     /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or

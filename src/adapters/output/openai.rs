@@ -190,6 +190,7 @@ fn request_body(model: &str, messages: &[Message]) -> String {
         .map(|message| {
             let (role, text) = match message {
                 Message::User(text) => ("user", text.clone()),
+                Message::Command { metadata, body, .. } => ("user", format!("{metadata}\n{body}")),
                 Message::Assistant(text) => ("assistant", text.clone()),
                 Message::AssistantBlocks(content) => ("assistant", text_of(content)),
                 Message::UserBlocks(content) => ("user", text_of(content)),

@@ -38,10 +38,14 @@ impl Recorder {
 
     /// A submitted prompt, before any request: what the Session owes, then the prompt.
     pub fn prompt(&mut self, prompt: &str) -> Result<(), String> {
+        self.prompt_message(&Message::User(prompt.to_owned()))
+    }
+
+    pub fn prompt_message(&mut self, prompt: &Message) -> Result<(), String> {
         for record in std::mem::take(&mut self.owed) {
             self.journal.append(&record)?;
         }
-        self.message(&Message::User(prompt.to_owned()))
+        self.message(prompt)
     }
 
     /// A message the running Turn added.

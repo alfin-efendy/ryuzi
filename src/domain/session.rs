@@ -14,6 +14,12 @@ use super::model::{ModelRef, Unconnected};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
     User(String),
+    /// A contribution's invocation as shown to the user, and its provider-facing text blocks.
+    Command {
+        line: String,
+        metadata: String,
+        body: String,
+    },
     Assistant(String),
     /// A reply's content blocks as streamed: thinking, text and tool uses.
     AssistantBlocks(Vec<Content>),
@@ -91,7 +97,7 @@ struct Configured {
 pub struct Session {
     history: Vec<Message>,
     /// The prompt of the Turn being answered, which joins the history with its reply.
-    running: Option<String>,
+    running: Option<Message>,
     active: Option<ModelRef>,
     /// The launch's configured Model while only Providers without access list it, in place of an
     /// Active Model.
@@ -289,20 +295,25 @@ impl Session {
     /// Checks a submitted `prompt` to `recipient` immediately before it is sent, and returns the
     /// Model it may name. Its Turn starts, and it releases the wait for a prompt. A prompt waits
     /// for a running Turn to end.
+    #[cfg(test)]
     pub fn submit(&mut self, prompt: &str, recipient: &str) -> Result<ModelRef, Denied> {
+        self.submit_message(Message::User(prompt.to_owned()), recipient)
+    }
+
+    pub fn submit_message(&mut self, prompt: Message, recipient: &str) -> Result<ModelRef, Denied> {
         if self.running.is_some() {
             return Err(Denied::TurnRunning);
         }
         let active = self.route(recipient)?;
         self.awaiting_prompt = false;
-        self.running = Some(prompt.to_owned());
+        self.running = Some(prompt);
         self.revision += 1;
         Ok(active)
     }
 
     /// Checks a helper's request to `recipient` immediately before it is sent, and returns the
     /// Model it may name. Every helper is checked alike, whatever it is for: only
-    /// [`Session::submit`] releases the wait for a prompt.
+    /// [`Session::submit_message`] releases the wait for a prompt.
     pub fn dispatch(&self, recipient: &str) -> Result<ModelRef, Denied> {
         let active = self.route(recipient)?;
         if self.awaiting_prompt {
@@ -341,7 +352,7 @@ impl Session {
     /// The running Turn completed with `reply`: its prompt and the reply join the history.
     pub fn complete(&mut self, reply: &str) {
         if let Some(prompt) = self.running.take() {
-            self.history.push(Message::User(prompt));
+            self.history.push(prompt);
             self.history.push(Message::Assistant(reply.to_owned()));
             self.revision += 1;
         }
@@ -351,7 +362,7 @@ impl Session {
     /// blocks and the results that answered their tool uses.
     pub fn complete_with(&mut self, messages: Vec<Message>) {
         if let Some(prompt) = self.running.take() {
-            self.history.push(Message::User(prompt));
+            self.history.push(prompt);
             self.history.extend(messages);
             self.revision += 1;
         }

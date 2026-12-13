@@ -112,7 +112,12 @@ fn repairs(history: &[Message]) -> Vec<Record> {
         Some(_) => true,
         None => matches!(
             history.last(),
-            Some(Message::User(_) | Message::UserBlocks(_) | Message::System(_))
+            Some(
+                Message::User(_)
+                    | Message::Command { .. }
+                    | Message::UserBlocks(_)
+                    | Message::System(_)
+            )
         ),
     };
     if user_side {

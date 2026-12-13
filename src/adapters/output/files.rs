@@ -69,8 +69,13 @@ pub fn project_folders(workspace: &Path, name: &str) -> Vec<PathBuf> {
 /// command and agent folders (a static reading: ripgrep's `--files --hidden --follow --glob
 /// *.md`), except a link back to a folder the walk is already in.
 pub fn markdown_files(folder: &Path) -> Vec<(Vec<String>, PathBuf)> {
+    markdown_to_depth(folder, usize::MAX)
+}
+
+/// The Markdown files up to `depth` directories below `folder`.
+pub(super) fn markdown_to_depth(folder: &Path, depth: usize) -> Vec<(Vec<String>, PathBuf)> {
     let mut found = Vec::new();
-    walk_markdown(folder, &mut Vec::new(), &mut Vec::new(), &mut found);
+    walk_markdown(folder, depth, &mut Vec::new(), &mut Vec::new(), &mut found);
     found
 }
 
@@ -78,6 +83,7 @@ pub fn markdown_files(folder: &Path) -> Vec<(Vec<String>, PathBuf)> {
 /// in.
 fn walk_markdown(
     folder: &Path,
+    depth: usize,
     parts: &mut Vec<String>,
     inside: &mut Vec<PathBuf>,
     found: &mut Vec<(Vec<String>, PathBuf)>,
@@ -96,9 +102,11 @@ fn walk_markdown(
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if path.is_dir() {
-            parts.push(name);
-            walk_markdown(&path, parts, inside, found);
-            parts.pop();
+            if depth > 0 {
+                parts.push(name);
+                walk_markdown(&path, depth - 1, parts, inside, found);
+                parts.pop();
+            }
         } else if let Some(stem) = name.strip_suffix(".md") {
             let mut named = parts.clone();
             named.push(stem.to_owned());

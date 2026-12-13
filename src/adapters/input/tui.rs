@@ -339,18 +339,20 @@ fn session<P: Profile>(
     };
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
-    // The user's and the project's commands are read once the Workspace is open (ADR 0004,
-    // ADR 0005), and so are the plugins' (ADR 0046).
     let loaded = plugins::load(&workspace, &launch.plugin_dirs);
-    let catalog = match launch.slash_commands {
-        true => Catalog::new(
-            commands::user(),
-            commands::project(&workspace),
-            renderer == Renderer::Classic,
-        )
-        .with_plugins(loaded.commands()),
-        false => Catalog::default(),
-    };
+    let skills = launch.slash_commands.then(|| {
+        let watch = commands::watch::Watch::new(&workspace, Instant::now());
+        let catalog = command_catalog(&workspace, &watch, loaded.commands());
+        Skills {
+            watch,
+            plugin_dirs: launch.plugin_dirs,
+            catalog,
+        }
+    });
+    let catalog = skills
+        .as_ref()
+        .map(|skills| skills.catalog.clone())
+        .unwrap_or_default();
     // The user's, the project's and the plugins' agents are read once too, for the @ list.
     let mut user_agents = agents::user();
     user_agents.extend(loaded.agents());
@@ -396,9 +398,12 @@ fn session<P: Profile>(
             .into_iter()
             .map(|failure| Entry::Notice(conversation::login_failed(failure))),
     );
+    let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
+    composer.set_renderer(renderer);
     let mut shell = Shell {
         shown,
-        composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
+        composer,
+        skills,
         conversation,
         housekeeping: Some(housekeeping(&workspace)),
         workspace,
@@ -712,12 +717,38 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     Ok(answer)
 }
 
+fn command_catalog(
+    workspace: &Path,
+    watch: &commands::watch::Watch,
+    plugins: Vec<crate::domain::command::Command>,
+) -> Catalog {
+    let (user, project) = commands::contributions(workspace, |folder| watch.watches(folder));
+    Catalog::new(user, project, false).with_plugins(plugins)
+}
+
+struct Skills {
+    watch: commands::watch::Watch,
+    plugin_dirs: Vec<String>,
+    catalog: Catalog,
+}
+
+impl Skills {
+    fn read(&self, workspace: &Path) -> Catalog {
+        command_catalog(
+            workspace,
+            &self.watch,
+            plugins::load(workspace, &self.plugin_dirs).commands(),
+        )
+    }
+}
+
 /// The composer, the conversation and what they need to act on their effects.
 struct Shell<'a> {
     workspace: PathBuf,
     shown: String,
     session: String,
     composer: Composer,
+    skills: Option<Skills>,
     conversation: Conversation,
     /// Run at the first submitted prompt, then gone.
     housekeeping: Option<Housekeeping>,
@@ -772,6 +803,11 @@ impl Shell<'_> {
     /// transcript take keys before the composer, and a paste does not reach the draft they hide:
     /// the key panel takes it. PageUp, PageDown and Ctrl+End move the transcript.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
+        if let Some(skills) = &mut self.skills {
+            if skills.watch.input(&self.workspace, now) {
+                self.refresh_skills(now);
+            }
+        }
         match input {
             Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
                 return Vec::new()
@@ -801,11 +837,52 @@ impl Shell<'_> {
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Submit(prompt) => {
-                    self.scroll = 0;
-                    if let Some(housekeeping) = self.housekeeping.take() {
-                        housekeeping();
-                    }
+                    self.begin_submission();
                     self.conversation.submit(prompt, now, &mut self.transcript)
+                }
+                Effect::SubmitCommand {
+                    command,
+                    args,
+                    line,
+                } => {
+                    let current = self
+                        .skills
+                        .as_ref()
+                        .map(|skills| skills.read(&self.workspace));
+                    let selected = current.as_ref().and_then(|catalog| {
+                        let fresh = catalog.find(&command.name)?;
+                        let selected = command.file.as_ref()?;
+                        let available = fresh.file.as_ref()?;
+                        (available.path == selected.path && available.skill == selected.skill)
+                            .then_some(fresh)
+                    });
+                    if let Some((metadata, body)) =
+                        selected.and_then(|fresh| commands::expand(fresh, &args))
+                    {
+                        self.begin_submission();
+                        self.conversation.submit_command(
+                            line,
+                            metadata,
+                            body,
+                            now,
+                            &mut self.transcript,
+                        );
+                    } else {
+                        self.transcript
+                            .push(Entry::Notice(format!("Unknown command: /{}", command.name)));
+                        self.refresh_skills(now);
+                    }
+                }
+                Effect::ReloadSkills(line) => {
+                    if let Some(skills) = &mut self.skills {
+                        skills.watch.discover(&self.workspace, now);
+                    }
+                    if let Some(result) = self.refresh_skills(now) {
+                        self.transcript.push(Entry::Submitted {
+                            line,
+                            result: vec![result],
+                        });
+                    }
                 }
                 Effect::Login { provider, line } => {
                     self.conversation
@@ -823,6 +900,38 @@ impl Shell<'_> {
             }
         }
         effects
+    }
+
+    fn begin_submission(&mut self) {
+        self.scroll = 0;
+        if let Some(housekeeping) = self.housekeeping.take() {
+            housekeeping();
+        }
+    }
+
+    /// Replaces the catalog and reports the name changes since the previous load.
+    fn refresh_skills(&mut self, now: Instant) -> Option<String> {
+        let skills = self.skills.as_mut()?;
+        let fresh = skills.read(&self.workspace);
+        let old = skills.catalog.prompt_names();
+        let new = fresh.prompt_names();
+        let count = new.len();
+        let added = new.difference(&old).count();
+        let removed = old.difference(&new).count();
+        let changes = match (added, removed) {
+            (0, 0) => "none added or removed".to_owned(),
+            (added, 0) => format!("{added} added"),
+            (0, removed) => format!("{removed} removed"),
+            (added, removed) => format!("{added} added, {removed} removed"),
+        };
+        if fresh != skills.catalog {
+            self.composer.set_catalog(fresh.clone(), now);
+            skills.catalog = fresh;
+        }
+        let noun = if count == 1 { "skill" } else { "skills" };
+        Some(format!(
+            "Reloaded skills: {count} {noun} available ({changes})."
+        ))
     }
 
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
@@ -843,6 +952,13 @@ impl Shell<'_> {
     /// Takes the running Turn's events at `now`.
     fn tick(&mut self, now: Instant) {
         self.conversation.poll(now, &mut self.transcript);
+        if self
+            .skills
+            .as_mut()
+            .is_some_and(|skills| skills.watch.poll(now))
+        {
+            self.refresh_skills(now);
+        }
     }
 
     /// Runs the composer until it exits.
@@ -858,6 +974,9 @@ impl Shell<'_> {
             let deadline = [
                 self.composer.deadline(),
                 self.boot.deadline(),
+                self.skills
+                    .as_ref()
+                    .and_then(|skills| skills.watch.deadline()),
                 self.conversation.deadline(Instant::now()),
             ]
             .into_iter()
@@ -889,6 +1008,8 @@ impl Shell<'_> {
                             // The shell's own effects were taken in `input`.
                             Effect::Transcript(_)
                             | Effect::Submit(_)
+                            | Effect::SubmitCommand { .. }
+                            | Effect::ReloadSkills(_)
                             | Effect::Login { .. }
                             | Effect::Logout { .. }
                             | Effect::Model { .. } => {}

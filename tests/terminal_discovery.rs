@@ -1988,8 +1988,7 @@ fn mention_keys(size: (usize, usize)) {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn contributed_commands_in_the_default_renderer() {
     // fixtures/discovery/contributed-commands-120x40.json and -80x24.json, launch 2, with the
-    // profile's commands/ (ADR 0004). Ryuzi reads no skills, so /probe-dup shows the user
-    // command's description where the comparator shows the user skill's (masked).
+    // profile's commands/ and skills/ (ADR 0004). The skill shadows /probe-dup.
     for (size, column) in [((120, 40), 38), ((80, 24), 36)] {
         contributed_commands(size, column);
     }
@@ -2081,7 +2080,7 @@ fn contributed_commands(size: (usize, usize), column: usize) {
     );
     let dup = (
         "/probe-dup",
-        "Probe user command that shares its name with a user skill (user)",
+        "Probe user skill that shares its name with a user command (user)",
     );
     check("probe", &[dup, long_name], Some(0), "/probe-d");
     typed("probe tab", "/probe-dup", 13);

@@ -340,18 +340,6 @@ pub fn command(plugin: &str, command: Command) -> Command {
     }
 }
 
-/// A plugin's skill `name`: a command named `{plugin}:{name}` that its own name also calls up.
-pub fn skill(plugin: &str, name: &str, description: &str) -> Command {
-    Command {
-        name: format!("{plugin}:{name}"),
-        description: format!("({plugin}) {description}"),
-        aliases: vec![name.to_owned()],
-        hint: None,
-        origin: Origin::Plugin,
-        fullscreen_only: false,
-    }
-}
-
 /// A plugin's agent, named `{plugin}:{name}`.
 pub fn agent(plugin: &str, agent: Agent) -> Agent {
     Agent {
