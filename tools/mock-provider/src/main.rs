@@ -55,8 +55,9 @@ enum Plan {
     /// A normal reply; `Some` replaces the `--reply` text for this request.
     Reply(Option<String>),
     /// An API-style error with this status before any streaming, with extra
-    /// response headers such as `retry-after`.
-    Status(u16, Vec<(String, String)>),
+    /// response headers such as `retry-after` and, on the Messages route, an
+    /// optional `details.error_code` in the body.
+    Status(u16, Vec<(String, String)>, Option<String>),
     /// Close the connection in place of the event with this index.
     Drop(usize),
     /// Close the connection after reading the request, before the status line.
@@ -217,13 +218,23 @@ fn parse_plan(spec: &str) -> Result<Plan, String> {
         "status" => {
             let mut parts = arg.unwrap_or("").split(';');
             let status = number(parts.next())? as u16;
-            let headers = parts
-                .map(|pair| {
-                    parse_header(pair)
-                        .ok_or_else(|| format!("--respond {spec}: expected NAME=VALUE after ';'"))
-                })
-                .collect::<Result<_, _>>()?;
-            Ok(Plan::Status(status, headers))
+            let mut headers = Vec::new();
+            let mut error_code = None;
+            for pair in parts {
+                if let Some(code) = pair.strip_prefix("error_code=") {
+                    if !is_error_code(code) {
+                        return Err(format!(
+                            "--respond {spec}: error_code must match [a-z][a-z0-9_]{{0,63}}"
+                        ));
+                    }
+                    error_code = Some(code.to_owned());
+                } else {
+                    headers.push(parse_header(pair).ok_or_else(|| {
+                        format!("--respond {spec}: expected NAME=VALUE after ';'")
+                    })?);
+                }
+            }
+            Ok(Plan::Status(status, headers, error_code))
         }
         "drop" => Ok(Plan::Drop(number(arg)?)),
         "close" if arg.is_none() => Ok(Plan::Close),
@@ -233,6 +244,15 @@ fn parse_plan(spec: &str) -> Result<Plan, String> {
             "--respond {spec}: expected reply[:TEXT], status:CODE[;NAME=VALUE]..., drop:N, close, reset or reset:N"
         )),
     }
+}
+
+/// An error code as the API writes it in `details.error_code`: a lowercase
+/// letter, then up to 63 lowercase letters, digits or underscores.
+fn is_error_code(code: &str) -> bool {
+    let mut bytes = code.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+        && code.len() <= 64
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// A response header given as `NAME=VALUE`: a token name and a value without
@@ -406,9 +426,9 @@ fn respond(
                 _ => shared.config.reply.as_str(),
             };
             match plan {
-                Plan::Status(status, headers) => {
-                    write_json(writer, status, &id, &error_body(api, status), &headers)
-                        .map(|_| status)
+                Plan::Status(status, headers, code) => {
+                    let body = error_body(api, status, code.as_deref());
+                    write_json(writer, status, &id, &body, &headers).map(|_| status)
                 }
                 Plan::Close => {
                     log_dropped(shared, seq, 0);
@@ -719,8 +739,9 @@ fn log_dropped(shared: &Shared, seq: u64, written: usize) {
     );
 }
 
-/// Error bodies in the shape the route's API uses.
-fn error_body(api: Api, status: u16) -> String {
+/// Error bodies in the shape the route's API uses. An error code is written
+/// as `details.error_code` on the Messages route and ignored on the other.
+fn error_body(api: Api, status: u16, error_code: Option<&str>) -> String {
     if api == Api::ChatCompletions {
         return chat_error_body(status);
     }
@@ -733,7 +754,12 @@ fn error_body(api: Api, status: u16) -> String {
         529 => ("overloaded_error", "Overloaded"),
         _ => ("api_error", "Internal server error"),
     };
-    format!("{{\"type\":\"error\",\"error\":{{\"type\":\"{kind}\",\"message\":\"{message}\"}}}}")
+    let details = error_code
+        .map(|code| format!(",\"details\":{{\"error_code\":\"{code}\"}}"))
+        .unwrap_or_default();
+    format!(
+        "{{\"type\":\"error\",\"error\":{{\"type\":\"{kind}\",\"message\":\"{message}\"{details}}}}}"
+    )
 }
 
 /// Error bodies in the shape the Chat Completions API uses: `error` with its message, type,
@@ -1058,7 +1084,10 @@ mod tests {
             parse_plan("reply:Hello: world."),
             Ok(Plan::Reply(Some("Hello: world.".to_owned())))
         );
-        assert_eq!(parse_plan("status:529"), Ok(Plan::Status(529, Vec::new())));
+        assert_eq!(
+            parse_plan("status:529"),
+            Ok(Plan::Status(529, Vec::new(), None))
+        );
         assert_eq!(parse_plan("drop:3"), Ok(Plan::Drop(3)));
         assert_eq!(parse_plan("close"), Ok(Plan::Close));
         assert_eq!(parse_plan("reset"), Ok(Plan::Reset));
@@ -1080,14 +1109,16 @@ mod tests {
                 vec![
                     header("retry-after", "2"),
                     header("x-should-retry", "false")
-                ]
+                ],
+                None
             ))
         );
         assert_eq!(
             parse_plan("status:429;retry-after=Wed, 21 Oct 2026 07:28:00 GMT"),
             Ok(Plan::Status(
                 429,
-                vec![header("retry-after", "Wed, 21 Oct 2026 07:28:00 GMT")]
+                vec![header("retry-after", "Wed, 21 Oct 2026 07:28:00 GMT")],
+                None
             ))
         );
         assert!(parse_plan("status:429;retry-after").is_err());
@@ -1097,27 +1128,53 @@ mod tests {
     }
 
     #[test]
+    fn status_plans_carry_an_error_code_for_the_body() {
+        assert_eq!(
+            parse_plan("status:429;error_code=enforced_spend_limit_reached;retry-after=1"),
+            Ok(Plan::Status(
+                429,
+                vec![("retry-after".to_owned(), "1".to_owned())],
+                Some("enforced_spend_limit_reached".to_owned())
+            ))
+        );
+        assert!(parse_plan("status:429;error_code=").is_err());
+        assert!(parse_plan("status:429;error_code=Spend").is_err());
+        assert!(parse_plan("status:429;error_code=1x").is_err());
+        assert!(parse_plan("status:429;error_code=a\"b").is_err());
+        assert!(parse_plan(&format!("status:429;error_code=a{}", "b".repeat(63))).is_ok());
+        assert!(parse_plan(&format!("status:429;error_code=a{}", "b".repeat(64))).is_err());
+        assert_eq!(
+            error_body(Api::Messages, 429, Some("contract_spend_limit_reached")),
+            r#"{"type":"error","error":{"type":"rate_limit_error","message":"mock-provider: rate limited","details":{"error_code":"contract_spend_limit_reached"}}}"#
+        );
+        assert_eq!(
+            error_body(Api::ChatCompletions, 429, Some("x")),
+            error_body(Api::ChatCompletions, 429, None)
+        );
+    }
+
+    #[test]
     fn error_bodies_name_the_api_error_type() {
         assert_eq!(
-            error_body(Api::Messages, 401),
+            error_body(Api::Messages, 401, None),
             r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#
         );
-        assert!(error_body(Api::Messages, 529).contains(r#""type":"overloaded_error""#));
-        assert!(error_body(Api::Messages, 500).contains(r#""type":"api_error""#));
+        assert!(error_body(Api::Messages, 529, None).contains(r#""type":"overloaded_error""#));
+        assert!(error_body(Api::Messages, 500, None).contains(r#""type":"api_error""#));
     }
 
     #[test]
     fn chat_completion_error_bodies_have_the_openai_shape() {
         assert_eq!(
-            error_body(Api::ChatCompletions, 401),
+            error_body(Api::ChatCompletions, 401, None),
             r#"{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","param":null,"code":"invalid_api_key"}}"#
         );
         assert_eq!(
-            error_body(Api::ChatCompletions, 400),
+            error_body(Api::ChatCompletions, 400, None),
             r#"{"error":{"message":"mock-provider: invalid request","type":"invalid_request_error","param":null,"code":null}}"#
         );
-        assert!(error_body(Api::ChatCompletions, 500).contains(r#""type":"server_error""#));
-        assert!(error_body(Api::ChatCompletions, 503).contains(r#""type":"server_error""#));
+        assert!(error_body(Api::ChatCompletions, 500, None).contains(r#""type":"server_error""#));
+        assert!(error_body(Api::ChatCompletions, 503, None).contains(r#""type":"server_error""#));
     }
 
     #[test]
