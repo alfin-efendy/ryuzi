@@ -964,9 +964,7 @@ impl<E: Effects> Actions<E> {
             (Ask::Rule, _) if reading => Offer::AcceptEdits,
             // In acceptEdits only the folder is offered (fixtures/settings/
             // add-dir-120x40-and-print.json, writeOutsideAddedDir).
-            (Ask::Edit(path), "Write" | "Edit")
-                if self.judged().places.holding(path).is_none() =>
-            {
+            (Ask::Edit(path), "Write" | "Edit") if self.judged().places.holding(path).is_none() => {
                 match self.mode() {
                     Mode::AcceptEdits => Offer::SessionFolder(folder(path)),
                     _ => Offer::AcceptEditsIn(folder(path)),
@@ -3500,8 +3498,7 @@ mod tests {
             },
         )
         .unwrap();
-        let ran =
-            |id: &str| Content::ToolResult(ToolResult::ran(id, bash::NO_OUTPUT, Some(false)));
+        let ran = |id: &str| Content::ToolResult(ToolResult::ran(id, bash::NO_OUTPUT, Some(false)));
         assert_eq!(
             sent[1].last(),
             Some(&Message::UserBlocks(vec![

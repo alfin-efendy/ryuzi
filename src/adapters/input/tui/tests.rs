@@ -3735,7 +3735,10 @@ fn queued_login_does_not_cover_a_tool_permission_prompt() {
     shell.enter("Ping it.");
     shell.enter("/login");
     let open = |shell: &Shell, row: &str| {
-        let rows = shell.conversation.panel_at(WIDTH, HEIGHT).unwrap_or_default();
+        let rows = shell
+            .conversation
+            .panel_at(WIDTH, HEIGHT)
+            .unwrap_or_default();
         rows.iter().any(|shown| shown == row)
     };
     assert!(!open(&shell, "  Select a provider:"));

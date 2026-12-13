@@ -608,7 +608,7 @@ impl Call {
             (
                 Phase::Asking | Phase::Running | Phase::Ran | Phase::Declined,
                 Some(description),
-                ..
+                ..,
             ) => gerund(description),
             _ => format!("Running 1 {}…", noun(&self.tool)),
         };
@@ -2346,7 +2346,14 @@ impl Conversation {
                 }
                 let journal = self.journal.clone();
                 let attached = mentioned.attached.clone();
-                self.running = Some(start(outgoing, prompt.clone(), attached, actions, journal, now));
+                self.running = Some(start(
+                    outgoing,
+                    prompt.clone(),
+                    attached,
+                    actions,
+                    journal,
+                    now,
+                ));
                 mentioned.rows
             }
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
