@@ -401,6 +401,9 @@ fn session<P: Profile>(
         shared.attach_with(Box::new(attachments));
     }
     let opened = launch.opened;
+    if let Ok(mut shared) = actions.lock() {
+        shared.keep_tool_results_in(opened.tool_results);
+    }
     let mut conversation = conversation(chat, launch.models, &workspace, save)
         .with_actions(actions, rule_saver(&workspace));
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);

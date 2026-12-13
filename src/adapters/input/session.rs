@@ -18,6 +18,7 @@ pub struct Opened {
     pub id: String,
     pub reopened: Reopened,
     pub recorder: Recorder,
+    pub tool_results: Option<PathBuf>,
 }
 
 /// Who opens the Session, which decides what `--continue` finds and what happens when it finds
@@ -69,9 +70,11 @@ fn open_in(
     };
     let Some(found) = found else {
         let id = history::new_session_id();
-        let journal: Box<dyn Journal> = match &data {
-            Some(data) => {
-                let mut writer = Writer::create(journal::path(data, cwd, &id), cwd, entrypoint);
+        let path = data.as_deref().map(|data| journal::path(data, cwd, &id));
+        let tool_results = path.as_deref().map(tool_results);
+        let journal: Box<dyn Journal> = match path {
+            Some(path) => {
+                let mut writer = Writer::create(path, cwd, entrypoint);
                 writer.recipient = recipient.map(str::to_owned);
                 Box::new(writer)
             }
@@ -81,9 +84,14 @@ fn open_in(
             id,
             reopened: Reopened::default(),
             recorder: Recorder::new(journal),
+            tool_results,
         });
     };
     reopen_journal(found, cwd, entrypoint, opener)
+}
+
+fn tool_results(journal: &Path) -> PathBuf {
+    journal.with_extension("").join("tool-results")
 }
 
 /// Opens the journal at `found` for writing and reads it back.
@@ -94,6 +102,7 @@ fn reopen_journal(
     opener: Opener,
 ) -> Result<Opened, String> {
     let id = journal::session_of(&found);
+    let tool_results = Some(tool_results(&found));
     match Writer::open(found, cwd, entrypoint) {
         Ok((mut writer, kept)) => {
             let reopened = records::reopen(kept);
@@ -115,6 +124,7 @@ fn reopen_journal(
                 id,
                 reopened,
                 recorder,
+                tool_results,
             })
         }
         Err(OpenError::InUse(pid)) => Err(format!(

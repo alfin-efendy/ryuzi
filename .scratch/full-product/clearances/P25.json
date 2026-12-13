@@ -1,0 +1,42 @@
+{
+  "ticket": "P25",
+  "entry": "A scoped WebFetch Action over a controlled TLS endpoint",
+  "seams": ["S1", "S4"],
+  "gates": ["D0", "M2"],
+  "predecessors": ["P20"],
+  "builtOn": "5491bb9 on main contains P20's recorded integration 0337d40c77f0315127c6b93f08745a56d4a18186",
+  "evidence": {
+    "F08": [
+      "docs/adr/0042-fetch-without-the-hosted-domain-check.md",
+      "fixtures/authorization/web-tools-print.json",
+      "fixtures/authorization/web-tools-120x40.json",
+      "fixtures/authorization/webfetch-limits-print.json",
+      "fixtures/selection/session-naming-helper-variables-120x40.json"
+    ],
+    "F09": [
+      "fixtures/settings/webfetch-domain-rules-print.json",
+      "fixtures/settings/webfetch-domain-wildcards-print.json",
+      "fixtures/settings/webfetch-read-ask-prompt-120x40.json"
+    ]
+  },
+  "clearedBy": "ADR 0042, D40, owner ruling under delegation, 2026-12-09, for the WebFetch contract named there",
+  "conditions": {
+    "controlledEndpoint": "The executable tests issue a fresh loopback TLS certificate and use an isolated CA file, mock Provider, workspace and profile.",
+    "domainCheck": "ADR 0042 omits the hosted check. The fixture cases with skipWebFetchPreflight enabled give the relevant comparison.",
+    "summary": "Only the active Model's Provider receives the helper request. The two Anthropic variables stay provider-owned. Without an override, the active Model summarizes.",
+    "advertising": "WebFetch accepts direct calls. ToolSearch and discovery of deferred schemas are outside this entry."
+  },
+  "localChecks": [
+    "tests/tool_loop.rs::print_denies_webfetch_without_a_matching_rule",
+    "tests/tool_loop.rs::print_webfetch_reads_tls_and_summarizes_cached_pages_in_isolation",
+    "tests/tool_loop.rs::print_webfetch_stops_at_a_redirect_to_a_different_port",
+    "tests/tool_loop.rs::print_webfetch_times_out_incomplete_responses",
+    "tests/tool_loop.rs::print_webfetch_saves_binary_results_under_the_session",
+    "tests/tool_loop.rs::print_webfetch_rejects_an_oversized_page_before_summarizing"
+  ],
+  "unverified": [
+    "A fresh paired comparator run and interactive prompt and transcript parity.",
+    "The full settings wildcard matrix, cache expiry, the full idle timeout, the redirect limit boundary, large HTML Markdown and uncommon response encodings and MIME types.",
+    "Live services and WebSearch."
+  ]
+}

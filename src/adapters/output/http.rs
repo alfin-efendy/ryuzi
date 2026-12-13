@@ -2,10 +2,15 @@
 
 use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, Ipv6Addr, TcpStream};
+use std::net::{IpAddr, Ipv6Addr, TcpStream, ToSocketAddrs};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
 use crate::application::retry::Interrupt;
+use crate::application::tools::Cancel;
 use native_tls::{HandshakeError, TlsConnector};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -379,6 +384,7 @@ pub fn discovery(
         headers,
         body,
         proxy.as_ref(),
+        None,
         |peer| connect_discovery(peer, &stop),
     );
     if result.is_err() {
@@ -395,7 +401,7 @@ fn request_via(
     connected: &mut dyn FnMut(&TcpStream),
     proxy: Option<&Endpoint>,
 ) -> Result<Response, Failure> {
-    request_with(endpoint, target, headers, body, proxy, |peer| {
+    request_with(endpoint, target, headers, body, proxy, None, |peer| {
         let socket = TcpStream::connect((peer.hostname(), peer.port))?;
         connected(&socket);
         Ok(Box::new(socket))
@@ -408,6 +414,7 @@ fn request_with(
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
     proxy: Option<&Endpoint>,
+    page_tls: Option<&TlsConnector>,
     connect: impl FnOnce(&Endpoint) -> io::Result<Box<dyn Wire>>,
 ) -> Result<Response, Failure> {
     if !target.starts_with('/')
@@ -428,7 +435,12 @@ fn request_with(
         if proxy.is_some() {
             tunnel(&mut stream, endpoint).map_err(Failure::Exchange)?;
         }
-        stream = tls(endpoint, stream).map_err(Failure::Exchange)?;
+        stream = if let Some(connector) = page_tls {
+            tls_with(endpoint, stream, connector)
+        } else {
+            tls(endpoint, stream)
+        }
+        .map_err(Failure::Exchange)?;
     }
 
     let absolute;
@@ -438,12 +450,28 @@ fn request_with(
     } else {
         target
     };
-    exchange(stream, endpoint, target, headers, body).map_err(Failure::Exchange)
+    let response = exchange(stream, endpoint, target, headers, body, page_tls.is_some())
+        .map_err(Failure::Exchange)?;
+    if page_tls.is_none() && (300..400).contains(&response.status) && response.status != 304 {
+        return Err(Failure::Exchange(invalid(format!(
+            "HTTP redirects are not supported (HTTP {})",
+            response.status
+        ))));
+    }
+    Ok(response)
 }
 
 fn tls(endpoint: &Endpoint, stream: Box<dyn Wire>) -> io::Result<Box<dyn Wire>> {
     let connector =
         TlsConnector::new().map_err(|error| invalid(format!("TLS setup failed: {error}")))?;
+    tls_with(endpoint, stream, &connector)
+}
+
+fn tls_with(
+    endpoint: &Endpoint,
+    stream: Box<dyn Wire>,
+    connector: &TlsConnector,
+) -> io::Result<Box<dyn Wire>> {
     let stream = connector
         .connect(endpoint.hostname(), stream)
         .map_err(|error| match error {
@@ -480,6 +508,7 @@ fn exchange(
     target: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
+    page: bool,
 ) -> io::Result<Response> {
     let method = if body.is_some() { "POST" } else { "GET" };
     let mut head = format!("{method} {target} HTTP/1.1\r\n");
@@ -489,6 +518,8 @@ fn exchange(
     head.push_str(&format!("Host: {}\r\n", endpoint.host_header()));
     if let Some(body) = body {
         head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    } else if page {
+        head.push_str("Connection: keep-alive\r\n");
     } else {
         head.push_str("Connection: close\r\n");
     }
@@ -500,17 +531,153 @@ fn exchange(
     stream.flush()?;
 
     let mut reader = BufReader::new(stream);
-    let (status, headers) = read_head(&mut reader)?;
-    if (300..400).contains(&status) && status != 304 {
-        return Err(invalid(format!(
-            "HTTP redirects are not supported (HTTP {status})"
-        )));
-    }
+    let (status, headers) = if page {
+        read_head(&mut (&mut reader).take(64 * 1024))?
+    } else {
+        read_head(&mut reader)?
+    };
     Ok(Response {
         status,
         headers,
         reader,
     })
+}
+
+const PAGE_IDLE: Duration = Duration::from_secs(30);
+const PAGE_POLL: Duration = Duration::from_millis(100);
+
+/// Reuses the HTTP framing and proxy policy without allowing the transport to follow redirects.
+pub fn page(
+    endpoint: &Endpoint,
+    target: &str,
+    headers: &[(&str, &str)],
+    tls: &TlsConnector,
+    clock: &PageClock,
+) -> Result<Response, Failure> {
+    let proxy = proxy_for(endpoint, |key| env::var(key).ok()).map_err(Failure::Connect)?;
+    request_with(
+        endpoint,
+        target,
+        headers,
+        None,
+        proxy.as_ref(),
+        Some(tls),
+        |peer| {
+            let socket = clock.connect(peer)?;
+            socket.set_read_timeout(Some(PAGE_POLL))?;
+            socket.set_write_timeout(Some(PAGE_POLL))?;
+            Ok(Box::new(PageSocket {
+                socket,
+                clock: clock.clone(),
+            }))
+        },
+    )
+}
+
+/// A single deadline for a fetch and its redirects, and an idle timeout at each I/O operation.
+#[derive(Clone)]
+pub struct PageClock {
+    deadline: Instant,
+    cancel: Cancel,
+    timed_out: Arc<AtomicBool>,
+}
+
+impl PageClock {
+    pub fn new(deadline: Instant, cancel: Cancel) -> Self {
+        Self {
+            deadline,
+            cancel,
+            timed_out: Arc::default(),
+        }
+    }
+
+    pub fn idle_timeout(&self) -> bool {
+        self.timed_out.load(Ordering::Relaxed)
+    }
+
+    fn check(&self, idle: Instant) -> io::Result<()> {
+        if self.cancel.is_cancelled() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        let now = Instant::now();
+        if now >= idle || now >= self.deadline {
+            self.timed_out.store(true, Ordering::Relaxed);
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(())
+    }
+
+    fn connect(&self, endpoint: &Endpoint) -> io::Result<TcpStream> {
+        let until = self.deadline.min(Instant::now() + PAGE_IDLE);
+        self.check(until)?;
+        let hostname = endpoint.hostname().to_owned();
+        let port = endpoint.port;
+        let cancel = self.cancel.clone();
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new().spawn(move || {
+            let connect = || {
+                let mut error = io::Error::new(io::ErrorKind::NotFound, "no addresses found");
+                for address in (hostname.as_str(), port).to_socket_addrs()? {
+                    let remaining = until.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() || cancel.is_cancelled() {
+                        break;
+                    }
+                    match TcpStream::connect_timeout(&address, remaining) {
+                        Ok(socket) => return Ok(socket),
+                        Err(why) => error = why,
+                    }
+                }
+                Err(error)
+            };
+            let _ = send.send(connect());
+        })?;
+        loop {
+            self.check(until)?;
+            match receive.recv_timeout(PAGE_POLL) {
+                Ok(result) => return result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(io::ErrorKind::ConnectionAborted.into());
+                }
+            }
+        }
+    }
+
+    fn io<T>(&self, mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+        let idle = Instant::now() + PAGE_IDLE;
+        loop {
+            self.check(idle)?;
+            match operation() {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) => {}
+                result => return result,
+            }
+        }
+    }
+}
+
+struct PageSocket {
+    socket: TcpStream,
+    clock: PageClock,
+}
+
+impl Read for PageSocket {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.clock.io(|| self.socket.read(buf))
+    }
+}
+
+impl Write for PageSocket {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.clock.io(|| self.socket.write(buf))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.clock.io(|| self.socket.flush())
+    }
 }
 
 type Headers = Vec<(String, String)>;
@@ -539,7 +706,7 @@ fn read_head(reader: &mut impl BufRead) -> io::Result<(u16, Headers)> {
 /// One line without its CRLF or LF; an error at the end of the stream.
 fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
+    if reader.take(64 * 1024).read_line(&mut line)? == 0 || !line.ends_with('\n') {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     let end = line.trim_end_matches(['\r', '\n']).len();
@@ -937,7 +1104,7 @@ kLdILTrbBraKApYRvuavvLs/zqJb2XEN/WyS+eLMHKGyf8XoBcTddKdJ4FT/Mi0M
             .build()
             .unwrap();
         let stream = connector.connect(endpoint.hostname(), socket).unwrap();
-        let response = exchange(Box::new(stream), &endpoint, "/models", &[], None).unwrap();
+        let response = exchange(Box::new(stream), &endpoint, "/models", &[], None, false).unwrap();
         let mut body = String::new();
         response.body().read_to_string(&mut body).unwrap();
         assert_eq!(body, "{}");

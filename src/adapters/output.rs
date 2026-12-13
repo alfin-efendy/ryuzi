@@ -34,3 +34,4 @@ pub mod settings;
 mod sse;
 pub mod temporary;
 pub mod tools;
+mod web_fetch;

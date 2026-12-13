@@ -301,6 +301,35 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
+    /// An approved helper request stays with the Provider already handling the Turn.
+    pub fn helper(&self) -> Option<Helper<'_>> {
+        let (provider, credential, model) = match &self.attempts {
+            Some(attempts) => attempts.responder()?,
+            None => (
+                &*self.provider,
+                &self.credential,
+                self.request.model.as_str(),
+            ),
+        };
+        let model = if provider.id() == "anthropic" {
+            [
+                "ANTHROPIC_SMALL_FAST_MODEL",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            ]
+            .into_iter()
+            .filter_map(|key| std::env::var(key).ok())
+            .find(|id| !id.trim().is_empty())
+            .unwrap_or_else(|| model.to_owned())
+        } else {
+            model.to_owned()
+        };
+        Some(Helper {
+            provider,
+            credential,
+            model,
+        })
+    }
+
     pub fn recipient(&self) -> &str {
         self.provider.id()
     }
@@ -340,6 +369,33 @@ impl Outgoing {
         }
         self.provider
             .stream(&request, &self.credential, delta, event, interrupt)
+    }
+}
+
+pub struct Helper<'a> {
+    provider: &'a dyn Provider,
+    credential: &'a Credential,
+    pub model: String,
+}
+
+impl Helper<'_> {
+    pub fn recipient(&self) -> &str {
+        self.provider.id()
+    }
+
+    pub fn summarize(&self, prompt: &str, interrupt: &Interrupt) -> Result<Reply, TurnError> {
+        self.provider.stream(
+            &Request {
+                model: self.model.clone(),
+                messages: vec![Message::User(prompt.to_owned())],
+                tools: Vec::new(),
+                context: Arc::default(),
+            },
+            self.credential,
+            &mut |_| {},
+            &mut |_| {},
+            interrupt,
+        )
     }
 }
 

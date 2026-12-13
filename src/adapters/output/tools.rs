@@ -9,8 +9,9 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use super::search;
+use super::{search, web_fetch::Pages};
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
+use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::{Cancel, Effects, ShellRun};
 
 /// How often a running command is looked at for its end or an interrupt.
@@ -21,6 +22,7 @@ const INTERRUPT_GRACE: Duration = Duration::from_millis(200);
 /// The local machine's shell and files.
 pub struct Local {
     bash: Option<PathBuf>,
+    pages: Pages,
     /// Whether a console interrupt (Ctrl+C) stops a running command, as in print mode.
     console_interrupts: bool,
 }
@@ -29,6 +31,7 @@ impl Local {
     /// The machine's effects, with the bash `var` lets it find.
     pub fn new(var: impl Fn(&str) -> Option<String>, console_interrupts: bool) -> Local {
         Local {
+            pages: Pages::new(&var),
             bash: find_bash(var),
             console_interrupts,
         }
@@ -79,6 +82,10 @@ pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 }
 
 impl Effects for Local {
+    fn fetch(&mut self, fetch: &Fetch<'_>, results: Option<&Path>, cancel: &Cancel) -> Fetched {
+        self.pages.fetch(fetch, results, cancel)
+    }
+
     fn has_shell(&self) -> bool {
         self.bash.is_some()
     }
