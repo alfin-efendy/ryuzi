@@ -76,3 +76,5 @@ The [shell regression](../../../src/adapters/input/tui/tests.rs) checks both opa
 ### 2026-12-13 branch acceptance
 
 The owner accepted the scope recorded in [P15](../clearances/P15.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.
+
+The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records both review axes and the final executable checks.

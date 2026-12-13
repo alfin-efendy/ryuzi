@@ -46,3 +46,5 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ### 2026-12-13 branch acceptance
 
 The owner accepted the scope recorded in [P29](../clearances/P29.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.
+
+The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records both review axes and the final executable checks.

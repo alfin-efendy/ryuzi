@@ -44,3 +44,5 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ### 2026-12-13 branch acceptance
 
 The [paired comparison](../evidence/P17.md) covers plain and instructed compaction, malformed output, empty history, restart and context inspection. The shell now keeps empty compaction local and reuses counts for unchanged sections, files and tools. The owner accepted the scope recorded in [P17](../clearances/P17.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.
+
+The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records both review axes and the final executable checks.

@@ -44,3 +44,5 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 ### 2026-12-13 branch acceptance
 
 The [WebSearch comparison](../evidence/P25-web-search.md) covers three print cases and four interactive decisions. The approved scope includes Anthropic WebSearch with explicit permission and interactive WebFetch without a hosted domain check. The owner accepted the scope recorded in [P25-interactive-webfetch](../clearances/P25-interactive-webfetch.json), [P25-web-search](../clearances/P25-web-search.json), [P25](../clearances/P25.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.
+
+The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records both review axes and the final executable checks.
