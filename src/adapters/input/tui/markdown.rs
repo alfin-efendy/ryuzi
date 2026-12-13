@@ -11,6 +11,11 @@
 //! keeps its own rows, wrapped at words as the comparator wraps a reply's lines ([`wrap::hard`]);
 //! a list, a table or a block quote is drawn on its own, after the text before it is drawn
 //! without the whitespace it ends with (P03-reply-line-before-block.json).
+//!
+//! Block quotes nest as the comparator nests them (chunk-8ztk2q1k.js, `isAtMaxNesting` and
+//! `Je`; measured 2026-12-14 on a line of 2 to 10000 '>' and a word, at 120x40 and 80x24): a
+//! quote inside [`NESTING`] quotes is text, and at most [`BARS`] bars are drawn before a quote's
+//! text, the first of them on every row its text wraps to.
 
 use unicode_width::UnicodeWidthStr;
 
@@ -20,10 +25,30 @@ use super::wrap;
 /// as LF, as the comparator's lexer reads them (fixtures/terminal/reply-line-before-block.json,
 /// cr-lf-at-full-width).
 pub fn rows(text: &str, width: usize) -> Vec<String> {
+    blocks(text, width, 0)
+}
+
+/// The block quotes a block quote nests in at most. One more '>' is text.
+const NESTING: usize = 100;
+
+/// The bars drawn before a block quote's text at most.
+const BARS: usize = 16;
+
+/// The rows of `text` inside `quotes` block quotes, in a column `width` cells wide. The first
+/// quote's bar is not drawn here ([`quotation`] draws it before each row); the bars of the
+/// quotes inside it come before a line of prose, which wraps with them, and before each row of
+/// a list or a table.
+fn blocks(text: &str, width: usize, quotes: usize) -> Vec<String> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = text.split('\n').collect();
+    let bars = "▎ ".repeat(quotes.min(BARS).saturating_sub(1));
+    let within = width.saturating_sub(bars.width());
+    let barred = |rows: Vec<String>| -> Vec<String> {
+        rows.into_iter().map(|row| format!("{bars}{row}")).collect()
+    };
     let mut reply = Reply {
         width,
+        bars: bars.clone(),
         ..Reply::default()
     };
     let mut at = 0;
@@ -45,15 +70,18 @@ pub fn rows(text: &str, width: usize) -> Vec<String> {
             skip(&lines, at + 1, str::is_empty)
         } else if is_table(&lines, at) {
             let (rows, next) = table(&lines, at);
-            reply.block(rows, Drawn::Block);
+            reply.block(barred(rows), Drawn::Block);
             next
+        } else if quote(line).is_some() && quotes == NESTING {
+            reply.text(&unnested(&lines[at..]), 1);
+            lines.len()
         } else if quote(line).is_some() {
-            let (rows, next) = quotation(&lines, at, width);
+            let (rows, next) = quotation(&lines, at, width, quotes);
             reply.block(rows, Drawn::Block);
             next
         } else if item(line).is_some() {
-            let (rows, next) = list(&lines, at, width);
-            reply.block(rows, Drawn::List);
+            let (rows, next) = list(&lines, at, within);
+            reply.block(barred(rows), Drawn::List);
             next
         } else {
             let (text, next) = paragraph(&lines, at);
@@ -78,6 +106,8 @@ enum Drawn {
 #[derive(Default)]
 struct Reply {
     width: usize,
+    /// The bars before each line of prose that is not blank.
+    bars: String,
     rows: Vec<String>,
     /// The paragraphs, headings, code and blank lines since the last list, table or block
     /// quote, as the comparator gathers them: a paragraph's text and a line end, a heading's and
@@ -117,7 +147,10 @@ impl Reply {
             self.rows.push(String::new());
         }
         for line in text.split('\n') {
-            self.rows.extend(wrapped(line, self.width));
+            self.rows.extend(match blank(line) {
+                true => wrapped(line, self.width),
+                false => wrapped(&format!("{}{line}", self.bars), self.width),
+            });
         }
         self.drawn = Drawn::Prose;
         self.blank_line = ends_with_blank_line(&prose);
@@ -397,19 +430,55 @@ fn quote(line: &str) -> Option<&str> {
     Some(rest.strip_prefix([' ', '\t']).unwrap_or(rest))
 }
 
-/// The rows of the block quote that starts at `at`, and the line after it: its text drawn as a
-/// reply is, two cells narrower, each row after '▎ ' (reply-wrap-and-markdown.json, md-fence).
-fn quotation(lines: &[&str], at: usize, width: usize) -> (Vec<String>, usize) {
+/// The rows of the block quote that starts at `at` inside `quotes` others, and the line after
+/// it: its text drawn as a reply is. A quote in no other is drawn two cells narrower, each row
+/// after '▎ ' (reply-wrap-and-markdown.json, md-fence); one inside another takes no more of the
+/// width, and its bars are drawn with its text ([`blocks`]). A quote that holds nothing but
+/// another is entered here, so that a line of many '>' takes no stack.
+fn quotation(lines: &[&str], at: usize, width: usize, quotes: usize) -> (Vec<String>, usize) {
     let next = skip(lines, at, |line| quote(line).is_some());
-    let text: Vec<&str> = lines[at..next]
+    let mut text: Vec<&str> = lines[at..next]
         .iter()
         .filter_map(|line| quote(line))
         .collect();
-    let rows = rows(&text.join("\n"), width.saturating_sub(2))
-        .into_iter()
-        .map(|row| format!("▎ {row}"))
-        .collect();
+    let mut inside = quotes + 1;
+    while inside < NESTING && text.iter().all(|line| quote(line).is_some()) {
+        text = text.into_iter().filter_map(quote).collect();
+        inside += 1;
+    }
+    let text = text.join("\n");
+    let rows = match quotes {
+        0 => blocks(&text, width.saturating_sub(2), inside)
+            .into_iter()
+            .map(|row| format!("▎ {row}"))
+            .collect(),
+        _ => blocks(&text, width, inside),
+    };
     (rows, next)
+}
+
+/// The text of `lines`, the first of which starts a block quote where no more nest, as the
+/// comparator reads them (chunk-8ztk2q1k.js, `re`): one paragraph, each line without the spaces
+/// and tabs it starts with, the ones among the '>' it starts with drawn as one space, and a run
+/// of blank lines as one.
+fn unnested(lines: &[&str]) -> String {
+    let mut text: Vec<String> = Vec::new();
+    for line in lines {
+        let rest = line.trim_start_matches([' ', '\t', '>']);
+        let mut marks = String::new();
+        for c in line[..line.len() - rest.len()].chars() {
+            match c {
+                '>' => marks.push('>'),
+                _ if marks.is_empty() || marks.ends_with(' ') => {}
+                _ => marks.push(' '),
+            }
+        }
+        let line = inline(&format!("{marks}{rest}"));
+        if !(line.is_empty() && text.last().is_some_and(String::is_empty)) {
+            text.push(line);
+        }
+    }
+    text.join("\n")
 }
 
 /// The text of the paragraph that starts at `at`, and the line after it: its lines as they are
@@ -651,6 +720,97 @@ mod tests {
         assert_eq!(inline("an *unclosed marker"), "an *unclosed marker");
         assert_eq!(inline(r"a \*literal\* star"), "a *literal* star");
         assert_eq!(inline("__strong__ and _em_"), "strong and em");
+    }
+
+    /// A reply of one line, `depth` '>' and a word, as the comparator drew it at 120x40
+    /// (measured 2026-12-14 with the pseudo-console capture against the loopback mock, the
+    /// setup of reply-wrap-and-markdown.json): a bar for each quote up to 16, a quote inside
+    /// 100 others as text, and one bar on the rows the text wraps to. A line of 3000 overflowed
+    /// the stack before.
+    #[test]
+    fn nested_block_quotes_draw_sixteen_bars_and_nest_a_hundred_deep() {
+        let drawn = |depth: usize| rows(&format!("{} x", ">".repeat(depth)), 118);
+        let bars = |count: usize| "▎ ".repeat(count);
+        let marks = |count: usize| ">".repeat(count);
+        let full = format!("▎ {}", marks(116));
+        assert_eq!(drawn(2), ["▎ ▎ x"]);
+        assert_eq!(drawn(5), [format!("{}x", bars(5))]);
+        assert_eq!(drawn(16), [format!("{}x", bars(16))]);
+        for depth in [17, 50, 100] {
+            assert_eq!(drawn(depth), [format!("{}x", bars(16))], "{depth}");
+        }
+        assert_eq!(drawn(101), [format!("{}> x", bars(16))]);
+        assert_eq!(drawn(102), [format!("{}>> x", bars(16))]);
+        assert_eq!(
+            drawn(500),
+            [
+                format!("{}{}", bars(16), marks(86)),
+                full.clone(),
+                full.clone(),
+                format!("▎ {} x", marks(82)),
+            ]
+        );
+        // At 80x24.
+        let mut narrow = vec![format!("{}{}", bars(16), marks(46))];
+        narrow.extend(vec![format!("▎ {}", marks(76)); 4]);
+        narrow.push(format!("▎ {} x", marks(50)));
+        assert_eq!(rows(&format!("{} x", marks(500)), 78), narrow);
+        let mut thousand = vec![bars(16).trim_end().to_owned()];
+        thousand.extend(vec![full.clone(); 7]);
+        thousand.push(format!("▎ {} x", marks(88)));
+        assert_eq!(drawn(1000), thousand);
+        let mut three_thousand = vec![bars(16).trim_end().to_owned()];
+        three_thousand.extend(vec![full; 25]);
+        three_thousand.push("▎ x".to_owned());
+        // On a quarter of the main thread's stack.
+        let small = std::thread::Builder::new().stack_size(256 * 1024);
+        let drawn = small.spawn(move || drawn(3000)).unwrap().join().unwrap();
+        assert_eq!(drawn, three_thousand);
+    }
+
+    /// Quotes that each hold a line and the next quote are entered one call inside another, a
+    /// hundred at most: 300 of them are drawn on a stack of the main thread's size. What the
+    /// comparator draws for them was not measured.
+    #[test]
+    fn quotes_that_hold_text_and_a_quote_stay_within_the_stack() {
+        let lines: Vec<String> = (1..=300)
+            .map(|depth| format!("{} a", ">".repeat(depth)))
+            .collect();
+        let reply = lines.join("\n");
+        let main = std::thread::Builder::new().stack_size(1024 * 1024);
+        let drawn = main
+            .spawn(move || rows(&reply, 118))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(drawn[0], "▎ a");
+    }
+
+    /// Measured with the reply above's setup: '> ' written 103 times and a word, a list marker
+    /// after 101 '>', and forty words after three.
+    #[test]
+    fn a_nested_quote_keeps_its_marks_past_the_limit_and_one_bar_on_wrapped_rows() {
+        let bars = "▎ ".repeat(16);
+        assert_eq!(
+            rows(&format!("{}x", "> ".repeat(103)), 118),
+            [format!("{bars}> > > x")]
+        );
+        assert_eq!(
+            rows(&format!("{} - item", ">".repeat(101)), 118),
+            [format!("{bars}> - item")]
+        );
+        let words = |range: std::ops::RangeInclusive<usize>| {
+            let words: Vec<String> = range.map(|word| format!("word{word}")).collect();
+            words.join(" ")
+        };
+        assert_eq!(
+            rows(&format!(">>> {}", words(1..=40)), 118),
+            [
+                format!("▎ ▎ ▎ {}", words(1..=17)),
+                format!("▎ {}", words(18..=33)),
+                format!("▎ {}", words(34..=40)),
+            ]
+        );
     }
 
     #[test]
