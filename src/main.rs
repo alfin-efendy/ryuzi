@@ -249,11 +249,17 @@ fn main() -> ExitCode {
                     }
                     cli::answer(&text)
                 }
-                Ok(Installed::Again { key, root }) => cli::answer(&cli::plugin::already_installed(
+                Ok(Installed::Again {
+                    key,
+                    root,
+                    recorded,
+                    available,
+                }) => cli::answer(&cli::plugin::already_installed(
                     &plugin,
                     &key,
                     scope,
                     &root,
+                    (recorded.as_deref(), available.as_deref()),
                     figures.tick,
                 )),
                 Err(refusal) => {

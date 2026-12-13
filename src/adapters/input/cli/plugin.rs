@@ -88,18 +88,36 @@ pub fn installed(operand: &str, key: &str, scope: Scope, tick: &str) -> String {
 }
 
 /// What `plugin install` prints for a plugin `key` already installed at `scope`, which loads from
-/// the folder `root` (batch B: b10).
+/// the folder `root` (batch B: b10). `versions` are the version its install recorded and the one
+/// it has now; when both are known and differ, and the key can be typed, the line ends with the
+/// command that records the new one (evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: f02, e38;
+/// 1f29efce-6959-4b90-8109-ce8517823f23: g12 to g14, g19).
 pub fn already_installed(
     operand: &str,
     key: &str,
     scope: Scope,
     root: &Path,
+    versions: (Option<&str>, Option<&str>),
     tick: &str,
 ) -> String {
+    let update = match versions {
+        (Some(recorded), Some(available)) if recorded != available && name::is_typable(key) => {
+            let scope = match scope {
+                Scope::User => String::new(),
+                other => format!(" --scope {}", other.name()),
+            };
+            format!(
+                "; `ryuzi plugin update {key}{scope}` re-records its version, {} to {}",
+                quoted(recorded),
+                quoted(available)
+            )
+        }
+        _ => String::new(),
+    };
     format!(
         "Installing plugin \"{operand}\"...{tick} Plugin \"{key}\" is already installed (scope: \
          {}) — it loads in place from {}, so edits there take effect at the next session start or \
-         /reload-plugins\n",
+         /reload-plugins{update}\n",
         scope.name(),
         root.display()
     )
@@ -155,7 +173,8 @@ const NAME_SOURCE: &str = "The name is set by \"name\" in the marketplace's mark
                            its maintainer to change it.";
 
 /// The comparator's words for a refusal (evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, batch B:
-/// b08, b09, b12, b14, b15, b16; evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d),
+/// b08, b09, b12, b14, b15, b16; evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d;
+/// evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e32, f08),
 /// with Ryuzi's name for its own (ADR 0001, ADR 0003, ADR 0005) and neutral words for the vendor's
 /// hosted account (as ADR 0022 does). The words naming the vendor's own marketplaces are the
 /// comparator's. The words for an entry Ryuzi does not fetch and for a failing file system are
@@ -253,6 +272,12 @@ fn reason(refusal: &Refusal) -> String {
             "Plugin \"{key}\" cannot be installed, because its id is invalid: {ID_RULE} Here the \
              plugin's name does not; the marketplace's maintainer can rename it."
         ),
+        Refusal::SourceMissing(root) => {
+            format!("Source path does not exist: {}", root.display())
+        }
+        Refusal::SourceNotFolder(root) => {
+            format!("ENOTDIR: not a directory, scandir '{}'", root.display())
+        }
         Refusal::Settings(file) => format!(
             "Failed to update settings: Invalid JSON syntax in settings file at {}",
             file.display()
@@ -264,8 +289,9 @@ fn reason(refusal: &Refusal) -> String {
     }
 }
 
-/// A marketplace's name as a refusal quotes it: shown as a plugin's failure is, cut at 64 UTF-16
-/// units, with typographic quotes for its own (d07, d08, d09).
+/// A marketplace's name as a refusal quotes it, and a version as a repeated install shows it:
+/// shown as a plugin's failure is, cut at 64 UTF-16 units, with typographic quotes for its own
+/// (d07, d08, d09).
 fn quoted(name: &str) -> String {
     plugins::shown(name, 64)
         .replace('"', "\u{201D}")
@@ -505,6 +531,72 @@ mod tests {
             others: 0
         })
         .contains("(its \"enabledPlugins\" is not valid), so Ryuzi ignores"));
+    }
+
+    /// Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (e32, f08) and
+    /// 1f29efce-6959-4b90-8109-ce8517823f23 (g01, g02), with Ryuzi's names.
+    #[test]
+    fn an_unreadable_entry_folder_has_the_copys_words() {
+        let root = Path::new("ws")
+            .join("c10-market")
+            .join("plugins")
+            .join("nope");
+        let shown = root.display();
+        let install = |refusal: Refusal| install_refused("p@m", &refusal, "×").1;
+        assert_eq!(
+            install(Refusal::SourceMissing(root.clone())),
+            format!("× Failed to install plugin \"p@m\": Source path does not exist: {shown}")
+        );
+        assert_eq!(
+            install(Refusal::SourceNotFolder(root.clone())),
+            format!(
+                "× Failed to install plugin \"p@m\": ENOTDIR: not a directory, scandir '{shown}'"
+            )
+        );
+    }
+
+    /// Batch B (b10) of evidence 2d8470be-a9e6-41ba-8299-52f8784963d2; evidence
+    /// 23f61f70-2f68-4074-b55f-cbc682e4957f (f02, e38) and 1f29efce-6959-4b90-8109-ce8517823f23
+    /// (g12, g13, g14), with Ryuzi's names.
+    #[test]
+    fn a_repeated_install_names_a_changed_version() {
+        let root = Path::new("ws").join("plugins").join("p");
+        let line =
+            |key: &str, scope, versions| already_installed("p@m", key, scope, &root, versions, "√");
+        let head = format!(
+            "Installing plugin \"p@m\"...√ Plugin \"p@m\" is already installed (scope: user) — it \
+             loads in place from {}, so edits there take effect at the next session start or \
+             /reload-plugins",
+            root.display()
+        );
+        assert_eq!(
+            line("p@m", Scope::User, (Some("0.0.1"), None)),
+            format!("{head}\n")
+        );
+        assert_eq!(
+            line("p@m", Scope::User, (Some("0.0.1"), Some("0.0.1"))),
+            format!("{head}\n")
+        );
+        assert_eq!(
+            line("p@m", Scope::User, (Some("0.0.1"), Some("0.0.2"))),
+            format!("{head}; `ryuzi plugin update p@m` re-records its version, 0.0.1 to 0.0.2\n")
+        );
+        assert_eq!(
+            line("p@m", Scope::User, (Some("unknown"), Some("0.0.2"))),
+            format!("{head}; `ryuzi plugin update p@m` re-records its version, unknown to 0.0.2\n")
+        );
+        assert!(
+            line("p@m", Scope::Project, (Some("0.0.1"), Some("0.0.2"))).ends_with(
+                "; `ryuzi plugin update p@m --scope project` re-records its version, 0.0.1 to \
+             0.0.2\n"
+            )
+        );
+        assert!(line("p@m", Scope::User, (Some("1'a\""), Some("2")))
+            .ends_with("re-records its version, 1\u{2019}a\u{201D} to 2\n"));
+        assert!(
+            line("p@my market", Scope::User, (Some("0.0.1"), Some("0.0.2")))
+                .ends_with("/reload-plugins\n")
+        );
     }
 
     /// Batch B of evidence 2d8470be-a9e6-41ba-8299-52f8784963d2, with Ryuzi's names.

@@ -1226,9 +1226,16 @@ fn an_install_folder_counts_utf16_units() {
 }
 
 /// Group d (d01 to d04) and c36: an entry whose source is missing, bare or leaves the
-/// marketplace's folder is refused at install, and nothing is copied.
+/// marketplace's folder is refused at install, and nothing is copied. Evidence
+/// 23f61f70-2f68-4074-b55f-cbc682e4957f (e28, f04): so is one with a part of dots, even where it
+/// stays inside.
 #[test]
 fn an_install_refuses_an_entry_outside_the_marketplace() {
+    let outside = "Cannot install c10-plugin@c10-market: its marketplace entry path does not stay \
+                   inside the marketplace directory (an absolute, climbing, network-shaped, \
+                   backslash-containing or link-traversing entry, an entry of a fetched \
+                   marketplace that resolves or opens outside its tree — or a relative entry in a \
+                   url-catalog marketplace, which has no local directory)";
     let cases = [
         (
             r#"[{"name": "c10-plugin"}]"#,
@@ -1248,11 +1255,15 @@ fn an_install_refuses_an_entry_outside_the_marketplace() {
         ),
         (
             r#"[{"name": "c10-plugin", "source": "./../outside"}]"#,
-            "Cannot install c10-plugin@c10-market: its marketplace entry path does not stay \
-             inside the marketplace directory (an absolute, climbing, network-shaped, \
-             backslash-containing or link-traversing entry, an entry of a fetched marketplace \
-             that resolves or opens outside its tree — or a relative entry in a url-catalog \
-             marketplace, which has no local directory)",
+            outside,
+        ),
+        (
+            r#"[{"name": "c10-plugin", "source": "./plugins/../plugins/c10-plugin"}]"#,
+            outside,
+        ),
+        (
+            r#"[{"name": "c10-plugin", "source": "./plugins/./c10-plugin"}]"#,
+            outside,
         ),
     ];
     for (entries, reason) in cases {
@@ -1290,6 +1301,204 @@ fn an_install_refuses_an_entry_outside_the_marketplace() {
         .dir("config")
         .join(r"plugins\cache\c10-market\c10-plugin\0.0.1")
         .is_dir());
+}
+
+/// Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (e30) and 1f29efce-6959-4b90-8109-ce8517823f23
+/// (g07, g08, g09): '\' separates the parts of an entry's path, and doubled separators are one.
+#[test]
+fn an_install_reads_a_backslash_as_a_separator() {
+    for source in [
+        r"./plugins\\c10-plugin",
+        "./plugins//c10-plugin",
+        ".//plugins/c10-plugin",
+        r"./\\plugins\\c10-plugin",
+    ] {
+        let dirs = FreshDirs::new();
+        let entries = format!(r#"[{{"name": "c10-plugin", "source": "{source}"}}]"#);
+        write_named_market(&dirs.workspace, "c10-market", &entries);
+        cli(&dirs, &ADD, &[]);
+        assert_eq!(
+            cli(&dirs, &INSTALL, &[]),
+            "Installing plugin \"c10-plugin@c10-market\"...√ Successfully installed plugin: \
+             c10-plugin@c10-market (scope: user)\n",
+            "{source}"
+        );
+        assert!(
+            dirs.dir("config")
+                .join(r"plugins\cache\c10-market\c10-plugin\0.0.1\commands\hello.md")
+                .is_file(),
+            "{source}"
+        );
+    }
+}
+
+/// Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (e32, f08) and
+/// 1f29efce-6959-4b90-8109-ce8517823f23 (g01, g02): an entry's folder that is not there, or is a
+/// file, refuses the install with the comparator's copy's words, and its path as the entry joins
+/// it.
+#[test]
+fn an_install_names_an_entry_folder_it_cannot_read() {
+    let missing = "Source path does not exist: ";
+    let cases = [
+        ("./plugins/nope", missing, r"\plugins\nope", ""),
+        ("./plugins/nope/", missing, r"\plugins\nope\", ""),
+        ("./a:b", missing, r"\a:b", ""),
+        (
+            "./plugins/c10-plugin/commands/hello.md",
+            "ENOTDIR: not a directory, scandir '",
+            r"\plugins\c10-plugin\commands\hello.md",
+            "'",
+        ),
+    ];
+    for (source, words, path, end) in cases {
+        let dirs = FreshDirs::new();
+        let entries = format!(r#"[{{"name": "c10-plugin", "source": "{source}"}}]"#);
+        write_named_market(&dirs.workspace, "c10-market", &entries);
+        cli(&dirs, &ADD, &[]);
+        let before = dirs.entries("config");
+        let market = dirs.workspace.join("c10-market");
+        assert_eq!(
+            cli_output(&dirs, &INSTALL),
+            (
+                "Installing plugin \"c10-plugin@c10-market\"...\n".to_owned(),
+                format!(
+                    "× Failed to install plugin \"c10-plugin@c10-market\": {words}{}{path}{end}\n",
+                    market.display()
+                ),
+                Some(1)
+            ),
+            "{source}"
+        );
+        assert_eq!(dirs.entries("config"), before, "{source}");
+    }
+}
+
+/// Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (f02) and 1f29efce-6959-4b90-8109-ce8517823f23
+/// (g10 to g14, g19): a repeated install names the command that records a changed version; the
+/// version is the manifest's unless it is blank, else the entry's, and the folder keeps a final
+/// separator.
+#[test]
+fn a_repeated_install_names_a_changed_version() {
+    let again = |root: &Path, scope: &str, update: &str| {
+        format!(
+            "Installing plugin \"c10-plugin@c10-market\"...√ Plugin \"c10-plugin@c10-market\" is \
+             already installed (scope: {scope}) — it loads in place from {}, so edits there take \
+             effect at the next session start or /reload-plugins{update}\n",
+            root.display()
+        )
+    };
+    let root = |dirs: &FreshDirs| dirs.workspace.join(r"c10-market\plugins\c10-plugin");
+    let update = |scope: &str, from: &str| {
+        format!(
+            "; `ryuzi plugin update c10-plugin@c10-market{scope}` re-records its version, {from} \
+             to 0.0.2"
+        )
+    };
+    let install_project = [
+        "plugin",
+        "install",
+        "c10-plugin@c10-market",
+        "--scope",
+        "project",
+    ];
+
+    // f02: the manifest's version changed.
+    let dirs = FreshDirs::new();
+    add_and_install(&dirs, "user");
+    set_version(&dirs, Some("0.0.2"));
+    let before = dirs.entries("config");
+    assert_eq!(
+        cli(&dirs, &INSTALL, &[]),
+        again(&root(&dirs), "user", &update("", "0.0.1"))
+    );
+    assert_eq!(dirs.entries("config"), before);
+
+    // g12: at project scope the command names the scope.
+    let dirs = FreshDirs::new();
+    add_and_install(&dirs, "project");
+    set_version(&dirs, Some("0.0.2"));
+    assert_eq!(
+        cli(&dirs, &install_project, &[]),
+        again(
+            &root(&dirs),
+            "project",
+            &update(" --scope project", "0.0.1")
+        )
+    );
+
+    // g13: a version removed since is not a change.
+    let dirs = FreshDirs::new();
+    add_and_install(&dirs, "user");
+    set_version(&dirs, None);
+    assert_eq!(cli(&dirs, &INSTALL, &[]), again(&root(&dirs), "user", ""));
+
+    // g11, g14: a blank version is none, so the install records unknown.
+    let dirs = FreshDirs::new();
+    write_market(&dirs.workspace);
+    set_version(&dirs, Some(""));
+    cli(&dirs, &ADD, &[]);
+    cli(&dirs, &INSTALL, &[]);
+    let installed = plugin_file(&dirs, "installed_plugins.json");
+    let record = &installed["plugins"]["c10-plugin@c10-market"][0];
+    assert_eq!(record["version"].str(), "unknown");
+    set_version(&dirs, Some("0.0.2"));
+    assert_eq!(
+        cli(&dirs, &INSTALL, &[]),
+        again(&root(&dirs), "user", &update("", "unknown"))
+    );
+
+    // g10: the entry's version stands in for a manifest without one.
+    let dirs = FreshDirs::new();
+    let entries =
+        r#"[{"name": "c10-plugin", "source": "./plugins/c10-plugin", "version": "0.0.3"}]"#;
+    write_named_market(&dirs.workspace, "c10-market", entries);
+    set_version(&dirs, None);
+    cli(&dirs, &ADD, &[]);
+    cli(&dirs, &INSTALL, &[]);
+    let installed = plugin_file(&dirs, "installed_plugins.json");
+    let record = &installed["plugins"]["c10-plugin@c10-market"][0];
+    assert_eq!(record["version"].str(), "0.0.3");
+    assert!(dirs
+        .dir("config")
+        .join(r"plugins\cache\c10-market\c10-plugin\0.0.3")
+        .is_dir());
+
+    // g19: an entry path with a final separator keeps it.
+    let dirs = FreshDirs::new();
+    let entries = r#"[{"name": "c10-plugin", "source": "./plugins/c10-plugin/"}]"#;
+    write_named_market(&dirs.workspace, "c10-market", entries);
+    cli(&dirs, &ADD, &[]);
+    cli(&dirs, &INSTALL, &[]);
+    set_version(&dirs, Some("0.0.2"));
+    let mut shown = root(&dirs).into_os_string();
+    shown.push("\\");
+    assert_eq!(
+        cli(&dirs, &INSTALL, &[]),
+        again(Path::new(&shown), "user", &update("", "0.0.1"))
+    );
+}
+
+/// Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (f01, e38): an add after an install writes the
+/// user settings back with `enabledPlugins` first, in the order of the comparator's schema.
+#[test]
+fn marketplace_add_writes_the_settings_in_the_schemas_order() {
+    let dirs = FreshDirs::new();
+    add_and_install(&dirs, "user");
+    let user = dirs.dir("config").join("settings.json");
+    let settings = Json::parse(&fs::read_to_string(&user).unwrap());
+    assert_eq!(
+        names(&settings),
+        ["extraKnownMarketplaces", "enabledPlugins"]
+    );
+    let other = dirs.workspace.join("other");
+    write_market(&other);
+    fs::rename(other.join("c10-market"), dirs.workspace.join("moved")).unwrap();
+    cli(&dirs, &["plugin", "marketplace", "add", "./moved"], &[]);
+    let settings = Json::parse(&fs::read_to_string(&user).unwrap());
+    assert_eq!(
+        names(&settings),
+        ["enabledPlugins", "extraKnownMarketplaces"]
+    );
 }
 
 /// Group c (c48, c54) and d (d19): an add with user settings that hold an array keeps them and

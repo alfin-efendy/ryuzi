@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
 
 use serde_json::{json, Map, Value};
 
@@ -254,26 +254,38 @@ impl Market {
         Some(Market { location, manifest })
     }
 
-    /// Where its entry `name` places the plugin, if it offers one.
-    fn entry(&self, name: &str) -> Option<EntrySource> {
+    /// Its entry for the plugin `name`, if it offers one.
+    fn entry(&self, name: &str) -> Option<market::Entry> {
         market::entries(&self.manifest)
             .into_iter()
             .find(|entry| entry.name == name)
-            .map(|entry| entry.source)
     }
 
     /// The folder of its plugin `name`, if its entry is a folder of the marketplace that is there.
     fn plugin_root(&self, name: &str) -> Option<PathBuf> {
-        match self.entry(name)? {
-            EntrySource::Path(parts) => Some(self.folder(&parts)).filter(|root| root.is_dir()),
+        match self.entry(name)?.source {
+            EntrySource::Path { parts, trailing } => {
+                Some(self.folder(&parts, trailing)).filter(|root| root.is_dir())
+            }
             _ => None,
         }
     }
 
-    fn folder(&self, parts: &[String]) -> PathBuf {
-        parts
-            .iter()
-            .fold(self.location.clone(), |folder, part| folder.join(part))
+    /// Its folder with the path `parts` (and a final separator when `trailing`), joined as text as
+    /// the comparator joins it, so a part such as `a:b` stays a part (evidence
+    /// 1f29efce-6959-4b90-8109-ce8517823f23: g01, g02, g19).
+    fn folder(&self, parts: &[String], trailing: bool) -> PathBuf {
+        let mut folder = self.location.as_os_str().to_owned();
+        for part in parts {
+            if !folder.to_string_lossy().ends_with(['/', '\\']) {
+                folder.push(MAIN_SEPARATOR_STR);
+            }
+            folder.push(part);
+        }
+        if trailing {
+            folder.push(MAIN_SEPARATOR_STR);
+        }
+        PathBuf::from(folder)
     }
 }
 
@@ -312,6 +324,10 @@ pub enum Refusal {
     EntryElsewhere(String),
     /// The plugin's name cannot be part of a plugin id: the key.
     PluginNotAnId(String),
+    /// The entry's folder is not there: its path.
+    SourceMissing(PathBuf),
+    /// The entry's path is a file, not a folder: its path.
+    SourceNotFolder(PathBuf),
     /// At install, the scope's settings file at this path is not JSON.
     Settings(PathBuf),
     /// At add, the user settings file at this path is not JSON; `known_marketplaces.json` has the
@@ -446,8 +462,15 @@ pub enum Installed {
         ignored: Option<(PathBuf, Unloadable)>,
     },
     /// The plugin `key` was already installed at the scope; nothing changed. `root` is the folder
-    /// it loads from.
-    Again { key: String, root: PathBuf },
+    /// it loads from; `recorded` the version its install recorded, and `available` the version
+    /// it has now, if it has one (evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: f02, e38;
+    /// 1f29efce-6959-4b90-8109-ce8517823f23: g12, g13, g14).
+    Again {
+        key: String,
+        root: PathBuf,
+        recorded: Option<String>,
+        available: Option<String>,
+    },
 }
 
 /// Installs the plugin `operand` names (`{plugin}@{market}`, or `{plugin}` from the first
@@ -485,15 +508,12 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
     };
     let (market, entry, found) = found.ok_or_else(not_found)?;
     let key = format!("{name}@{market}");
-    let root = match entry {
-        EntrySource::Path(parts) => found.folder(&parts),
+    let root = match entry.source {
+        EntrySource::Path { parts, trailing } => found.folder(&parts, trailing),
         EntrySource::Invalid(words) => return Err(Refusal::EntryInvalid(words)),
         EntrySource::Outside => return Err(Refusal::EntryOutside(key)),
         EntrySource::Elsewhere => return Err(Refusal::EntryElsewhere(key)),
     };
-    if !root.is_dir() {
-        return Err(not_found());
-    }
     if !name::is_id_part(&name) {
         return Err(Refusal::PluginNotAnId(key));
     }
@@ -508,20 +528,36 @@ pub fn install(workspace: &Path, operand: &str, scope: Scope) -> Result<Installe
             && (scope == Scope::User
                 || record.get("projectPath").and_then(Value::as_str) == Some(project.as_str()))
     };
-    let records = installed
+    // The plugin's version: its manifest's, unless that is blank, else its entry's (evidence
+    // 1f29efce-6959-4b90-8109-ce8517823f23: g10, g11).
+    let version = read_json(&root.join(MANIFEST_FOLDER).join("plugin.json"))
+        .and_then(|manifest| Some(manifest.get("version")?.as_str()?.to_owned()))
+        .filter(|version| !version.trim().is_empty())
+        .or(entry.version);
+    let record = installed
         .get("plugins")
-        .and_then(|plugins| plugins.get(&key));
-    if records
+        .and_then(|plugins| plugins.get(&key))
         .and_then(Value::as_array)
-        .is_some_and(|records| records.iter().any(same))
-    {
-        return Ok(Installed::Again { key, root });
+        .and_then(|records| records.iter().find(|record| same(record)));
+    if let Some(record) = record {
+        let recorded = record.get("version").and_then(Value::as_str);
+        return Ok(Installed::Again {
+            key,
+            root,
+            recorded: recorded.map(str::to_owned),
+            available: version,
+        });
     }
     let settings_file = settings::scope_file(scope, workspace).ok_or_else(no_profile)?;
     settings::changeable(&settings_file)
         .map_err(|error| settings_refusal(error, settings_file.clone()))?;
-    let version = read_json(&root.join(MANIFEST_FOLDER).join("plugin.json"))
-        .and_then(|manifest| Some(manifest.get("version")?.as_str()?.to_owned()));
+    // The comparator's copy says why it cannot read the entry's folder (evidence
+    // 23f61f70-2f68-4074-b55f-cbc682e4957f: e32, f08).
+    match fs::metadata(&root) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return Err(Refusal::SourceNotFolder(root)),
+        Err(_) => return Err(Refusal::SourceMissing(root)),
+    }
     let cache_root = folder.join("cache");
     let cache = plugin::cache_folder(&market, &name, version.as_deref())
         .iter()

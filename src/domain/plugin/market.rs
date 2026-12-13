@@ -2,7 +2,7 @@
 //! reads it: the issues that refuse it at add, in the schema's words and order, and the plugin
 //! entries it offers (evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d; what no case
 //! measured is a static reading of the schema). Only what a directory marketplace's entries need
-//! is read: an entry's name and a source that is a path.
+//! is read: an entry's name, a source that is a path, and its version.
 
 use serde_json::{Map, Value};
 
@@ -108,15 +108,22 @@ pub fn received(value: &Value) -> &'static str {
 pub struct Entry {
     pub name: String,
     pub source: EntrySource,
+    /// The entry's own `version`, when it is a string that is not empty: the version of a plugin
+    /// whose manifest names none (evidence 1f29efce-6959-4b90-8109-ce8517823f23, g10).
+    pub version: Option<String>,
 }
 
 /// Where an entry's plugin is, as its `source` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntrySource {
-    /// A folder of the marketplace: the path's parts after `./` (none for the marketplace's own
-    /// folder).
-    Path(Vec<String>),
-    /// A `./` path that does not stay inside the marketplace's folder.
+    /// A folder of the marketplace: the path's parts after `./`, split at '/' and '\' (none for
+    /// the marketplace's own folder), and whether the path ends with a separator, which the
+    /// folder's name keeps (evidence 1f29efce-6959-4b90-8109-ce8517823f23: g01, g19).
+    Path { parts: Vec<String>, trailing: bool },
+    /// A `./` path the comparator does not let stay inside the marketplace's folder: one with a
+    /// drive, or with a part of only dots and spaces that starts with a dot, even where it would
+    /// stay inside (evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e28, f04;
+    /// 1f29efce-6959-4b90-8109-ce8517823f23: g03, g04, g05).
     Outside,
     /// A source Ryuzi does not fetch (ADR 0046): a package or a repository.
     Elsewhere,
@@ -142,9 +149,13 @@ pub fn entries(manifest: &Value) -> Vec<Entry> {
         .iter()
         .filter_map(|entry| {
             let name = entry.get("name")?.as_str()?;
+            let version = entry.get("version").and_then(Value::as_str);
             name::is_plugin_name(name).then(|| Entry {
                 name: name.to_owned(),
                 source: entry_source(entry.get("source"), root.as_deref()),
+                version: version
+                    .filter(|version| !version.is_empty())
+                    .map(str::to_owned),
             })
         })
         .collect()
@@ -191,23 +202,30 @@ fn entry_source(source: Option<&Value>, root: Option<&str>) -> EntrySource {
     let Some(relative) = path.strip_prefix("./") else {
         return EntrySource::Invalid("source: Invalid string: must start with \"./\"".to_owned());
     };
-    if relative.contains(['\\', ':']) {
+    // The comparator drops every separator after the leading dot, then refuses a path with a
+    // drive and any part of dots, and keeps '\' as a separator (evidence
+    // 23f61f70-2f68-4074-b55f-cbc682e4957f: e28, e30, f04, f05;
+    // 1f29efce-6959-4b90-8109-ce8517823f23: g02 to g09).
+    let relative = relative.trim_start_matches(SEPARATORS);
+    let mut drive = relative.chars();
+    let drive = drive.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && drive.next() == Some(':')
+        && drive.next().is_some_and(|c| SEPARATORS.contains(&c));
+    let dots = |part: &str| part.starts_with('.') && part.chars().all(|c| matches!(c, '.' | ' '));
+    if drive || relative.split(SEPARATORS).any(dots) {
         return EntrySource::Outside;
     }
-    let mut parts: Vec<String> = Vec::new();
-    for part in relative.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if parts.pop().is_none() {
-                    return EntrySource::Outside;
-                }
-            }
-            part => parts.push(part.to_owned()),
-        }
-    }
-    EntrySource::Path(parts)
+    let parts: Vec<String> = relative
+        .split(SEPARATORS)
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let trailing = !parts.is_empty() && relative.ends_with(SEPARATORS);
+    EntrySource::Path { parts, trailing }
 }
+
+/// The characters that separate the parts of an entry's path.
+const SEPARATORS: [char; 2] = ['/', '\\'];
 
 #[cfg(test)]
 mod tests {
@@ -296,12 +314,33 @@ mod tests {
             entries(&manifest),
             [Entry {
                 name: "c10-plugin".into(),
-                source: EntrySource::Path(vec!["plugins".into(), "c10-plugin".into()]),
+                source: EntrySource::Path {
+                    parts: vec!["plugins".into(), "c10-plugin".into()],
+                    trailing: false,
+                },
+                version: None,
             }]
         );
     }
 
-    /// Group d: d01 to d04, and c36.
+    /// Evidence 1f29efce-6959-4b90-8109-ce8517823f23, g10 and g11: an entry's version that is a
+    /// string other than "".
+    #[test]
+    fn an_entry_may_name_its_version() {
+        let manifest = json!({"plugins": [
+            {"name": "a", "source": "./a", "version": "0.0.3"},
+            {"name": "b", "source": "./b", "version": ""},
+            {"name": "c", "source": "./c", "version": 3},
+        ]});
+        let versions: Vec<_> = entries(&manifest)
+            .into_iter()
+            .map(|entry| entry.version)
+            .collect();
+        assert_eq!(versions, [Some("0.0.3".to_owned()), None, None]);
+    }
+
+    /// Group d: d01 to d04, and c36; evidence 23f61f70-2f68-4074-b55f-cbc682e4957f: e27 to e31,
+    /// f04, f05; evidence 1f29efce-6959-4b90-8109-ce8517823f23: g01 to g09.
     #[test]
     fn an_entry_source_is_a_path_inside_the_marketplace() {
         let source = |source: Value, root: Option<&str>| {
@@ -311,16 +350,47 @@ mod tests {
             });
             entries(&manifest).remove(0).source
         };
-        let path =
-            |parts: &[&str]| EntrySource::Path(parts.iter().map(|p| p.to_string()).collect());
-        assert_eq!(source(json!("./a/b"), None), path(&["a", "b"]));
-        assert_eq!(source(json!("."), None), path(&[]));
-        assert_eq!(source(json!("./a/../b"), None), path(&["b"]));
+        let path = |parts: &[&str], trailing: bool| EntrySource::Path {
+            parts: parts.iter().map(|p| p.to_string()).collect(),
+            trailing,
+        };
+        assert_eq!(source(json!("./a/b"), None), path(&["a", "b"], false));
+        assert_eq!(source(json!("."), None), path(&[], false));
+        assert_eq!(source(json!("./"), None), path(&[], false));
+        assert_eq!(source(json!("./a/b/"), None), path(&["a", "b"], true));
+        assert_eq!(source(json!("./a\\b"), None), path(&["a", "b"], false));
+        assert_eq!(source(json!("./\\a\\b"), None), path(&["a", "b"], false));
+        assert_eq!(source(json!(".//a//b"), None), path(&["a", "b"], false));
+        assert_eq!(source(json!("./a..b"), None), path(&["a..b"], false));
+        assert_eq!(source(json!("./a/.b"), None), path(&["a", ".b"], false));
+        assert_eq!(source(json!("./a:b"), None), path(&["a:b"], false));
+        assert_eq!(source(json!("./C:"), None), path(&["C:"], false));
+        for outside in [
+            "./a/../b",
+            "./a/./b",
+            "./a/.",
+            "./a/...",
+            "./a/. ./b",
+            "./..",
+            "./../outside",
+            "./C:/x",
+            "./C:\\x",
+        ] {
+            assert_eq!(
+                source(json!(outside), None),
+                EntrySource::Outside,
+                "{outside}"
+            );
+        }
+        assert_eq!(
+            source(json!(".\\a"), None),
+            EntrySource::Invalid("source: Invalid string: must start with \"./\"".into())
+        );
         assert_eq!(
             source(json!("p"), Some("./plugins")),
-            path(&["plugins", "p"])
+            path(&["plugins", "p"], false)
         );
-        assert_eq!(source(json!("p"), Some("./")), path(&["p"]));
+        assert_eq!(source(json!("p"), Some("./")), path(&["p"], false));
         assert_eq!(source(json!("p"), None), EntrySource::Invalid(BARE.into()));
         assert_eq!(
             source(json!("p"), Some("../x")),
@@ -330,8 +400,6 @@ mod tests {
             source(json!("../outside"), None),
             EntrySource::Invalid("source: Invalid string: must start with \"./\"".into())
         );
-        assert_eq!(source(json!("./../outside"), None), EntrySource::Outside);
-        assert_eq!(source(json!("./a\\b"), None), EntrySource::Outside);
         assert_eq!(
             source(json!({"source": "github", "repo": "o/r"}), None),
             EntrySource::Elsewhere
