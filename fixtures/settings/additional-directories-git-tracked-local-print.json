@@ -1,0 +1,71 @@
+{
+  "case": "additional-directories-git-tracked-local-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "0ae667a7-b989-48d3-83eb-1bd26a69befa",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped; stdin at end of file, except one case that writes the prompt to stdin and closes it",
+  "summary": "In an untrusted workspace that is a git repository, permissions.additionalDirectories in the local settings file is dropped when git tracks that file, whether committed or only staged: a Read there is not granted, and stderr carries the notice of additional-directories-print with .claude/settings.local.json as the file. With the project file's entry it counts both and names both files. The same local file untracked in the same repository still applies, without a notice, and a tracked local file in a trusted workspace applies too. Whenever the local file is tracked, the profile's .claude.json gets projects[{workspaceFwd}].localSettingsSeenGitTracked true, which in an untrusted workspace creates that entry with hasTrustDialogAccepted false. No case writes the home excludes file or changes the repository.",
+  "conditions": [
+    "each run has a fresh probe root under a dedicated probe directory outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git in any directory between it and the drive root (checked before the batch). HOME and USERPROFILE are the probe root ({home}); CLAUDE_CONFIG_DIR is {home}\\profile ({profile}); APPDATA, LOCALAPPDATA, TEMP and TMP are directories of the probe root; the workspace is {home}\\ws",
+    "the environment is built from scratch: SystemRoot, windir, SystemDrive, ComSpec, PATHEXT, a PATH of the System32 and Windows directories followed by Git for Windows 2.50.1's cmd directory, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and NO_PROXY=127.0.0.1,localhost",
+    "HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:19150, the loopback port assigned to this runner, which nothing bound: no listener was seen before each run or at any poll during it",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND naming a logging stub that exits 255; the stub logged nothing",
+    "repository: before the run the runner made {home}\\ws a repository with git init -b main, with git's system and global configuration disabled (GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=NUL; core.autocrlf=false and a placeholder author passed with -c), and committed README.txt ('c09 probe repository' LF). The local file was added with git add -f in that commit (committed), added with git add -f after it (staged), or left out (untracked); git check-ignore does not match it. The probe root has no .gitconfig and no .config\\git directory, so the comparator's own git calls see no global configuration",
+    "the dummy key has the form sk-ant-api03-… (68 characters); ANTHROPIC_BASE_URL names tools/mock-provider on a free loopback port. The mock answers the first request for claude-opus-5-5 with a Read of {home}\\extraA\\a.txt (id toolu_c09_010001), the second with a Read of {home}\\extraB\\b.txt (id toolu_c09_020001), then gives its default text reply 'Mock reply.'",
+    "before the run: {home}\\extraA\\a.txt holds 'extra A' LF and {home}\\extraB\\b.txt holds 'extra B' LF",
+    "each named settings file holds only {\"permissions\": {\"additionalDirectories\": [<entry>]}} with an absolute Windows path; the project file, when present, is untracked",
+    "trusted case: the profile's .claude.json holds only projects[{workspaceFwd}].hasTrustDialogAccepted true. Untrusted cases start with no .claude.json"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": ["-p", "Read both notes.", "--output-format", "json", "{caseArguments}"],
+  "stdinUtf8": "",
+  "texts": {
+    "readA": "1\textra A\n2\t",
+    "readB": "1\textra B\n2\t",
+    "notGrantedA": "Claude requested permissions to read from {home}\\extraA\\a.txt, but you haven't granted it yet.",
+    "notGrantedB": "Claude requested permissions to read from {home}\\extraB\\b.txt, but you haven't granted it yet.",
+    "untrustedLocalNotice": "Ignoring 1 permissions.additionalDirectories entry from .claude/settings.local.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n",
+    "untrustedBothNotice": "Ignoring 2 permissions.additionalDirectories entries from .claude/settings.json and .claude/settings.local.json: this workspace has not been trusted. Run Claude Code interactively here once and accept the trust dialog, or set projects[\"{workspaceFwd}\"].hasTrustDialogAccepted: true in {profile}\\.claude.json.\n"
+  },
+  "projectEntries": {
+    "untrustedTracked": {"allowedTools": [], "mcpContextUris": [], "mcpServers": {}, "enabledMcpjsonServers": [], "disabledMcpjsonServers": [], "hasTrustDialogAccepted": false, "hasClaudeMdExternalIncludesApproved": false, "hasClaudeMdExternalIncludesWarningShown": false, "localSettingsSeenGitTracked": true},
+    "trustedTracked": {"hasTrustDialogAccepted": true, "localSettingsSeenGitTracked": true}
+  },
+  "cases": [
+    { "name": "local-committed-untrusted", "files": {"local": "{home}\\extraA"}, "git": "committed", "trusted": false, "caseArguments": ["--add-dir", "{home}\\extraB"], "results": ["notGrantedA", "readB"], "stderrUtf8": "untrustedLocalNotice", "projects": {"{workspaceFwd}": "untrustedTracked"} },
+    { "name": "local-staged-untrusted", "files": {"local": "{home}\\extraA"}, "git": "staged (git status 'A  .claude/settings.local.json')", "trusted": false, "caseArguments": ["--add-dir", "{home}\\extraB"], "results": ["notGrantedA", "readB"], "stderrUtf8": "untrustedLocalNotice", "projects": {"{workspaceFwd}": "untrustedTracked"} },
+    { "name": "local-untracked-untrusted", "files": {"local": "{home}\\extraA"}, "git": "untracked (git status '?? .claude/settings.local.json')", "trusted": false, "caseArguments": ["--add-dir", "{home}\\extraB"], "results": ["readA", "readB"], "stderrUtf8": "", "projects": {} },
+    { "name": "local-committed-trusted", "files": {"local": "{home}\\extraA"}, "git": "committed", "trusted": true, "caseArguments": ["--add-dir", "{home}\\extraB"], "results": ["readA", "readB"], "stderrUtf8": "", "projects": {"{workspaceFwd}": "trustedTracked"} },
+    { "name": "project-and-local-committed-untrusted", "files": {"project": "{home}\\extraA", "local": "{home}\\extraB"}, "git": "local committed, project untracked", "trusted": false, "caseArguments": [], "results": ["notGrantedA", "notGrantedB"], "stderrUtf8": "untrustedBothNotice", "projects": {"{workspaceFwd}": "untrustedTracked"} },
+    { "name": "local-committed-untrusted-text", "argv": ["-p", "Read both notes.", "--add-dir", "{home}\\extraB"], "files": {"local": "{home}\\extraA"}, "git": "committed", "trusted": false, "results": ["notGrantedA", "readB"], "stdoutUtf8": "Mock reply.\n", "stderrUtf8": "untrustedLocalNotice", "projects": {"{workspaceFwd}": "untrustedTracked"} },
+    { "name": "local-committed-untrusted-stdin", "argv": ["-p", "--output-format", "json", "--add-dir", "{home}\\extraB"], "stdinUtf8": "Read both notes.\n", "files": {"local": "{home}\\extraA"}, "git": "committed", "trusted": false, "results": ["notGrantedA", "readB"], "stderrUtf8": "untrustedLocalNotice", "projects": {"{workspaceFwd}": "untrustedTracked"} }
+  ],
+  "expected": {
+    "stdoutJson": "subtype success, is_error false, num_turns 3, result 'Mock reply.'; permission_denials lists each Read that was not granted (tool_name Read, its tool_use_id and file_path); other fields as in fixtures/print/json-result.json",
+    "exitCode": 0,
+    "providerRequests": "3, all to claude-opus-5-5 with 14 tools; no other request",
+    "toolResults": "the two texts named, in order; is_error true for a not-granted text",
+    "files": "the settings files are unchanged byte for byte; git status, the index and the commit count are the same after the run as before it; the home excludes file is not written in any case; .claude.json is created (untrusted) or rewritten (trusted) with the projects entries named; otherwise only the profile's backups, plugins store, projects transcript, sessions and the temporary directory gain entries"
+  },
+  "negativePath": "the tracked local file's entry in an untrusted workspace, committed or staged, dropped with the notice; the project file's entry dropped with it; the untracked file and the trusted workspace, where the entry applies.",
+  "staticReading": "chunk-hsgr4623.js: when no persisted trust record covers the workspace, the collector gates the project file by trust and the local file by its git state (chunk-48dbct1s.js: tracked or tracked in the index counts, an indeterminate state counts as untracked); a trusted workspace gates neither. The same chunk records localSettingsSeenGitTracked in the project's entry, and prints the notice once per session.",
+  "identity": {
+    "undecided": {
+      "notice": "the notice names the comparator ('Run Claude Code interactively here …'), its .claude\\settings files and its configuration file; Ryuzi substitutes its own name and files (ADR 0004, ADR 0005)",
+      "toolResultText": "'Claude requested permissions …' names the comparator; Ryuzi's wording follows its identity rules",
+      "profileRecord": "localSettingsSeenGitTracked is a key of the comparator's global configuration; Ryuzi keeps its global state in its own format (ADR 0004)"
+    }
+  },
+  "normalizations": [
+    "{home} is the probe root, {profile} the configuration directory, {workspace} and {workspaceFwd} the workspace, {mockPort} a free loopback port.",
+    "The result object's usage, cost, timing, modelUsage, session_id and uuid are not compared; claude/fswatch-probe-{hex}/ is transient (ADR 0015).",
+    "Git object file names hash the commit time and the probe paths inside the committed local file, so only the repository's other entries and the number of object files are compared."
+  ],
+  "coverage": "Seven cases, two runs each in fresh probe roots (lengths 67 to 79 characters; no row or text depends on them beyond the paths); the runs agreed on stdout (volatile fields removed), stderr, exit status, all three requests, the tool results, the settings files, git status and index before and after, the projects entries in .claude.json and every entry added. Run times 1.36 to 7.5 s, observed minimum and maximum over both runs. Not measured: a local file ignored by .gitignore, a repository subfolder workspace, a worktree, git missing from PATH with a repository (the indeterminate state), permission rules in a tracked local file, and the interactive counterpart (the trust dialog would grant trust first)."
+}
