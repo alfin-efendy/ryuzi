@@ -3941,6 +3941,268 @@ fn an_empty_amend_on_no_is_a_plain_no() {
     assert_eq!(record.provider.requests().len(), 1);
 }
 
+/// A shell whose Turn asks about `mkdir marker`, with the prompt drawn, and the Turn's record;
+/// the reply after the call is 'Amend done.'.
+fn mkdir_asked(boot: &mut Boot) -> (Shell<'_>, ToolRecord, Content) {
+    let call = bash_call(
+        "toolu_c08_080901",
+        "mkdir marker",
+        "Create a marker directory",
+    );
+    let turns = vec![vec![call.clone()], text("Amend done.")];
+    let (mut shell, record) = tool_shell(boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[26..], mkdir_prompt(0));
+    (shell, record, call)
+}
+
+/// Up and Down while Yes is an input that holds words (the comparator measured on the Bash
+/// prompt, 2026-12-14; ticket 34's comment of that day lists the cases): the focus moves and the
+/// input stays open, its row keeping the words without the marker or a cursor cell, and the hint
+/// offers no Tab on choice 2. Back on Yes the cursor cell is after the words, where typing and
+/// Backspace go on, and Enter answers with them.
+#[test]
+fn an_input_with_words_stays_open_when_the_focus_moves() {
+    let mut boot = Boot::default();
+    let (mut shell, record, call) = mkdir_asked(&mut boot);
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Then report");
+    assert_eq!(shell.inverse(), [(35, 22)]);
+    shell.key(Key::Down);
+    let screen = shell.screen();
+    assert_eq!(screen[35], "   1. Yes, Then report");
+    assert!(screen[36].starts_with(" ❯ 2. Yes, and always allow"));
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), []);
+    shell.key(Key::Up);
+    let screen = shell.screen();
+    assert_eq!(screen[35], " ❯ 1. Yes, Then report");
+    assert!(screen[36].starts_with("   2. Yes, and always allow"));
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), [(35, 22)]);
+    shell.key(Key::Char('X'));
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then reportX");
+    assert_eq!(shell.inverse(), [(35, 23)]);
+    shell.key(Key::Backspace);
+    shell.key(Key::Backspace);
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then repor");
+    assert_eq!(shell.inverse(), [(35, 21)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir marker"]);
+    assert_eq!(shell.screen()[10], "❯ Then repor");
+    let result = ToolResult::ran(
+        "toolu_c08_080901",
+        "(Bash completed with no output)",
+        Some(false),
+    );
+    assert_eq!(
+        record.provider.requests()[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(result),
+                Content::Text("Then repor".into()),
+            ]),
+        ]
+    );
+}
+
+/// An input with nothing typed closes when the focus leaves it, and its choice is a plain one
+/// again when the focus comes back, with Tab offered (the same measurement, on Yes and on No).
+#[test]
+fn an_empty_input_closes_when_the_focus_leaves_it() {
+    let mut boot = Boot::default();
+    let (mut shell, record, _) = mkdir_asked(&mut boot);
+    shell.key(Key::Tab);
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[26..], mkdir_prompt(1));
+    assert_eq!(shell.inverse(), []);
+    shell.key(Key::Up);
+    assert_eq!(shell.screen()[26..], mkdir_prompt(0));
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Tab);
+    assert_eq!(shell.inverse(), [(37, 10)]);
+    shell.key(Key::Up);
+    assert_eq!(shell.screen()[26..], mkdir_prompt(1));
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+    assert_eq!(shell.inverse(), []);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.ran().is_empty());
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+/// Up and Down inside the No input (the same measurement). Up puts the cursor cell on the words'
+/// first character and Down after their last, whether or not the focus moves as well: a Down on
+/// the last choice moves only the cursor, the Up that undoes it likewise, and the next Up leaves
+/// for choice 2 with the cursor at the start, where it still is when the focus comes back, by
+/// Down or by Up around from Yes. A character typed there goes before the words, and Backspace
+/// at the start removes nothing. Yes offers Tab while No's input is open.
+#[test]
+fn up_and_down_move_the_cursor_of_an_open_input() {
+    let mut boot = Boot::default();
+    let (mut shell, record, call) = mkdir_asked(&mut boot);
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Use marker2");
+    assert_eq!(shell.inverse(), [(37, 21)]);
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[37], " ❯ 3. No, Use marker2");
+    assert_eq!(shell.inverse(), [(37, 21)]);
+    shell.key(Key::Up);
+    assert_eq!(shell.screen()[37], " ❯ 3. No, Use marker2");
+    assert_eq!(shell.inverse(), [(37, 10)]);
+    shell.key(Key::Up);
+    let screen = shell.screen();
+    assert!(screen[36].starts_with(" ❯ 2. Yes, and always allow"));
+    assert_eq!(screen[37], "   3. No, Use marker2");
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), []);
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[37], " ❯ 3. No, Use marker2");
+    assert_eq!(shell.inverse(), [(37, 10)]);
+    shell.key(Key::Down);
+    assert_eq!(shell.inverse(), [(37, 21)]);
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    let screen = shell.screen();
+    assert_eq!(screen[35], " ❯ 1. Yes");
+    assert_eq!(screen[37], "   3. No, Use marker2");
+    assert_eq!(screen[39], " Esc to cancel · Tab to amend");
+    shell.key(Key::Up);
+    assert_eq!(shell.screen()[37], " ❯ 3. No, Use marker2");
+    assert_eq!(shell.inverse(), [(37, 10)]);
+    shell.key(Key::Backspace);
+    assert_eq!(shell.screen()[37], " ❯ 3. No, Use marker2");
+    shell.key(Key::Char('X'));
+    assert_eq!(shell.screen()[37], " ❯ 3. No, XUse marker2");
+    assert_eq!(shell.inverse(), [(37, 11)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.ran().is_empty());
+    let said =
+        "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. \
+                if it was a file edit, the new_string was NOT written to the file). To tell you \
+                how to proceed, the user said:\nXUse marker2";
+    assert_eq!(
+        record.provider.requests()[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+                "toolu_c08_080901",
+                said
+            ))]),
+        ]
+    );
+}
+
+/// Words stay with their own choice (the same measurement): while Yes holds words, No offers Tab
+/// and Enter on it is a plain No.
+#[test]
+fn enter_on_no_leaves_out_the_words_yes_holds() {
+    let mut boot = Boot::default();
+    let (mut shell, record, _) = mkdir_asked(&mut boot);
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Then report");
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    let screen = shell.screen();
+    assert_eq!(screen[35], "   1. Yes, Then report");
+    assert_eq!(screen[37], " ❯ 3. No");
+    assert_eq!(screen[39], " Esc to cancel · Tab to amend");
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[8..=10],
+        [
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}$ mkdir marker",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+        ]
+    );
+    assert!(record.ran().is_empty());
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+/// Yes and No can both be inputs, each with its own words (the same measurement), and a
+/// choice's digit pressed from another choice answers with the words that choice holds.
+#[test]
+fn a_digit_answers_with_the_words_its_choice_holds() {
+    let mut boot = Boot::default();
+    let (mut shell, record, call) = mkdir_asked(&mut boot);
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Then report");
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Use marker2");
+    let screen = shell.screen();
+    assert_eq!(screen[35], "   1. Yes, Then report");
+    assert_eq!(screen[37], " ❯ 3. No, Use marker2");
+    assert_eq!(shell.inverse(), [(37, 21)]);
+    shell.key(Key::Up);
+    let screen = shell.screen();
+    assert_eq!(screen[35], "   1. Yes, Then report");
+    assert_eq!(screen[37], "   3. No, Use marker2");
+    assert_eq!(shell.inverse(), []);
+    shell.key(Key::Char('1'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir marker"]);
+    assert_eq!(shell.screen()[10], "❯ Then report");
+    let result = ToolResult::ran(
+        "toolu_c08_080901",
+        "(Bash completed with no output)",
+        Some(false),
+    );
+    assert_eq!(
+        record.provider.requests()[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(result),
+                Content::Text("Then report".into()),
+            ]),
+        ]
+    );
+}
+
+/// Esc inside an open input, on Yes or on No, with words or without, is the prompt's Esc (the
+/// same measurement): a plain No, the words dropped, no request, and the composer back and
+/// empty, so that an Enter after it sends nothing.
+#[test]
+fn esc_inside_an_input_is_a_plain_no() {
+    for (downs, words) in [(0, "Then report"), (2, "Use marker2"), (0, "")] {
+        let mut boot = Boot::default();
+        let (mut shell, record, _) = mkdir_asked(&mut boot);
+        for _ in 0..downs {
+            shell.key(Key::Down);
+        }
+        shell.key(Key::Tab);
+        type_text(&mut shell, words);
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        let rows = [
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}$ mkdir marker",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+        ];
+        let screen = shell.screen();
+        assert_eq!(screen[8..=10], rows);
+        assert_eq!(screen[37].trim_end_matches('\u{a0}'), "❯");
+        shell.key(Key::Enter);
+        assert!(!shell.conversation.busy());
+        assert_eq!(shell.screen()[8..=10], rows);
+        assert!(record.ran().is_empty());
+        assert_eq!(record.provider.requests().len(), 1);
+    }
+}
+
 const ACCEPT_EDITS_FOOTER: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
 const PLAN_FOOTER: &str = "  ⏸ plan mode on (shift+tab to cycle)";
 

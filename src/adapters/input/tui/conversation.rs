@@ -1010,8 +1010,8 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
 /// The permission prompt: the call, what it is asked with, its file as the header names it, the
 /// line diff its preview draws, worked out once as it opens rather than at each frame, the
 /// focused choice, how many Downs past the last choice have not been undone by an Up yet, whether
-/// a frame has shown it, the words typed while the focused Yes or No is an input (Tab to amend),
-/// and where the answer goes.
+/// a frame has shown it, the inputs Tab made of Yes and of No (Tab to amend), each with its own
+/// words, and where the answer goes.
 struct Prompt {
     call: ToolUse,
     question: Question,
@@ -1020,8 +1020,40 @@ struct Prompt {
     focus: usize,
     past: usize,
     drawn: bool,
-    amend: Option<String>,
+    amend: [Option<Amend>; 2],
     reply: Sender<Answer>,
+}
+
+/// The input Tab makes of Yes or No: the words typed and the cursor's place in them, in
+/// characters.
+#[derive(Default)]
+struct Amend {
+    words: String,
+    at: usize,
+}
+
+impl Amend {
+    /// The byte the cursor is at.
+    fn byte(&self) -> usize {
+        self.words
+            .char_indices()
+            .nth(self.at)
+            .map_or(self.words.len(), |(byte, _)| byte)
+    }
+
+    /// Adds `c` at the cursor, which moves past it.
+    fn insert(&mut self, c: char) {
+        self.words.insert(self.byte(), c);
+        self.at += 1;
+    }
+
+    /// Removes the character before the cursor, if there is one.
+    fn backspace(&mut self) {
+        if self.at > 0 {
+            self.at -= 1;
+            self.words.remove(self.byte());
+        }
+    }
 }
 
 impl Prompt {
@@ -1094,6 +1126,31 @@ impl Prompt {
         self.call.name != "WebFetch" && (index == 0 || index + 1 == self.choices().len())
     }
 
+    /// Where the input of choice `index` is kept: Yes and No each have their own.
+    fn slot(&self, index: usize) -> Option<usize> {
+        self.amendable(index).then_some(usize::from(index != 0))
+    }
+
+    /// The input of choice `index`, if Tab opened one there.
+    fn input(&self, index: usize) -> Option<&Amend> {
+        self.amend[self.slot(index)?].as_ref()
+    }
+
+    /// Moves the focus to choice `to`. The input left behind stays open with its words, and
+    /// closes if it holds none (the comparator measured on the Bash prompt, 2026-12-14, ticket
+    /// 34; its bundle, chunk-kjvk014p.js, handleFocus, tests the trimmed words).
+    fn focus_on(&mut self, to: usize) {
+        if let Some(slot) = self.slot(self.focus).filter(|_| to != self.focus) {
+            if self.amend[slot]
+                .as_ref()
+                .is_some_and(|input| input.words.trim().is_empty())
+            {
+                self.amend[slot] = None;
+            }
+        }
+        self.focus = to;
+    }
+
     /// The label of choice `index` while it is an input: its word, a comma, and the words typed
     /// or the placeholder; and how many cells come before the words. The placeholders of the
     /// generic tool prompt, which asks about a WebSearch, have no 'and' (the comparator's bundle,
@@ -1115,9 +1172,10 @@ impl Prompt {
         (format!("{word}, {shown}"), word.len() + 2)
     }
 
-    /// The key hint: Tab to amend is offered while Yes or No has focus and is not an input yet.
+    /// The key hint: Tab to amend is offered while Yes or No has focus and is not an input yet,
+    /// whether or not the other one is.
     fn hint(&self) -> &'static str {
-        match self.amend.is_none() && self.amendable(self.focus) {
+        match self.input(self.focus).is_none() && self.amendable(self.focus) {
             true => " Esc to cancel · Tab to amend",
             false => " Esc to cancel",
         }
@@ -2042,34 +2100,43 @@ impl Conversation {
             // (fixtures/authorization/bash-prompt-deny-120x40.json,
             // prompt-digits-and-mode-cycle-120x40.json). Tab turns a focused Yes or No into an
             // input for the user's words, which takes typed keys, and a second Tab closes it
-            // (bash-prompt-amend-120x40.json); moving the focus closes it too (not measured).
+            // (bash-prompt-amend-120x40.json). In an input Up also puts the cursor before the
+            // words and Down after them, whether the focus moves or not, and a character or a
+            // Backspace acts at the cursor. Esc is a plain No inside an input too (the comparator
+            // measured on the Bash prompt, 2026-12-14, ticket 34).
             Some(Panel::Permission(prompt)) => {
                 let count = prompt.choices().len();
-                if let Some(words) = prompt.amend.as_mut() {
-                    match key {
-                        Key::Char(c) => {
-                            words.push(c);
-                            return true;
+                let slot = prompt.slot(prompt.focus);
+                if let Some(open) = slot.map(|slot| &mut prompt.amend[slot]) {
+                    if key == Key::Tab && open.is_some() {
+                        *open = None;
+                        return true;
+                    }
+                    if let Some(input) = open {
+                        match key {
+                            Key::Char(c) => {
+                                input.insert(c);
+                                return true;
+                            }
+                            Key::Backspace => {
+                                input.backspace();
+                                return true;
+                            }
+                            Key::Up => input.at = 0,
+                            Key::Down => input.at = input.words.chars().count(),
+                            _ => {}
                         }
-                        Key::Backspace => {
-                            words.pop();
-                            return true;
-                        }
-                        Key::Tab => {
-                            prompt.amend = None;
-                            return true;
-                        }
-                        Key::Up | Key::Down => prompt.amend = None,
-                        _ => {}
                     }
                 }
                 match key {
                     Key::Up if prompt.past > 0 => prompt.past -= 1,
-                    Key::Up => prompt.focus = (prompt.focus + count - 1) % count,
+                    Key::Up => prompt.focus_on((prompt.focus + count - 1) % count),
                     Key::Down if prompt.focus + 1 == count => prompt.past += 1,
-                    Key::Down => prompt.focus += 1,
-                    Key::Tab if prompt.amendable(prompt.focus) => {
-                        prompt.amend = Some(String::new());
+                    Key::Down => prompt.focus_on(prompt.focus + 1),
+                    Key::Tab => {
+                        if let Some(slot) = slot {
+                            prompt.amend[slot] = Some(Amend::default());
+                        }
                     }
                     Key::Enter => {
                         let focus = prompt.focus;
@@ -2081,9 +2148,9 @@ impl Conversation {
                             self.answer(chosen);
                         }
                     }
-                    // Esc is a plain No, words or not (Esc inside an input is not measured).
+                    // Esc is a plain No, words or not.
                     Key::Esc => {
-                        prompt.amend = None;
+                        prompt.amend = [None, None];
                         self.answer(count - 1);
                     }
                     _ => {}
@@ -2246,8 +2313,9 @@ impl Conversation {
     }
 
     /// Answers the open permission prompt with its choice at `index`; a choice that saves a rule
-    /// saves it first. Words typed into the chosen Yes or No go with the answer; an empty input
-    /// is a plain answer (fixtures/authorization/bash-prompt-amend-120x40.json).
+    /// saves it first. Words typed into the chosen Yes or No go with the answer, wherever the
+    /// focus is, and the other choice's words do not; an empty input is a plain answer
+    /// (fixtures/authorization/bash-prompt-amend-120x40.json; ticket 34, 2026-12-14).
     fn answer(&mut self, index: usize) {
         let Some(Panel::Permission(prompt)) = self.panel.take() else {
             return;
@@ -2258,9 +2326,9 @@ impl Conversation {
             return;
         };
         let words = prompt
-            .amend
-            .clone()
-            .filter(|words| index == prompt.focus && !words.is_empty());
+            .input(index)
+            .map(|input| input.words.clone())
+            .filter(|words| !words.is_empty());
         let answer = match (answer, words) {
             (Answer::Yes, Some(words)) => Answer::YesWith(words),
             (Answer::No, Some(words)) => Answer::NoWith(words),
@@ -2301,8 +2369,9 @@ impl Conversation {
         match &mut self.panel {
             Some(Panel::Key { secret, .. }) => secret.extend(typed),
             Some(Panel::Permission(prompt)) => {
-                if let Some(words) = &mut prompt.amend {
-                    words.extend(typed);
+                let slot = prompt.slot(prompt.focus);
+                if let Some(input) = slot.and_then(|slot| prompt.amend[slot].as_mut()) {
+                    typed.for_each(|c| input.insert(c));
                 }
             }
             _ => {}
@@ -3070,7 +3139,7 @@ impl Conversation {
                         focus: 0,
                         past: 0,
                         drawn: false,
-                        amend: None,
+                        amend: [None, None],
                         reply,
                     });
                     // A panel the user opened during the Turn, such as /login's, keeps what was
@@ -4201,14 +4270,19 @@ fn choice_layout(
             .collect();
         return (rows, cursor);
     }
-    let (label, before) = match &prompt.amend {
-        Some(words) if focused && prompt.amendable(index) => {
-            let (label, before) = prompt.amend_label(index, words);
-            (label, Some((before, words.is_empty())))
+    // An input keeps its words on its row while another choice has the focus; only the focused
+    // one draws a cursor cell (the comparator measured on the Bash prompt, 2026-12-14, ticket 34).
+    let room = width.saturating_sub(CHOICE_INDENT + 1);
+    let (label, before) = match prompt.input(index) {
+        Some(input) => {
+            let (label, before) = prompt.amend_label(index, &input.words);
+            // What the label holds up to the cursor: its word, the comma and the words before it.
+            let to_cursor = label[..before + input.byte()].to_owned();
+            (label, focused.then_some(to_cursor))
         }
-        _ => (label.to_owned(), None),
+        None => (label.to_owned(), None),
     };
-    let lines = wrap::hard(&label, width.saturating_sub(CHOICE_INDENT + 1));
+    let lines = wrap::hard(&label, room);
     let rows: Vec<String> = lines
         .iter()
         .enumerate()
@@ -4222,12 +4296,14 @@ fn choice_layout(
         .collect();
     // The cursor cell follows the typed text, a space at its end included, which the drawn row
     // leaves out (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
-    let cursor = before.map(|(before, empty)| match empty {
-        true => (0, CHOICE_INDENT + before),
-        false => (
+    // It is on the placeholder's first cell while nothing is typed, and on the words' first
+    // character after an Up.
+    let cursor = before.map(|to_cursor| {
+        let lines = wrap::hard(&to_cursor, room);
+        (
             lines.len() - 1,
             CHOICE_INDENT + wrap::cells(&lines[lines.len() - 1]),
-        ),
+        )
     });
     (rows, cursor)
 }
@@ -4270,7 +4346,7 @@ fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
         focus: 0,
         past: 0,
         drawn: false,
-        amend: None,
+        amend: [None, None],
         reply: std::sync::mpsc::channel().0,
     };
     let rows = permission_rows(&prompt, 56, 40);
@@ -4313,7 +4389,7 @@ fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
         focus: 0,
         past: 0,
         drawn: false,
-        amend: None,
+        amend: [None, None],
         reply: std::sync::mpsc::channel().0,
     };
     let rows = permission_rows(&prompt, 120, 40);
@@ -4350,7 +4426,7 @@ fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
         focus: 0,
         past: 0,
         drawn: false,
-        amend: None,
+        amend: [None, None],
         reply: std::sync::mpsc::channel().0,
     };
     let rows = permission_rows(&prompt, 120, 40);
@@ -4629,7 +4705,7 @@ mod tests {
             focus,
             past: 0,
             drawn: true,
-            amend: None,
+            amend: [None, None],
             reply,
         }
     }
