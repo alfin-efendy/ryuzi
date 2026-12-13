@@ -1,0 +1,22 @@
+{
+  "ticket": "P21",
+  "entry": "Wave 9 report, finding 3's minor findings on P21: printed_lines in src/adapters/output/search.rs adds index + query.after unchecked, so a content-mode Grep with -A, -C or context near the largest number panics in a debug build and leaves the match out in a release build; and THIRD_PARTY_NOTICES.md and P21-grep.json call regex and its crates 'MIT or Unlicense', where cargo metadata gives regex, regex-automata and regex-syntax as 'MIT OR Apache-2.0'.",
+  "seam": "none for the comparator: the sum is fixed and checked by a unit test of the search adapter; the licence wording is a record",
+  "conditions": "The lines a content-mode Grep shows around a match end at the file's last line whatever the context count: the sum saturates, as the line before it already saturates its difference. A context count is accepted as a whole number of 0 or more (P21-grep.json); no fixture measures the comparator's answer to such a number; this wave's differential does (see differential). THIRD_PARTY_NOTICES.md names each crate's licence as cargo metadata --offline --locked gives it: ripgrep, ignore, globset, walkdir, same-file, winapi-util, memchr and aho-corasick 'Unlicense OR MIT'; regex, regex-automata, regex-syntax, bstr, crossbeam-deque, crossbeam-epoch, crossbeam-utils and log 'MIT OR Apache-2.0'. No code of ripgrep or of those crates is copied or adapted.",
+  "evidence": {
+    "infrastructure": [".scratch/full-product/waves/w9.md (finding 3)", ".scratch/full-product/issues/35-read-or-search-permitted-files.md (comment of 2026-12-12, review findings)", "Cargo.lock", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md"]
+  },
+  "gates": ["D0"],
+  "predecessors": ["P20"],
+  "builtOn": "p21/w9-p21-read-grep-glob at 065093d, merged with c07/w10-c07-imports-dialog-cache-marker-search-t at 42a32f1 and c08/w10-c08-grant-update-plan-dialog-wraps at 7c3aa82, which contain main at 83ec7f1",
+  "testName": "a_context_count_at_the_limit_shows_the_lines_to_the_end",
+  "read": ["Cargo.lock"],
+  "tests": ["src/adapters/output/search.rs"],
+  "source": ["src/adapters/output/search.rs", "THIRD_PARTY_NOTICES.md", ".scratch/full-product/clearances/P21-grep.json"],
+  "unverified": {
+    "hugeContextCount": "the comparator's answer to -A 9007199254740991 is observed in case grep-context-huge of evidence 3d4d0480-2279-45a1-add2-346642fc1ecb only, by the implementer; no fixture records it. Queued as an open Measurement item of C07. The Rust test checks the saturating sum, not the comparator."
+  },
+  "differential": "evidence 3d4d0480-2279-45a1-add2-346642fc1ecb at e17fadd, case grep-context-huge: a content-mode Grep with -A 9007199254740991 gives the same result on both sides, the lines after each match to the file's end (the comparator's answer to such a number, measured here for the first time).",
+  "bootstrap": false,
+  "clearedBy": "workflow under owner delegation (2026-12-12)"
+}

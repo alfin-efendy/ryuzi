@@ -1146,6 +1146,65 @@ fn test_root_refuses_a_drive_root() {
     common::vetted_root(drive);
 }
 
+/// fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg: a prompt
+/// that is the /add-dir command, with or without a path, is refused on stdout with exit status 0
+/// and sends nothing.
+#[test]
+fn print_refuses_the_add_dir_command() {
+    let fixture = common::fixture("settings/add-dir-120x40-and-print.json");
+    let cases = fixture["cases"].array();
+    let result = |name: &str| {
+        let case = cases
+            .iter()
+            .find(|case| case["name"].str() == name)
+            .unwrap();
+        case["result"].str().to_owned()
+    };
+    assert!(result("print-slash").starts_with(
+        "stdout \"/add-dir isn't available in this environment.\" and LF, stderr empty, exit 0, no request"
+    ));
+    assert_eq!(result("print-slash-noarg"), "as print-slash");
+    for prompt in ["/add-dir extraA", "/add-dir"] {
+        let argv = ["-p".to_owned(), prompt.to_owned()];
+        let run = Run::with(&argv, "", Some("claude-opus-5-5"));
+        assert_eq!(
+            run.stdout(),
+            "/add-dir isn't available in this environment.\n"
+        );
+        assert_eq!(run.stderr(), "");
+        assert_eq!(run.output.status.code(), Some(0));
+        run.assert_no_request();
+        // The comparator creates its temporary directory first (evidence
+        // 2536c73b-9e09-4414-b880-6b397057026d).
+        assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+    }
+}
+
+/// The /add-dir refusal into a pipe whose reader is already closed ends as the root queries do
+/// there (fixtures/cli/version-reader-closed.json): exit status 0 and nothing on stderr.
+#[test]
+fn print_refuses_the_add_dir_command_into_a_closed_reader() {
+    for prompt in ["/add-dir extraA", "/add-dir"] {
+        let dirs = FreshDirs::new();
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = dirs
+            .command(&["-p".to_owned(), prompt.to_owned()])
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
+            .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+            .stdin(Stdio::piped())
+            .stdout(writer)
+            .stderr(Stdio::piped())
+            .output()
+            .expect("launch the packaged binary");
+
+        assert_eq!(output.status.code(), Some(0), "{prompt}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{prompt}");
+    }
+}
+
 /// `-p` with stdin at EOF and no prompt argument: the input error, and no request, whether or not
 /// a model is configured.
 #[test]

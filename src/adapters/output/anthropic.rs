@@ -1521,8 +1521,10 @@ fn tool_result(result: &ToolResult) -> Value {
         }]),
         None => Value::from(content.as_str()),
     };
+    // An error result that ran, such as a command's nonzero exit, has the members of one that
+    // did not (fixtures/authorization/bash-failures-print.json).
     match outcome {
-        Outcome::NotRun | Outcome::Unknown => json!({
+        Outcome::NotRun | Outcome::Unknown | Outcome::Ran(Some(true)) => json!({
             "type": "tool_result",
             "content": content,
             "is_error": true,
@@ -2748,7 +2750,7 @@ mod tests {
     /// string, and the cache breakpoint on the last block of the last message.
     #[test]
     fn the_context_goes_where_the_comparator_puts_it() {
-        use crate::domain::context::{Attachment, SystemBlock};
+        use crate::domain::context::{Attachment, Reading, SystemBlock};
         let context = Context {
             system: vec![
                 SystemBlock {
@@ -2765,6 +2767,7 @@ mod tests {
         };
         let attached = Attachment {
             path: std::path::PathBuf::from(r"D:\w\a.txt"),
+            reading: Reading::Whole,
             numbered: "1\ta".into(),
         };
         let messages = [

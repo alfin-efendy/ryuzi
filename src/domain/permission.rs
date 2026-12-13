@@ -55,6 +55,25 @@ pub enum Source {
     Session,
 }
 
+/// The list a rule belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Allow,
+    Ask,
+    Deny,
+}
+
+impl Kind {
+    /// The kind as the settings files and the /permissions panel name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Allow => "allow",
+            Kind::Ask => "ask",
+            Kind::Deny => "deny",
+        }
+    }
+}
+
 /// A permission rule: a tool's name, and what its parentheses hold, if anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
@@ -162,6 +181,12 @@ impl Places {
             .filter(|dir| dir.components().next().is_some())
     }
 
+    /// The working directories besides the project root, which the environment message names: the
+    /// settings' and `--add-dir`'s, in that order.
+    pub fn additional(&self) -> &[PathBuf] {
+        self.working.get(1..).unwrap_or_default()
+    }
+
     /// Adds `dir` to the working directories, unless one of them is already `dir`; whether it was
     /// added.
     pub fn add(&mut self, dir: PathBuf) -> bool {
@@ -170,6 +195,18 @@ impl Places {
             self.working.push(dir);
         }
         new
+    }
+
+    /// Removes `dir` from the working directories other than the project root; whether it was
+    /// one of them.
+    pub fn remove(&mut self, dir: &Path) -> bool {
+        let before = self.working.len();
+        let mut index = 0;
+        self.working.retain(|known| {
+            index += 1;
+            index == 1 || !same_path(known, dir)
+        });
+        self.working.len() != before
     }
 
     /// The working directory that holds `path`, if one does.
@@ -274,6 +311,8 @@ pub enum Denial {
     Command(String),
     /// A deny rule matches the file.
     Path,
+    /// A Read deny rule matches the file a Write or an Edit would change.
+    ReadRule,
     /// Plan mode refuses a change to this file.
     Plan(PathBuf),
     /// dontAsk mode refuses what would need approval.
@@ -285,18 +324,21 @@ pub enum Denial {
 pub enum Ask {
     /// An ask rule matches.
     Rule,
-    /// A command that changes files: its name, the path it changes and the working directory
-    /// that holds it.
+    /// A command that changes files in the working directories: its name, the first path it
+    /// changes, as judged and as the approval shows it, and the Session's working directories.
     ShellPath {
         command: String,
         path: PathBuf,
-        working: PathBuf,
+        shown: String,
+        working: Vec<PathBuf>,
     },
     /// A command that changes files outside every working directory: its name, the first path
-    /// it changes there and the Session's working directories.
+    /// it changes there, as judged and as the approval shows it, and the Session's working
+    /// directories.
     ShellOutside {
         command: String,
         path: PathBuf,
+        shown: String,
         working: Vec<PathBuf>,
     },
     /// A command no rule allows, with the part that needs approval.
@@ -369,6 +411,36 @@ impl Policy {
         self.allow.push((rule, source));
     }
 
+    /// The `kind` rules in effect, each with its source.
+    pub fn rules(&self, kind: Kind) -> &[(Rule, Source)] {
+        match kind {
+            Kind::Allow => &self.allow,
+            Kind::Ask => &self.ask,
+            Kind::Deny => &self.deny,
+        }
+    }
+
+    fn rules_mut(&mut self, kind: Kind) -> &mut Vec<(Rule, Source)> {
+        match kind {
+            Kind::Allow => &mut self.allow,
+            Kind::Ask => &mut self.ask,
+            Kind::Deny => &mut self.deny,
+        }
+    }
+
+    /// Adds a `kind` rule from `source`.
+    pub fn add(&mut self, kind: Kind, rule: Rule, source: Source) {
+        self.rules_mut(kind).push((rule, source));
+    }
+
+    /// Removes the `kind` rule `rule` that `source` gave; whether there was one.
+    pub fn remove(&mut self, kind: Kind, rule: &Rule, source: Source) -> bool {
+        let rules = self.rules_mut(kind);
+        let before = rules.len();
+        rules.retain(|(known, from)| !(known == rule && *from == source));
+        rules.len() != before
+    }
+
     /// Whether a deny rule without content removes `tool` from the tools offered.
     pub fn disables(&self, tool: &str) -> bool {
         self.deny
@@ -423,28 +495,38 @@ impl Policy {
                 grant.get_or_insert(Grant::Rule(source));
                 continue;
             }
+            if !hidden && read_free(part) {
+                grant.get_or_insert(Grant::Workspace);
+                continue;
+            }
             let Some((name, paths)) = file_command(part, places).filter(|_| !hidden) else {
                 return Decision::Ask(Ask::Command(part.clone()));
             };
-            let held: Option<Vec<&Path>> = paths.iter().map(|path| places.holding(path)).collect();
-            match held {
-                Some(_) if self.mode == Mode::AcceptEdits => {
+            let outside = paths
+                .iter()
+                .find(|(path, _)| places.holding(path).is_none());
+            match outside {
+                None if self.mode == Mode::AcceptEdits => {
                     grant.get_or_insert(Grant::Mode);
                 }
-                Some(held) => {
+                // Every working directory is listed (fixtures/settings/
+                // add-dir-120x40-and-print.json, print-default-mode).
+                None => {
+                    let (path, shown) = paths[0].clone();
                     return Decision::Ask(Ask::ShellPath {
                         command: name,
-                        path: paths[0].clone(),
-                        working: held[0].to_path_buf(),
-                    })
+                        path,
+                        shown,
+                        working: places.working.clone(),
+                    });
                 }
                 // The first path outside is named, whatever the mode (P20 probe evidence
                 // e55720c8-0424-42ce-83e0-e30a2cce3910, q06 and q16 to q20).
-                None => {
-                    let path = paths.iter().find(|path| places.holding(path).is_none());
+                Some((path, shown)) => {
                     return Decision::Ask(Ask::ShellOutside {
                         command: name,
-                        path: path.unwrap_or(&paths[0]).clone(),
+                        path: path.clone(),
+                        shown: shown.clone(),
                         working: places.working.clone(),
                     });
                 }
@@ -454,6 +536,24 @@ impl Policy {
             Some(grant) => Decision::Allow(grant),
             None => Decision::Ask(Ask::Command(command.trim().to_owned())),
         }
+    }
+
+    /// Why a change to the file at `path` by `tool` is refused before the file is read: an Edit
+    /// rule (or a Write rule, for a Write) denies it, or else a Read rule does, which keeps a file
+    /// the Session may not read from being changed blind or probed through the change's checks.
+    /// The comparator's Write and Edit refuse both in their input checks, before they read the
+    /// file (evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases deny-default and deny-bypass).
+    pub fn denies_change(&self, tool: &str, path: &Path, places: &Places) -> Option<Denial> {
+        let denied = |tools: &[&str]| {
+            find(&self.deny, tools, |pattern| {
+                path_matches(pattern, path, places)
+            })
+            .is_some()
+        };
+        if denied(edit_rule_tools(tool)) {
+            return Some(Denial::Path);
+        }
+        denied(&["Read"]).then_some(Denial::ReadRule)
     }
 
     /// A change to a file: a deny rule refuses it, an ask rule asks, bypassPermissions runs it,
@@ -750,9 +850,31 @@ fn wildcard(pattern: &str, text: &str) -> bool {
     pattern[p..].iter().all(|c| *c == '*')
 }
 
-/// The name of a file command and the paths it names, resolved, when `part` is one and names at
-/// least one path.
-fn file_command(part: &str, places: &Places) -> Option<(String, Vec<PathBuf>)> {
+/// Whether a command part that hides nothing only waits or prints its own words: `sleep N`, or
+/// `echo`. It needs no rule, as the comparator runs 'sleep 8; echo c08-late' in print mode without
+/// one (fixtures/authorization/bash-process-control-print.json, the clamped timeout). Other
+/// commands the comparator reads as read-only are not measured.
+fn read_free(part: &str) -> bool {
+    let mut words = part.split_whitespace();
+    match words.next() {
+        Some("echo") => true,
+        Some("sleep") => {
+            let number = |word: &str| {
+                word.starts_with(|c: char| c.is_ascii_digit())
+                    && word.chars().all(|c| c.is_ascii_digit() || c == '.')
+                    && word.matches('.').count() <= 1
+            };
+            words.next().is_some_and(number) && words.next().is_none()
+        }
+        _ => false,
+    }
+}
+
+/// The name of a file command and the paths it names, when `part` is one and names at least one
+/// path: each as judged (see [`shell_path`]) and as an approval shows it, as written when it is
+/// absolute and otherwise resolved (P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910, q16;
+/// fixtures/settings/add-dir-120x40-and-print.json, print-default-mode).
+fn file_command(part: &str, places: &Places) -> Option<(String, Vec<(PathBuf, String)>)> {
     let words = shell_words(part);
     let (name, arguments) = words.split_first()?;
     if !FILE_COMMANDS.contains(&name.as_str()) {
@@ -766,12 +888,50 @@ fn file_command(part: &str, places: &Places) -> Option<(String, Vec<PathBuf>)> {
     {
         return None;
     }
-    let paths: Vec<PathBuf> = arguments
+    let paths: Vec<(PathBuf, String)> = arguments
         .iter()
         .filter(|argument| !argument.starts_with('-'))
-        .map(|argument| places.resolve(Path::new(argument)))
+        .map(|argument| {
+            let path = shell_path(argument, places);
+            let shown = match written_absolute(argument) {
+                true => argument.clone(),
+                false => path.display().to_string(),
+            };
+            (path, shown)
+        })
         .collect();
     (!paths.is_empty()).then(|| (name.clone(), paths))
+}
+
+/// The path a shell word names: Git Bash's drive form, `/d/…` or `/d`, names that drive's folder,
+/// as the comparator judges a file command's path (fixtures/settings/add-dir-120x40-and-print.json,
+/// print-accept-edits); any other word is resolved from the project root.
+fn shell_path(word: &str, places: &Places) -> PathBuf {
+    let bytes = word.as_bytes();
+    let drive = bytes.len() >= 2
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes.get(2).is_none_or(|c| *c == b'/');
+    match drive {
+        true => {
+            let letter = char::from(bytes[1]).to_ascii_uppercase();
+            let rest = word.get(3..).unwrap_or("").replace('/', "\\");
+            normalize(Path::new(&format!("{letter}:\\{rest}")))
+        }
+        false => places.resolve(Path::new(word)),
+    }
+}
+
+/// Whether Windows reads `word` as an absolute path: one that starts with a slash or a
+/// backslash, or a drive and one of them.
+fn written_absolute(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let separator = |c: Option<&u8>| matches!(c, Some(b'/' | b'\\'));
+    separator(bytes.first())
+        || (bytes.len() >= 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && separator(bytes.get(2)))
 }
 
 /// The words of a simple command, split at whitespace the shell reads as a separator, the quotes
@@ -1009,6 +1169,60 @@ mod tests {
         );
     }
 
+    /// A file command's Git Bash drive path, `/d/…`, names that drive's folder, and the approval
+    /// names a path as written when it is absolute and lists every working directory
+    /// (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits and
+    /// print-default-mode). A path that starts with a slash but names no drive stays on the
+    /// project root's drive, as Windows reads it.
+    #[test]
+    fn a_file_commands_git_bash_drive_path_names_the_drives_folder() {
+        let mut places = places();
+        places.add(PathBuf::from(r"D:\p\extraA"));
+        let working = vec![PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\extraA")];
+        let accept = policy(
+            Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        let open = Policy::default();
+        let mkdir = Call::Bash("mkdir /d/p/extraA/c09-sub");
+        assert_eq!(accept.decide(mkdir, &places), Decision::Allow(Grant::Mode));
+        assert_eq!(
+            open.decide(mkdir, &places),
+            Decision::Ask(Ask::ShellPath {
+                command: "mkdir".into(),
+                path: PathBuf::from(r"D:\p\extraA\c09-sub"),
+                shown: "/d/p/extraA/c09-sub".into(),
+                working: working.clone(),
+            })
+        );
+        let outside = |command: &str, path: &str, shown: &str| {
+            Decision::Ask(Ask::ShellOutside {
+                command: command.into(),
+                path: PathBuf::from(path),
+                shown: shown.into(),
+                working: working.clone(),
+            })
+        };
+        for (command, path, shown) in [
+            ("touch /E/q/r", r"E:\q\r", "/E/q/r"),
+            ("rmdir /d", r"D:\", "/d"),
+            ("rm /tmp/x", r"D:\tmp\x", "/tmp/x"),
+            ("rm D:/q/x", r"D:\q\x", "D:/q/x"),
+            ("rm ../q/x", r"D:\p\q\x", r"D:\p\q\x"),
+        ] {
+            let name = command.split(' ').next().unwrap();
+            assert_eq!(
+                accept.decide(Call::Bash(command), &places),
+                outside(name, path, shown),
+                "{command}"
+            );
+        }
+    }
+
     /// The Read prompt's session choice names the folder in POSIX form, and its rule allows a
     /// read of anything in that folder, as an outside read with the rule shows.
     #[test]
@@ -1102,7 +1316,8 @@ mod tests {
             Decision::Ask(Ask::ShellPath {
                 command: "mkdir".into(),
                 path: PathBuf::from(r"D:\p\ws\marker"),
-                working: PathBuf::from(r"D:\p\ws"),
+                shown: r"D:\p\ws\marker".into(),
+                working: vec![PathBuf::from(r"D:\p\ws")],
             })
         );
         let one = policy(
@@ -1145,6 +1360,47 @@ mod tests {
             open.decide(Call::Bash("ping -n 30 127.0.0.1"), &places),
             Decision::Ask(Ask::Command("ping -n 30 127.0.0.1".into()))
         );
+    }
+
+    /// fixtures/authorization/bash-process-control-print.json, the clamped timeout: a command
+    /// whose parts only sleep or echo runs without a rule in the default mode; one that hides
+    /// what it prints, or does more, still asks, and a deny rule still refuses it.
+    #[test]
+    fn a_read_free_command_needs_no_rule() {
+        let places = Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: None,
+        };
+        let open = Policy::new(&Launch::default(), &[], true);
+        for command in [
+            "sleep 8; echo c08-late",
+            "sleep 0.5 && echo c08-short",
+            "echo",
+        ] {
+            assert_eq!(
+                open.decide(Call::Bash(command), &places),
+                Decision::Allow(Grant::Workspace),
+                "{command}"
+            );
+        }
+        for command in ["echo $HOME", "echo x > out.txt", "sleep 1m", "sleep 8; ls"] {
+            assert!(
+                matches!(open.decide(Call::Bash(command), &places), Decision::Ask(_)),
+                "{command}"
+            );
+        }
+        let denied = Policy::new(
+            &Launch {
+                deny: vec![rule("Bash(sleep *)")],
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        assert!(matches!(
+            denied.decide(Call::Bash("sleep 8"), &places),
+            Decision::Deny(_)
+        ));
     }
 
     /// fixtures/settings/permission-ask-rules-print.json and the deny fixtures: deny outranks ask,
@@ -1366,6 +1622,47 @@ mod tests {
         );
     }
 
+    /// A change is refused before its file is read when an Edit rule, a Write rule for a Write,
+    /// or a Read rule denies the file, the change's own rules first; an allow rule or the mode
+    /// does not lift it.
+    #[test]
+    fn a_change_is_denied_by_its_own_rules_then_by_a_read_rule() {
+        let places = places();
+        let file = PathBuf::from(r"D:\p\ws\secret\a.txt");
+        let with = |deny: &[&str]| {
+            policy(
+                Launch {
+                    mode: Some(Mode::BypassPermissions),
+                    ..Launch::default()
+                },
+                &[(
+                    Source::User,
+                    SourceSettings {
+                        deny: deny.iter().map(|text| rule(text)).collect(),
+                        ..allow(&["Edit", "Write"])
+                    },
+                )],
+                true,
+            )
+        };
+        let denies = |deny: &[&str], tool| with(deny).denies_change(tool, &file, &places);
+        assert_eq!(denies(&[], "Edit"), None);
+        assert_eq!(denies(&["Edit(secret/**)"], "Edit"), Some(Denial::Path));
+        assert_eq!(denies(&["Edit(secret/**)"], "Write"), Some(Denial::Path));
+        assert_eq!(denies(&["Write(secret/**)"], "Write"), Some(Denial::Path));
+        assert_eq!(denies(&["Write(secret/**)"], "Edit"), None);
+        assert_eq!(denies(&["Read(secret/**)"], "Edit"), Some(Denial::ReadRule));
+        assert_eq!(
+            denies(&["Read(secret/**)"], "Write"),
+            Some(Denial::ReadRule)
+        );
+        assert_eq!(
+            denies(&["Read(secret/**)", "Edit(secret/**)"], "Edit"),
+            Some(Denial::Path)
+        );
+        assert_eq!(denies(&["Read(other/**)"], "Edit"), None);
+    }
+
     /// A lone `&` runs what follows as a command of its own, so it splits like `;`; the `&` of a
     /// redirection does not, and an escaped or quoted operator is an argument.
     #[test]
@@ -1471,13 +1768,15 @@ mod tests {
             Decision::Ask(Ask::ShellPath {
                 command: "mv".into(),
                 path: PathBuf::from(r"D:\p\ws\old.txt"),
-                working: PathBuf::from(r"D:\p\ws"),
+                shown: r"D:\p\ws\old.txt".into(),
+                working: vec![PathBuf::from(r"D:\p\ws")],
             })
         );
         let outside = |command: &str, path: &str| {
             Decision::Ask(Ask::ShellOutside {
                 command: command.into(),
                 path: PathBuf::from(path),
+                shown: path.into(),
                 working: vec![PathBuf::from(r"D:\p\ws")],
             })
         };

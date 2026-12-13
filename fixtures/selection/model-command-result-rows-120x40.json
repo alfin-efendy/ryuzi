@@ -1,0 +1,264 @@
+{
+  "case": "model-command-result-rows-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "94980284-7888-483d-ad08-6acdd2bcf00c",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, proxy guard (refusing, 127.0.0.1:19170), git egress guard, endpoint sampling and credential-name comparison as in fixtures/access/no-key-configured-model-launch-120x40.json",
+    "the profile's .claude.json is seeded with completed onboarding and the workspace trusted; user settings.json is {\"theme\": \"auto\"} (two-space indentation, CRLF)",
+    "ANTHROPIC_BASE_URL points at the loopback recording mock; a dummy sk-ant-api03- key with its last 20 characters approved, except the cases named 'no key', which have no ANTHROPIC_API_KEY and an empty approved list",
+    "no --model; each case is one interactive launch in its own fresh profile, ended with Ctrl+C twice"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/model's result row reports where the choice went and what still overrides it. '/model <id>' with a key validates the ID with a one-token request, switches, saves to user settings and says so. A second row names a project-file pin or an ANTHROPIC_MODEL that differs from the choice. When user settings cannot be written, the switch applies for this session only and the row gives the file and the error. Without a key the picker and aliases still switch and save, but a full ID fails validation and nothing changes.",
+  "rowForms": {
+    "saved": "  ⎿  Set model to {modelLabel} and saved as your default for new sessions",
+    "pin": "          {projectSettingsPath} pins {pinnedLabel} — that applies on restart",
+    "environment": "          ANTHROPIC_MODEL is set to {envLabel} — new sessions use that while it is set",
+    "notSaved": "  ⎿  Set model to {modelLabel} for this session only · couldn't save it as your default: {userSettingsPath} can't be written ({errorCode})",
+    "validationFailed": "  ⎿  Unable to validate model: {sdkErrorMessage}",
+    "note": "'⎿' is followed by a space and a no-break space. The second row starts with ten spaces: the result's five-cell indent and the row's own five. A row longer than 120 cells wraps, and its continuation is indented five spaces"
+  },
+  "cases": [
+    {
+      "name": "project pin",
+      "projectSettings": { "model": "claude-haiku-4-5" },
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": { "2": "{logo} Haiku 4.5 · {billingLabel}", "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model", "37": "❯ ", "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents" }
+        },
+        {
+          "input": { "text": "/model claude-sonnet-4-6", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 4.6 · {billingLabel}",
+            "5": "",
+            "6": "❯ /model claude-sonnet-4-6",
+            "7": "  ⎿  Set model to Sonnet 4.6 and saved as your default for new sessions",
+            "8": "          .claude\\settings.json pins Haiku 4.5 — that applies on restart",
+            "35": "{padTo118}● high · /effort",
+            "37": "❯ ",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "drawnCursor": { "row": 37, "column": 2 },
+          "request": {
+            "method": "POST",
+            "target": "/v1/messages?beta=true",
+            "bodyKeys": ["model", "max_tokens", "system", "messages", "metadata"],
+            "model": "claude-sonnet-4-6",
+            "maxTokens": 1,
+            "messages": [{ "role": "user", "content": [{ "type": "text", "text": "Hi", "cache_control": { "type": "ephemeral" } }] }],
+            "stream": "no stream key (not streamed)"
+          },
+          "userSettingsAfter": { "bytes": 54, "content": "{\"theme\": \"auto\", \"model\": \"claude-sonnet-4-6\"} with two-space indentation and LF line ends" },
+          "note": "the origin notice on row 5 is gone once the result is drawn. Row 35's effort notice for the new model was still shown in readonly-arg's late snapshot, 6.7 s after the submit"
+        },
+        {
+          "input": { "text": "/model claude-haiku-4-5", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Haiku 4.5 · {billingLabel}",
+            "10": "❯ /model claude-haiku-4-5",
+            "11": "  ⎿  Set model to Haiku 4.5 and saved as your default for new sessions",
+            "35": "",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "request": {
+            "method": "POST",
+            "target": "/v1/messages?beta=true",
+            "bodyKeys": ["model", "max_tokens", "system", "messages", "metadata"],
+            "model": "claude-haiku-4-5",
+            "maxTokens": 1,
+            "messages": [{ "role": "user", "content": [{ "type": "text", "text": "Hi", "cache_control": { "type": "ephemeral" } }] }],
+            "stream": "no stream key (not streamed)"
+          },
+          "note": "no pin row when the choice equals the pin; rows 6 to 8 stay. Row 35 clears for a model without effort levels"
+        }
+      ],
+      "userSettingsAfter": "{\\n  \"model\": \"claude-haiku-4-5\",\\n  \"theme\": \"auto\"\\n}\\n (53 bytes): after the second save 'model' comes first",
+      "projectSettingsAfter": "unchanged"
+    },
+    {
+      "name": "ANTHROPIC_MODEL",
+      "comparatorEnvironment": { "ANTHROPIC_MODEL": "claude-haiku-4-5" },
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": { "2": "{logo} Haiku 4.5 · {billingLabel}", "5": "", "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents" },
+          "note": "no origin notice (as in env-model-120x40.json)"
+        },
+        {
+          "input": { "text": "/model claude-sonnet-4-6", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 4.6 · {billingLabel}",
+            "6": "❯ /model claude-sonnet-4-6",
+            "7": "  ⎿  Set model to Sonnet 4.6 and saved as your default for new sessions",
+            "8": "          ANTHROPIC_MODEL is set to Haiku 4.5 — new sessions use that while it is set",
+            "35": "{padTo118}● high · /effort"
+          },
+          "request": { "model": "claude-sonnet-4-6", "maxTokens": 1 }
+        },
+        {
+          "input": { "text": "/model claude-haiku-4-5", "then": ["Enter"] },
+          "rows": { "2": "{logo} Haiku 4.5 · {billingLabel}", "10": "❯ /model claude-haiku-4-5", "11": "  ⎿  Set model to Haiku 4.5 and saved as your default for new sessions", "35": "" },
+          "request": { "model": "claude-haiku-4-5", "maxTokens": 1 },
+          "note": "no environment row when the choice equals the variable"
+        },
+        {
+          "input": { "text": "/model", "then": ["Enter"] },
+          "rows": {
+            "25": "{overlineFullWidth}",
+            "26": "  Select model",
+            "27": "  Your pick is the default for new sessions. For other models, use --model.",
+            "29": "    1. Default (recommended)  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+            "30": "    2. Opus                   Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
+            "31": "    3. Fable                  Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+            "32": "    4. Sonnet                 Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+            "33": "    5. Haiku                  Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts",
+            "34": "                              over 100k)",
+            "35": "  ❯ 6. Haiku 4.5 ✔            Newer version available · select Haiku for Haiku 5.5",
+            "37": "  ○ Effort not supported for Haiku 4.5",
+            "39": "  ↑/↓ to navigate · s to use this session only · Enter to save · Esc to cancel"
+          },
+          "note": "rows 30 to 33 carry the catalog entries 2 to 5 with the text of model-picker-populated-120x40.json, and entry 5's description wraps onto row 34. Every description on rows 29 to 35, the wrapped end on row 34 included, starts at cell 30 (0-based), two cells after the widest label ('1. Default (recommended)'); no wide cell is on these rows. In the five-entry picker, where entry 1 carries ' ✔', the column is at cell 32"
+        },
+        {
+          "input": { "keys": ["Escape"] },
+          "rows": { "13": "❯ /model", "14": "  ⎿  Kept model as Haiku 4.5" },
+          "request": null
+        }
+      ],
+      "userSettingsAfter": "{\\n  \"model\": \"claude-haiku-4-5\",\\n  \"theme\": \"auto\"\\n}\\n: /model saves the choice although ANTHROPIC_MODEL overrides it at the next launch"
+    },
+    {
+      "name": "read-only user settings, argument",
+      "userSettings": "{\"theme\": \"auto\"} with the read-only file attribute set",
+      "steps": [
+        {
+          "input": { "text": "/model claude-sonnet-4-6", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 4.6 · {billingLabel}",
+            "10": "❯ /model claude-sonnet-4-6",
+            "11": "  ⎿  Set model to Sonnet 4.6 for this session only · couldn't save it as your default: ~\\profile\\settings.json can't be",
+            "12": "     written (EPERM)",
+            "35": "{padTo118}● high · /effort",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+          },
+          "request": { "model": "claude-sonnet-4-6", "maxTokens": 1 },
+          "note": "the default model's auto-mode notice holds rows 5 to 8, so the result starts on row 10. The path is the user settings file with the home directory shown as '~' (the profile directory is the home's 'profile' folder in these runs). The rows were unchanged 4.4 s later"
+        }
+      ],
+      "userSettingsAfter": "unchanged bytes, still read-only; no temporary or backup settings file appears"
+    },
+    {
+      "name": "read-only user settings, picker",
+      "userSettings": "{\"theme\": \"auto\"} with the read-only file attribute set",
+      "steps": [
+        { "input": { "text": "/model", "then": ["Enter"] }, "rows": { "30": "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · $4/$20 per Mtok", "37": "  ◐ Medium effort (default) ←/→ to adjust" } },
+        { "input": { "keys": ["Down", "Down", "Down"] }, "rows": { "33": "  ❯ 4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok" }, "cursor": { "row": 33, "column": 3, "visible": false } },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 5.5 · {billingLabel}",
+            "10": "❯ /model",
+            "11": "  ⎿  Set model to Sonnet 5.5 for this session only · couldn't save it as your default: ~\\profile\\settings.json can't be",
+            "12": "     written (EPERM)",
+            "35": "",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "request": null,
+          "note": "the picker sends no validation request. Enter (save) degrades to this session only, with the same row as the argument form"
+        }
+      ],
+      "userSettingsAfter": "unchanged bytes, still read-only"
+    },
+    {
+      "name": "no key, picker",
+      "comparatorEnvironment": { "ANTHROPIC_API_KEY": null },
+      "steps": [
+        { "input": { "text": "/model", "then": ["Enter"] }, "rows": { "30": "  ❯ 1. Default (recommended) ✔  Use the default model (currently Opus 5.5) · $4/$20 per Mtok" }, "note": "the same picker as with a key; row 35 belongs to the picker" },
+        { "input": { "keys": ["Escape"] }, "rows": { "10": "❯ /model", "11": "  ⎿  Kept model as Opus 5.5 (default)", "35": "{padTo118}Not logged in · run /login" } },
+        { "input": { "text": "/model", "then": ["Enter"] } },
+        { "input": { "keys": ["Down", "Down", "Down"] }, "rows": { "33": "  ❯ 4. Sonnet                   Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok" } },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 5.5 · {billingLabel}",
+            "13": "❯ /model",
+            "14": "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions",
+            "35": "{padTo118}Not logged in · run /login"
+          },
+          "request": null
+        }
+      ],
+      "userSettingsAfter": "{\\n  \"theme\": \"auto\",\\n  \"model\": \"sonnet\"\\n}\\n"
+    },
+    {
+      "name": "no key, argument",
+      "comparatorEnvironment": { "ANTHROPIC_API_KEY": null },
+      "steps": [
+        {
+          "input": { "text": "/model claude-sonnet-4-6", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Opus 5.5 · {billingLabel}",
+            "10": "❯ /model claude-sonnet-4-6",
+            "11": "  ⎿  Unable to validate model: Could not resolve authentication method. Expected one of apiKey, authToken, credentials,",
+            "12": "     config, or profile to be set. Or for one of the \"X-Api-Key\" or \"Authorization\" headers to be explicitly omitted",
+            "35": "{padTo118}Not logged in · run /login"
+          },
+          "request": null,
+          "note": "the model does not change and nothing is saved; no request leaves the process"
+        },
+        {
+          "input": { "text": "/model sonnet", "then": ["Enter"] },
+          "rows": {
+            "2": "{logo} Sonnet 5.5 · {billingLabel}",
+            "14": "❯ /model sonnet",
+            "15": "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions",
+            "35": "{padTo118}Not logged in · run /login"
+          },
+          "request": null,
+          "note": "an alias switches and saves without validation"
+        },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'" }
+      ],
+      "userSettingsAfter": "{\\n  \"theme\": \"auto\",\\n  \"model\": \"sonnet\"\\n}\\n"
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}' in every case",
+    "validationRequests": "one per '/model <id>' with a key, none for the picker, an alias or a no-key launch",
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "workspace": "unchanged apart from the seeded .claude\\settings.json"
+  },
+  "negativePath": "The choice equal to the pin or to ANTHROPIC_MODEL draws no second row. Esc in the picker keeps the model and writes nothing ('Kept model as …'). Without a key a full ID is refused with the SDK's message, and nothing switches.",
+  "staticOnly": "The bundle builds the result as 'Set model to <label>' plus ' and saved as your default for new sessions' or ' for this session only', then the save failure (' · couldn't save it as your default: <file> can't be written (<code>)', or '… isn't valid JSON'), then either the ANTHROPIC_MODEL row (only after a save) or the pin row. Pin rows also exist for local settings and for managed settings ('Managed settings pins …'), and organization-default rows appear when no project-level source sets the model; those, and the ' · couldn't confirm it was saved as your default (<file> is still being written)' form after a 3 s save timeout, were not measured. The validation failure for any non-API error reads 'Unable to validate model: <message>'.",
+  "multiProvider": "ADR 0001: Ryuzi switches the Model among its Providers and keeps catalog labels its own. Whether Ryuzi validates an ID with a provider request is its own design; the comparator's request is a one-token message to the selected model. The no-key validation text is the Anthropic SDK's and names its credential options; for a Model whose Provider has no access, ADR 0036 gives Ryuzi its own wording naming the Providers.",
+  "identity": {
+    "substitute": ["{productName}", "{logo}", "{command}"],
+    "undecided": {
+      "variable": "ANTHROPIC_MODEL (provider-owned, unchanged under ADR 0004)",
+      "projectSettingsPath": ".claude\\settings.json is the comparator's project file (ADR 0005 for Ryuzi's)",
+      "userSettingsPath": "~\\profile\\settings.json here is CLAUDE_CONFIG_DIR's settings.json shown under the home directory",
+      "catalog": "labels and entries as in model-picker-populated-120x40.json",
+      "billingLabel": "'API Usage Billing', also without a key"
+    }
+  },
+  "keyForm": {
+    "dummyKey": "sk-ant-api03-{hex80}-{tag}: 'api' at characters 7-9 in every keyed run",
+    "haikuOccurrences": "claude-haiku-4-5 here is the chosen or pinned model and its validation request, not a helper request, and does not depend on the key form"
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in launch-model-flag-120x40.json and no-key-configured-model-launch-120x40.json; rows not listed are blank or as in the previous step.",
+    "Row 35's effort notice, the footer suffix ' · ← for agents' and the .claude.json writes follow timedEffects in fixtures/discovery/slash-menu-120x40.json.",
+    "Request headers and the contents of the validation request's system blocks and metadata are not part of this fixture; bodyKeys gives which top-level keys the body has and their order."
+  ],
+  "coverage": "Each case was run three times in separate fresh profiles: run-1 a pilot, run-2 and run-3 compared. Compared pairs agreed on every settled screen, drawn cursor, cursor visibility, file changes over the run, settings bytes and read-only state, request list, main-screen transcript and exit status after the normalizations; the pilots agree on every settled screen they share. A pilot whose second Ctrl+C came 1052 ms after the first did not exit (the evidence README), so the exit steps of the compared runs pressed the second Ctrl+C 225 to 421 ms after the first (capture/input.jsonl). No run sent a request line to the proxy guard, showed an endpoint beyond loopback, added or removed a credential target, or made the git stub log a line. The 'project pin' and 'ANTHROPIC_MODEL' cases were measured again, twice each in fresh profiles, with a refusing guard on 127.0.0.1:19171 and otherwise the same conditions (evidence 3ea7ddc7-335f-4020-90d9-92abc31fcf79, exit presses 232 to 250 ms apart): both runs agreed with each other and with this fixture on every listed row, request body, settings byte and exit status, with the same network, guard, credential and git-stub results.",
+  "correction": "the first version gave the validation requests of 'project pin' as \"stream\": false and put the ANTHROPIC_MODEL picker's description column at cell 28. Every validation body in the runs of evidenceId (model-arg-pin, model-env and readonly-arg, run-2 and run-3), in the verifier's evidence 1d2278fb-c036-4c72-810b-b4b003817b75 and in evidence 3ea7ddc7-335f-4020-90d9-92abc31fcf79 has the keys model, max_tokens, system, messages and metadata and no stream key. Every picker description on rows 29 to 35 starts at cell 30 in model-env run-2 and run-3 of evidenceId, in f3-env of 1d2278fb and in both model-env runs of 3ea7ddc7. The request objects now give bodyKeys and the messages as sent, and rows 30 to 34 are listed"
+}

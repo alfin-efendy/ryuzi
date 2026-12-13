@@ -23,14 +23,16 @@ use super::cli::{self, OutputFormat, PrintOptions, Reopen};
 use super::failure::{self, connection_dropped};
 use super::selection;
 use super::session::{self, Opened, Opener};
-use crate::adapters::output::settings::PROJECT_FILE;
-use crate::adapters::output::temporary;
+use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
+use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
+use crate::application::tools::Notification;
 use crate::application::tools::{run_turn, Actions, Answer, Cancel, Effects, Report, Step};
 use crate::domain::action::ToolUse;
-use crate::domain::context::{Attachment, Context};
+use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::model::ModelRef;
+use crate::domain::plugin::{Inventory, Plugin, Scope};
 use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Usage};
@@ -50,7 +52,7 @@ const INTERRUPTED: &str = "[Request interrupted by user]";
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
 /// Reads the files a prompt's mentions attach, with the notices for those too large to attach.
-pub type Attach<'a> = dyn Fn(&str) -> (Vec<Attachment>, Vec<String>) + 'a;
+pub type Attach<'a> = dyn Fn(&str) -> Mentioned + 'a;
 
 /// Why print mode has no Model to send a prompt to.
 pub enum Unconfigured {
@@ -315,9 +317,20 @@ enum End {
     Budget(Usd),
 }
 
+const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.";
+
+/// Whether `prompt` is the /add-dir command, with or without a path.
+fn is_add_dir(prompt: &str) -> bool {
+    prompt
+        .trim()
+        .strip_prefix("/add-dir")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
 /// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
 /// chat's use cases with the `configured` Model and the Session's `context`, after writing
-/// `notices` to stderr, running the tool calls of its replies with `actions`. The files the
+/// `notices` to stderr, running the tool calls of its replies with `actions`; stream-json output
+/// reports the loaded `plugins` and those that failed in system/init. The files the
 /// prompt's mentions name are attached before it as `attach` reads them, and the notices for those
 /// too large open the environment message (fixtures/context/file-mentions-print.json). The input
 /// errors, then the stream-json output check, then a missing or refused Model, are reported before
@@ -334,6 +347,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     configured: Result<Configured<P>, Unconfigured>,
     mut actions: Actions<E>,
     context: Context,
+    plugins: &Inventory,
     attach: &Attach<'_>,
 ) -> ExitCode {
     let started = Instant::now();
@@ -343,6 +357,7 @@ pub fn run<P: FnOnce(), E: Effects>(
             configured,
             actions,
             &context,
+            plugins,
             started,
             &options.limits,
         );
@@ -360,6 +375,15 @@ pub fn run<P: FnOnce(), E: Effects>(
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
     };
+    // /add-dir is the shell's: print mode answers it on stdout and sends nothing
+    // (fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg), after
+    // creating the temporary directory as the comparator does (evidence
+    // 2536c73b-9e09-4414-b880-6b397057026d). A reader that has gone ends it quietly, as a root
+    // query's does.
+    if options.output == OutputFormat::Text && is_add_dir(&prompt) {
+        temporary::create_directory();
+        return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
+    }
     let mut session = match open(&options.reopen, configured.as_ref().ok()) {
         Ok(session) => session,
         Err(refusal) => {
@@ -373,19 +397,31 @@ pub fn run<P: FnOnce(), E: Effects>(
     if !session.reopened.history.is_empty() {
         run.chat.restore(session.reopened.history.clone());
     }
-    let (attached, oversized) = attach(&prompt);
+    let mentioned = attach(&prompt);
+    let (attached, oversized) = (mentioned.attached.clone(), mentioned.notices.clone());
     run.chat.set_context(context.with_notices(&oversized));
     let outgoing = match run.submit(&prompt, attached) {
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
     };
-    if let Err(code) = record_prompt(&mut session, &prompt) {
+    if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt) {
         return code;
     }
-    let recorder = &mut session.recorder;
-    let record = &mut |message: &Message| recorder.message(message);
+    // A command's long output is saved with the Session's journal
+    // (fixtures/authorization/bash-failures-print.json).
+    if let (Some(data), Some(workspace)) = (profile::data_dir(), actions.places().root()) {
+        let results = journal::tool_results(&data, workspace, &session.id);
+        actions.set_session(&session.id, results);
+    }
     if options.output == OutputFormat::StreamJson {
-        let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
+        let recorder = &mut session.recorder;
+        let record = &mut |message: &Message| recorder.message(message);
+        let mut records = Records::new(
+            run.model.clone(),
+            actions.mode(),
+            session.id.clone(),
+            plugins,
+        );
         records.init(&actions, run.key_source);
         return match records.turn(
             &mut run,
@@ -405,6 +441,8 @@ pub fn run<P: FnOnce(), E: Effects>(
         io::stdout().is_terminal(),
     );
     let mut notices = Notices::new(started);
+    let recorder = &mut session.recorder;
+    let record = &mut |message: &Message| recorder.message(message);
     let outcome = run.send(
         outgoing,
         &mut spending,
@@ -419,10 +457,61 @@ pub fn run<P: FnOnce(), E: Effects>(
         },
         &mut |_| {},
     );
+    // A background command that ended while its Turn ran was announced within that Turn
+    // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
+    // running: each one's end sends its notification as the next prompt, and the run answers with
+    // the last Turn's result
+    // (fixtures/authorization/bash-failures-print.json, bash-process-control-print.json). Ctrl+C
+    // during the wait ends it: the run answers with the last Turn's result, and the commands
+    // still running end with the run, their folders removed (ADR 0019; what the comparator does
+    // then is not measured).
+    let mut earlier = Usage::default();
+    let mut index = 0;
+    let interrupt = run.interrupt.clone();
+    let interrupted = || interrupt.is_set();
+    let mut outcome = outcome;
+    while let Ok(turn) = &outcome {
+        if !matches!(turn.end, End::Completed) || !actions.running() {
+            break;
+        }
+        let usage = turn.reply.usage.clone();
+        let Some(Notification {
+            prompt: notification,
+            ..
+        }) = actions.notification(Some(&interrupted))
+        else {
+            break;
+        };
+        let outgoing = match run.submit(&notification, Vec::new()) {
+            Ok(outgoing) => outgoing,
+            Err(denied) => return refused(&denied, options.output),
+        };
+        if let Err(code) = record_prompt(&mut session, &[], &notification) {
+            return code;
+        }
+        earlier = earlier + usage;
+        index += 1;
+        outcome = print_turn(
+            &mut run,
+            &mut actions,
+            outgoing,
+            &mut spending,
+            (&mut notices, console),
+            &mut session,
+        );
+    }
     match outcome {
         Ok(turn) => {
             let cost = spending.cost(&run.model.provider, &turn.reply.model, &turn.reply.usage);
             let text = match (options.output, turn.end) {
+                (OutputFormat::Json, _) if index > 0 => json_line(&notification_result(
+                    &turn,
+                    &run.model.provider,
+                    &spending,
+                    started,
+                    &session.id,
+                    (index, &earlier),
+                )),
                 (OutputFormat::Json, _) => json_line(&result(
                     &turn,
                     &run.model.provider,
@@ -470,6 +559,36 @@ pub fn run<P: FnOnce(), E: Effects>(
         }
         Err(error) => fail(&error),
     }
+}
+
+/// Runs a notification's Turn, the checked request `outgoing`, in print mode as the run's first
+/// Turn runs: nobody is asked about a call, `spending` is charged, the Session's `session`
+/// journal records the Turn as it runs, and a retry's wait is noticed on a console that
+/// `notices` tells.
+fn print_turn<P: FnOnce(), E: Effects>(
+    run: &mut Configured<P>,
+    actions: &mut Actions<E>,
+    outgoing: Outgoing,
+    spending: &mut Spending,
+    (notices, console): (&mut Notices, bool),
+    session: &mut Opened,
+) -> Result<Printed, TurnError> {
+    let recorder = &mut session.recorder;
+    let record = &mut |message: &Message| recorder.message(message);
+    run.send(
+        outgoing,
+        spending,
+        actions,
+        record,
+        &mut |event| {
+            if let (true, Event::Retry(retrying)) = (console, event) {
+                if let Some(notice) = notices.notice(&retrying, Instant::now()) {
+                    cli::report(notice);
+                }
+            }
+        },
+        &mut |_| {},
+    )
 }
 
 /// Whether `error` is a failure before response content that ends the Turn with the comparator's
@@ -648,6 +767,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
     configured: Result<Configured<P>, Unconfigured>,
     mut actions: Actions<E>,
     context: &Context,
+    plugins: &Inventory,
     started: Instant,
     limits: &cli::TurnOptions,
 ) -> ExitCode {
@@ -678,14 +798,19 @@ fn answer_records<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     run.chat.set_context(context.clone());
-    let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
+    let mut records = Records::new(
+        run.model.clone(),
+        actions.mode(),
+        session.id.clone(),
+        plugins,
+    );
     for (index, prompt) in records::turns(prompts).into_iter().enumerate() {
         let started = if index == 0 { started } else { Instant::now() };
         let outgoing = match run.submit(&prompt, Vec::new()) {
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
-        if let Err(code) = record_prompt(&mut session, &prompt) {
+        if let Err(code) = record_prompt(&mut session, &[], &prompt) {
             return code;
         }
         records.init(&actions, run.key_source);
@@ -747,10 +872,14 @@ fn open<P>(reopen: &Reopen, configured: Option<&Configured<P>>) -> Result<Opened
     session::open(reopen, opener, &cwd)
 }
 
-/// Records a submitted prompt before its request; a Session that cannot record it fails the run
-/// before anything is sent.
-fn record_prompt(session: &mut Opened, prompt: &str) -> Result<(), ExitCode> {
-    session.recorder.prompt(prompt).map_err(|why| {
+/// Records a submitted prompt, after the files its mentions `attached`, before its request; a
+/// Session that cannot record it fails the run before anything is sent.
+fn record_prompt(
+    session: &mut Opened,
+    attached: &[Attachment],
+    prompt: &str,
+) -> Result<(), ExitCode> {
+    session.recorder.prompt(attached, prompt).map_err(|why| {
         fail(&TurnError::Failed(format!(
             "the Session could not be recorded: {why}"
         )))
@@ -813,11 +942,7 @@ fn fail(error: &TurnError) -> ExitCode {
 /// then Ryuzi's own for env values withheld under ADR 0006. Both name `key`, the `projects` entry
 /// that would trust the Workspace, in `state_file`.
 pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> Vec<String> {
-    let remedy = format!(
-        "this workspace has not been trusted. Run Ryuzi interactively here once and accept the \
-         trust dialog, or set projects[{}].hasTrustDialogAccepted: true in {state_file}.",
-        Value::from(key)
-    );
+    let remedy = remedy(key, state_file);
     let entries = |count: usize| if count == 1 { "entry" } else { "entries" };
     let mut notices = Vec::new();
     let allow = values.ignored_allow_rules;
@@ -845,6 +970,44 @@ pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> V
             entries(withheld.len()),
             withheld.join(", ")
         ));
+    }
+    notices
+}
+
+/// Why a notice's setting is ignored, and how to trust the Workspace: `key`'s `projects` entry in
+/// `state_file`.
+fn remedy(key: &str, state_file: &str) -> String {
+    format!(
+        "this workspace has not been trusted. Run Ryuzi interactively here once and accept the \
+         trust dialog, or set projects[{}].hasTrustDialogAccepted: true in {state_file}.",
+        Value::from(key)
+    )
+}
+
+/// The lines written before the request about the hooks and MCP servers print mode withholds from
+/// the `plugins` that only an untrusted Workspace's own settings file enables (ADR 0052), one for
+/// each kind a plugin has, in the form of ADR 0005's notices.
+pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) -> Vec<String> {
+    let remedy = remedy(key, state_file);
+    let mut notices = Vec::new();
+    for plugin in plugins.iter().filter(|plugin| plugin.withheld()) {
+        let file = match plugin.enabled.by {
+            Some(Scope::Local) => LOCAL_FILE,
+            _ => PROJECT_FILE,
+        };
+        let kinds = [
+            (plugin.hooks, "hook", "hooks"),
+            (plugin.servers, "MCP server", "MCP servers"),
+        ];
+        for (count, one, many) in kinds {
+            if count > 0 {
+                let noun = if count == 1 { one } else { many };
+                notices.push(format!(
+                    "Ignoring {count} {noun} from plugin {}, which {file} enables: {remedy}",
+                    plugin.key()
+                ));
+            }
+        }
     }
     notices
 }
@@ -902,8 +1065,61 @@ fn result(
         index: 0,
         started,
         denials: &turn.denials,
+        origin: None,
     };
     object(&result.result(Ok(reply), turn.end))
+}
+
+/// The result of a Turn a background command's notification started after `earlier` Turns of
+/// the run, their count and usage: its index among them, the run's whole usage by model priced
+/// as `spending` prices it, and its origin (fixtures/authorization/bash-process-control-print.json,
+/// the long sleeps).
+fn notification_result(
+    turn: &Printed,
+    provider: &str,
+    spending: &Spending,
+    started: Instant,
+    session: &str,
+    (index, earlier): (usize, &Usage),
+) -> String {
+    let reply = &turn.reply;
+    let total = earlier.clone() + reply.usage.clone();
+    let cost = spending.cost(provider, &reply.model, &total);
+    let result = Turn {
+        session,
+        usage: &reply.usage,
+        model_usage: model_usage(&reply.model, provider, &total, cost),
+        total: cost.unwrap_or_default(),
+        index,
+        started,
+        denials: &turn.denials,
+        origin: Some(notification_origin()),
+    };
+    object(&result.result(Ok(reply), turn.end))
+}
+
+/// The origin of a Turn a background command's notification started: its kind, its producer and
+/// a random run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.
+fn notification_origin() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    let mut base36 = String::new();
+    let mut rest = millis;
+    loop {
+        let digit = (rest % 36) as u32;
+        base36.insert(0, char::from_digit(digit, 36).unwrap_or('0'));
+        rest /= 36;
+        if rest == 0 {
+            break;
+        }
+    }
+    let random = RandomState::new().hash_one(Instant::now()) as u32;
+    object(&[
+        ("kind", string("task-notification")),
+        ("producer", string("session-task")),
+        ("runId", string(&format!("{base36}-{random:08x}"))),
+    ])
 }
 
 /// A result reports this Turn's usage and the run's totals by Model so far.
@@ -915,6 +1131,8 @@ struct Turn<'a> {
     index: usize,
     started: Instant,
     denials: &'a [ToolUse],
+    /// What started a Turn other than a prompt: a background command's notification.
+    origin: Option<String>,
 }
 
 /// The diagnostic the comparator's result carries after a tool call was interrupted
@@ -985,11 +1203,14 @@ impl Turn<'_> {
             ("terminal_reason", string(terminal)),
             ("fast_mode_state", string("off")),
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+        ];
+        members.extend(self.origin.clone().map(|origin| ("origin", origin)));
+        members.extend([
             ("subagent_stats", subagent_stats()),
             ("safety_stops", zero()),
             ("is_error", (reply.is_err() || error.is_some()).to_string()),
             ("num_turns", turns.to_string()),
-        ];
+        ]);
         if let Some((subtype, message)) = error {
             members.extend([
                 ("subtype", string(subtype)),
@@ -1205,35 +1426,10 @@ fn json_line(json: &str) -> String {
 }
 
 /// Whether the comparator's writer escapes `c`: U+007F to U+009F, U+2028 and U+2029, and the
-/// format characters of its runtime's Unicode tables (evidence
-/// f9391fa4-092d-4289-bc24-c02191e9f370, x-all-sj and x-all-json, which cover every code point of
-/// the BMP and of planes 1 and 14; Unicode places no format character in the other planes).
+/// format characters of its runtime's Unicode tables. The other control characters have JSON's
+/// own escapes.
 fn is_escaped(c: char) -> bool {
-    const RANGES: [(char, char); 22] = [
-        ('\u{7F}', '\u{9F}'),
-        ('\u{AD}', '\u{AD}'),
-        ('\u{600}', '\u{605}'),
-        ('\u{61C}', '\u{61C}'),
-        ('\u{6DD}', '\u{6DD}'),
-        ('\u{70F}', '\u{70F}'),
-        ('\u{890}', '\u{891}'),
-        ('\u{8E2}', '\u{8E2}'),
-        ('\u{180E}', '\u{180E}'),
-        ('\u{200B}', '\u{200F}'),
-        ('\u{2028}', '\u{202E}'),
-        ('\u{2060}', '\u{2064}'),
-        ('\u{2066}', '\u{206F}'),
-        ('\u{FEFF}', '\u{FEFF}'),
-        ('\u{FFF9}', '\u{FFFB}'),
-        ('\u{110BD}', '\u{110BD}'),
-        ('\u{110CD}', '\u{110CD}'),
-        ('\u{13430}', '\u{1343F}'),
-        ('\u{1BCA0}', '\u{1BCA3}'),
-        ('\u{1D173}', '\u{1D17A}'),
-        ('\u{E0001}', '\u{E0001}'),
-        ('\u{E0020}', '\u{E007F}'),
-    ];
-    RANGES.iter().any(|(low, high)| (*low..=*high).contains(&c))
+    c >= ' ' && turn::is_control_or_format(c)
 }
 
 /// Whole milliseconds from `from` to `to`.
@@ -1437,6 +1633,50 @@ mod tests {
             ]
         );
         assert!(untrusted_notices(&PrintValues::default(), "D:/w", "f").is_empty());
+    }
+
+    #[test]
+    fn withheld_plugins_name_their_hooks_servers_and_the_file_that_enables_them() {
+        use crate::domain::plugin::{Enabled, Source};
+        let remedy = "this workspace has not been trusted. Run Ryuzi interactively here once and \
+                      accept the trust dialog, or set projects[\"D:/w\"].hasTrustDialogAccepted: \
+                      true in f.";
+        let plugin = |name: &str, hooks, servers, by, by_user| Plugin {
+            name: name.into(),
+            source: Source::Market("m".into()),
+            root: Default::default(),
+            version: None,
+            commands: Vec::new(),
+            agents: Vec::new(),
+            hooks,
+            servers,
+            enabled: Enabled {
+                by: Some(by),
+                by_user,
+            },
+        };
+        let plugins = [
+            plugin("a", 1, 2, Scope::Project, false),
+            plugin("b", 3, 0, Scope::Local, false),
+            plugin("c", 1, 1, Scope::User, true),
+            plugin("d", 1, 1, Scope::Project, true),
+        ];
+        assert_eq!(
+            withheld_plugin_notices(&plugins, "D:/w", "f"),
+            [
+                format!(
+                    "Ignoring 1 hook from plugin a@m, which .ryuzi/settings.json enables: {remedy}"
+                ),
+                format!(
+                    "Ignoring 2 MCP servers from plugin a@m, which .ryuzi/settings.json enables: \
+                     {remedy}"
+                ),
+                format!(
+                    "Ignoring 3 hooks from plugin b@m, which .ryuzi/settings.local.json enables: \
+                     {remedy}"
+                ),
+            ]
+        );
     }
 
     #[test]

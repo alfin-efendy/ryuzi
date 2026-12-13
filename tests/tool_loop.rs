@@ -1723,6 +1723,162 @@ fn print_ctrl_break_during_a_tool_call_ends_the_run_without_a_record() {
     assert!(run.workspace.is_empty());
 }
 
+/// Ctrl+C while print mode waits for a background command (authorization/bash-failures-print.json's
+/// background case, with a 60 s sleep) ends the wait: the run answers with the result of the Turn
+/// it has, sends no notification, ends the command's tree and leaves only an empty `ryuzi\` in
+/// the temporary directory (ADR 0019). What the comparator does then is not measured
+/// (P24.json, narrowed.interruptWhileWaiting).
+#[cfg(windows)]
+#[test]
+fn print_ctrl_c_while_waiting_for_a_background_command_ends_the_wait() {
+    let run = console_event_while_waiting(console::CTRL_C_EVENT);
+    assert!(run.ended_in_time, "the wait did not end");
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.status.code(), Some(0));
+    let line = run.stdout.strip_suffix('\n').expect("a final LF");
+    let result = Json::parse(line);
+    assert_success(&result, 2, "ctrl+c while waiting");
+    assert_eq!(result["result"].str(), "Mock reply.");
+    assert!(result.get("origin").is_none());
+    assert_eq!(run.requests, 2, "no notification is sent");
+    assert_eq!(run.temp, ["ryuzi/"]);
+    assert!(run.workspace.is_empty());
+}
+
+/// Ctrl+Break while print mode waits for a background command ends Ryuzi at once with status 0
+/// and nothing on stdout, as it ends a print run (print/interrupt-held-stream.json), after
+/// ending the command's tree and removing its folder: only an empty `ryuzi\` stays (ADR 0019).
+#[cfg(windows)]
+#[test]
+fn print_ctrl_break_while_waiting_for_a_background_command_leaves_no_task_folder() {
+    let run = console_event_while_waiting(console::CTRL_BREAK_EVENT);
+    assert!(run.ended_in_time, "the wait did not end");
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(run.stdout, "");
+    assert_eq!(run.requests, 2);
+    assert_eq!(run.temp, ["ryuzi/"]);
+    assert!(run.workspace.is_empty());
+}
+
+/// A print run interrupted by a console event while it waits for a background command.
+#[cfg(windows)]
+struct Waited {
+    stdout: String,
+    stderr: String,
+    status: std::process::ExitStatus,
+    requests: usize,
+    temp: Vec<String>,
+    workspace: Vec<String>,
+    /// Whether the run ended within 20 s of the event, long before the command's 60 s.
+    ended_in_time: bool,
+}
+
+/// Runs `-p --allowedTools Bash --output-format json` in a hidden console of its own against a
+/// mock whose first reply starts 'sleep 60; echo c08-never' in the background. Once the run's
+/// journal holds the reply that ends the Turn, after which print mode waits, the helper raises
+/// `event` for every process attached to the run's console.
+#[cfg(windows)]
+fn console_event_while_waiting(event: u32) -> Waited {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::time::Instant;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let input = "{\"command\": \"sleep 60; echo c08-never\", \"description\": \"Wait in the \
+                 background\", \"run_in_background\": true}";
+    let queue = dirs.harness().join("queue-1.sse");
+    fs::write(
+        &queue,
+        tool_use_script("msg_c08_wait", "toolu_c08_wait01", "Bash", input),
+    )
+    .unwrap();
+    let queue = queue.to_string_lossy().into_owned();
+    let mock = MockProvider::start_with(dirs.harness(), &["--queue-events", &queue]);
+    let mut command = dirs.command(&[
+        "-p",
+        "Start the background wait.",
+        "--allowedTools",
+        "Bash",
+        "--output-format",
+        "json",
+    ]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .envs(dirs.git_guard())
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let _turn = git_bash_turn();
+    let mut child = command.spawn().expect("launch the packaged binary");
+    drop(child.stdin.take());
+    let mut stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let reading = std::thread::spawn(move || {
+        let (mut out, mut err) = (String::new(), String::new());
+        let _ = stdout.read_to_string(&mut out);
+        let _ = stderr.read_to_string(&mut err);
+        (out, err)
+    });
+    // The Turn's end is journaled before print mode waits: its reply's text in the journal.
+    let journaled = || {
+        let projects = dirs.dir("config").join("projects");
+        fs::read_dir(projects)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|project| fs::read_dir(project.path()).into_iter().flatten().flatten())
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl"))
+            .any(|journal| {
+                fs::read_to_string(journal.path()).is_ok_and(|text| text.contains("Mock reply."))
+            })
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !journaled() {
+        assert!(Instant::now() < deadline, "the Turn did not end");
+        assert!(child.try_wait().unwrap().is_none(), "the run ended early");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let raised = Instant::now();
+    let helper = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "console_event_helper",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(console::HELPER, format!("{}:{event}", child.id()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run the console helper");
+    assert!(
+        helper.status.success(),
+        "the console helper failed: {}",
+        String::from_utf8_lossy(&helper.stderr)
+    );
+    let status = child.wait().unwrap();
+    let ended_in_time = raised.elapsed() < Duration::from_secs(20);
+    let (stdout, stderr) = reading.join().unwrap();
+    Waited {
+        stdout,
+        stderr,
+        status,
+        requests: mock.finish().len(),
+        temp: dirs.entries("temp"),
+        workspace: dirs.entries("workspace"),
+        ended_in_time,
+    }
+}
+
 /// A print run of print/interrupt-during-tool-call.json's argv and allow rules, interrupted by
 /// a console event while the allowed `ping` runs.
 #[cfg(windows)]
@@ -2623,6 +2779,152 @@ fn print_additional_directories_add_up_as_measured() {
     }
 }
 
+/// `path` in Git Bash's form, as the fixtures' `{homePosix}` writes the probe root: `/d/…` for
+/// `D:\…`.
+fn git_bash_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    format!("/{}{}", text[..1].to_lowercase(), &text[2..])
+}
+
+/// settings/add-dir-120x40-and-print.json, its four print tool cases: `--add-dir` or the local
+/// file's `additionalDirectories` make extraA a working directory, so in acceptEdits a Write, a
+/// Read, an Edit and a `mkdir` on extraA's Git Bash path all run there, and in the default mode
+/// the Write, the Edit and the `mkdir` are denied, the last with the inside text, which names the
+/// path as written and both working directories. Without the folder, acceptEdits denies the Write,
+/// the Read and the `mkdir` (outside), and refuses the Edit of the file it could not read as
+/// unread, which is not a denial.
+#[test]
+fn print_add_dir_tool_cases_decide_as_measured() {
+    let fixture = common::fixture("settings/add-dir-120x40-and-print.json");
+    let cases = fixture["cases"].array();
+    let case = |name: &str| {
+        cases
+            .iter()
+            .find(|case| case["name"].str() == name)
+            .unwrap()
+    };
+    for name in [
+        "print-accept-edits",
+        "print-default-mode",
+        "print-accept-edits-not-added",
+        "print-settings-accept-edits",
+    ] {
+        let this = case(name);
+        let measured = match this.get("toolResults") {
+            Some(_) => this,
+            None => {
+                assert!(this["result"].str().starts_with("as print-accept-edits"));
+                case("print-accept-edits")
+            }
+        };
+        let seed = this.get("seed").map(|seed| seed["local"].str().to_owned());
+        let setup = Setup {
+            trusted: true,
+            files: vec![("root/extraA/a.txt", "alpha\n")],
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let argv = |root: &Path| -> Vec<String> {
+            this["argv"]
+                .strings()
+                .iter()
+                .map(|arg| arg.replace("{home}", &root.to_string_lossy()))
+                .collect()
+        };
+        let run = ToolRun::new_with_argv(argv, &setup, |ws| {
+            let root = ws.parent().unwrap();
+            if let Some(seed) = &seed {
+                let file = ws.join(r".ryuzi\settings.local.json");
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                let fwd = root.to_string_lossy().replace('\\', "/");
+                fs::write(file, seed.replace("{homeFwd}", &fwd)).unwrap();
+            }
+            let file = |name: &str| quote(&root.join("extraA").join(name).to_string_lossy());
+            // The folder is quoted so that a probe root with a space stays one word.
+            let mkdir = format!("mkdir '{}/extraA/c09-sub'", git_bash_path(root));
+            vec![
+                tool_use_script(
+                    "msg_q1",
+                    "toolu_q1",
+                    "Write",
+                    &format!(
+                        "{{\"file_path\": {}, \"content\": \"c09 note\\n\"}}",
+                        file("note.txt")
+                    ),
+                ),
+                tool_use_script(
+                    "msg_q2",
+                    "toolu_q2",
+                    "Read",
+                    &format!("{{\"file_path\": {}}}", file("a.txt")),
+                ),
+                tool_use_script(
+                    "msg_q3",
+                    "toolu_q3",
+                    "Edit",
+                    &format!(
+                        "{{\"file_path\": {}, \"old_string\": \"alpha\", \"new_string\": \"beta\"}}",
+                        file("a.txt")
+                    ),
+                ),
+                tool_use_script(
+                    "msg_q4",
+                    "toolu_q4",
+                    "Bash",
+                    &bash_input(&mkdir, "Make the folder"),
+                ),
+            ]
+        });
+        let root = run.dirs.harness().to_path_buf();
+        let posix = git_bash_path(&root);
+
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.requests.len(), 5, "{name}");
+        for (index, text) in measured["toolResults"].strings().iter().enumerate() {
+            let (text, is_error) = match text.strip_prefix("error: ") {
+                Some(text) => (text, true),
+                None => (text.as_str(), false),
+            };
+            // The fixture's workspace is the home's folder ws.
+            let text = text
+                .replace("{homePosix}", &posix)
+                .replace(r"'{home}\ws'", "'{ws}'");
+            let text = rooted_text(&text, &run);
+            let result = run.tool_results(index + 1).remove(0);
+            assert_eq!(result["content"].str(), text, "{name}: call {}", index + 1);
+            assert_eq!(
+                result.get("is_error").is_some_and(Json::bool),
+                is_error,
+                "{name}: call {}",
+                index + 1
+            );
+        }
+        let json = run.result();
+        assert_success(&json, 5, name);
+        let denied: Vec<&str> = json["permission_denials"]
+            .array()
+            .iter()
+            .map(|denial| denial["tool_name"].str())
+            .collect();
+        let measured_denials = measured["permissionDenials"].strings();
+        assert_eq!(denied, measured_denials, "{name}");
+        let extra = root.join("extraA");
+        let changed = measured_denials.is_empty();
+        assert_eq!(
+            fs::read_to_string(extra.join("a.txt")).unwrap(),
+            if changed { "beta\n" } else { "alpha\n" },
+            "{name}"
+        );
+        assert_eq!(
+            fs::read_to_string(extra.join("note.txt")).ok().as_deref(),
+            changed.then_some("c09 note\n"),
+            "{name}"
+        );
+        assert_eq!(extra.join("c09-sub").is_dir(), changed, "{name}");
+    }
+}
+
 /// settings/permission-rule-forms-print.json, its Read groups: outside the workspace a Read is not
 /// granted without a rule; a Read rule's absolute path matches in its POSIX form '//d/…' and as a
 /// plain drive path but not as '//D:/…', '~/' is the home directory and an extension glob that
@@ -2708,4 +3010,1413 @@ fn print_read_rule_forms_decide_as_measured() {
             "{name}"
         );
     }
+}
+
+/// A file placed before a run: its probe path and its bytes.
+type ProbeFile = (String, Vec<u8>);
+
+/// The extra files of a C07 rider case: each `{ws}\…` or `{home}\…` key as a probe file with the
+/// content and modification time the case's text gives (`'text' (N = n)`, `text (+n s)` and
+/// the like), as `content` builds it from the key and the case's text.
+fn rider_files(
+    files: &Json,
+    content: impl Fn(&str, &str) -> (Vec<u8>, u64),
+) -> (Vec<ProbeFile>, Vec<(String, u64)>) {
+    let Json::Object(files) = files else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut contents = Vec::new();
+    let mut times = Vec::new();
+    for (key, text) in files {
+        let relative = key
+            .replace("{ws}\\", "ws/")
+            .replace("{home}\\", "root/")
+            .replace('\\', "/");
+        let (bytes, seconds) = content(key, text.str());
+        contents.push((relative.clone(), bytes));
+        times.push((relative, seconds));
+    }
+    (contents, times)
+}
+
+/// The number after `marker` in a rider case's file text, up to the next non-digit.
+fn number_after(text: &str, marker: &str) -> u64 {
+    let at = text.rfind(marker).expect("a time") + marker.len();
+    text[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap()
+}
+
+/// The content a rider case's file text gives: the text before its time, unquoted.
+fn plain_content(text: &str) -> String {
+    let text = text.rsplit_once(" (").map_or(text, |(text, _)| text);
+    text.trim_matches('\'').replace("\\n", "\n")
+}
+
+/// The stdout json of a C07 rider run: 'Mock reply.' after `turns` turns, with the case's
+/// permission denials or none.
+fn assert_rider_result(run: &ToolRun, case: &Json, turns: i64, name: &str) {
+    let result = run.result();
+    assert_eq!(result["is_error"], Json::Bool(false), "{name}");
+    assert_eq!(result["num_turns"].to_text(), turns.to_string(), "{name}");
+    assert_eq!(result["result"].str(), "Mock reply.", "{name}");
+    let denials = match case.get("stdout.permission_denials") {
+        Some(denials) => Json::parse(&input_text(
+            denials,
+            &[
+                ("{ws}", run.dirs.workspace.as_path()),
+                ("{home}", run.dirs.harness()),
+            ],
+        )),
+        None => Json::Array(vec![]),
+    };
+    assert_eq!(result["permission_denials"], denials, "{name}");
+    assert_eq!(run.stderr(), "", "{name}");
+    assert_eq!(run.code(), Some(0), "{name}");
+}
+
+/// context/grep-tool-results-more-print.json (C07, evidence
+/// a8f371bc-f54b-414e-8512-3ea04f9c0927): Grep's paging, -i, -o, context without line numbers,
+/// no match in each mode, a file path, a refused folder, ripgrep's refusals, a hidden file and a
+/// .gitignore outside and inside a repository, a binary file, UTF-16, multiline and its refusal
+/// without it, the alias inputs and their notes, and content-mode order. The second request
+/// sends the tool_use back with the input as streamed, alias keys included.
+#[test]
+fn print_grep_returns_the_more_measured_results() {
+    let fixture = common::fixture("context/grep-tool-results-more-print.json");
+    let base = common::fixture("context/grep-tool-results-print.json");
+    let layout = layout_contents(&base["layout"]);
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut previous = Json::Null;
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let files = match case.get("files") {
+            Some(Json::String(_)) => previous.clone(),
+            Some(files) => files.clone(),
+            None => Json::Null,
+        };
+        previous = files.clone();
+        let (extra, times) = rider_files(&files, |key, text| {
+            let seconds = text.contains("(N = ").then(|| number_after(text, "(N = "));
+            let bytes = match key {
+                r"{ws}\wide.txt" => format!("needle {}\n", "w".repeat(600)).into_bytes(),
+                r"{ws}\blob.bin" => {
+                    b"needle at the start\x00\x01\x02 binary tail needle\n".to_vec()
+                }
+                r"{ws}\wide16.txt" => {
+                    let mut bytes = vec![0xff, 0xfe];
+                    for unit in "utf16 needle line\r\nsecond line\r\n".encode_utf16() {
+                        bytes.extend(unit.to_le_bytes());
+                    }
+                    bytes
+                }
+                _ => plain_content(text).into_bytes(),
+            };
+            (bytes, seconds.unwrap_or(4))
+        });
+        let mut contents = layout.clone();
+        contents.retain(|(file, _)| !extra.iter().any(|(added, _)| added == file));
+        contents.extend(extra);
+        let mut modified = grep_times(name.starts_with("gx1:"));
+        modified.retain(|(file, _)| !times.iter().any(|(added, _)| added == file));
+        modified.extend(times);
+        let mut folders = Vec::new();
+        if case.get("git").is_some() {
+            folders.push("ws/.git");
+        }
+        let setup = Setup {
+            trusted: true,
+            contents,
+            modified,
+            folders,
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let input = &case["input"];
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            let root = ws.parent().unwrap();
+            one_call(
+                "toolu_c07grep1",
+                "Grep",
+                &input_text(input, &[("{ws}", ws), ("{home}", root)]),
+            )
+        });
+
+        assert_rider_result(&run, case, 2, name);
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let root = run.dirs.workspace.parent().unwrap();
+        assert_eq!(
+            run.echoed_input(1).to_text(),
+            input_text(
+                input,
+                &[("{ws}", run.dirs.workspace.as_path()), ("{home}", root)]
+            ),
+            "{name}"
+        );
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = rooted_text(case["toolResult"]["content"].str(), &run);
+        assert_c07_result(&result, &members, &Json::String(content), name);
+    }
+}
+
+/// A Glob input with the fixture's workspace folder name, 'ws' in a pattern, as the run's.
+fn named_ws(input: &str, ws: &Path) -> String {
+    let name = ws.file_name().unwrap().to_string_lossy();
+    input.replace("\"ws/g/", &format!("\"{name}/g/"))
+}
+
+/// context/glob-tool-results-more-print.json (C07, evidence
+/// 59a5ece3-bf43-422f-a182-bc907765b852): an absolute pattern, a bare pattern with a path, a
+/// pattern with '/' matched from the working directory, the rewrite of a pattern that repeats the
+/// end of path (not made when the repeated folders exist under path), equal modification times in
+/// path order, hidden and ignored files listed inside and outside a repository, and a folder
+/// that --add-dir allows listed with absolute paths.
+#[test]
+fn print_glob_returns_the_more_measured_results() {
+    let fixture = common::fixture("context/glob-tool-results-more-print.json");
+    let base = common::fixture("context/glob-tool-results-print.json");
+    let layout: Vec<(String, Vec<u8>)> = layout_contents(&base["layout"])
+        .into_iter()
+        .map(|(file, content)| {
+            let content = String::from_utf8(content).unwrap();
+            let content = content.split(" (").next().unwrap().to_owned();
+            (file, content.into_bytes())
+        })
+        .collect();
+    let mut previous = Json::Null;
+    let mut previous_argv = fixture["argv"].clone();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let files = match case.get("files") {
+            Some(Json::String(_)) => previous.clone(),
+            Some(files) => files.clone(),
+            None => Json::Null,
+        };
+        previous = files.clone();
+        let argv = match case.get("argv") {
+            Some(Json::String(_)) => previous_argv.clone(),
+            Some(argv) => argv.clone(),
+            None => fixture["argv"].clone(),
+        };
+        previous_argv = argv.clone();
+        let (extra, times) = rider_files(&files, |_, text| {
+            let seconds = number_after(text, "+");
+            let content = match text.starts_with('+') {
+                true => String::new(),
+                false => plain_content(text.split(", +").next().unwrap()),
+            };
+            (content.into_bytes(), seconds)
+        });
+        let mut contents = layout.clone();
+        contents.extend(extra);
+        let mut modified = match case.get("mtimes") {
+            Some(_) => glob_times()
+                .into_iter()
+                .take(5)
+                .map(|(file, _)| (file, 50))
+                .collect(),
+            None => glob_times().into_iter().take(5).collect::<Vec<_>>(),
+        };
+        modified.extend(times);
+        let mut folders = Vec::new();
+        if case.get("git").is_some() {
+            folders.push("ws/.git");
+        }
+        let setup = Setup {
+            trusted: true,
+            contents,
+            modified,
+            folders,
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let input = &case["input"];
+        let argv = argv.strings();
+        let run = ToolRun::new_with_argv(
+            |root| {
+                argv.iter()
+                    .map(|arg| arg.replace("{home}", &root.to_string_lossy()))
+                    .collect()
+            },
+            &setup,
+            |ws| {
+                let root = ws.parent().unwrap();
+                one_call(
+                    "toolu_c07glob1",
+                    "Glob",
+                    &named_ws(&input_text(input, &[("{ws}", ws), ("{home}", root)]), ws),
+                )
+            },
+        );
+
+        assert_rider_result(&run, case, 2, name);
+        assert_eq!(run.requests.len(), 2, "{name}");
+        let root = run.dirs.workspace.parent().unwrap();
+        let ws = run.dirs.workspace.as_path();
+        assert_eq!(
+            run.echoed_input(1).to_text(),
+            named_ws(&input_text(input, &[("{ws}", ws), ("{home}", root)]), ws),
+            "{name}"
+        );
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = rooted_text(case["toolResult"]["content"].str(), &run);
+        assert_c07_result(&result, &members, &Json::String(content), name);
+    }
+}
+
+/// context/searches-under-read-deny-print.json (C07, evidence
+/// b8b18ee7-e33e-4ae8-9ad2-31584194e257): under a user `Read(./secret/**)` deny rule, Glob and
+/// Grep leave the denied file out of their results in every mode without a denial, the count
+/// mode's summary counting only what is listed; a Glob or Grep whose path is the denied folder is
+/// refused with the denial text and listed in permission_denials.
+#[test]
+fn print_searches_leave_out_what_a_read_deny_rule_denies() {
+    let fixture = common::fixture("context/searches-under-read-deny-print.json");
+    let contents = layout_contents(&fixture["layout"])
+        .into_iter()
+        .map(|(file, content)| {
+            let content = String::from_utf8(content).unwrap();
+            let content = content.split(" (").next().unwrap().to_owned();
+            (file, content.into_bytes())
+        })
+        .collect::<Vec<_>>();
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let settings = match case.get("rule") {
+            Some(_) => vec![],
+            None => vec![(
+                "user",
+                r#"{"permissions": {"deny": ["Read(./secret/**)"]}}"#.to_owned(),
+            )],
+        };
+        let setup = Setup {
+            settings,
+            trusted: true,
+            contents: contents.clone(),
+            modified: vec![
+                ("ws/src/a.txt".into(), 10),
+                ("ws/secret/data.txt".into(), 20),
+            ],
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let input = &case["input"];
+        let tool = case["tool"].str();
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            one_call("toolu_c07deny1", tool, &input_text(input, &[("{ws}", ws)]))
+        });
+
+        assert_rider_result(&run, case, 2, name);
+        assert_eq!(run.requests.len(), 2, "{name}");
+        assert_eq!(
+            run.echoed_input(1).to_text(),
+            input_text(input, &[("{ws}", run.dirs.workspace.as_path())]),
+            "{name}"
+        );
+        let result = run.sent_tool_results(1).remove(0);
+        let failed = case["toolResult"].get("is_error").is_some();
+        let members = c07_members(failed);
+        let members: Vec<&str> = members.iter().map(String::as_str).collect();
+        let content = rooted_text(case["toolResult"]["content"].str(), &run);
+        assert_c07_result(&result, &members, &Json::String(content), name);
+    }
+}
+
+/// The mock's queued turns for `calls`, one call each: its ID, its tool and its input as JSON
+/// text, with `{ws}` the workspace and `{root}` the probe root, the workspace's parent.
+fn queued(calls: &[(&str, &str, &str)], ws: &Path) -> Vec<String> {
+    let root = ws.parent().unwrap();
+    calls
+        .iter()
+        .map(|(id, tool, input)| {
+            let input = input
+                .replace("{ws}", &ws.to_string_lossy().replace('\\', "\\\\"))
+                .replace("{root}", &root.to_string_lossy().replace('\\', "\\\\"));
+            tool_use_script(&format!("msg_{id}"), id, tool, &input)
+        })
+        .collect()
+}
+
+/// A fixture's tool_result with Ryuzi's identity and the run's paths, its members in the recorded
+/// order.
+fn rooted_result(result: &Json, run: &ToolRun) -> Json {
+    let Json::Object(members) = result else {
+        panic!("a tool_result object: {result:?}")
+    };
+    Json::Object(
+        members
+            .iter()
+            .map(|(name, value)| match value {
+                Json::String(text) => (name.clone(), Json::String(rooted_text(text, run))),
+                other => (name.clone(), other.clone()),
+            })
+            .collect(),
+    )
+}
+
+/// A fixture's permission denials with the run's paths.
+fn rooted_denials(denials: &Json, run: &ToolRun) -> Json {
+    let ws = &run.dirs.workspace;
+    let paths = [("{ws}", ws.as_path()), ("{root}", run.dirs.harness())];
+    Json::Array(
+        denials
+            .array()
+            .iter()
+            .map(|denied| {
+                denial(
+                    denied["tool_name"].str(),
+                    denied["tool_use_id"].str(),
+                    &input_text(&denied["tool_input"], &paths),
+                    ws,
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Checks a run of a P22 print case against its `expect`: stderr, the exit status, `requests`
+/// requests offering Ryuzi's tools, the tool_result each of requests 2 on carries last, members in
+/// order (`results` of the fixture's, from `from`), the result object and its denials, and the
+/// workspace files the fixture names.
+fn assert_p22_case(run: &ToolRun, expect: &Json, from: usize, requests: usize, name: &str) {
+    assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+    assert_eq!(run.code(), Some(0), "{name}");
+    assert_eq!(run.requests.len(), requests, "{name}");
+    assert!(
+        run.offered().iter().all(|offered| offered == &OFFERED),
+        "{name}: {:?}",
+        run.offered()
+    );
+    for (index, recorded) in expect["toolResults"].array()[from..].iter().enumerate() {
+        let results = run.tool_results(index + 1);
+        assert_eq!(
+            results,
+            [rooted_result(recorded, run)],
+            "{name}: request {}",
+            index + 2
+        );
+        assert_eq!(names(&results[0]), names(recorded), "{name}");
+    }
+    let result = run.result();
+    assert_success(&result, requests as i64, name);
+    let denials = &expect["stdoutJson"]["permission_denials"];
+    assert_eq!(
+        result["permission_denials"],
+        rooted_denials(denials, run),
+        "{name}"
+    );
+}
+
+/// The queued calls of authorization/edit-write-remaining-print.json.
+const REMAINING_CALLS: [(&str, &str, &str); 5] = [
+    (
+        "toolu_c08_090301",
+        "Write",
+        r#"{"file_path": "{root}\\outside\\new.txt", "content": "outside note\n"}"#,
+    ),
+    (
+        "toolu_c08_090302",
+        "Edit",
+        r#"{"file_path": "{ws}\\existing.txt", "old_string": "old line", "new_string": "edited line"}"#,
+    ),
+    (
+        "toolu_c08_090303",
+        "Read",
+        r#"{"file_path": "{ws}\\same.txt"}"#,
+    ),
+    (
+        "toolu_c08_090304",
+        "Edit",
+        r#"{"file_path": "{ws}\\same.txt", "old_string": "same line", "new_string": "same line"}"#,
+    ),
+    (
+        "toolu_c08_090305",
+        "MultiEdit",
+        r#"{"file_path": "{ws}\\same.txt", "edits": [{"old_string": "same line", "new_string": "multi line"}]}"#,
+    ),
+];
+
+/// The setup of authorization/edit-write-remaining-print.json.
+fn remaining_setup() -> Setup {
+    Setup {
+        trusted: true,
+        files: vec![
+            ("ws/existing.txt", "old line\n"),
+            ("ws/same.txt", "same line\n"),
+        ],
+        folders: vec!["root/outside"],
+        ..Setup::default()
+    }
+}
+
+/// The queued calls of authorization/write-over-and-edit-failures-print.json.
+const FAILURE_CALLS: [(&str, &str, &str); 7] = [
+    (
+        "toolu_c08_080601",
+        "Write",
+        r#"{"file_path": "{ws}\\unread.txt", "content": "unread replaced\n"}"#,
+    ),
+    (
+        "toolu_c08_080602",
+        "Read",
+        r#"{"file_path": "{ws}\\existing.txt"}"#,
+    ),
+    (
+        "toolu_c08_080603",
+        "Write",
+        r#"{"file_path": "{ws}\\existing.txt", "content": "new line\n"}"#,
+    ),
+    (
+        "toolu_c08_080604",
+        "Read",
+        r#"{"file_path": "{ws}\\multi.txt"}"#,
+    ),
+    (
+        "toolu_c08_080605",
+        "Edit",
+        r#"{"file_path": "{ws}\\multi.txt", "old_string": "absent text", "new_string": "y = 2"}"#,
+    ),
+    (
+        "toolu_c08_080606",
+        "Edit",
+        r#"{"file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2"}"#,
+    ),
+    (
+        "toolu_c08_080607",
+        "Edit",
+        r#"{"file_path": "{ws}\\multi.txt", "old_string": "x = 1", "new_string": "x = 2", "replace_all": true}"#,
+    ),
+];
+
+/// The setup of authorization/write-over-and-edit-failures-print.json.
+fn failures_setup() -> Setup {
+    Setup {
+        trusted: true,
+        files: vec![
+            ("ws/unread.txt", "unread original\n"),
+            ("ws/existing.txt", "old line\n"),
+            ("ws/multi.txt", "x = 1\nx = 1\n"),
+        ],
+        ..Setup::default()
+    }
+}
+
+/// authorization/edit-write-remaining-print.json: a Write of a new file outside the workspace is
+/// denied in both modes, acceptEdits accepting writes inside the workspace only, and makes
+/// nothing. An Edit of a file the Session never read is no read-first error: the default mode
+/// denies it as any write, and acceptEdits runs it, its result without the 'file state is
+/// current' note that an Edit after a Read carries. An Edit whose old_string equals its
+/// new_string fails its input check before the permission check in both modes, unlisted, and
+/// MultiEdit is no tool of this build. The files keep their bytes but for the Edit that ran.
+/// Ryuzi adds no reminder to keep the user updated after five silent calls (P22 clearance).
+#[test]
+fn print_edit_and_write_remaining_cases_decide_as_measured() {
+    let fixture = common::fixture("authorization/edit-write-remaining-print.json");
+    let setup = remaining_setup();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |ws| queued(&REMAINING_CALLS, ws));
+        assert_p22_case(&run, expect, 0, 6, name);
+        let files = &expect["filesAfterExit"];
+        for file in ["existing.txt", "same.txt"] {
+            assert_eq!(
+                fs::read_to_string(run.dirs.workspace.join(file)).unwrap(),
+                files[file].str(),
+                "{name}: {file}"
+            );
+        }
+        let outside = fs::read_dir(run.dirs.harness().join("outside")).unwrap();
+        assert_eq!(outside.count(), 0, "{name}: nothing is made outside");
+    }
+}
+
+/// authorization/write-over-and-edit-failures-print.json: Edit's input checks come before the
+/// permission check. A missing old_string and a non-unique one without replace_all fail alike in
+/// both modes, unlisted and changing nothing; the calls that pass them are denied in the default
+/// mode and run in acceptEdits, where replace_all replaces every occurrence and says so. Each
+/// echoed Edit input carries replace_all first. The first call, a Write over a workspace file the
+/// Session never read, is denied in the default mode as any write and runs in acceptEdits, its
+/// result the update text with the 'file state is current' note.
+#[test]
+fn print_edit_input_checks_come_before_the_permission_check() {
+    let fixture = common::fixture("authorization/write-over-and-edit-failures-print.json");
+    let setup = failures_setup();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |ws| queued(&FAILURE_CALLS, ws));
+        assert_p22_case(&run, expect, 0, 8, name);
+        let files = &expect["filesAfterExit"];
+        for file in ["unread.txt", "existing.txt", "multi.txt"] {
+            assert_eq!(
+                fs::read_to_string(run.dirs.workspace.join(file)).unwrap(),
+                files[file].str(),
+                "{name}: {file}"
+            );
+        }
+        let last = run.bodies().pop().unwrap();
+        let edits: Vec<Json> = last["messages"]
+            .array()
+            .iter()
+            .filter(|message| message["role"].str() == "assistant")
+            .flat_map(|message| message["content"].array())
+            .filter(|block| block.get("name").map(Json::str) == Some("Edit"))
+            .cloned()
+            .collect();
+        assert_eq!(edits.len(), 3, "{name}");
+        for edit in &edits {
+            assert_eq!(names(&edit["input"])[0], "replace_all", "{name}");
+        }
+    }
+}
+
+/// settings/add-dir-120x40-and-print.json, print-accept-edits-not-added, its first three calls:
+/// in acceptEdits, with no folder added, a Write of a new file outside the working directories
+/// and a Read of a file there are denied, and an Edit of that file, which the Session never read
+/// and may not read without asking, fails its input check before the permission check, unlisted
+/// ('File has not been read yet. …'). The fixture's fourth call, a Bash mkdir, is left out.
+/// Nothing changes outside.
+#[test]
+fn print_an_unread_edit_outside_fails_before_the_permission_check() {
+    let fixture = common::fixture("settings/add-dir-120x40-and-print.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == "print-accept-edits-not-added")
+        .unwrap();
+    let calls = [
+        (
+            "toolu_c09_000001",
+            "Write",
+            r#"{"file_path": "{root}\\extraA\\note.txt", "content": "c09 note\n"}"#,
+        ),
+        (
+            "toolu_c09_000002",
+            "Read",
+            r#"{"file_path": "{root}\\extraA\\a.txt"}"#,
+        ),
+        (
+            "toolu_c09_000003",
+            "Edit",
+            r#"{"file_path": "{root}\\extraA\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        ),
+    ];
+    let setup = Setup {
+        trusted: true,
+        files: vec![("root/extraA/a.txt", "alpha\n")],
+        home_is_root: true,
+        ..Setup::default()
+    };
+    let argv = case["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let run = ToolRun::new(&argv, &setup, |ws| queued(&calls, ws));
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.code(), Some(0));
+    assert_eq!(run.requests.len(), 4);
+    let recorded = case["toolResults"].strings();
+    for (index, text) in recorded[..3].iter().enumerate() {
+        let result = run.tool_results(index + 1).remove(0);
+        let text = text.strip_prefix("error: ").unwrap();
+        assert_eq!(result["content"].str(), rooted_text(text, &run), "{index}");
+        assert!(result["is_error"].bool(), "{index}");
+    }
+    let result = run.result();
+    assert_success(&result, 4, "print-accept-edits-not-added");
+    let denied: Vec<String> = result["permission_denials"]
+        .array()
+        .iter()
+        .map(|denied| denied["tool_name"].str().to_owned())
+        .collect();
+    assert_eq!(denied, case["permissionDenials"].strings()[..2]);
+    let extra = run.dirs.harness().join("extraA");
+    assert_eq!(fs::read_to_string(extra.join("a.txt")).unwrap(), "alpha\n");
+    assert!(!extra.join("note.txt").exists());
+}
+
+/// A P22 tool_result that failed, its members in the comparator's order.
+fn failed_result(id: &str, text: &str) -> Json {
+    Json::Object(vec![
+        ("type".into(), Json::String("tool_result".into())),
+        ("content".into(), Json::String(text.into())),
+        ("is_error".into(), Json::Bool(true)),
+        ("tool_use_id".into(), Json::String(id.into())),
+    ])
+}
+
+/// A P22 tool_result of a call that ran, its members in the comparator's order.
+fn ran_result(id: &str, text: &str) -> Json {
+    Json::Object(vec![
+        ("tool_use_id".into(), Json::String(id.into())),
+        ("type".into(), Json::String("tool_result".into())),
+        ("content".into(), Json::String(text.into())),
+    ])
+}
+
+/// Runs `calls` in print mode with `--permission-mode {mode}` when a mode is given, and checks
+/// the measured outcome: exit 0, no stderr, one request per call and one more, each call's
+/// tool_result (`results`, members in order, with the run's paths) and the denials of the
+/// calls named in `denied`, their inputs conformed.
+fn assert_p22_measured(
+    setup: &Setup,
+    mode: Option<&str>,
+    calls: &[(&str, &str, &str)],
+    results: &[Json],
+    denied: &[usize],
+) -> ToolRun {
+    let mut argv = vec!["-p", "Change the files."];
+    if let Some(mode) = mode {
+        argv.extend(["--permission-mode", mode]);
+    }
+    argv.extend(["--output-format", "json"]);
+    let name = mode.unwrap_or("default");
+    let run = ToolRun::new(&argv, setup, |ws| queued(calls, ws));
+    assert_eq!(run.stderr(), "", "{name}");
+    assert_eq!(run.code(), Some(0), "{name}");
+    assert_eq!(run.requests.len(), calls.len() + 1, "{name}");
+    for (index, expected) in results.iter().enumerate() {
+        assert_eq!(
+            run.tool_results(index + 1),
+            [rooted_result(expected, &run)],
+            "{name}: request {}",
+            index + 2
+        );
+    }
+    let result = run.result();
+    assert_success(&result, calls.len() as i64 + 1, name);
+    let ws = &run.dirs.workspace;
+    let denials: Vec<Json> = denied
+        .iter()
+        .map(|&index| {
+            let (id, tool, input) = calls[index];
+            let mut input = Json::parse(input);
+            if let Json::Object(members) = &mut input {
+                if tool == "Edit" {
+                    members.push(("replace_all".into(), Json::Bool(false)));
+                }
+            }
+            denial(tool, id, &input_text(&input, &[]), ws)
+        })
+        .collect();
+    assert_eq!(result["permission_denials"], Json::Array(denials), "{name}");
+    run
+}
+
+/// The two print fixtures' calls in bypassPermissions, which neither fixture has a case for
+/// (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, cases remaining-bypass and failures-bypass,
+/// and the parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55; queued in C08): as acceptEdits,
+/// but the Write outside the workspace creates its file, unlisted. Edit's input checks fail as in
+/// the other modes, and the Write over a file the Session never read runs as in acceptEdits
+/// (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case failures-bypassPermissions, two runs per
+/// side with all seven calls).
+#[test]
+fn print_edit_and_write_cases_in_bypass_permissions() {
+    let mode = Some("bypassPermissions");
+    let no_change =
+        "<tool_use_error>No changes to make: old_string and new_string are exactly the \
+                     same.</tool_use_error>";
+    let results = [
+        ran_result(
+            "toolu_c08_090301",
+            "File created successfully at: {root}\\outside\\new.txt (file state is current in \
+             your context — no need to Read it back)",
+        ),
+        ran_result(
+            "toolu_c08_090302",
+            "The file {ws}\\existing.txt has been updated successfully.",
+        ),
+        ran_result("toolu_c08_090303", "1\tsame line\n2\t"),
+        failed_result("toolu_c08_090304", no_change),
+        failed_result(
+            "toolu_c08_090305",
+            "<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>",
+        ),
+    ];
+    let run = assert_p22_measured(&remaining_setup(), mode, &REMAINING_CALLS, &results, &[]);
+    let ws = &run.dirs.workspace;
+    assert_eq!(
+        fs::read_to_string(ws.join("existing.txt")).unwrap(),
+        "edited line\n"
+    );
+    assert_eq!(
+        fs::read_to_string(ws.join("same.txt")).unwrap(),
+        "same line\n"
+    );
+    assert_eq!(
+        fs::read_to_string(run.dirs.harness().join(r"outside\new.txt")).unwrap(),
+        "outside note\n"
+    );
+
+    let note = " (file state is current in your context — no need to Read it back)";
+    let results = [
+        ran_result(
+            "toolu_c08_080601",
+            &format!("The file {{ws}}\\unread.txt has been updated successfully.{note}"),
+        ),
+        ran_result("toolu_c08_080602", "1\told line\n2\t"),
+        ran_result(
+            "toolu_c08_080603",
+            &format!("The file {{ws}}\\existing.txt has been updated successfully.{note}"),
+        ),
+        ran_result("toolu_c08_080604", "1\tx = 1\n2\tx = 1\n3\t"),
+        failed_result(
+            "toolu_c08_080605",
+            "<tool_use_error>String to replace not found in file.\nString: absent \
+             text</tool_use_error>",
+        ),
+        failed_result(
+            "toolu_c08_080606",
+            "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. \
+             To replace all occurrences, set replace_all to true. To replace only one occurrence, \
+             please provide more context to uniquely identify the instance.\nString: x = \
+             1</tool_use_error>",
+        ),
+        ran_result(
+            "toolu_c08_080607",
+            &format!(
+                "The file {{ws}}\\multi.txt has been updated. All occurrences were successfully \
+                 replaced.{note}"
+            ),
+        ),
+    ];
+    let run = assert_p22_measured(&failures_setup(), mode, &FAILURE_CALLS, &results, &[]);
+    let ws = &run.dirs.workspace;
+    assert_eq!(
+        fs::read_to_string(ws.join("existing.txt")).unwrap(),
+        "new line\n"
+    );
+    assert_eq!(
+        fs::read_to_string(ws.join("multi.txt")).unwrap(),
+        "x = 2\nx = 2\n"
+    );
+    assert_eq!(
+        fs::read_to_string(ws.join("unread.txt")).unwrap(),
+        "unread replaced\n"
+    );
+}
+
+/// Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4 (no fixture yet; queued in C08): a Write's or
+/// an Edit's deny rules come before its file is read, in the default mode and bypassPermissions
+/// alike. An Edit rule refuses an Edit whatever its old_string would find in the file, and a Read
+/// rule refuses an Edit or a Write of a file under it with its own text; each is listed among the
+/// denials, and no file changes.
+#[test]
+fn print_change_deny_rules_come_before_the_file_is_read() {
+    let calls = [
+        (
+            "toolu_p22_100001",
+            "Edit",
+            r#"{"file_path": "{ws}\\src\\a.txt", "old_string": "zeta", "new_string": "beta"}"#,
+        ),
+        (
+            "toolu_p22_100002",
+            "Edit",
+            r#"{"file_path": "{ws}\\src\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        ),
+        (
+            "toolu_p22_100003",
+            "Edit",
+            r#"{"file_path": "{ws}\\secret\\data.txt", "old_string": "secret line", "new_string": "x"}"#,
+        ),
+        (
+            "toolu_p22_100004",
+            "Write",
+            r#"{"file_path": "{ws}\\secret\\new.txt", "content": "x\n"}"#,
+        ),
+    ];
+    let setup = Setup {
+        settings: vec![(
+            "user",
+            "{\"permissions\": {\"deny\": [\"Edit(src/a.txt)\", \"Read(secret/**)\"]}}\n".into(),
+        )],
+        trusted: true,
+        files: vec![
+            ("ws/src/a.txt", "alpha\nalpha\n"),
+            ("ws/secret/data.txt", "secret line\n"),
+        ],
+        ..Setup::default()
+    };
+    let path_denied =
+        "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>";
+    let read_denied = |verb: &str| {
+        format!(
+            "<tool_use_error>File is covered by a Read deny rule in your permission settings and \
+             cannot be {verb}.</tool_use_error>"
+        )
+    };
+    let results = [
+        failed_result("toolu_p22_100001", path_denied),
+        failed_result("toolu_p22_100002", path_denied),
+        failed_result("toolu_p22_100003", &read_denied("edited")),
+        failed_result("toolu_p22_100004", &read_denied("written")),
+    ];
+    for mode in [None, Some("bypassPermissions")] {
+        let run = assert_p22_measured(&setup, mode, &calls, &results, &[0, 1, 2, 3]);
+        let ws = &run.dirs.workspace;
+        assert_eq!(
+            fs::read_to_string(ws.join(r"src\a.txt")).unwrap(),
+            "alpha\nalpha\n"
+        );
+        assert_eq!(
+            fs::read_to_string(ws.join(r"secret\data.txt")).unwrap(),
+            "secret line\n"
+        );
+        assert!(!ws.join(r"secret\new.txt").exists());
+    }
+}
+
+/// Evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4 (no fixture yet; queued in C08): an Edit of a
+/// missing file fails its input check with the Read tool's text, and an empty old_string over a
+/// file that holds more than whitespace is refused; neither is a denial. An empty old_string
+/// makes a missing file or fills a blank one as any write: denied in the default mode, run in
+/// acceptEdits, the new file's result carrying the 'file state is current' note and the blank
+/// file's, which was never read, none.
+#[test]
+fn print_edit_of_a_missing_file_fails_unless_old_string_is_empty() {
+    let calls = [
+        (
+            "toolu_p22_100005",
+            "Edit",
+            r#"{"file_path": "{ws}\\zz-missing.txt", "old_string": "x", "new_string": "y"}"#,
+        ),
+        (
+            "toolu_p22_100006",
+            "Edit",
+            r#"{"file_path": "{ws}\\b.txt", "old_string": "", "new_string": "z"}"#,
+        ),
+        (
+            "toolu_p22_100007",
+            "Edit",
+            r#"{"file_path": "{ws}\\made.txt", "old_string": "", "new_string": "made\n"}"#,
+        ),
+        (
+            "toolu_p22_100008",
+            "Edit",
+            r#"{"file_path": "{ws}\\blank.txt", "old_string": "", "new_string": "filled\n"}"#,
+        ),
+    ];
+    let setup = Setup {
+        trusted: true,
+        files: vec![("ws/b.txt", "beta line\n"), ("ws/blank.txt", "  \n")],
+        ..Setup::default()
+    };
+    let missing = failed_result(
+        "toolu_p22_100005",
+        "<tool_use_error>File does not exist. Note: your current working directory is \
+         {ws}.</tool_use_error>",
+    );
+    let exists = failed_result(
+        "toolu_p22_100006",
+        "<tool_use_error>Cannot create new file - file already exists.</tool_use_error>",
+    );
+    let not_granted = |id: &str, file: &str| {
+        failed_result(
+            id,
+            &format!(
+                "Claude requested permissions to write to {{ws}}\\{file}, but you haven't \
+                 granted it yet."
+            ),
+        )
+    };
+    let results = [
+        missing.clone(),
+        exists.clone(),
+        not_granted("toolu_p22_100007", "made.txt"),
+        not_granted("toolu_p22_100008", "blank.txt"),
+    ];
+    let run = assert_p22_measured(&setup, None, &calls, &results, &[2, 3]);
+    let ws = &run.dirs.workspace;
+    assert!(!ws.join("made.txt").exists());
+    assert_eq!(fs::read_to_string(ws.join("blank.txt")).unwrap(), "  \n");
+
+    let results = [
+        missing,
+        exists,
+        ran_result(
+            "toolu_p22_100007",
+            "The file {ws}\\made.txt has been updated successfully. (file state is current in \
+             your context — no need to Read it back)",
+        ),
+        ran_result(
+            "toolu_p22_100008",
+            "The file {ws}\\blank.txt has been updated successfully.",
+        ),
+    ];
+    let run = assert_p22_measured(&setup, Some("acceptEdits"), &calls, &results, &[]);
+    let ws = &run.dirs.workspace;
+    assert_eq!(fs::read_to_string(ws.join("made.txt")).unwrap(), "made\n");
+    assert_eq!(
+        fs::read_to_string(ws.join("blank.txt")).unwrap(),
+        "filled\n"
+    );
+    assert_eq!(fs::read_to_string(ws.join("b.txt")).unwrap(), "beta line\n");
+}
+
+/// The text of a P24 fixture's result or request with the run's values in place: `{profile}` the
+/// profile override, `{projectKey}` the one project folder the run's journal made in it,
+/// `{sessionId}` the run's Session, `{temp}` the run's temporary directory, under which Ryuzi's
+/// folder is `ryuzi\` where the comparator's is `claude\` (ADR 0019), and `{x*n}` n characters 'x'.
+fn shell_text(text: &str, run: &ToolRun, session: &str) -> String {
+    let projects = run.dirs.dir("config").join("projects");
+    let key = fs::read_dir(&projects)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let key = match key.as_slice() {
+        [key] => key.clone(),
+        other => format!("<project folders {other:?}>"),
+    };
+    let mut text = text
+        .replace("{profile}", &run.dirs.dir("config").to_string_lossy())
+        .replace("{projectKey}", &key)
+        .replace("{sessionId}", session)
+        .replace(
+            "{temp}\\claude\\",
+            &format!("{}\\ryuzi\\", run.dirs.dir("temp").display()),
+        );
+    while let Some(at) = text.find("{x*") {
+        let end = at + text[at..].find('}').expect("a closing brace");
+        let count: usize = text[at + 3..end].parse().expect("a count");
+        text.replace_range(at..=end, &"x".repeat(count));
+    }
+    text
+}
+
+/// Checks `actual` against `template`, a text whose random identifiers are taken from `actual`
+/// where they stand: `{id9}` and `{taskId}`, 9 lowercase letters and digits, and `{hex16}`, 16
+/// lowercase hex digits; an identifier named twice must be the same both times. Returns the
+/// identifiers taken, by name.
+fn matched(template: &str, actual: &str, context: &str) -> Vec<(String, String)> {
+    type Shape = (&'static str, usize, fn(char) -> bool);
+    let id = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+    let shapes: [Shape; 3] = [("{id9}", 9, id), ("{taskId}", 9, id), ("{hex16}", 16, hex)];
+    let mut taken: Vec<(String, String)> = Vec::new();
+    let mut expected = String::new();
+    let mut rest = template;
+    loop {
+        let next = shapes
+            .iter()
+            .filter_map(|shape| rest.find(shape.0).map(|at| (at, shape)))
+            .min_by_key(|(at, _)| *at);
+        let Some((at, (name, length, fits))) = next else {
+            expected.push_str(rest);
+            break;
+        };
+        expected.push_str(&rest[..at]);
+        if !actual.starts_with(&expected) {
+            break;
+        }
+        let value: String = actual[expected.len()..].chars().take(*length).collect();
+        assert!(
+            value.chars().count() == *length && value.chars().all(fits),
+            "{context}: {name} in {actual:?}"
+        );
+        if let Some((_, earlier)) = taken.iter().find(|(taken, _)| taken == name) {
+            assert_eq!(&value, earlier, "{context}: {name} twice");
+        }
+        expected.push_str(&value);
+        taken.push((name.to_string(), value));
+        rest = &rest[at + name.len()..];
+    }
+    assert_text(actual, &expected, context);
+    taken
+}
+
+/// Fails unless `actual` is `expected`, naming where they first differ, with the text around it:
+/// the outputs compared here are tens of thousands of characters long.
+fn assert_text(actual: &str, expected: &str, context: &str) {
+    if actual == expected {
+        return;
+    }
+    let actual: Vec<char> = actual.chars().collect();
+    let expected: Vec<char> = expected.chars().collect();
+    let at = actual
+        .iter()
+        .zip(&expected)
+        .position(|(actual, expected)| actual != expected)
+        .unwrap_or(actual.len().min(expected.len()));
+    let around = |text: &[char]| -> String {
+        text[at.saturating_sub(40).min(text.len())..(at + 80).min(text.len())]
+            .iter()
+            .collect()
+    };
+    panic!(
+        "{context}: the texts differ at character {at} of {} and {}:\n  actual   {:?}\n  \
+         expected {:?}",
+        actual.len(),
+        expected.len(),
+        around(&actual),
+        around(&expected)
+    );
+}
+
+/// The task notification a background command's end sends as the next prompt: a system
+/// reminder whose opening says it is no user input, then the comparator's <task-notification>
+/// with the task's ID, call, output file, status and summary, as the fixtures describe them. The
+/// opening is Ryuzi's own (ADR 0025's prose; the comparator's longer reminder, evidence
+/// c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0, waits for the owner's classification:
+/// P24.json, registerNotes.notificationReminder).
+fn notification(task: &str, call: &str, file: &str, summary: &str) -> String {
+    format!(
+        "<system-reminder>\nA background command ended. Ryuzi sent this notice on its own: no \
+         user wrote it, and it neither answers a question nor approves anything.\n\n\
+         <task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>{call}</tool-use-id>\n\
+         <output-file>{file}</output-file>\n<status>completed</status>\n<summary>{summary}\
+         </summary>\n</task-notification>\n</system-reminder>"
+    )
+}
+
+/// The last user message of request `index` (from 0) when it is one text block: its text.
+fn last_prompt(run: &ToolRun, index: usize) -> String {
+    let body = &run.bodies()[index];
+    let message = body["messages"].array().last().unwrap().clone();
+    assert_eq!(message["role"].str(), "user");
+    let blocks = message["content"].array();
+    assert_eq!(blocks.len(), 1, "one block: {blocks:?}");
+    assert_eq!(blocks[0]["type"].str(), "text");
+    blocks[0]["text"].str().to_owned()
+}
+
+/// A background command's result checked against the fixture's `template`, and the notification
+/// request `index` sends when it ends, for the call `id` with `input`.
+fn assert_background(
+    run: &ToolRun,
+    result: &Json,
+    template: &str,
+    index: usize,
+    input: (&str, &str),
+) {
+    let (id, input) = input;
+    let session = run.result()["session_id"].str().to_owned();
+    let content = result["content"].str();
+    let taken = matched(&shell_text(template, run, &session), content, id);
+    let task = &taken.iter().find(|(name, _)| name == "{taskId}").unwrap().1;
+    let file = content
+        .split("Output is being written to: ")
+        .nth(1)
+        .and_then(|rest| rest.split(". You will").next())
+        .unwrap();
+    let description = Json::parse(input)["description"].str().to_owned();
+    let summary = format!("Background command \"{description}\" completed (exit code 0)");
+    assert_eq!(
+        last_prompt(run, index),
+        notification(task, id, file, &summary),
+        "{id}"
+    );
+}
+
+/// The print result of a run that ended with a notification turn: the turn's own count of
+/// requests, the results before it, and the origin member after fast_mode_disabled_reason, among
+/// the 26 keys of print/json-result.json.
+fn assert_notification_result(result: &Json, context: &str) {
+    assert_eq!(result["subtype"].str(), "success", "{context}");
+    assert!(!result["is_error"].bool(), "{context}");
+    assert_eq!(result["num_turns"].integer(), 1, "{context}");
+    assert_eq!(result["result"].str(), "Mock reply.", "{context}");
+    assert_eq!(result["result_index"].integer(), 1, "{context}");
+    assert_eq!(
+        result["permission_denials"],
+        Json::Array(vec![]),
+        "{context}"
+    );
+    let origin = &result["origin"];
+    assert_eq!(names(origin), ["kind", "producer", "runId"], "{context}");
+    assert_eq!(origin["kind"].str(), "task-notification", "{context}");
+    assert_eq!(origin["producer"].str(), "session-task", "{context}");
+    assert!(!origin["runId"].str().is_empty(), "{context}");
+    let template = &common::fixture("print/json-result.json")["expected"]["stdoutJsonTemplate"];
+    let mut keys = names(template);
+    let after = keys
+        .iter()
+        .position(|key| *key == "fast_mode_disabled_reason")
+        .unwrap();
+    keys.insert(after + 1, "origin");
+    assert_eq!(names(result), keys, "{context}: 27 keys");
+}
+
+/// The output of `seq 1 n`: each number on a line of its own.
+fn seq(n: u32) -> String {
+    (1..=n).map(|number| format!("{number}\n")).collect()
+}
+
+/// authorization/bash-failures-print.json: with `--allowedTools Bash` every call runs. A nonzero
+/// exit is an error result 'Exit code {n}' followed by what the command printed, standard output
+/// and standard error as one stream; a timeout ends the command's tree and reports exit code 143;
+/// output over 30000 characters is saved in the profile and replaced by a 2 KB preview; a
+/// background command returns at once, and print mode waits for it, sends its notification as the
+/// next prompt and prints that turn's result. The temporary directory keeps only an empty `ryuzi\`
+/// (ADR 0019). The background command's 20 s sleep only takes time and is cut to 1 s (see the
+/// clearance).
+#[test]
+fn print_bash_failures_return_the_measured_results() {
+    let fixture = common::fixture("authorization/bash-failures-print.json");
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let id = case["toolUse"]["id"].str();
+        let input = case["toolUse"]["input"]
+            .to_text()
+            .replace("sleep 20;", "sleep 1;");
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |_| one_call(id, "Bash", &input));
+
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+        let json = run.result();
+        let session = json["session_id"].str().to_owned();
+        let results = run.tool_results(1);
+        let expected = &expect["secondRequestToolResult"];
+        assert_eq!(results.len(), 1, "{name}");
+        assert_eq!(names(&results[0]), names(expected), "{name}");
+        assert_eq!(results[0]["is_error"], expected["is_error"], "{name}");
+        let template = expected["content"].str();
+        if expect.get("thirdRequest").is_some() {
+            assert_eq!(run.requests.len(), 3, "{name}");
+            assert_background(&run, &results[0], template, 2, (id, &input));
+            assert_notification_result(&json, name);
+        } else {
+            assert_eq!(run.requests.len(), 2, "{name}");
+            let template = template.replace("{previewLines}", &seq(527));
+            let taken = matched(
+                &shell_text(&template, &run, &session),
+                results[0]["content"].str(),
+                name,
+            );
+            assert_success(&json, 2, name);
+            if let Some((_, id9)) = taken.iter().find(|(name, _)| name == "{id9}") {
+                let saved = shell_text(
+                    &format!("{{profile}}\\projects\\{{projectKey}}\\{{sessionId}}\\tool-results\\{id9}.txt"),
+                    &run,
+                    &session,
+                );
+                assert_eq!(fs::read(saved).unwrap(), seq(40_000).into_bytes(), "{name}");
+            }
+        }
+        assert!(run.workspace().is_empty(), "{name}");
+        assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{name}");
+    }
+}
+
+/// authorization/bash-process-control-print.json: a timeout above the 600000 ms maximum is
+/// accepted, standard error alone comes back as the result, the output limit is 30000
+/// characters, a first `sleep N` of 25 s or more is refused before it runs unless it runs in the
+/// background, print mode waits for a background command and prints its notification turn's
+/// result, and with BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS set, a call that needs no rule
+/// has its timeout cut to the maximum. The long sleeps' two waits that only take time are cut
+/// ('sleep 24.5' to 'sleep 0.5', the background 'sleep 25' to 'sleep 1'; see the clearance).
+#[test]
+fn print_bash_process_control_returns_the_measured_results() {
+    let fixture = common::fixture("authorization/bash-process-control-print.json");
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let mut setup = Setup {
+            trusted: true,
+            ..Setup::default()
+        };
+        if let Some(Json::Object(variables)) = case.get("environment") {
+            for (variable, value) in variables {
+                let variable: &'static str = match variable.as_str() {
+                    "BASH_DEFAULT_TIMEOUT_MS" => "BASH_DEFAULT_TIMEOUT_MS",
+                    "BASH_MAX_TIMEOUT_MS" => "BASH_MAX_TIMEOUT_MS",
+                    other => panic!("{name}: no variable {other}"),
+                };
+                setup.env.push((variable, value.str().to_owned()));
+            }
+        }
+        let calls: Vec<(String, String)> = case["calls"]
+            .array()
+            .iter()
+            .map(|call| {
+                let id = call["id"].str().to_owned();
+                let input = call["input"].to_text();
+                let input = match id.as_str() {
+                    "toolu_c08_090509" => input.replace("sleep 24.5", "sleep 0.5"),
+                    "toolu_c08_090510" => input.replace("sleep 25", "sleep 1"),
+                    _ => input,
+                };
+                (id, input)
+            })
+            .collect();
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |_| {
+            calls
+                .iter()
+                .flat_map(|(id, input)| one_call(id, "Bash", input))
+                .collect()
+        });
+
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+        let json = run.result();
+        let session = json["session_id"].str().to_owned();
+        let expected = expect["toolResults"].array();
+        let background = expect.get("sixthRequest").is_some();
+        let requests = calls.len() + 1 + usize::from(background);
+        assert_eq!(run.requests.len(), requests, "{name}");
+        for (index, expected) in expected.iter().enumerate() {
+            let id = expected["tool_use_id"].str();
+            let results = run.tool_results(index + 1);
+            assert_eq!(results.len(), 1, "{name}: {id}");
+            assert_eq!(names(&results[0]), names(expected), "{name}: {id}");
+            assert_eq!(results[0]["is_error"], expected["is_error"], "{name}: {id}");
+            let template = expected["content"].str();
+            if calls[index].1.contains("run_in_background") {
+                assert_background(
+                    &run,
+                    &results[0],
+                    template,
+                    requests - 1,
+                    (id, &calls[index].1),
+                );
+                continue;
+            }
+            let taken = matched(
+                &shell_text(template, &run, &session),
+                results[0]["content"].str(),
+                &format!("{name}: {id}"),
+            );
+            if let Some((_, id9)) = taken.iter().find(|(name, _)| name == "{id9}") {
+                let saved = shell_text(
+                    &format!("{{profile}}\\projects\\{{projectKey}}\\{{sessionId}}\\tool-results\\{id9}.txt"),
+                    &run,
+                    &session,
+                );
+                assert_eq!(
+                    fs::read(saved).unwrap(),
+                    "x".repeat(30_001).into_bytes(),
+                    "{name}"
+                );
+            }
+        }
+        match background {
+            true => assert_notification_result(&json, name),
+            false => {
+                let turns = expect["stdoutJson"]["num_turns"].integer();
+                assert_success(&json, turns, name);
+            }
+        }
+        // The conversation keeps a Bash input in the order command, description, timeout,
+        // run_in_background, whatever order it was streamed in.
+        if case.get("environment").is_some() {
+            assert_eq!(
+                names(&run.echoed_input(1)),
+                ["command", "description", "timeout"],
+                "{name}"
+            );
+        }
+        assert!(run.workspace().is_empty(), "{name}");
+        assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{name}");
+    }
+}
+
+/// A background command that ends while its Turn still runs is announced within that Turn, as
+/// the comparator does in the P24 parity check of 3dbc2f3 (evidence
+/// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19, 2 of 2 runs: a background echo, then a foreground
+/// 'sleep 3; echo'; not in a fixture yet, queued for C08). The request after the foreground call's
+/// result carries, after it, a system message whose one text block, with the cache marker, is the
+/// notification without its system reminder; no notification turn follows, and the run prints
+/// the Turn's result: num_turns 3, result_index 0, no origin. Here the background command waits
+/// for a file the foreground call writes, so that it cannot end before that call starts, and the
+/// foreground call waits for the file the background command writes, then 2 s, so that the end
+/// falls within it.
+#[test]
+fn print_a_background_commands_end_during_its_turn_is_sent_within_it() {
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let background = "{\"command\": \"until [ -f fg-started ]; do sleep 0.1; done; echo \
+                      p24-bg-first > bg-done\", \"description\": \"Echo in the background\", \
+                      \"run_in_background\": true}";
+    let foreground = bash_input(
+        "touch fg-started; until [ -f bg-done ]; do sleep 0.1; done; sleep 2; echo p24-fg",
+        "Wait in the foreground",
+    );
+    let argv = [
+        "-p",
+        "Run the commands.",
+        "--allowedTools",
+        "Bash",
+        "--output-format",
+        "json",
+    ];
+    let run = ToolRun::new(&argv, &setup, |_| {
+        let mut scripts = one_call("toolu_p24_bg", "Bash", background);
+        scripts.extend(one_call("toolu_p24_fg", "Bash", &foreground));
+        scripts
+    });
+
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.requests.len(), 3, "no notification turn");
+    let started = run.tool_results(1);
+    let content = started[0]["content"].str();
+    let task = content
+        .strip_prefix("Command running in background with ID: ")
+        .and_then(|rest| rest.split('.').next())
+        .unwrap();
+    let file = content
+        .split("Output is being written to: ")
+        .nth(1)
+        .and_then(|rest| rest.split(". You will").next())
+        .unwrap();
+    let summary = "Background command \"Echo in the background\" completed (exit code 0)";
+    let reminder = notification(task, "toolu_p24_bg", file, summary);
+    let notice = reminder
+        .strip_prefix("<system-reminder>\n")
+        .and_then(|rest| rest.strip_suffix("\n</system-reminder>"))
+        .unwrap();
+    let messages = run.bodies()[2]["messages"].array().to_vec();
+    let [.., results, last] = messages.as_slice() else {
+        panic!("{messages:?}");
+    };
+    assert_eq!(results["role"].str(), "user");
+    let result = &results["content"].array()[0];
+    assert_eq!(
+        names(result),
+        ["tool_use_id", "type", "content", "is_error"]
+    );
+    assert_eq!(result["tool_use_id"].str(), "toolu_p24_fg");
+    assert_eq!(result["content"].str(), "p24-fg");
+    assert_eq!(last["role"].str(), "system");
+    let blocks = last["content"].array();
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+    assert_eq!(names(&blocks[0]), ["type", "text", "cache_control"]);
+    assert_eq!(blocks[0]["type"].str(), "text");
+    assert_eq!(blocks[0]["text"].str(), notice);
+    assert_eq!(blocks[0]["cache_control"]["type"].str(), "ephemeral");
+    let json = run.result();
+    assert_success(&json, 3, "an end within the Turn");
+    assert_eq!(json["result_index"].integer(), 0);
+    assert!(json.get("origin").is_none());
+    assert_eq!(run.workspace(), ["bg-done", "fg-started"]);
+    assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
 }

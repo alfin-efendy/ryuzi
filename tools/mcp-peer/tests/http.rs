@@ -476,6 +476,48 @@ fn http_faults_answer_their_call() {
 }
 
 #[test]
+fn a_named_method_gets_its_status_with_the_status_headers() {
+    let challenge = r#"Bearer error="insufficient_scope", scope="mcp:write""#;
+    let header = format!("WWW-Authenticate: {challenge}");
+    let peer = Listener::start(&[
+        "--method-status",
+        "initialize=403",
+        "--status-header",
+        &header,
+        "--fault",
+        "1=status:403",
+    ]);
+    let refused = peer.post(&[], INIT);
+    assert_eq!(
+        (refused.status, refused.body.as_str()),
+        (403, "mcp-peer status 403")
+    );
+    assert_eq!(refused.header("www-authenticate"), Some(challenge));
+    assert_eq!(refused.header("mcp-session-id"), None);
+    // The refused method never reaches the peer, so its calls are not counted:
+    // the first tools/call still meets fault 1, with the same header.
+    let failed = peer.post(&[], &call(2));
+    assert_eq!(failed.status, 403);
+    assert_eq!(failed.header("www-authenticate"), Some(challenge));
+    assert_eq!(
+        peer.post(&[], &call(3)).json()["result"]["content"][0]["text"],
+        "echo: hi"
+    );
+    let mut stream = Open::get(peer.port, "/sse", &[]);
+    stream.wait_for("sessionId=legacy-1");
+    let legacy = exchange(peer.port, "POST", "/messages?sessionId=legacy-1", &[], INIT);
+    assert_eq!(legacy.status, 403);
+    assert_eq!(legacy.header("www-authenticate"), Some(challenge));
+    let log = peer.log();
+    let statuses: Vec<u64> = log
+        .iter()
+        .filter(|r| r["type"] == "response")
+        .filter_map(|r| r["status"].as_u64())
+        .collect();
+    assert_eq!(statuses, [403, 403, 200, 200, 403]);
+}
+
+#[test]
 fn a_drop_fault_closes_the_connection_without_an_answer() {
     let peer = Listener::start(&["--fault", "1=drop"]);
     let session = peer.initialize();

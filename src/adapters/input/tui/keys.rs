@@ -22,6 +22,8 @@ pub enum Key {
     /// A newline: Ctrl+J, or Shift+Enter in the kitty encoding (CSI 13;2u).
     Newline,
     Tab,
+    /// Shift+Tab: CSI Z.
+    BackTab,
     Esc,
     CtrlC,
     CtrlD,
@@ -218,6 +220,7 @@ fn csi(text: &str) -> Parsed {
         // The kitty keyboard protocol's Shift+Enter.
         ('u', 13) if modifier == 2 => Some(Key::Newline),
         ('u', 13) => Some(Key::Enter),
+        ('Z', _) => Some(Key::BackTab),
         _ if !params.starts_with('<') => cursor_key(final_char, modifier),
         _ => None,
     };
@@ -280,6 +283,8 @@ mod tests {
     #[test]
     fn the_sequences_the_console_host_sends() {
         let sequences = [
+            // Shift+Tab (fixtures/authorization/mode-cycle-no-auto-120x40.json).
+            ("\x1b[Z", Key::BackTab),
             ("\x1b[A", Key::Up),
             ("\x1b[B", Key::Down),
             ("\x1b[C", Key::Right),

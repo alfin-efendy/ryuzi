@@ -6,11 +6,12 @@
 //! Ryuzi's own.
 
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use super::keys::Key;
+use super::permissions::{AddDir, Host, Permissions, View};
 use super::view::{self, Entry};
 use super::wrap;
 use crate::adapters::input::{accounts, combos, failure, selection};
@@ -20,17 +21,21 @@ use crate::adapters::output::process;
 use crate::application::chat::{
     BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
 };
+use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::{
-    self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, INTERRUPTED,
-    REJECTED,
+    self, bash, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step,
+    INTERRUPTED, REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolUse};
+use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
-use crate::domain::permission::{self, Places, Rule};
+use crate::domain::patch::{self, Hunk, Kind};
+use crate::domain::permission::{self, Mode, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
+pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
@@ -73,6 +78,8 @@ pub struct Pin {
 /// Saves a selection as the `model` user setting, the default for new sessions, or says why it
 /// was not saved.
 pub type Save = Box<dyn FnMut(&str) -> Result<(), String>>;
+/// Reads what a prompt's mentions attach.
+pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
     chat: Chat,
@@ -101,6 +108,14 @@ pub struct Conversation {
     /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
     /// the Session is not kept.
     journal: Option<SharedRecorder>,
+    /// Reads what a submitted prompt's mentions attach; none attaches nothing.
+    attach: Option<Attach>,
+    /// The permission mode the footer shows and the next Turn's Actions run in; a running Turn
+    /// holds the Actions, so a change reaches them when the next Turn starts.
+    mode: Mode,
+    /// The Session's policy and working directories as the /permissions panel and /add-dir show
+    /// and change them, with the settings files they save changes in; none without Actions.
+    policy: Option<Editor>,
 }
 
 /// Background provider work that can be dismissed without saving a late result.
@@ -126,8 +141,9 @@ struct Running {
     events: Receiver<Event>,
     /// Ends the Turn's thread: its wait before a retry, or the connection it reads.
     interrupt: Interrupt,
-    /// The submitted prompt, which a withdrawn Turn gives back to the composer.
-    prompt: String,
+    /// The submitted prompt, which a withdrawn Turn gives back to the composer; none for a Turn a
+    /// background command's end started, which is not withdrawn.
+    prompt: Option<String>,
     /// The wait before the request is sent again, while it lasts (ADR 0040).
     wait: Option<Wait>,
     /// Ends a running tool call (Esc).
@@ -142,11 +158,13 @@ struct Running {
     reply: String,
     /// The permission prompt of a call that asked while a panel the user opened during the Turn
     /// was open; it opens once that panel closes.
-    waiting: Option<Prompt>,
+    waiting: Option<Box<Prompt>>,
     /// The reply's thinking, until the text block after it stops.
     thinking: Option<Thinking>,
     /// When the block after a thinking block started, and how long the thinking took to then.
     thought: Option<(Instant, Duration)>,
+    /// The words the user added to a Yes, drawn as a prompt row once the call's row collapses.
+    said: Option<String>,
 }
 
 /// A wait before the running Turn's request is sent again, as its retry row shows it: the retry's
@@ -315,6 +333,11 @@ impl Running {
             phase,
             started: now,
             loaded: Vec::new(),
+            declined: None,
+            change: None,
+            hunks: Vec::new(),
+            failed: false,
+            content: String::new(),
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
@@ -323,15 +346,81 @@ impl Running {
         shown.phase = phase;
     }
 
-    /// The call ended as `report`: one that ran stays until the reply after it ends; one the
-    /// user refused leaves 'Did not run 1 call', one interrupted while running 'No result
-    /// recorded for 1 call', each with its target and the interruption
+    /// The call ended as `report`, with the result text its [`Event::Result`] kept: one that ran
+    /// stays until the reply after it ends; one the user refused leaves 'Did not run 1 call', one interrupted while
+    /// running 'No result recorded for 1 call', each with its target and the interruption
     /// (fixtures/authorization/bash-prompt-deny-120x40.json,
-    /// fixtures/terminal/esc-during-tool-call-120x40.json).
+    /// fixtures/terminal/esc-during-tool-call-120x40.json). A file change leaves its own rows at
+    /// once (fixtures/authorization/edit-write-remaining-120x40.json,
+    /// write-over-and-edit-failures-120x40.json): its call, and what it changed, what the user
+    /// rejected or that it could not change the file. A tool Ryuzi does not have leaves its error
+    /// under the rows before it, with no blank row between.
     fn answered(&mut self, report: &Report, transcript: &mut Vec<Entry>) {
         let Some(call) = &mut self.call else {
             return;
         };
+        let content: &str = &std::mem::take(&mut call.content);
+        let header = call.header();
+        match (report, header) {
+            (Report::Ran { change, .. }, Some(header)) => {
+                let mut rows = vec![format!("● {header}")];
+                rows.extend(
+                    change
+                        .as_ref()
+                        .map_or_else(Vec::new, |change| call.done(change)),
+                );
+                transcript.push(Entry::Rows(rows));
+                self.call = None;
+                return;
+            }
+            (Report::Rejected, Some(header)) if call.phase == Phase::Asking => {
+                if let Some(rejected) = call.rejected() {
+                    let mut rows = vec![format!("● {header}")];
+                    rows.extend(rejected);
+                    transcript.push(Entry::Rows(rows));
+                    self.call = None;
+                    return;
+                }
+            }
+            // An input check's error is not shown, but for an Edit of a file that does not exist
+            // or that the Session never read (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case
+            // refusal-rows; the rows by static reading of the comparator's bundle,
+            // chunk-2b7sfn90.js for Edit, chunk-bf09em2v.js for Write); a change that no longer
+            // applies shows its error (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case
+            // stale-write).
+            (Report::Refused, Some(header)) => {
+                let row = format!("● {header}");
+                let failed = match call.tool.as_str() {
+                    "Write" => "Couldn't write file",
+                    _ if content.contains(tools::MISSING_FILE) => "File not found",
+                    _ if content.contains(tools::NOT_READ) => "File must be read first",
+                    _ => "Couldn't edit file",
+                };
+                transcript.push(match content.starts_with("<tool_use_error>") {
+                    true => Entry::Rows(vec![row, format!("  ⎿ \u{a0}{failed}")]),
+                    false => Entry::Answered {
+                        row,
+                        result: vec![format!("Error: {content}")],
+                    },
+                });
+                self.call = None;
+                return;
+            }
+            (Report::Refused, None) if !tools::TOOLS.iter().any(|tool| tool.name == call.tool) => {
+                let error = content
+                    .strip_prefix("<tool_use_error>")
+                    .and_then(|text| text.strip_suffix("</tool_use_error>"))
+                    .unwrap_or(content);
+                let row = format!("  ⎿ \u{a0}{error}");
+                match transcript.last_mut() {
+                    Some(Entry::Rows(rows)) => rows.push(row),
+                    _ => transcript.push(Entry::Rows(vec![row])),
+                }
+                self.call = None;
+                return;
+            }
+            _ => {}
+        }
         match report {
             Report::Ran { .. } => call.phase = Phase::Ran,
             // A refused Read leaves its summary row and the interruption, without its file
@@ -343,6 +432,12 @@ impl Running {
                 ]));
                 self.call = None;
             }
+            // After calls refused with the user's words, the group counts them all and names the
+            // first one's target (fixtures/authorization/bash-prompt-amend-120x40.json, Esc).
+            Report::Rejected if call.phase != Phase::Running && call.declined.is_some() => {
+                transcript.push(Entry::Rows(call.refused_after_declined()));
+                self.call = None;
+            }
             Report::Rejected => {
                 let head = match call.phase {
                     Phase::Running => "No result recorded for 1 call",
@@ -350,6 +445,13 @@ impl Running {
                 };
                 transcript.push(Entry::Rows(call.stopped(head)));
                 self.call = None;
+            }
+            // A call refused with the user's words stays in its group, which the next call's
+            // rows count; the Turn goes on (bash-prompt-amend-120x40.json, the steps).
+            Report::Declined => {
+                let target = call.target();
+                call.declined.get_or_insert((target, 0)).1 += 1;
+                call.phase = Phase::Declined;
             }
             Report::Denied | Report::Refused => {
                 transcript.push(Entry::Rows(call.not_run()));
@@ -361,8 +463,16 @@ impl Running {
     /// A call that ran collapses to one row naming what ran, once the reply after it ends
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json: 'Ran 1 shell command'), with a
     /// row under it for each file a read attached (fixtures/context/
-    /// interactive-instruction-layouts-120x40.json: '⎿  Loaded child\CLAUDE.md', ADR 0026).
+    /// interactive-instruction-layouts-120x40.json: '⎿  Loaded child\CLAUDE.md', ADR 0026), and
+    /// the words the user added to its Yes as a prompt row
+    /// (fixtures/authorization/bash-prompt-amend-120x40.json, the Yes case). A call refused with
+    /// the user's words and followed by no other call leaves its not-run rows then (not
+    /// measured).
     fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
+        if let Some(call) = self.call.take_if(|call| call.phase == Phase::Declined) {
+            transcript.push(Entry::Rows(call.not_run()));
+            return;
+        }
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
             let row = call.ran();
             match call.loaded.is_empty() {
@@ -376,6 +486,12 @@ impl Running {
                     );
                     transcript.push(Entry::Rows(rows));
                 }
+            }
+            if let Some(line) = self.said.take() {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                });
             }
         }
     }
@@ -402,10 +518,30 @@ struct Call {
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
     loaded: Vec<String>,
+    /// The calls of the group refused with the user's words: the first one's target, and how
+    /// many.
+    declined: Option<(Option<String>, usize)>,
+    /// The change a Write or an Edit that asked proposed, and its line diff as its prompt worked
+    /// it out ([`preview_hunks`]).
+    change: Option<tools::Change>,
+    hunks: Vec<Hunk>,
+    /// Whether it ran with an error result.
+    failed: bool,
+    /// The text of its refusal's result, empty otherwise.
+    content: String,
 }
 
 /// The interruption a call that did not end in a result leaves.
 const INTERRUPTION: &str = "Interrupted · What should Ryuzi do instead?";
+
+/// How many calls of a group the user refused with words: '1 action not run · rejected'
+/// (fixtures/authorization/bash-prompt-amend-120x40.json); the plural is not measured.
+fn not_run_count(count: usize) -> String {
+    match count {
+        1 => "1 action not run · rejected".to_owned(),
+        _ => format!("{count} actions not run · rejected"),
+    }
+}
 
 /// A file a call names, as its rows show it: relative to the working directory when it lies in
 /// it, under '~' when it lies in the home directory, and in full otherwise
@@ -443,6 +579,8 @@ enum Phase {
     Running,
     /// It ran; it collapses once the reply after it ends.
     Ran,
+    /// The user refused it with words; the next call's group counts it.
+    Declined,
 }
 
 impl Call {
@@ -460,17 +598,47 @@ impl Call {
             .file
             .as_ref()
             .filter(|_| self.tool == "Read" && self.phase != Phase::Streaming);
-        let title = match (self.phase, &self.description, reading) {
-            (_, _, Some(file)) => format!("Reading {file}"),
-            (Phase::Asking | Phase::Running | Phase::Ran, Some(description), _) => {
-                gerund(description)
-            }
+        // A file change names its file once its block stopped
+        // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
+        // 'Update(multi.txt)').
+        let changing = self.header().filter(|_| self.phase != Phase::Streaming);
+        let title = match (self.phase, &self.description, reading, changing) {
+            (_, _, Some(file), _) => format!("Reading {file}"),
+            (_, _, _, Some(header)) => header,
+            (
+                Phase::Asking | Phase::Running | Phase::Ran | Phase::Declined,
+                Some(description),
+                ..,
+            ) => gerund(description),
             _ => format!("Running 1 {}…", noun(&self.tool)),
         };
         let mut rows = vec![format!("{blink}{title}")];
+        // The calls refused with the user's words come before the target
+        // (fixtures/authorization/bash-prompt-amend-120x40.json, the second prompt).
+        if let Some((_, count)) = self
+            .declined
+            .as_ref()
+            .filter(|_| self.phase != Phase::Declined)
+        {
+            rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
+        }
         if self.phase != Phase::Streaming {
             rows.extend(self.target().map(|target| format!("  ⎿  {target}")));
         }
+        rows
+    }
+
+    /// The rows a call refused without words leaves after calls of its group were refused with
+    /// them: all the group's calls, the first one's target, the interruption and how many were
+    /// refused with words (bash-prompt-amend-120x40.json, the Esc on the second prompt).
+    fn refused_after_declined(&self) -> Vec<String> {
+        let Some((first, count)) = &self.declined else {
+            return self.stopped("Did not run 1 call");
+        };
+        let mut rows = vec![format!("  Did not run {} calls", count + 1)];
+        rows.extend(first.as_ref().map(|target| format!("  ⎿ \u{a0}{target}")));
+        rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
+        rows.push(format!("  ⎿ \u{a0}{}", not_run_count(*count)));
         rows
     }
 
@@ -498,12 +666,89 @@ impl Call {
         rows
     }
 
-    /// The one row a call that ran collapses to.
+    /// A file change's row: 'Write({file})', or 'Update({file})' for an Edit.
+    fn header(&self) -> Option<String> {
+        let verb = match self.tool.as_str() {
+            "Write" => "Write",
+            "Edit" => "Update",
+            _ => return None,
+        };
+        Some(format!(
+            "{verb}({})",
+            self.file.as_deref().unwrap_or_default()
+        ))
+    }
+
+    /// The rows under a file change's row once it was made: how many lines it added and removed
+    /// and every row of its hunks, or for a new file how many lines it wrote and its first lines
+    /// ([`written_rows`]) (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Added
+    /// 1 line, removed 1 line'; settings/add-dir-120x40-and-print.json: 'Wrote 1 line to …';
+    /// evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-yes: the 86 rows of a 40-line
+    /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
+    /// made differs from it, as for a file that changed while its prompt was open.
+    fn done(&self, change: &tools::Change) -> Vec<String> {
+        let after = String::from_utf8_lossy(&change.after);
+        let file = self.file.as_deref().unwrap_or_default();
+        match &change.before {
+            Some(before) => {
+                let worked_out;
+                let hunks = match self.change.as_ref() == Some(change) {
+                    true => &self.hunks,
+                    false => {
+                        worked_out = patch::hunks(&String::from_utf8_lossy(before), &after);
+                        &worked_out
+                    }
+                };
+                let (added, removed) = patch::counts(hunks);
+                let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
+                rows.extend(diff_rows(hunks, DIFF_INDENT, None));
+                rows
+            }
+            None => {
+                let count = after.split_inclusive('\n').count();
+                let lines = if count == 1 { "line" } else { "lines" };
+                let mut rows = vec![format!("  ⎿ \u{a0}Wrote {count} {lines} to {file}")];
+                rows.extend(written_rows(&after));
+                rows
+            }
+        }
+    }
+
+    /// The rows under a file change's row once the user rejected its proposal: 'Rejected write to
+    /// {file}' and the first lines of the content it would have written ([`written_rows`]), or
+    /// 'Rejected update to {file}' and every row of its hunks
+    /// (fixtures/authorization/edit-write-remaining-120x40.json; evidence
+    /// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-no: a 60-line Write and a 40-line Edit).
+    /// None for a call that proposed no change.
+    fn rejected(&self) -> Option<Vec<String>> {
+        let change = self.change.as_ref()?;
+        let file = self.file.as_deref().unwrap_or_default();
+        Some(match self.tool.as_str() {
+            "Write" => {
+                let mut rows = vec![format!("  ⎿ \u{a0}Rejected write to {file}")];
+                rows.extend(written_rows(&String::from_utf8_lossy(&change.after)));
+                rows
+            }
+            _ => {
+                let mut rows = vec![format!("  ⎿ \u{a0}Rejected update to {file}")];
+                rows.extend(diff_rows(&self.hunks, DIFF_INDENT, None));
+                rows
+            }
+        })
+    }
+
+    /// The one row a call that ran collapses to, which counts it as failed when its result is an
+    /// error (fixtures/authorization/bash-failures-120x40.json: 'Ran 1 shell command · 1
+    /// failed').
     fn ran(&self) -> String {
-        match self.tool.as_str() {
+        let row = match self.tool.as_str() {
             "Bash" => "  Ran 1 shell command".to_owned(),
             "Read" => "  Read 1 file".to_owned(),
             _ => format!("  Ran 1 {}", noun(&self.tool)),
+        };
+        match self.failed {
+            true => format!("{row} · 1 failed"),
+            false => row,
         }
     }
 }
@@ -533,9 +778,12 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
         match record {
             Record::Message(Message::User(prompt)) => {
                 unrecorded(&mut calls, &mut entries);
-                entries.push(Entry::Submitted {
-                    line: prompt.clone(),
-                    result: Vec::new(),
+                entries.push(match bash::summary_of(prompt) {
+                    Some(summary) => Entry::Row(format!("● {summary}")),
+                    None => Entry::Submitted {
+                        line: prompt.clone(),
+                        result: Vec::new(),
+                    },
                 });
             }
             Record::Message(Message::Assistant(text)) if !is_blank(text) => {
@@ -557,6 +805,11 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 phase: Phase::Running,
                                 started: Instant::now(),
                                 loaded: Vec::new(),
+                                declined: None,
+                                change: None,
+                                hunks: Vec::new(),
+                                failed: false,
+                                content: String::new(),
                             },
                         )),
                         _ => {}
@@ -574,7 +827,13 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                     };
                     let (_, call) = calls.remove(at);
                     entries.push(match result.outcome {
-                        Outcome::Ran(_) => Entry::Row(call.ran()),
+                        Outcome::Ran(failed) => Entry::Row(
+                            Call {
+                                failed: failed == Some(true),
+                                ..call
+                            }
+                            .ran(),
+                        ),
                         Outcome::Unknown => {
                             Entry::Rows(call.stopped("No result recorded for 1 call"))
                         }
@@ -644,23 +903,37 @@ enum Event {
     Ask(ToolUse, Question, Sender<Answer>),
     /// The call is about to run.
     Running,
+    /// The result of the call about to be answered: the text of a refusal's result (empty
+    /// otherwise), and whether it is an error from a call that ran.
+    Result(String, bool),
     /// The call ran or was refused.
     Answered(Report),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(Vec<String>),
+    /// The journal could not record the prompt, which was not sent; why.
+    Unrecorded(String),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
     End(Result<Option<tools::Turn>, TurnError>),
 }
 
-/// The permission prompt: the call, what it is asked with, the focused choice, how many Downs
-/// past the last choice have not been undone by an Up yet, whether a frame has shown it, and where
-/// the answer goes.
+/// A file change prompt's choice that switches the Session to acceptEdits.
+const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file edits and common \
+                            file commands) for this session";
+
+/// The permission prompt: the call, what it is asked with, its file as the header names it, the
+/// line diff its preview draws, worked out once as it opens rather than at each frame, the
+/// focused choice, how many Downs past the last choice have not been undone by an Up yet, whether
+/// a frame has shown it, the words typed while the focused Yes or No is an input (Tab to amend),
+/// and where the answer goes.
 struct Prompt {
     call: ToolUse,
     question: Question,
+    file: String,
+    hunks: Vec<Hunk>,
     focus: usize,
     past: usize,
     drawn: bool,
+    amend: Option<String>,
     reply: Sender<Answer>,
 }
 
@@ -680,11 +953,17 @@ impl Prompt {
                 "Yes, and don\u{2019}t ask again for: {}",
                 rule.content.as_deref().unwrap_or_default()
             )),
-            Offer::AcceptEdits => Some(
-                "Yes, and switch to accept edits (auto-approve file edits and common file \
-                 commands) for this session"
-                    .to_owned(),
-            ),
+            Offer::AcceptEdits => Some(ACCEPT_EDITS.to_owned()),
+            // fixtures/authorization/edit-write-remaining-120x40.json, the outside Write.
+            Offer::AcceptEditsIn(dir) => Some(format!(
+                "{ACCEPT_EDITS}; Yes, and always allow access to {} for this session",
+                dir.display()
+            )),
+            // fixtures/settings/add-dir-120x40-and-print.json, writeOutsideAddedDir.
+            Offer::SessionFolder(dir) => Some(format!(
+                "Yes, and always allow access to {} for this session",
+                dir.display()
+            )),
             Offer::ReadFolder(dir) => Some(format!(
                 "Yes, allow reading from {} during this session",
                 permission::posix_path(dir)
@@ -697,17 +976,40 @@ impl Prompt {
         choices
     }
 
-    /// Whether the focused choice is the rule's: the comparator's is an input holding the rule's
+    /// Whether choice `index`, from 0, is the rule's input: the comparator's holds the rule's
     /// words, whose cursor cell it draws after them while it has focus (P20 differential, evidence
     /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
     /// not offered yet.
-    fn rule_focused(&self) -> bool {
-        self.is_rule(self.focus)
-    }
-
-    /// Whether choice `index`, from 0, is the rule's input.
     fn is_rule(&self, index: usize) -> bool {
         index == 1 && matches!(self.question.offer, Offer::Rule(_))
+    }
+
+    /// Whether Tab turns choice `index` into an input for the user's words: Yes and No do
+    /// (fixtures/authorization/bash-prompt-amend-120x40.json).
+    fn amendable(&self, index: usize) -> bool {
+        index == 0 || index + 1 == self.choices().len()
+    }
+
+    /// The label of choice `index` while it is an input: its word, a comma, and the words typed
+    /// or the placeholder; and how many cells come before the words.
+    fn amend_label(&self, index: usize, words: &str) -> (String, usize) {
+        let (word, placeholder) = match index {
+            0 => ("Yes", "and tell Ryuzi what to do next"),
+            _ => ("No", "and tell Ryuzi what to do differently"),
+        };
+        let shown = match words.is_empty() {
+            true => placeholder,
+            false => words,
+        };
+        (format!("{word}, {shown}"), word.len() + 2)
+    }
+
+    /// The key hint: Tab to amend is offered while Yes or No has focus and is not an input yet.
+    fn hint(&self) -> &'static str {
+        match self.amend.is_none() && self.amendable(self.focus) {
+            true => " Esc to cancel · Tab to amend",
+            false => " Esc to cancel",
+        }
     }
 }
 
@@ -808,7 +1110,7 @@ enum Panel {
         confirm: bool,
     },
     /// The permission prompt of a call that needs approval.
-    Permission(Prompt),
+    Permission(Box<Prompt>),
     Switch(Switch),
     /// Bare `/login`: the build's Providers, with the focused one.
     Providers {
@@ -821,6 +1123,16 @@ enum Panel {
         provider: String,
         name: String,
         secret: String,
+    },
+    /// The /permissions panel, opened by the command `line`.
+    Permissions {
+        panel: Box<Permissions>,
+        line: String,
+    },
+    /// The /add-dir dialogs, opened by the command `line`.
+    AddDir {
+        dialog: AddDir,
+        line: String,
     },
 }
 
@@ -1081,11 +1393,43 @@ impl Conversation {
             actions: None,
             places: None,
             journal: None,
+            attach: None,
+            mode: Mode::Default,
+            policy: None,
+        }
+    }
+
+    /// The permission mode the footer shows.
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Shift+Tab in the composer: the default mode, acceptEdits and plan mode in turn, with no
+    /// auto step and nothing drawn for it (fixtures/authorization/mode-cycle-no-auto-120x40.json,
+    /// ADR 0041's owner edit); dontAsk goes to the default mode and is not offered again
+    /// (fixtures/settings/permission-default-mode-and-bypass-120x40.json). Without a running
+    /// Turn the Actions change at once.
+    pub fn cycle_mode(&mut self) {
+        self.mode = match self.mode {
+            Mode::Default => Mode::AcceptEdits,
+            Mode::AcceptEdits => Mode::Plan,
+            Mode::Plan | Mode::DontAsk | Mode::BypassPermissions => Mode::Default,
+        };
+        if let Some((actions, _)) = self.actions.as_ref().filter(|_| self.running.is_none()) {
+            if let Ok(mut actions) = actions.try_lock() {
+                actions.set_mode(deciding(self.mode));
+            }
         }
     }
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = effort;
+        self
+    }
+
+    /// Attaches what a submitted prompt's mentions name, as `attach` reads it.
+    pub fn with_attach(mut self, attach: Attach) -> Conversation {
+        self.attach = Some(attach);
         self
     }
 
@@ -1115,12 +1459,36 @@ impl Conversation {
     /// Runs Turns with `actions`, whose tools each prompt's request offers, and saves a
     /// prompt's lasting rule with `save_rule`.
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
-        if let Ok(shared) = actions.lock() {
+        if let Ok(mut shared) = actions.lock() {
             self.chat.offer(shared.offered());
-            self.places = Some(shared.places().clone());
+            self.places = Some(shared.places());
+            self.mode = shared.mode();
+            shared.set_mode(deciding(self.mode));
         }
         self.actions = Some((actions, save_rule));
         self
+    }
+
+    /// Shows and changes the Actions' policy and working directories in the /permissions panel
+    /// and /add-dir, saving the changes in `files`, which also tell what a typed folder is. It
+    /// takes the Actions [`Conversation::with_actions`] gave.
+    pub fn with_files(mut self, files: Box<dyn Files>) -> Conversation {
+        if let Some((actions, _)) = &self.actions {
+            if let Ok(shared) = actions.lock() {
+                self.policy = Some(Editor::new(shared.judgement(), files, shared.has_shell()));
+            }
+        }
+        self
+    }
+
+    /// The places the Actions judge calls against now.
+    #[cfg(test)]
+    pub fn places(&self) -> Option<Places> {
+        let working = self.policy.as_ref()?.working();
+        Some(Places {
+            working,
+            home: self.places.as_ref()?.home.clone(),
+        })
     }
 
     /// Adds the notice under the header that the Session's Model came from `file`.
@@ -1303,14 +1671,37 @@ impl Conversation {
             // Down past it must be undone by an Up before Up moves again. Enter or a choice's
             // digit picks it at once; Esc is No
             // (fixtures/authorization/bash-prompt-deny-120x40.json,
-            // prompt-digits-and-mode-cycle-120x40.json).
+            // prompt-digits-and-mode-cycle-120x40.json). Tab turns a focused Yes or No into an
+            // input for the user's words, which takes typed keys, and a second Tab closes it
+            // (bash-prompt-amend-120x40.json); moving the focus closes it too (not measured).
             Some(Panel::Permission(prompt)) => {
                 let count = prompt.choices().len();
+                if let Some(words) = prompt.amend.as_mut() {
+                    match key {
+                        Key::Char(c) => {
+                            words.push(c);
+                            return true;
+                        }
+                        Key::Backspace => {
+                            words.pop();
+                            return true;
+                        }
+                        Key::Tab => {
+                            prompt.amend = None;
+                            return true;
+                        }
+                        Key::Up | Key::Down => prompt.amend = None,
+                        _ => {}
+                    }
+                }
                 match key {
                     Key::Up if prompt.past > 0 => prompt.past -= 1,
                     Key::Up => prompt.focus = (prompt.focus + count - 1) % count,
                     Key::Down if prompt.focus + 1 == count => prompt.past += 1,
                     Key::Down => prompt.focus += 1,
+                    Key::Tab if prompt.amendable(prompt.focus) => {
+                        prompt.amend = Some(String::new());
+                    }
                     Key::Enter => {
                         let focus = prompt.focus;
                         self.answer(focus);
@@ -1321,7 +1712,11 @@ impl Conversation {
                             self.answer(chosen);
                         }
                     }
-                    Key::Esc => self.answer(count - 1),
+                    // Esc is a plain No, words or not (Esc inside an input is not measured).
+                    Key::Esc => {
+                        prompt.amend = None;
+                        self.answer(count - 1);
+                    }
                     _ => {}
                 }
             }
@@ -1397,6 +1792,33 @@ impl Conversation {
                     _ => {}
                 }
             }
+            Some(Panel::Permissions { panel, line }) => {
+                let mut host = PanelHost {
+                    policy: self.policy.as_mut(),
+                    chat: &mut self.chat,
+                };
+                if let Some(result) = panel.key(key, &mut host) {
+                    let line = std::mem::take(line);
+                    self.panel = None;
+                    if !result.is_empty() {
+                        transcript.push(Entry::Submitted { line, result });
+                    }
+                }
+            }
+            Some(Panel::AddDir { dialog, line }) => {
+                let mut host = PanelHost {
+                    policy: self.policy.as_mut(),
+                    chat: &mut self.chat,
+                };
+                if let Some(result) = dialog.key(key, &mut host) {
+                    let line = std::mem::take(line);
+                    self.panel = None;
+                    transcript.push(Entry::Submitted {
+                        line,
+                        result: vec![result],
+                    });
+                }
+            }
             Some(Panel::Key { secret, .. }) => match key {
                 Key::Char(c) => secret.push(c),
                 Key::Backspace => {
@@ -1426,6 +1848,13 @@ impl Conversation {
                         self.detailed = !self.detailed;
                         true
                     }
+                    // Ctrl+C leaves the detailed transcript and keeps the draft
+                    // (fixtures/settings/settings-key-order-and-detailed-view-120x40.json,
+                    // detailed-ctrlc-draft).
+                    Key::CtrlC if self.detailed => {
+                        self.detailed = false;
+                        true
+                    }
                     _ => self.detailed,
                 };
             }
@@ -1434,7 +1863,8 @@ impl Conversation {
     }
 
     /// Answers the open permission prompt with its choice at `index`; a choice that saves a rule
-    /// saves it first.
+    /// saves it first. Words typed into the chosen Yes or No go with the answer; an empty input
+    /// is a plain answer (fixtures/authorization/bash-prompt-amend-120x40.json).
     fn answer(&mut self, index: usize) {
         let Some(Panel::Permission(prompt)) = self.panel.take() else {
             return;
@@ -1444,30 +1874,51 @@ impl Conversation {
             self.panel = Some(Panel::Permission(prompt));
             return;
         };
-        if *answer == Answer::Always {
+        let words = prompt
+            .amend
+            .clone()
+            .filter(|words| index == prompt.focus && !words.is_empty());
+        let answer = match (answer, words) {
+            (Answer::Yes, Some(words)) => Answer::YesWith(words),
+            (Answer::No, Some(words)) => Answer::NoWith(words),
+            (answer, _) => answer.clone(),
+        };
+        if answer == Answer::Always {
             if let (Offer::Rule(rule), Some((_, save))) =
                 (&prompt.question.offer, &mut self.actions)
             {
                 save(rule);
             }
-        }
-        if let Some(call) = self
-            .running
-            .as_mut()
-            .and_then(|running| running.call.as_mut())
-        {
-            if *answer != Answer::No {
-                call.phase = Phase::Running;
+            // The switch the Turn's Actions make; the footer shows it at once.
+            if prompt.question.offer == Offer::AcceptEdits {
+                self.mode = Mode::AcceptEdits;
             }
         }
-        let _ = prompt.reply.send(*answer);
+        if let Some(running) = self.running.as_mut() {
+            if let Answer::YesWith(words) = &answer {
+                running.said = Some(words.clone());
+            }
+            if let Some(call) = running.call.as_mut() {
+                if !matches!(answer, Answer::No | Answer::NoWith(_)) {
+                    call.phase = Phase::Running;
+                }
+            }
+        }
+        let _ = prompt.reply.send(answer);
     }
 
-    /// A paste while a panel is open: the key panel takes it, without its line breaks; the
-    /// others ignore it.
+    /// A paste while a panel is open: the key panel, and a prompt's open input, take it without
+    /// its line breaks; the others ignore it.
     pub fn paste(&mut self, text: &str) {
-        if let Some(Panel::Key { secret, .. }) = &mut self.panel {
-            secret.extend(text.chars().filter(|c| !matches!(c, '\r' | '\n')));
+        let typed = text.chars().filter(|c| !matches!(c, '\r' | '\n'));
+        match &mut self.panel {
+            Some(Panel::Key { secret, .. }) => secret.extend(typed),
+            Some(Panel::Permission(prompt)) => {
+                if let Some(words) = &mut prompt.amend {
+                    words.extend(typed);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1861,10 +2312,14 @@ impl Conversation {
         rows
     }
 
-    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, once
-    /// the journal has recorded it (and, in a reopened Session, what the Session owed it first),
-    /// or refused: with no Model after a launch whose configured Model named none, in that
-    /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
+    /// A submitted prompt: echoed, and sent on its own thread when the Session may send it, or
+    /// refused: with no Model after a launch whose configured Model named none, in that error's
+    /// words (ADR 0036). The thread sends it once the journal has recorded it (and, in a reopened
+    /// Session, what the Session owed it first), so that the prompt and its spinner are drawn
+    /// before the journal's first record takes its lock and syncs it, as the comparator draws them
+    /// at once (wave 9 report, finding 1c). A prompt the journal cannot record is not sent. What
+    /// its mentions attach goes just before it, and each attachment's row under its echo
+    /// (fixtures/discovery/mention-submit-120x40.json).
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
         for text in accounts::billing_warnings(&self.chat.billing_kinds(), self.chat.is_combo()) {
             if !self.warned_billing.contains(&text) {
@@ -1873,26 +2328,33 @@ impl Conversation {
             }
         }
         self.placeholder = None;
-        let result = match (self.chat.submit(&prompt), &self.launch_error) {
+        let mentioned = self
+            .attach
+            .as_ref()
+            .map(|attach| attach(&prompt))
+            .unwrap_or_default();
+        let submitted = self.chat.submit_with(&prompt, &mentioned);
+        let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
-                let recorded = self.journal.as_ref().map_or(Ok(()), |journal| {
-                    let mut journal = journal
+                let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+                // A mode chosen while the last Turn ran reaches the Actions now.
+                if let Some(actions) = &actions {
+                    actions
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    journal.prompt(&prompt)
-                });
-                match recorded {
-                    Ok(()) => {
-                        let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
-                        let journal = self.journal.clone();
-                        self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
-                        Vec::new()
-                    }
-                    Err(why) => {
-                        self.chat.fail();
-                        vec![format!("The Session could not be recorded: {why}")]
-                    }
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .set_mode(deciding(self.mode));
                 }
+                let journal = self.journal.clone();
+                let attached = mentioned.attached.clone();
+                self.running = Some(start(
+                    outgoing,
+                    prompt.clone(),
+                    attached,
+                    actions,
+                    journal,
+                    now,
+                ));
+                mentioned.rows
             }
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
             (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
@@ -1911,13 +2373,84 @@ impl Conversation {
         });
     }
 
+    /// The running Turn's prompt could not be recorded, so it was not sent: the Session drops
+    /// it, and the row under it says why; a background command's notification leaves only its
+    /// row ([`Conversation::notify`]).
+    fn unrecorded(&mut self, why: &str, transcript: &mut [Entry]) {
+        let notified = self
+            .running
+            .take()
+            .is_some_and(|running| running.prompt.is_none());
+        self.chat.fail();
+        if notified {
+            return;
+        }
+        let prompt = transcript
+            .iter_mut()
+            .rev()
+            .find(|entry| matches!(entry, Entry::Submitted { .. }));
+        if let Some(Entry::Submitted { result, .. }) = prompt {
+            result.push(format!("The Session could not be recorded: {why}"));
+        }
+    }
+
+    /// With no Turn running and no panel open, the end of a background command the Actions
+    /// started draws its summary as a row of its own and sends its notification as the next
+    /// prompt, on its own (fixtures/authorization/bash-failures-120x40.json and
+    /// bash-process-control-120x40.json, the wait for the command's end): '● Background command
+    /// "{description}" completed (exit code 0)', then the reply and the completion row. The
+    /// journal records the notification as the prompt, which a reopened transcript shows as that
+    /// row. Without a Model, or with a journal that cannot record it, only the row is drawn.
+    /// Reports whether it drew a row.
+    fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+        if self.panel.is_some() {
+            return false;
+        }
+        let Some((actions, _)) = &self.actions else {
+            return false;
+        };
+        let ended = match actions.try_lock() {
+            Ok(mut actions) => actions.notification(None),
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification(None),
+            Err(TryLockError::WouldBlock) => None,
+        };
+        let Some(ended) = ended else {
+            return false;
+        };
+        transcript.push(Entry::Row(format!("● {}", ended.summary)));
+        self.placeholder = None;
+        let Ok(outgoing) = self.chat.submit(&ended.prompt) else {
+            return true;
+        };
+        let actions = Some(actions.clone());
+        let journal = self.journal.clone();
+        let mut running = start(outgoing, ended.prompt, Vec::new(), actions, journal, now);
+        // The notification is not the composer's to get back: its Turn is not withdrawn.
+        running.prompt = None;
+        self.running = Some(running);
+        true
+    }
+
+    /// Whether a background command the Actions started may still run: while a Turn's thread
+    /// holds the Actions it is not known, and the shell looks again.
+    fn background_running(&self) -> bool {
+        let Some((actions, _)) = &self.actions else {
+            return false;
+        };
+        match actions.try_lock() {
+            Ok(actions) => actions.running(),
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().running(),
+            Err(TryLockError::WouldBlock) => true,
+        }
+    }
+
     /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or
     /// during a wait before a retry: the Turn is withdrawn. Its thread stops, sending nothing
     /// more; its prompt leaves the transcript and the Session, and is returned to go back to the
     /// composer; no interruption row is drawn (fixtures/terminal/esc-before-first-event-120x40.json,
     /// esc-during-retry-wait-120x40.json, esc-during-401-retry-120x40.json and
     /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
-    /// arrived, or with no Turn running.
+    /// arrived, for a Turn a background command's end started, or with no Turn running.
     pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
@@ -1925,6 +2458,17 @@ impl Conversation {
                 line: op.line,
                 result: vec!["Operation cancelled.".into()],
             });
+            return None;
+        }
+        // A Turn a background command's end started is not withdrawn: until reply content
+        // arrives, Esc leaves it running.
+        let notified = self.running.as_ref().is_some_and(|running| {
+            running.prompt.is_none()
+                && running.received == 0
+                && running.block.is_empty()
+                && running.reply.is_empty()
+        });
+        if notified {
             return None;
         }
         let mut running = self.running.take()?;
@@ -1953,7 +2497,7 @@ impl Conversation {
         {
             transcript.remove(at);
         }
-        Some(running.prompt)
+        running.prompt
     }
 
     /// The composer's placeholder after a Turn that failed: what to do before sending again.
@@ -1965,10 +2509,14 @@ impl Conversation {
     /// it holds only whitespace, and the Turn's end adds the completion row. A reply with no
     /// visible output draws nothing while its follow-up runs (ADR 0039,
     /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
-    /// panel opens once no panel is open.
+    /// panel opens once no panel is open. With no Turn running, a background command that ended
+    /// starts one ([`Conversation::notify`]).
     pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         self.poll_operation(transcript);
         let Some(running) = &mut self.running else {
+            if self.notify(now, transcript) {
+                return true;
+            }
             return false;
         };
         if self.panel.is_none() {
@@ -2024,6 +2572,15 @@ impl Conversation {
                 }
                 Event::Delta(Delta::Resent) => running.wait = None,
                 Event::Delta(Delta::ToolStart(tool)) => {
+                    // The calls refused with the user's words stay counted in the next call's
+                    // group.
+                    let declined = running
+                        .call
+                        .take_if(|call| call.phase == Phase::Declined)
+                        .and_then(|call| call.declined);
+                    // A call that ran collapses before the next call's row: 'Read 1 file' stays
+                    // above it (fixtures/authorization/edit-write-remaining-120x40.json, step 0).
+                    running.collapse_call(transcript);
                     running.call = Some(Call {
                         tool,
                         command: None,
@@ -2032,6 +2589,11 @@ impl Conversation {
                         phase: Phase::Streaming,
                         started: now,
                         loaded: Vec::new(),
+                        declined,
+                        change: None,
+                        hunks: Vec::new(),
+                        failed: false,
+                        content: String::new(),
                     });
                 }
                 Event::Delta(Delta::ToolInput(text)) => {
@@ -2042,14 +2604,28 @@ impl Conversation {
                 }
                 Event::Ask(call, question, reply) => {
                     running.show(&call, Phase::Asking, now, self.places.as_ref());
-                    let prompt = Prompt {
+                    let file = from_root(
+                        call.text("file_path").unwrap_or_default(),
+                        self.places.as_ref(),
+                    );
+                    let hunks = preview_hunks(&call, question.change.as_ref());
+                    // The call's rows after the answer reuse the diff rather than work it out
+                    // again.
+                    if let Some(shown) = &mut running.call {
+                        shown.change.clone_from(&question.change);
+                        shown.hunks.clone_from(&hunks);
+                    }
+                    let prompt = Box::new(Prompt {
                         call,
                         question,
+                        file,
+                        hunks,
                         focus: 0,
                         past: 0,
                         drawn: false,
+                        amend: None,
                         reply,
-                    };
+                    });
                     // A panel the user opened during the Turn, such as /login's, keeps what was
                     // typed into it and the keys meant for it; the prompt waits for it to close.
                     match self.panel.is_some() {
@@ -2062,11 +2638,21 @@ impl Conversation {
                         call.phase = Phase::Running;
                     }
                 }
+                Event::Result(content, failed) => {
+                    if let Some(call) = &mut running.call {
+                        call.content = content;
+                        call.failed = failed;
+                    }
+                }
                 Event::Answered(report) => running.answered(&report, transcript),
                 Event::Loaded(files) => {
                     if let Some(call) = &mut running.call {
                         call.loaded.extend(files);
                     }
+                }
+                Event::Unrecorded(why) => {
+                    self.unrecorded(&why, transcript);
+                    return true;
                 }
                 Event::End(result) => break result,
             }
@@ -2162,8 +2748,12 @@ impl Conversation {
         took
     }
 
-    /// When the shell next looks for a running Turn's events.
+    /// When the shell next looks for a running Turn's events, or for the end of a background
+    /// command that runs.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if self.background_running() {
+            return Some(now + POLL);
+        }
         self.busy().then_some(now + POLL)
     }
 
@@ -2269,8 +2859,15 @@ impl Conversation {
         Some(rows)
     }
 
-    /// The open panel's rows on a screen `width` columns wide, from the overline down.
+    /// The open panel's rows on a screen `width` columns wide and 40 rows high, the tests' screen.
+    #[cfg(test)]
     pub fn panel(&self, width: usize) -> Option<Vec<String>> {
+        self.panel_at(width, 40)
+    }
+
+    /// The open panel's rows on a screen `width` columns wide and `height` rows high, from the
+    /// overline down.
+    pub fn panel_at(&self, width: usize, height: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
             Panel::Setup {
                 focus,
@@ -2357,26 +2954,64 @@ impl Conversation {
                 format!(" {} No", if *confirm { " " } else { "❯" }),
                 " Enter to select · Esc to cancel".into(),
             ]),
-            Panel::Permission(prompt) => Some(permission_rows(prompt, width)),
+            Panel::Permission(prompt) => Some(permission_rows(prompt, width, height)),
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
             Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
+            Panel::Permissions { panel, .. } => Some(panel.rows(width, self.host())),
+            Panel::AddDir { dialog, .. } => Some(dialog.rows(width)),
         }
     }
 
-    /// The cursor cell the open panel draws on a screen `width` columns wide, as its row from the
-    /// panel's first and its column: after the rule's words while the permission prompt's rule
-    /// choice has focus.
-    pub fn panel_cursor(&self, width: usize) -> Option<(usize, usize)> {
-        let Some(Panel::Permission(prompt)) = self.panel.as_ref() else {
-            return None;
-        };
-        if !prompt.rule_focused() {
-            return None;
+    /// The cells the open panel draws in inverse video, as its row from the panel's first, its
+    /// first column and their number: the /permissions panel's active tab.
+    pub fn panel_inverse(&self) -> Option<(usize, usize, usize)> {
+        match self.panel.as_ref()? {
+            Panel::Permissions { panel, .. } => panel.inverse(),
+            _ => None,
         }
-        let rows = permission_rows(prompt, width);
-        let row = rows.iter().position(|row| row.starts_with(" ❯ 2. "))?;
-        Some((row, wrap::cells(&rows[row])))
+    }
+
+    /// The Session as the panel reads it, changing nothing.
+    fn host(&self) -> &dyn View {
+        match &self.policy {
+            Some(policy) => policy,
+            None => &NoPolicy,
+        }
+    }
+
+    /// /permissions, typed as `line`: opens the panel on Allow.
+    pub fn permissions(&mut self, line: String) {
+        self.panel = Some(Panel::Permissions {
+            panel: Box::new(Permissions::new()),
+            line,
+        });
+    }
+
+    /// /add-dir with `path`, typed as `line`: the path form or the trust question, or the row
+    /// that says why the folder cannot be added.
+    pub fn add_directory(&mut self, path: &str, line: String, transcript: &mut Vec<Entry>) {
+        match AddDir::start(path, self.host()) {
+            Ok(dialog) => self.panel = Some(Panel::AddDir { dialog, line }),
+            Err(refusal) => transcript.push(Entry::Submitted {
+                line,
+                result: vec![refusal],
+            }),
+        }
+    }
+
+    /// The cursor cell the open panel draws on a screen `width` columns wide and `height` rows
+    /// high, as its row from the panel's first and its column: in the permission prompt's
+    /// focused input, and after the typed text of the /permissions panel's and /add-dir's text
+    /// fields.
+    pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
+        let prompt = match self.panel.as_ref()? {
+            Panel::Permission(prompt) => prompt,
+            Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
+            Panel::AddDir { dialog, .. } => return dialog.cursor(width),
+            _ => return None,
+        };
+        prompt_cursor(prompt, width, height)
     }
 
     /// The login menu in the pattern of the comparator's login-method menu
@@ -2406,29 +3041,502 @@ impl Conversation {
     }
 }
 
+/// The mode the Actions decide the shell's calls in, for the mode its footer shows: plan mode
+/// decides them as the default mode does. With auto mode disabled, which is always Ryuzi's case,
+/// the comparator asks for plan mode's calls with the default mode's prompts
+/// (fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask). Plan mode's own
+/// instructions and dialog are not built (P20-plan-dialog.json), and whether its ask keeps ADR
+/// 0041's two-choice prompt is the owner's open question from C08's wave 10.
+fn deciding(mode: Mode) -> Mode {
+    match mode {
+        Mode::Plan => Mode::Default,
+        mode => mode,
+    }
+}
+
+/// No policy to show or change: a shell without Actions.
+struct NoPolicy;
+
+impl View for NoPolicy {
+    fn rules(&self, _: permission::Kind) -> Vec<(Rule, permission::Source)> {
+        Vec::new()
+    }
+
+    fn working(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+
+    fn folder(&self, entry: &str) -> tools::Folder {
+        tools::Folder::Missing(entry.into())
+    }
+
+    fn home(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+/// The Session as the /permissions panel and /add-dir change it: its policy and working
+/// directories, which a running Turn judges its calls against, and the chat that offers the
+/// tools a deny rule leaves and tells the Model of a folder added or removed.
+struct PanelHost<'a> {
+    policy: Option<&'a mut Editor>,
+    chat: &'a mut Chat,
+}
+
+impl PanelHost<'_> {
+    /// Runs `change` on the policy, then offers the tools offered now, as a deny rule without
+    /// content removes its tool. Without a policy nothing changes.
+    fn change(
+        &mut self,
+        change: impl FnOnce(&mut Editor) -> Result<(), NotSaved>,
+    ) -> Result<(), NotSaved> {
+        let Some(policy) = self.policy.as_deref_mut() else {
+            return Ok(());
+        };
+        let changed = change(policy);
+        self.chat.offer(policy.offered());
+        changed
+    }
+
+    fn view(&self) -> &dyn View {
+        match self.policy.as_deref() {
+            Some(policy) => policy,
+            None => &NoPolicy,
+        }
+    }
+}
+
+impl View for PanelHost<'_> {
+    fn rules(&self, kind: permission::Kind) -> Vec<(Rule, permission::Source)> {
+        self.view().rules(kind)
+    }
+
+    fn working(&self) -> Vec<std::path::PathBuf> {
+        self.view().working()
+    }
+
+    fn folder(&self, entry: &str) -> tools::Folder {
+        self.view().folder(entry)
+    }
+
+    fn home(&self) -> Option<std::path::PathBuf> {
+        self.view().home()
+    }
+}
+
+impl Host for PanelHost<'_> {
+    fn add_rule(
+        &mut self,
+        kind: permission::Kind,
+        rule: &Rule,
+        source: permission::Source,
+    ) -> Result<(), NotSaved> {
+        self.change(|policy| policy.add_rule(kind, rule, source))
+    }
+
+    fn delete_rule(
+        &mut self,
+        kind: permission::Kind,
+        rule: &Rule,
+        source: permission::Source,
+    ) -> Result<(), NotSaved> {
+        self.change(|policy| policy.delete_rule(kind, rule, source))
+    }
+
+    fn add_directory(&mut self, folder: &std::path::Path) {
+        if let Some(policy) = self.policy.as_deref_mut() {
+            if policy.add_directory(folder) {
+                self.chat.add_directory(folder);
+            }
+        }
+    }
+
+    fn remember_directory(&mut self, folder: &std::path::Path) -> Result<(), NotSaved> {
+        match self.policy.as_deref_mut() {
+            Some(policy) => policy.remember_directory(folder),
+            None => Ok(()),
+        }
+    }
+
+    fn remove_directory(&mut self, folder: &std::path::Path) {
+        if let Some(policy) = self.policy.as_deref_mut() {
+            if policy.remove_directory(folder) {
+                self.chat.remove_directory(folder);
+            }
+        }
+    }
+}
+
 /// The cells before a permission prompt's choice label, ' ❯ 2. ', which its further rows are
 /// indented by.
 const CHOICE_INDENT: usize = 6;
 
+/// The fewest rows a screen has for the Read prompt to keep its blank rows around the call
+/// (authorization/read-prompt-root-lengths-120x40-80x24.json, blankRows, and its static reading).
+const ROOMY_ROWS: usize = 28;
+
+/// The input keys a permission prompt's summary of a call names first, in this order; the others
+/// follow in the input's order (static reading of the comparator's permission dialog).
+const SUMMARY_KEYS: [&str; 19] = [
+    "file_path",
+    "notebook_path",
+    "path",
+    "pattern",
+    "glob",
+    "type",
+    "pages",
+    "offset",
+    "limit",
+    "output_mode",
+    "head_limit",
+    "multiline",
+    "context",
+    "-A",
+    "-B",
+    "-C",
+    "-i",
+    "-n",
+    "-o",
+];
+
+/// A call's input in one line, as the comparator sums it up in a permission prompt: each key as
+/// '{key}: {value}', joined by ', ', [`SUMMARY_KEYS`] first. A string is in double quotes, a quote
+/// in it and the backslashes before a quote escaped; a list or an object is '(value not shown)';
+/// any other value is as JSON writes it. A key that is not a name (an optional '-', a letter, then
+/// up to 39 letters, digits or underscores) is counted in a last '+{n} field(s) not shown'.
+fn input_summary(input: &serde_json::Map<String, serde_json::Value>) -> String {
+    use serde_json::Value;
+    let named = |key: &str| {
+        let key = key.strip_prefix('-').unwrap_or(key);
+        key.starts_with(|first: char| first.is_ascii_alphabetic())
+            && key.len() <= 40
+            && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    let first = SUMMARY_KEYS
+        .iter()
+        .filter_map(|key| input.get_key_value(*key));
+    let (rest, hidden): (Vec<_>, Vec<_>) = input
+        .iter()
+        .filter(|(key, _)| !SUMMARY_KEYS.contains(&key.as_str()))
+        .partition(|(key, _)| named(key));
+    let mut fields: Vec<String> = first
+        .chain(rest)
+        .map(|(key, value)| match value {
+            Value::String(text) => format!("{key}: {}", quoted(text)),
+            Value::Array(_) | Value::Object(_) => format!("{key}: (value not shown)"),
+            value => format!("{key}: {value}"),
+        })
+        .collect();
+    match hidden.len() {
+        0 => {}
+        1 => fields.push("+1 field not shown".to_owned()),
+        count => fields.push(format!("+{count} fields not shown")),
+    }
+    fields.join(", ")
+}
+
+/// `text` in double quotes, as the comparator quotes a value in a summary: a quote in it is
+/// escaped, and a run of backslashes before a quote, the closing one included, is doubled.
+fn quoted(text: &str) -> String {
+    let mut out = String::from('"');
+    let mut slashes = 0;
+    for c in text.chars() {
+        match c {
+            '\\' => slashes += 1,
+            '"' => {
+                out.push_str(&"\\".repeat(slashes * 2));
+                out.push_str("\\\"");
+                slashes = 0;
+            }
+            c => {
+                out.push_str(&"\\".repeat(slashes));
+                out.push(c);
+                slashes = 0;
+            }
+        }
+    }
+    out.push_str(&"\\".repeat(slashes * 2));
+    out.push('"');
+    out
+}
+
+/// The Read prompt's rows for the call: ' Read({line})', its text after the leading space broken
+/// every width less 2 cells, each further row one space in (authorization/read-prompt-root-
+/// lengths-120x40-80x24.json, readRow). The line is the Read renderer's when it draws the input,
+/// one with file_path, offset and limit as numbers, and pages, beside one other key at most:
+/// the path, then ' · pages {pages}', or with an offset or a limit ' · lines {a}-{b}' or
+/// ' · from line {a}', a being the offset and at least 1. Any other input shows its `summary`
+/// (static reading of the comparator's Read renderer and permission dialog).
+fn read_rows(
+    input: &serde_json::Map<String, serde_json::Value>,
+    summary: &str,
+    width: usize,
+) -> Vec<String> {
+    let drawn = input.iter().all(|(key, value)| match key.as_str() {
+        "file_path" | "pages" => value
+            .as_str()
+            .is_some_and(|text| !text.contains(char::is_control)),
+        "offset" | "limit" => value.is_number(),
+        _ => false,
+    }) && (!input.contains_key("pages") || input.len() <= 2);
+    let path = input.get("file_path").and_then(|path| path.as_str());
+    let line = match path {
+        Some(path) if drawn && !path.is_empty() => {
+            let number = |key| {
+                input
+                    .get(key)
+                    .and_then(serde_json::Value::as_f64)
+                    .filter(|n| *n != 0.0)
+            };
+            let pages = input.get("pages").and_then(|pages| pages.as_str());
+            match (pages, number("offset"), number("limit")) {
+                (Some(pages), ..) if !pages.is_empty() => format!("{path} · pages {pages}"),
+                (_, None, None) => path.to_owned(),
+                (_, offset, limit) => {
+                    let first = offset.unwrap_or(1.0).max(1.0);
+                    match limit {
+                        Some(limit) => format!("{path} · lines {first}-{}", first + limit - 1.0),
+                        None => format!("{path} · from line {first}"),
+                    }
+                }
+            }
+        }
+        _ => summary.to_owned(),
+    };
+    wrap::hard(&format!("Read({line})"), width.saturating_sub(2))
+        .into_iter()
+        .map(|row| format!(" {row}"))
+        .collect()
+}
+
+/// The cells a file change's lines are drawn in under its row in the transcript
+/// (fixtures/authorization/write-over-and-edit-failures-120x40.json: '      1 -old line').
+const DIFF_INDENT: usize = 5;
+
+/// How many lines a change added and removed, as its row under the call says it: 'Added 1 line,
+/// removed 1 line' (fixtures/authorization/write-over-and-edit-failures-120x40.json), or one of
+/// them alone when the other is none.
+fn changed_lines(added: usize, removed: usize) -> String {
+    let lines = |count: usize| if count == 1 { "line" } else { "lines" };
+    match (added, removed) {
+        (0, removed) if removed > 0 => format!("Removed {removed} {}", lines(removed)),
+        (added, 0) => format!("Added {added} {}", lines(added)),
+        (added, removed) => format!(
+            "Added {added} {}, removed {removed} {}",
+            lines(added),
+            lines(removed)
+        ),
+    }
+}
+
+/// A diff's gutter for `number` in a hunk whose widest number has `digits` digits: the number
+/// right-aligned in one more cell than that, and a space.
+fn gutter(number: Option<usize>, digits: usize) -> String {
+    match number {
+        Some(number) => format!("{number:>width$} ", width = digits + 1),
+        None => " ".repeat(digits + 2),
+    }
+}
+
+/// The rows of `hunks`, `indent` cells in, as the comparator's diff draws them
+/// (fixtures/authorization/write-over-and-edit-failures-120x40.json): each line's gutter, '-' for
+/// a removed line, '+' for an added one or a space, then the line. Within a run of changes the
+/// removed lines are numbered from the run's first old line and the added lines from the same
+/// line on. A line longer than `width` less the gutter and two cells wraps, its further rows with
+/// an empty gutter and the sign again; hunks are parted by a '...' row (static reading of the
+/// comparator's bundle).
+fn diff_rows(hunks: &[Hunk], indent: usize, width: Option<usize>) -> Vec<String> {
+    let mut rows = Vec::new();
+    for (index, hunk) in hunks.iter().enumerate() {
+        if index > 0 {
+            rows.push(format!("{}...", " ".repeat(indent)));
+        }
+        let mut numbered = Vec::new();
+        let mut number = hunk.old_start;
+        let mut at = 0;
+        while at < hunk.lines.len() {
+            let first = number;
+            while at < hunk.lines.len() && hunk.lines[at].kind == Kind::Removed {
+                numbered.push((number, &hunk.lines[at]));
+                number += 1;
+                at += 1;
+            }
+            if number != first {
+                number = first;
+                continue;
+            }
+            numbered.push((number, &hunk.lines[at]));
+            number += 1;
+            at += 1;
+        }
+        let digits = numbered
+            .iter()
+            .map(|(number, _)| number.to_string().len())
+            .max()
+            .unwrap_or(1);
+        for (number, line) in numbered {
+            let sign = match line.kind {
+                Kind::Removed => '-',
+                Kind::Added => '+',
+                Kind::Context => ' ',
+            };
+            let pieces = match width {
+                Some(width) => wrap::hard(&line.text, width.saturating_sub(digits + 4).max(1)),
+                None => vec![line.text.clone()],
+            };
+            for (at, piece) in pieces.iter().enumerate() {
+                let number = (at == 0).then_some(number);
+                rows.push(format!(
+                    "{}{}{sign}{piece}",
+                    " ".repeat(indent),
+                    gutter(number, digits)
+                ));
+            }
+        }
+    }
+    rows
+}
+
+/// How many lines of a Write's content its rows in the transcript show.
+const WRITTEN_LINES: usize = 10;
+
+/// The rows of the content a Write made or would have made, under its call's row: its first
+/// [`WRITTEN_LINES`] lines numbered as [`content_rows`] numbers them, then '… +{n} lines' five
+/// cells in for the rest (evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and
+/// long-no: 'Wrote 60 lines to long.txt' and 'Rejected write to long.txt', each followed by lines
+/// 1-10 and '     … +50 lines').
+fn written_rows(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let shown: String = lines.iter().take(WRITTEN_LINES).copied().collect();
+    let mut rows = content_rows(&shown, DIFF_INDENT);
+    let rest = lines.len().saturating_sub(WRITTEN_LINES);
+    if rest > 0 {
+        let noun = if rest == 1 { "line" } else { "lines" };
+        rows.push(format!("{}… +{rest} {noun}", " ".repeat(DIFF_INDENT)));
+    }
+    rows
+}
+
+/// The rows of a file's `text`, `indent` cells in, each line numbered with the diff's gutter and
+/// no sign (fixtures/authorization/edit-write-remaining-120x40.json: '  1 outside note'). A
+/// Create prompt's preview shows every line.
+fn content_rows(text: &str, indent: usize) -> Vec<String> {
+    let lines: Vec<&str> = text
+        .split_inclusive('\n')
+        .map(|line| line.trim_end_matches('\n').trim_end_matches('\r'))
+        .collect();
+    let digits = lines.len().max(1).to_string().len();
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            format!(
+                "{}{}{line}",
+                " ".repeat(indent),
+                gutter(Some(at + 1), digits)
+            )
+        })
+        .collect()
+}
+
+/// A file as a file prompt's header names it: from the project root, with '..' for each folder
+/// it climbs out of (fixtures/authorization/edit-write-remaining-120x40.json:
+/// '..\outside\new.txt'), and in full on another drive.
+fn from_root(path: &str, places: Option<&Places>) -> String {
+    let Some((places, root)) = places.and_then(|places| Some((places, places.root()?))) else {
+        return path.to_owned();
+    };
+    let resolved = places.resolve(std::path::Path::new(path));
+    let key = |part: std::path::Component| part.as_os_str().to_string_lossy().to_lowercase();
+    let base: Vec<String> = root.components().map(key).collect();
+    let parts: Vec<std::path::Component> = resolved.components().collect();
+    let shared = base
+        .iter()
+        .zip(&parts)
+        .take_while(|(base, part)| **base == key(**part))
+        .count();
+    if shared == 0 {
+        return resolved.display().to_string();
+    }
+    let mut named: Vec<String> = vec!["..".to_owned(); base.len() - shared];
+    named.extend(
+        parts[shared..]
+            .iter()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned()),
+    );
+    named.join(std::path::MAIN_SEPARATOR_STR)
+}
+
+/// The line diff the prompt of the Write or Edit `call` previews for its `change`: the file's text
+/// before against after, or none for a new file a Write makes, whose lines are drawn instead.
+fn preview_hunks(call: &ToolUse, change: Option<&tools::Change>) -> Vec<Hunk> {
+    match (call.name.as_str(), change) {
+        ("Write", Some(tools::Change { before: None, .. })) | (_, None) => Vec::new(),
+        (_, Some(change)) => {
+            let before = change.before.as_deref().unwrap_or_default();
+            patch::hunks(
+                &String::from_utf8_lossy(before),
+                &String::from_utf8_lossy(&change.after),
+            )
+        }
+    }
+}
+
+/// A file prompt's title, preview and question for the change `change` of the Write or Edit
+/// `call`, whose line diff is `hunks` ([`preview_hunks`])
+/// (fixtures/authorization/write-over-and-edit-failures-120x40.json,
+/// edit-write-remaining-120x40.json): ' Overwrite file' and the line diff against the file on disk
+/// for a Write over an existing file, ' Create file' and its numbered lines for a new one, each
+/// one cell in; ' Edit file' and the Edit's diff at the left edge.
+fn change_rows(
+    call: &ToolUse,
+    change: &tools::Change,
+    hunks: &[Hunk],
+    width: usize,
+) -> (String, Vec<String>, String) {
+    let name = std::path::Path::new(call.text("file_path").unwrap_or_default())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match (call.name.as_str(), &change.before) {
+        ("Write", Some(_)) => (
+            " Overwrite file".to_owned(),
+            diff_rows(hunks, 1, Some(width.saturating_sub(2))),
+            format!("Do you want to overwrite {name}?"),
+        ),
+        ("Write", None) => (
+            " Create file".to_owned(),
+            content_rows(&String::from_utf8_lossy(&change.after), 1),
+            format!("Do you want to create {name}?"),
+        ),
+        _ => (
+            " Edit file".to_owned(),
+            diff_rows(hunks, 0, Some(width)),
+            format!("Do you want to make this edit to {name}?"),
+        ),
+    }
+}
+
 /// The permission prompt's rows, in the comparator's layout
 /// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
 /// rule, the tool's title and the call's description, the command between dashed rules, the
-/// question, the numbered choices with the focused one marked, and the key hint. Ryuzi has no
-/// auto-mode choice, so No is choice 3 (ADR 0025), and no amend input yet, so the hint names Esc
-/// only. A file change asks to make the edit to its file; its preview is P22's. A Read shows the
-/// call between dashed rules with no description row
+/// question, the numbered choices with the focused one marked ([`choice_layout`]), and the key
+/// hint, which offers Tab to amend while Yes or No has focus. Ryuzi has no auto-mode choice, so No
+/// is choice 3 (ADR 0025). A file change shows its file from the project root, then its preview
+/// between dashed rules ([`change_rows`]). A Read shows the call between dashed rules with no
+/// description row
 /// (fixtures/authorization/read-outside-prompt-120x40.json). Two blank rows come first: the
 /// comparator's transcript keeps one blank row above its prompt's rule and scrolls up when it
 /// would reach it (P20 differential, evidence 61488211-c61f-4abc-af5f-506be06e21b6,
 /// bash-repeat-approval-120x40's third prompt), and the row of the auto-mode choice Ryuzi leaves
 /// out stays blank above the prompt, so the transcript keeps the comparator's rows (ADR 0025).
-/// The Read prompt has no auto-mode choice to leave out, so one blank row comes first. A choice
-/// wider than its column breaks at words: its label starts six cells in, after ' ❯ 2. ', keeps
-/// its rows within the width less one column, and each further row is six spaces in
+/// The Read prompt and a file change's have no auto-mode choice to leave out, so one blank row
+/// comes first (fixtures/authorization/write-over-and-edit-failures-120x40.json: the Edit
+/// prompt's rule two rows under its call's row). A choice wider than its column breaks at words
 /// (fixtures/background/bg-worktree-permission.json, choice2Wrap;
-/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength). The rule's choice
-/// is an input in the comparator, whose wrapping is not measured, so it keeps one row.
-fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
+/// settings/webfetch-read-ask-prompt-120x40.json, readOutsidePrompt.rootLength;
+/// authorization/prompt-choice-wrap-120x40-80x24.json).
+fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> {
     let call = &prompt.call;
     let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
     let name = |path: &str| {
@@ -2437,25 +3545,25 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             .map_or(path.to_owned(), |name| name.to_string_lossy().into_owned())
     };
     let mut rows = match call.name.as_str() {
-        "Read" => vec![String::new(), "─".repeat(width)],
+        "Read" | "Write" | "Edit" => vec![String::new(), "─".repeat(width)],
         _ => vec![String::new(), String::new(), "─".repeat(width)],
     };
     let mut margin = true;
     let question = match call.name.as_str() {
         "Read" => {
-            // The blank rows around the call are left out once the input's summary,
-            // 'file_path: "{path}"', is as long as the width less 20, counted as the comparator
-            // counts a string's length (settings/webfetch-read-ask-prompt-120x40.json,
-            // readOutsidePrompt.rootLength rule (2), and its static reading).
-            let summary = format!("file_path: \"{}\"", text("file_path"));
-            margin = summary.encode_utf16().count() < width.saturating_sub(20);
+            // The blank rows around the call are left out once the input's summary is as long as
+            // the width less 20, counted as the comparator counts a string's length, and on a
+            // screen of fewer than 28 rows (settings/webfetch-read-ask-prompt-120x40.json,
+            // readOutsidePrompt.rootLength rule (2); authorization/read-prompt-root-lengths-
+            // 120x40-80x24.json, blankRows, and their static reading).
+            let summary = input_summary(&call.input);
+            margin =
+                summary.encode_utf16().count() < width.saturating_sub(20) && height >= ROOMY_ROWS;
             rows.push(" Read file".to_owned());
             rows.extend(margin.then(String::new));
-            rows.extend([
-                "╌".repeat(width),
-                format!(" Read({})", text("file_path")),
-                "╌".repeat(width),
-            ]);
+            rows.push("╌".repeat(width));
+            rows.extend(read_rows(&call.input, &summary, width));
+            rows.push("╌".repeat(width));
             "Do you want to proceed?".to_owned()
         }
         "Bash" => {
@@ -2472,15 +3580,21 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             ]);
             "Do you want to proceed?".to_owned()
         }
-        "Write" | "Edit" => {
-            let file = name(&text("file_path"));
-            let title = match call.name.as_str() {
-                "Write" => " Create file",
-                _ => " Edit file",
-            };
-            rows.extend([title.to_owned(), format!(" {file}")]);
-            format!("Do you want to make this edit to {file}?")
-        }
+        "Write" | "Edit" => match &prompt.question.change {
+            Some(change) => {
+                let (title, preview, question) = change_rows(call, change, &prompt.hunks, width);
+                rows.extend([title, format!(" {}", prompt.file), String::new()]);
+                rows.push("╌".repeat(width));
+                rows.extend(preview);
+                rows.push("╌".repeat(width));
+                question
+            }
+            None => {
+                let file = name(&text("file_path"));
+                rows.extend([" Edit file".to_owned(), format!(" {file}")]);
+                format!("Do you want to make this edit to {file}?")
+            }
+        },
         tool => {
             rows.push(format!(" {tool}"));
             rows.extend(call.text("file_path").map(|path| format!(" {path}")));
@@ -2490,21 +3604,113 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     rows.extend(margin.then(String::new));
     rows.push(format!(" {question}"));
     for (index, (label, _)) in prompt.choices().iter().enumerate() {
-        let marker = if index == prompt.focus { '❯' } else { ' ' };
-        let label_rows = match prompt.is_rule(index) {
-            true => vec![label.clone()],
-            false => wrap::hard(label, width.saturating_sub(CHOICE_INDENT + 1)),
-        };
-        for (at, row) in label_rows.iter().enumerate() {
-            let row = row.trim_end_matches(' ');
-            rows.push(match at {
-                0 => format!(" {marker} {}. {row}", index + 1),
-                _ => format!("{}{row}", " ".repeat(CHOICE_INDENT)),
-            });
-        }
+        rows.extend(choice_layout(prompt, index, label, width).0);
     }
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    rows.extend([String::new(), prompt.hint().to_owned()]);
     rows
+}
+
+/// The rule input's words: what follows 'Yes, and don’t ask again for: '.
+const RULE_LABEL: &str = "Yes, and don\u{2019}t ask again for: ";
+
+/// The rows of choice `index`, whose label is `label`, on a screen `width` columns wide, and the
+/// cursor cell it draws, as a row counted from its first and a column. A label wraps at words in
+/// the label column, from [`CHOICE_INDENT`] cells in to one before the edge, its further rows
+/// [`CHOICE_INDENT`] cells in, a word longer than the column broken at its edge; a focused Yes or
+/// No that Tab made an input shows the words typed or its placeholder, with the cursor cell after
+/// the words or on the placeholder's first cell. The focused rule choice is an input laid out
+/// from the column after [`RULE_LABEL`] to the edge, wrapped there, its further rows starting in
+/// that column, with the cursor cell after the text; a text that exactly fills its last row ends
+/// in '…' there, with no cursor cell
+/// (fixtures/authorization/prompt-choice-wrap-120x40-80x24.json, bash-prompt-amend-120x40.json).
+fn choice_layout(
+    prompt: &Prompt,
+    index: usize,
+    label: &str,
+    width: usize,
+) -> (Vec<String>, Option<(usize, usize)>) {
+    let focused = index == prompt.focus;
+    let marker = if focused { '❯' } else { ' ' };
+    let first = format!(" {marker} {}. ", index + 1);
+    let rule = match &prompt.question.offer {
+        Offer::Rule(rule) if focused && prompt.is_rule(index) => rule.content.as_deref(),
+        _ => None,
+    };
+    if let Some(rule) = rule {
+        let column = CHOICE_INDENT + wrap::cells(RULE_LABEL);
+        let room = width.saturating_sub(column).max(1);
+        let mut lines: Vec<String> = wrap::hard(rule, room)
+            .into_iter()
+            .map(|line| line.trim_end_matches(' ').to_owned())
+            .collect();
+        let last = lines.len() - 1;
+        let full = wrap::cells(&lines[last]) >= room;
+        if full {
+            let kept: String = {
+                let mut graphemes: Vec<&str> =
+                    unicode_segmentation::UnicodeSegmentation::graphemes(
+                        lines[last].as_str(),
+                        true,
+                    )
+                    .collect();
+                graphemes.pop();
+                graphemes.concat()
+            };
+            lines[last] = format!("{kept}…");
+        }
+        let cursor = (!full).then(|| (last, column + wrap::cells(&lines[last])));
+        let rows = lines
+            .iter()
+            .enumerate()
+            .map(|(at, line)| match at {
+                0 => format!("{first}{RULE_LABEL}{line}"),
+                _ => format!("{}{line}", " ".repeat(column)),
+            })
+            .collect();
+        return (rows, cursor);
+    }
+    let (label, before) = match &prompt.amend {
+        Some(words) if focused && prompt.amendable(index) => {
+            let (label, before) = prompt.amend_label(index, words);
+            (label, Some((before, words.is_empty())))
+        }
+        _ => (label.to_owned(), None),
+    };
+    let lines = wrap::hard(&label, width.saturating_sub(CHOICE_INDENT + 1));
+    let rows: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            let line = line.trim_end_matches(' ');
+            match at {
+                0 => format!("{first}{line}"),
+                _ => format!("{}{line}", " ".repeat(CHOICE_INDENT)),
+            }
+        })
+        .collect();
+    // The cursor cell follows the typed text, a space at its end included, which the drawn row
+    // leaves out (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
+    let cursor = before.map(|(before, empty)| match empty {
+        true => (0, CHOICE_INDENT + before),
+        false => (
+            lines.len() - 1,
+            CHOICE_INDENT + wrap::cells(&lines[lines.len() - 1]),
+        ),
+    });
+    (rows, cursor)
+}
+
+/// The cursor cell the permission prompt draws on a screen `width` columns wide and `height` rows
+/// high, as its row from the prompt's first and its column: in its focused input, if it has one.
+fn prompt_cursor(prompt: &Prompt, width: usize, height: usize) -> Option<(usize, usize)> {
+    let choices = prompt.choices();
+    let (label, _) = choices.get(prompt.focus)?;
+    let (_, cursor) = choice_layout(prompt, prompt.focus, label, width);
+    let (row, column) = cursor?;
+    let first = format!(" ❯ {}. ", prompt.focus + 1);
+    let rows = permission_rows(prompt, width, height);
+    let at = rows.iter().position(|shown| shown.starts_with(&first))?;
+    Some((at + row, column))
 }
 
 /// The key panel: Ryuzi's own, in the pattern of the login menu, with one bullet for each
@@ -2565,46 +3771,16 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     rows
 }
 
-/// A Turn's elapsed time as the spinner and completion rows write it, in the comparator's format:
-/// whole seconds under a minute; from a minute on, minutes and seconds rounded to the nearest
-/// second, with hours before them from an hour on, and days, hours and minutes from a day on
-/// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, claude-b-stream-one-line run 1: '1m 1s' at
-/// 61,143 ms; hours and days by static reading of its bundle's duration format).
-pub fn duration(elapsed: Duration) -> String {
-    let ms = elapsed.as_millis();
-    if ms < 60_000 {
-        return format!("{}s", ms / 1000);
-    }
-    let mut days = ms / 86_400_000;
-    let mut hours = ms % 86_400_000 / 3_600_000;
-    let mut minutes = ms % 3_600_000 / 60_000;
-    let mut seconds = (ms % 60_000 + 500) / 1000;
-    if seconds == 60 {
-        seconds = 0;
-        minutes += 1;
-    }
-    if minutes == 60 {
-        minutes = 0;
-        hours += 1;
-    }
-    if hours == 24 {
-        hours = 0;
-        days += 1;
-    }
-    match (days, hours) {
-        (0, 0) => format!("{minutes}m {seconds}s"),
-        (0, _) => format!("{hours}h {minutes}m {seconds}s"),
-        _ => format!("{days}d {hours}h {minutes}m"),
-    }
-}
-
-/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. With the
-/// shell's `actions`, the thread runs the Turn's tool loop: it asks the shell about each call that
-/// needs approval and waits for the answer, and reports each call as it runs and ends. The Turn's
-/// messages go to `journal` as they come (ADR 0010, part 4).
+/// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. The
+/// thread first records the prompt in `journal`, after the files its mentions `attached`, and
+/// sends nothing when it cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs the Turn's tool loop:
+/// it asks the shell about each call that needs approval and waits for the answer, and reports
+/// each call as it runs and ends. The Turn's messages go to `journal` as they come (ADR 0010,
+/// part 4).
 fn start(
     outgoing: Outgoing,
     prompt: String,
+    attached: Vec<Attachment>,
     actions: Option<SharedActions>,
     journal: Option<SharedRecorder>,
     now: Instant,
@@ -2614,7 +3790,21 @@ fn start(
     let ended = interrupt.clone();
     let cancel = Cancel::default();
     let stop = cancel.clone();
+    let recorded = prompt.clone();
     thread::spawn(move || {
+        let first = journal.as_ref().map_or(Ok(()), |journal| {
+            journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .prompt(&attached, &recorded)
+        });
+        if let Err(why) = first {
+            let _ = send.send(Event::Unrecorded(why));
+            return;
+        }
+        if ended.is_set() {
+            return;
+        }
         let parts = send.clone();
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));
@@ -2653,6 +3843,15 @@ fn start(
                         }
                     },
                     &mut |step| {
+                        // Only a refusal's rows use its result's text.
+                        if let Step::Answered(_, result, report) = &step {
+                            let content = match report {
+                                Report::Refused => result.content.clone(),
+                                _ => String::new(),
+                            };
+                            let failed = result.outcome == Outcome::Ran(Some(true));
+                            let _ = steps.send(Event::Result(content, failed));
+                        }
                         let _ = steps.send(match step {
                             Step::Running => Event::Running,
                             Step::Answered(_, _, report) => Event::Answered(report.clone()),
@@ -2670,7 +3869,7 @@ fn start(
     Running {
         events,
         interrupt,
-        prompt,
+        prompt: Some(prompt),
         wait: None,
         cancel,
         call: None,
@@ -2681,6 +3880,7 @@ fn start(
         waiting: None,
         thinking: None,
         thought: None,
+        said: None,
     }
 }
 
@@ -2724,4 +3924,179 @@ fn interrupted(line: String, transcript: &mut Vec<Entry>) {
         line,
         result: vec!["Login interrupted".into()],
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::permission::Ask;
+    use std::path::PathBuf;
+
+    /// A Bash prompt for `command` offering `offer`, with `focus` on a choice from 0.
+    fn prompt(command: &str, offer: Offer, focus: usize) -> Prompt {
+        let input = serde_json::json!({
+            "command": command,
+            "description": "Run the long probe command"
+        });
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        let (reply, _) = mpsc::channel();
+        Prompt {
+            call: ToolUse {
+                id: "t1".into(),
+                name: "Bash".into(),
+                input,
+            },
+            question: Question {
+                ask: Ask::Rule,
+                offer,
+                change: None,
+            },
+            file: String::new(),
+            hunks: Vec::new(),
+            focus,
+            past: 0,
+            drawn: true,
+            amend: None,
+            reply,
+        }
+    }
+
+    /// The rule '{w1} {w2} *' of prompt-choice-wrap-120x40-80x24.json, its words `w1` and `w2`
+    /// characters long.
+    fn rule(w1: usize, w2: usize) -> (String, String, Offer) {
+        let w1 = format!("c08wrap-{}", "a".repeat(w1 - 8));
+        let w2 = format!("sub-{}", "b".repeat(w2 - 4));
+        let rule = Rule::parse(&format!("Bash({w1} {w2} *)")).unwrap();
+        (w1, w2, Offer::Rule(rule))
+    }
+
+    /// The rows of choice 2, from its first row to the row before choice 3, and the cursor cell
+    /// as a row counted from choice 2's first and a column, on a screen 40 rows high.
+    fn second_choice(prompt: &Prompt, width: usize) -> (Vec<String>, Option<(usize, usize)>) {
+        let rows = permission_rows(prompt, width, 40);
+        let first = rows
+            .iter()
+            .position(|row| row.starts_with("   2. ") || row.starts_with(" ❯ 2. "))
+            .unwrap();
+        let last = rows.iter().position(|row| row.contains("3. ")).unwrap();
+        let cursor = prompt_cursor(prompt, width, 40).map(|(row, column)| (row - first, column));
+        (rows[first..last].to_vec(), cursor)
+    }
+
+    /// fixtures/authorization/prompt-choice-wrap-120x40-80x24.json, the rule cases: unfocused,
+    /// the label wraps at words in the label column six cells in; focused, the rule is an input
+    /// laid out from column 36 to the edge, wrapped there with its cursor cell after the text, a
+    /// word longer than the column broken at its edge, and a text that exactly fills the column
+    /// kept to one row ending in '…' with no cursor cell.
+    #[test]
+    fn the_rule_choice_wraps_as_a_label_and_as_an_input() {
+        let label = "2. Yes, and don\u{2019}t ask again for:";
+        let pad = " ".repeat(36);
+        // rule83 at 120x40: one row either way; the cursor cell is the last column.
+        let (w1, w2, offer) = rule(40, 40);
+        let (rows, cursor) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(rows, [format!("   {label} {w1} {w2} *")]);
+        assert_eq!(cursor, None);
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} *")]);
+        assert_eq!(cursor, Some((0, 119)));
+        // rule84: two rows unfocused; focused it exactly fills the input's column.
+        let (w1, w2, offer) = rule(40, 41);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(
+            rows,
+            [format!("   {label} {w1} {w2}"), "      *".to_owned()]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} …")]);
+        assert_eq!(cursor, None);
+        // rule85: the input wraps '*' to column 36 of a second row.
+        let (w1, w2, offer) = rule(41, 41);
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2}"), format!("{pad}*")]);
+        assert_eq!(cursor, Some((1, 37)));
+        // rule100 at 120 columns.
+        let (w1, w2, offer) = rule(48, 49);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 120);
+        assert_eq!(rows, [format!("   {label} {w1}"), format!("      {w2} *")]);
+        let (rows, cursor) = second_choice(&prompt("x", offer.clone(), 1), 120);
+        assert_eq!(rows, [format!(" ❯ {label} {w1}"), format!("{pad}{w2} *")]);
+        assert_eq!(cursor, Some((1, 87)));
+        // rule100 at 80 columns: words alone on their rows unfocused; focused, the 44-cell column
+        // breaks each word too long for it at its edge.
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 80);
+        assert_eq!(
+            rows,
+            [
+                format!("   {label}"),
+                format!("      {w1}"),
+                format!("      {w2} *")
+            ]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 80);
+        assert_eq!(
+            rows,
+            [
+                format!(" ❯ {label} c08wrap-{}", "a".repeat(36)),
+                format!("{pad}{} sub-{}", "a".repeat(4), "b".repeat(35)),
+                format!("{pad}{} *", "b".repeat(10)),
+            ]
+        );
+        assert_eq!(cursor, Some((2, 48)));
+        // rule44 at 80 columns.
+        let (w1, w2, offer) = rule(20, 21);
+        let (rows, _) = second_choice(&prompt("x", offer.clone(), 0), 80);
+        assert_eq!(
+            rows,
+            [format!("   {label} {w1} {w2}"), "      *".to_owned()]
+        );
+        let (rows, cursor) = second_choice(&prompt("x", offer, 1), 80);
+        assert_eq!(rows, [format!(" ❯ {label} {w1} {w2} …")]);
+        assert_eq!(cursor, None);
+    }
+
+    /// The same fixture's folder cases: a folder longer than the label column starts on the
+    /// label's first row and breaks at its edge; at 80 columns the label wraps at words around
+    /// the folder (bash80-L30, -L36 and -L44). The folder choice is not an input: no cursor.
+    #[test]
+    fn the_folder_choice_wraps_at_words_and_breaks_a_long_folder() {
+        let label = "2. Yes, and always allow access to";
+        let folder = PathBuf::from(format!(r"D:\{}\ws\{}", "p".repeat(27), "d".repeat(80)));
+        let text = folder.display().to_string();
+        assert_eq!(text.chars().count(), 114);
+        let offer = Offer::Directory(folder);
+        let (rows, cursor) = second_choice(&prompt("mkdir -p x", offer, 1), 120);
+        assert_eq!(
+            rows,
+            [
+                format!(" ❯ {label} {}", &text[..81]),
+                format!("      {} from this project", &text[81..]),
+            ]
+        );
+        assert_eq!(cursor, None);
+        for (root, rows) in [
+            (30, vec![" from", "      this project"]),
+            (36, vec!["", "      from this project"]),
+        ] {
+            let ws = format!(r"D:\{}\ws", "p".repeat(root - 3));
+            let offer = Offer::Directory(PathBuf::from(&ws));
+            let (shown, _) = second_choice(&prompt("mkdir marker", offer, 0), 80);
+            assert_eq!(
+                shown,
+                [format!("   {label} {ws}{}", rows[0]), rows[1].to_owned()]
+            );
+        }
+        let ws = format!(r"D:\{}\ws", "p".repeat(41));
+        let offer = Offer::Directory(PathBuf::from(&ws));
+        let (shown, _) = second_choice(&prompt("mkdir marker", offer, 0), 80);
+        assert_eq!(
+            shown,
+            [
+                format!("   {label}"),
+                format!("      {ws} from this project")
+            ]
+        );
+    }
 }

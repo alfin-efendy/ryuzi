@@ -1,0 +1,109 @@
+{
+  "case": "tool-input-key-order-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "b35a6306-849a-433c-89b5-6887d69974c0",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "directories, environment, proxy guard and mock as in grep-tool-results-print.json; stdin at end of file; no .claude.json seeded; git not on PATH",
+    "the layouts of grep-tool-results-print.json and glob-tool-results-print.json (with their modification times), {ws}\\ten.txt as in read-tool-results-more-print.json, and {home}\\outside\\notes.txt 'outside line\\n'",
+    "the mock answers the first request with one streamed tool_use turn (id toolu_c07ord1) whose input is sent as one input_json_delta chunk with its keys in the order given below, the reverse of the tool schema's order, and the next request with 'Mock reply.'"
+  ],
+  "provider": { "tool": "tools/mock-provider", "reply": "Mock reply.", "queuedTurns": 1 },
+  "outputs": {
+    "json": ["-p", "Reply with one line.", "--output-format", "json"],
+    "stream-json": ["-p", "Reply with one line.", "--output-format", "stream-json", "--verbose"],
+    "note": "the allowed Read inside the workspace adds '--allowedTools', 'Read'"
+  },
+  "cases": [
+    {
+      "name": "Read inside the workspace",
+      "tool": "Read",
+      "streamedInput": "{\"limit\":2,\"offset\":3,\"file_path\":\"{ws}\\\\ten.txt\"}",
+      "request2.toolUseInput": { "limit": 2, "offset": 3, "file_path": "{ws}\\ten.txt" },
+      "toolResult": { "content": "3\tline 03 of the offset probe file\n4\tline 04 of the offset probe file" },
+      "permission_denials": [],
+      "streamJson.assistant.toolUseInput": { "limit": 2, "offset": 3, "file_path": "{ws}\\ten.txt" },
+      "streamJson.user.tool_use_result": { "type": "text", "file": { "filePath": "{ws}\\ten.txt", "content": "line 03 of the offset probe file\nline 04 of the offset probe file", "numLines": 2, "startLine": 3, "totalLines": 11 } },
+      "streamJson.user.tool_result_meta": [ { "id": "toolu_c07ord1", "permission_decision": { "decision": "accept", "source": "config", "reason_type": "rule" } } ]
+    },
+    {
+      "name": "Grep inside the workspace",
+      "tool": "Grep",
+      "streamedInput": "{\"output_mode\":\"count\",\"pattern\":\"needle\"}",
+      "request2.toolUseInput": { "output_mode": "count", "pattern": "needle" },
+      "toolResult": { "content": "docs\\gamma.md:1\nsrc\\alpha.rs:1\nsrc\\beta.py:2\n\nFound 4 total occurrences across 3 files." },
+      "permission_denials": [],
+      "streamJson.assistant.toolUseInput": { "output_mode": "count", "pattern": "needle" },
+      "streamJson.user.tool_use_result": { "mode": "count", "numFiles": 3, "filenames": [], "content": "docs\\gamma.md:1\nsrc\\alpha.rs:1\nsrc\\beta.py:2", "numMatches": 4 }
+    },
+    {
+      "name": "Glob inside the workspace",
+      "tool": "Glob",
+      "streamedInput": "{\"path\":\"{ws}\\\\g\",\"pattern\":\"*.txt\"}",
+      "request2.toolUseInput": { "path": "{ws}\\g", "pattern": "*.txt" },
+      "toolResult": { "content": "g\\two.txt\ng\\sub\\four.txt\ng\\one.txt\ng\\three.txt" },
+      "permission_denials": [],
+      "streamJson.assistant.toolUseInput": { "path": "{ws}\\g", "pattern": "*.txt" },
+      "streamJson.user.tool_use_result": { "filenames": ["g\\two.txt", "g\\sub\\four.txt", "g\\one.txt", "g\\three.txt"], "durationMs": "{ms}", "numFiles": 4, "truncated": false, "totalMatches": 4, "countIsComplete": true }
+    },
+    {
+      "name": "negative: Read outside the workspace",
+      "tool": "Read",
+      "streamedInput": "{\"limit\":1,\"file_path\":\"{home}\\\\outside\\\\notes.txt\"}",
+      "request2.toolUseInput": { "limit": 1, "file_path": "{home}\\outside\\notes.txt" },
+      "toolResult": { "is_error": true, "content": "Claude requested permissions to read from {home}\\outside\\notes.txt, but you haven't granted it yet." },
+      "permission_denials": [ { "tool_name": "Read", "tool_use_id": "toolu_c07ord1", "tool_input": { "file_path": "{home}\\outside\\notes.txt", "limit": 1 } } ],
+      "streamJson.assistant.toolUseInput": { "limit": 1, "file_path": "{home}\\outside\\notes.txt" },
+      "streamJson.user.tool_use_result": "Error: Claude requested permissions to read from {home}\\outside\\notes.txt, but you haven't granted it yet."
+    },
+    {
+      "name": "negative: Grep outside the workspace",
+      "tool": "Grep",
+      "streamedInput": "{\"path\":\"{home}\\\\outside\",\"output_mode\":\"count\",\"pattern\":\"outside\"}",
+      "request2.toolUseInput": { "path": "{home}\\outside", "output_mode": "count", "pattern": "outside" },
+      "toolResult": { "is_error": true, "content": "Claude requested permissions to read from {home}\\outside, but you haven't granted it yet." },
+      "permission_denials": [ { "tool_name": "Grep", "tool_use_id": "toolu_c07ord1", "tool_input": { "pattern": "outside", "path": "{home}\\outside", "output_mode": "count" } } ],
+      "streamJson.assistant.toolUseInput": { "path": "{home}\\outside", "output_mode": "count", "pattern": "outside" },
+      "streamJson.user.tool_use_result": "Error: Claude requested permissions to read from {home}\\outside, but you haven't granted it yet."
+    },
+    {
+      "name": "negative: Glob outside the workspace",
+      "tool": "Glob",
+      "streamedInput": "{\"path\":\"{home}\\\\outside\",\"pattern\":\"*.txt\"}",
+      "request2.toolUseInput": { "path": "{home}\\outside", "pattern": "*.txt" },
+      "toolResult": { "is_error": true, "content": "Claude requested permissions to read from {home}\\outside, but you haven't granted it yet." },
+      "permission_denials": [ { "tool_name": "Glob", "tool_use_id": "toolu_c07ord1", "tool_input": { "pattern": "*.txt", "path": "{home}\\outside" } } ],
+      "streamJson.assistant.toolUseInput": { "path": "{home}\\outside", "pattern": "*.txt" },
+      "streamJson.user.tool_use_result": "Error: Claude requested permissions to read from {home}\\outside, but you haven't granted it yet."
+    }
+  ],
+  "rules": {
+    "request2.toolUseInput": "the input exactly as streamed, keys in the model's order, in both output formats",
+    "permission_denials": "tool_input in the tool schema's key order (Read: file_path, offset, limit, …; Grep: pattern, path, glob, output_mode, …; Glob: pattern, path), the same in the json result and the stream-json result record",
+    "streamJson.assistant.toolUseInput": "keys in the model's order, as streamed",
+    "streamJson.user": "the tool_result block's members as in request 2 without cache_control; a refused call's tool_use_result is the string 'Error: ' + the message"
+  },
+  "expected": {
+    "everyCase": {
+      "providerRequests": 2,
+      "model": "claude-opus-5-5",
+      "tools": 14,
+      "stderrUtf8": "",
+      "exitCode": 0,
+      "workspaceAfterExit": "unchanged"
+    }
+  },
+  "negativePath": "A refused call outside the workspace keeps the model's key order in the next request and in the stream-json assistant record, while its permission_denials entry lists the input in the schema's order. Every run exits 0.",
+  "ryuziDifference": {
+    "adr": "docs/adr/0025-keep-the-tool-interface-and-offer-modes-without-a-hosted-check.md",
+    "decided": [
+      "The tool_use echo in the next request is a wire record of the Anthropic Messages route, compared exactly as sent: keys in the model's order. The json and stream-json records are the print output format, compared member for member in order (ADR 0025 keeps the tool interface)."
+    ]
+  },
+  "normalizations": [
+    "{home}, {ws} and {profile} as in instruction-files-print.json; stream-json IDs, timestamps, session IDs and timings as in print/stream-json-input.json; tool_use_result.durationMs (a measured duration) is not compared; the transient fswatch probe in the temporary directory (ADR 0015) is not compared."
+  ],
+  "coverage": "Two runs per case and output format (run-1 and run-2), each in a fresh home under its own probe directory, agreed on stdout, stderr, exit status, the request count, both request bodies and the files each run added, apart from the Glob stream-json record's durationMs (339 and 58 ms). No listener appeared on the proxy port, the Credential Manager target names did not change (41 before and after), and the comparator's sha256 matched the pin before the first and after the last run. Not measured: Bash, Edit and Write inputs (rebuilt from their schemas by static reading), several tool_use blocks in one turn, an input streamed in several chunks, and interactive rows."
+}

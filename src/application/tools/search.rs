@@ -364,7 +364,13 @@ pub fn glob_text(mut found: Vec<Found>, cwd: &Path) -> String {
     if found.is_empty() {
         return "No files found".to_owned();
     }
-    found.sort_by_key(|file| file.modified);
+    // Files modified at the same time are in path order
+    // (fixtures/context/glob-tool-results-more-print.json, equal modification times).
+    found.sort_by(|one, other| {
+        one.modified
+            .cmp(&other.modified)
+            .then_with(|| one.path.cmp(&other.path))
+    });
     let total = found.len();
     let mut lines: Vec<String> = found
         .iter()
@@ -379,6 +385,77 @@ pub fn glob_text(mut found: Vec<Found>, cwd: &Path) -> String {
         ));
     }
     lines.join("\n")
+}
+
+/// A Glob pattern whose leading folders repeat the last folders of `path`, as the comparator
+/// rewrites it: the folders it drops, and the rest anchored at `path` ('/' first). The longest
+/// repeat wins, matched exactly; none when the pattern starts with no such folders (static
+/// reading of the comparator's Glob tool, chunk-apeq4vjx.js;
+/// fixtures/context/glob-tool-results-more-print.json).
+pub fn repeated_folders(pattern: &str, path: &Path) -> Option<(Vec<String>, String)> {
+    let parts: Vec<&str> = pattern.split('/').collect();
+    let literal = parts[..parts.len() - 1]
+        .iter()
+        .take_while(|part| !part.is_empty() && !part.contains(['*', '?', '[', ']', '{', '}', '!']))
+        .count();
+    let path = path.to_string_lossy();
+    let folders: Vec<&str> = path
+        .split(['\\', '/'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    (1..=literal).rev().find_map(|count| {
+        let tail = &folders[folders.len().checked_sub(count)?..];
+        (parts[..count] == *tail).then(|| {
+            let dropped = parts[..count].iter().map(|part| part.to_string()).collect();
+            (dropped, format!("/{}", parts[count..].join("/")))
+        })
+    })
+}
+
+/// Grep's alias inputs, read as the comparator reads them before it checks a call: `file_path`
+/// as `path`, `-l` and `-c` as their output modes, and `-r` dropped, each where it does not
+/// contradict the input; with the note the result then ends with. None when the input has no
+/// alias to read (static reading, chunk-apeq4vjx.js; fixtures/context/
+/// grep-tool-results-more-print.json, the alias cases).
+pub fn grep_aliases(input: &Map<String, Value>) -> Option<(Map<String, Value>, String)> {
+    let mut input = input.clone();
+    let mut notes = Vec::new();
+    if let Some(Value::String(given)) = input.get("file_path").cloned() {
+        let absent = !input.contains_key("path");
+        if !given.is_empty() && (absent || input.get("path") == Some(&Value::String(given.clone())))
+        {
+            input.shift_remove("file_path");
+            input.insert("path".into(), Value::String(given));
+            let read = match absent {
+                true => "`file_path` was read as `path`.",
+                false => "`file_path` repeated `path` and was ignored.",
+            };
+            notes.push(format!(
+                "Grep's parameter for where to search is named `path`. {read}"
+            ));
+        }
+    }
+    for (flag, mode) in [("-l", "files_with_matches"), ("-c", "count")] {
+        if switch(&input, flag) != Some(true) {
+            continue;
+        }
+        let absent = !input.contains_key("output_mode");
+        if absent || input.get("output_mode").and_then(Value::as_str) == Some(mode) {
+            input.shift_remove(flag);
+            input.insert("output_mode".into(), Value::String(mode.into()));
+            notes.push(match absent {
+                true => format!(
+                    "`{flag}` is not a Grep parameter and was read as `output_mode: \"{mode}\"`."
+                ),
+                false => format!("`{flag}` repeated `output_mode` and was ignored."),
+            });
+        }
+    }
+    if switch(&input, "-r") == Some(true) {
+        input.shift_remove("-r");
+        notes.push("`-r` was ignored: Grep always searches a directory recursively.".into());
+    }
+    (!notes.is_empty()).then(|| (input, format!("Note: {}", notes.join(" "))))
 }
 
 /// A Grep input number: an integer, or a string that spells one, as the comparator's schema

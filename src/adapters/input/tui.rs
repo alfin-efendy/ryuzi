@@ -12,6 +12,7 @@ mod keys;
 mod markdown;
 mod mentions;
 mod menu;
+mod permissions;
 mod terminal;
 mod view;
 mod wrap;
@@ -30,18 +31,20 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::Opened;
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, process, profile,
-    settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, journal, plugins,
+    process, profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
+use crate::application::policy::{self, NotSaved};
+use crate::application::tools::bash::Timeouts;
 use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
 use crate::domain::command::Catalog;
 use crate::domain::context::SystemOptions;
 use crate::domain::mention;
-use crate::domain::permission::{self, Places, Policy, Rule};
+use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
@@ -79,8 +82,9 @@ pub struct EnvironmentKey {
 
 /// Runs the shell in the console that stdin and stdout are attached to, offering its commands
 /// unless `slash_commands` is false, with `chat`'s Providers and the Model `models` or the
-/// settings files name, if any, the environment's `key`, if the user approves it, and the
-/// Session `opened`, new or reopened from its journal.
+/// settings files name, if any, the environment's `key`, if the user approves it, the Session
+/// `opened`, new or reopened from its journal, and the `--plugin-dir` folders `plugin_dirs`.
+#[allow(clippy::too_many_arguments)]
 pub fn run<P: Profile>(
     opening: Opening<P>,
     slash_commands: bool,
@@ -89,6 +93,7 @@ pub fn run<P: Profile>(
     key: Vec<EnvironmentKey>,
     permissions: permission::Launch,
     opened: Opened,
+    plugin_dirs: Vec<String>,
 ) -> ExitCode {
     temporary::create_directory();
     let renderer = start_renderer();
@@ -100,6 +105,7 @@ pub fn run<P: Profile>(
         key,
         permissions,
         opened,
+        plugin_dirs,
     };
     let ended = Console::open().and_then(|mut console| {
         let ending = session(&mut console, opening, renderer, launch, &mut boot)?;
@@ -200,7 +206,7 @@ impl Boot {
     }
 }
 
-/// What the command line gave the shell.
+/// What the command line gave the shell, with the `--plugin-dir` folders.
 struct Launched {
     slash_commands: bool,
     chat: Chat,
@@ -208,14 +214,15 @@ struct Launched {
     key: Vec<EnvironmentKey>,
     permissions: permission::Launch,
     opened: Opened,
+    plugin_dirs: Vec<String>,
 }
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
 /// the open (trusted) Workspace, judged against it, the folders the settings files and the
-/// accepted `--add-dir` folders add, and the home directory, with Git Bash and the local files. The shell starts in the default mode, whatever a `defaultMode` setting says, as
-/// `cli` refuses another mode on the command line: plan mode's start is characterized
-/// (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its prompt, plan file and dialog
-/// are not delivered, and a start in acceptEdits, dontAsk or bypassPermissions has no fixture.
+/// accepted `--add-dir` folders add, and the home directory, with Git Bash and the local files.
+/// The shell starts in the mode print mode would start in, `--permission-mode default` or the
+/// settings' `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json), as
+/// [`interactive_start`] allows it.
 fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
     let sources = settings::permission_settings(workspace);
     let sources: Vec<_> = sources
@@ -233,8 +240,22 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
     let effects: Box<dyn Effects + Send> =
         Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
     let mut policy = Policy::new(launch, &sources, true);
-    policy.mode = permission::Mode::Default;
-    Arc::new(Mutex::new(Actions::new(policy, places, effects)))
+    policy.mode = interactive_start(policy.mode);
+    let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
+    let actions = Actions::new(policy, places, effects)
+        .with_timeouts(timeouts)
+        .interactive();
+    Arc::new(Mutex::new(actions))
+}
+
+/// The mode the shell starts in for the start mode `mode`: bypassPermissions needs the
+/// comparator's consent dialog first, which is not delivered, so the shell starts in the default
+/// mode instead; every other mode starts as given.
+fn interactive_start(mode: Mode) -> Mode {
+    match mode {
+        Mode::BypassPermissions => Mode::Default,
+        mode => mode,
+    }
 }
 
 /// The folders `--add-dir` names that the launch asks about: each existing folder outside the
@@ -268,10 +289,63 @@ fn requested_folders(
 fn rule_saver(workspace: &Path) -> SaveRule {
     let workspace = workspace.to_path_buf();
     Box::new(move |rule: &Rule| {
-        if settings::add_local_allow_rule(&workspace, &rule.text()).is_ok() {
+        if settings::add_local_allow_rule(&workspace, rule).is_ok() {
             let _ = git_ignore::ignore_local_settings();
         }
     })
+}
+
+/// The /permissions panel's settings files: the user file and `workspace`'s project and local
+/// files (ADR 0004, ADR 0005), and the disk a typed folder is looked up on. A change to the local
+/// file lists it in the global git ignore file, as a prompt's lasting rule does.
+struct SettingsFiles(PathBuf);
+
+impl SettingsFiles {
+    /// Saves a change of `source` with `change`, or says why it was not saved.
+    fn save(
+        &self,
+        source: Source,
+        change: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<(), NotSaved> {
+        let Some(file) = settings::source_file(&self.0, source) else {
+            return Err(NotSaved {
+                source,
+                file: None,
+                reason: "no settings file".to_owned(),
+            });
+        };
+        change(&file).map_err(|error| NotSaved {
+            source,
+            reason: error.to_string(),
+            file: Some(file),
+        })?;
+        if source == Source::Local {
+            let _ = git_ignore::ignore_local_settings();
+        }
+        Ok(())
+    }
+}
+
+impl policy::Files for SettingsFiles {
+    fn add_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), NotSaved> {
+        self.save(source, |file| settings::add_rule(file, kind, rule))
+    }
+
+    fn delete_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), NotSaved> {
+        self.save(source, |file| settings::delete_rule(file, kind, rule))
+    }
+
+    fn remember_directory(&mut self, folder: &Path) -> Result<(), NotSaved> {
+        self.save(Source::Local, |file| settings::add_directory(file, folder))
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
 }
 
 /// What the shell does once, when the first prompt is submitted.
@@ -350,6 +424,20 @@ fn session<P: Profile>(
     if !left_out.is_empty() {
         terminal::write(&format!("{}\r\n", view::starting_without(&left_out)))?;
     }
+    // A project file that imports from outside the workspace is asked about once, after the
+    // trust and add-directory dialogs; the answer is kept in the project's entry, which the
+    // context below reads (ADR 0043, fixtures/context/external-imports-dialog-120x40.json). An
+    // answer that cannot be kept leaves the imports out and is asked again at the next launch.
+    let imports = instructions::imports_to_approve(&workspace);
+    if !imports.is_empty() {
+        match ask(console, &Dialog::ExternalImports(&imports))? {
+            Answer::Approve(approved) => {
+                let _ = instructions::record_imports_answer(&workspace, approved);
+            }
+            Answer::Proceed => {}
+            Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
+        }
+    }
     let permissions = permission::Launch {
         directories: added,
         ..launch.permissions
@@ -357,17 +445,21 @@ fn session<P: Profile>(
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
     // The user's and the project's commands are read once the Workspace is open (ADR 0004,
-    // ADR 0005).
+    // ADR 0005), and so are the plugins' (ADR 0046).
+    let loaded = plugins::load(&workspace, &launch.plugin_dirs);
     let catalog = match launch.slash_commands {
         true => Catalog::new(
             commands::user(),
             commands::project(&workspace),
             renderer == Renderer::Classic,
-        ),
+        )
+        .with_plugins(loaded.commands()),
         false => Catalog::default(),
     };
-    // The user's and the project's agents are read once too, for the @ list.
-    let agents = agent::merged(agents::user(), agents::project(&workspace));
+    // The user's, the project's and the plugins' agents are read once too, for the @ list.
+    let mut user_agents = agents::user();
+    user_agents.extend(loaded.agents());
+    let agents = agent::merged(user_agents, agents::project(&workspace));
     let paths = WorkspaceFiles(workspace.clone());
     let shown = view::shown_workspace(&workspace, home.as_deref());
     let save: Save = Box::new(move |model: &str| {
@@ -381,11 +473,11 @@ fn session<P: Profile>(
     // working directories the Actions judge against: the settings' and the accepted `--add-dir`
     // folders (read-outside-prompt-120x40.json, cases[1]).
     let actions = shell_actions(&workspace, &permissions);
-    let (additional, shell) = actions
+    let (additional, offers_bash) = actions
         .lock()
         .map(|shared| {
-            let shell = shared.offered().iter().any(|tool| tool.name == "Bash");
-            (shared.places().working[1..].to_vec(), shell)
+            let offers_bash = shared.offered().iter().any(|tool| tool.name == "Bash");
+            (shared.places().additional().to_vec(), offers_bash)
         })
         .unwrap_or_default();
     let (context, attachments) = instructions::session(
@@ -394,15 +486,28 @@ fn session<P: Profile>(
         &SystemOptions::default(),
         &[],
         &additional,
-        shell,
+        offers_bash,
     );
     chat.set_context(context);
-    if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {
-        shared.attach_with(Box::new(attachments));
+    if let Ok(mut shared) = actions.lock() {
+        if let Some(attachments) = attachments {
+            shared.attach_with(Box::new(attachments));
+        }
+        // A command's long output is saved with the Session's journal
+        // (fixtures/authorization/bash-failures-120x40.json).
+        if let Some(data) = profile::data_dir() {
+            let results = journal::tool_results(&data, &workspace, &launch.opened.id);
+            shared.set_session(&launch.opened.id, results);
+        }
     }
     let opened = launch.opened;
+    let mentioned = workspace.clone();
     let mut conversation = conversation(chat, launch.models, &workspace, save)
-        .with_actions(actions, rule_saver(&workspace));
+        .with_actions(actions, rule_saver(&workspace))
+        .with_attach(Box::new(move |prompt| {
+            files::attachments(prompt, &mentioned)
+        }))
+        .with_files(Box::new(SettingsFiles(workspace.clone())));
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
     transcript.extend(
         failures
@@ -604,6 +709,8 @@ enum Dialog<'a> {
     Settings(&'a SettingsError),
     /// Whether to add a folder `--add-dir` names to this Session's working directories.
     AddDirectory(&'a Path),
+    /// Whether the instruction files may load these imports from outside the workspace.
+    ExternalImports(&'a [PathBuf]),
 }
 
 enum Answer {
@@ -629,6 +736,9 @@ impl Dialog<'_> {
             } => view::trust_dialog(width, workspace, root, *sets_environment, focus, armed),
             Dialog::Settings(error) => view::settings_dialog(width, error, focus, armed),
             Dialog::AddDirectory(folder) => view::add_directory_dialog(width, folder, focus, armed),
+            Dialog::ExternalImports(imports) => {
+                view::external_imports_dialog(width, imports, focus, armed)
+            }
         }
     }
 
@@ -638,6 +748,7 @@ impl Dialog<'_> {
             Dialog::Trust { .. } => 2,
             Dialog::Settings(_) => 3,
             Dialog::AddDirectory(_) => 2,
+            Dialog::ExternalImports(_) => 2,
         }
     }
 
@@ -660,15 +771,17 @@ impl Dialog<'_> {
             (Dialog::Settings(_), 1) => Some(Answer::End(quit(1))),
             (Dialog::Settings(_), _) => Some(Answer::Proceed),
             (Dialog::AddDirectory(_), focus) => Some(Answer::Approve(focus == 1)),
+            (Dialog::ExternalImports(_), focus) => Some(Answer::Approve(focus == 1)),
         }
     }
 
     /// Esc. On the key dialog it answers No, as the comparator's does (evidence
-    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2). On the add-directory dialog it exits, as its hint
+    /// 18f1a5d8-e815-4c7f-ae7a-705591405da2), and on the external imports dialog too
+    /// (external-imports-dialog-120x40.json). On the add-directory dialog it exits, as its hint
     /// says; what the comparator leaves then is not measured.
     fn escape(&self) -> Answer {
         match self {
-            Dialog::ApiKey { .. } => Answer::Approve(false),
+            Dialog::ApiKey { .. } | Dialog::ExternalImports(_) => Answer::Approve(false),
             Dialog::Trust { .. } => declined(0),
             Dialog::Settings(_) => Answer::End(quit(1)),
             Dialog::AddDirectory(_) => Answer::Erase(quit(0)),
@@ -677,14 +790,14 @@ impl Dialog<'_> {
 
     /// Ctrl+C twice. The comparator leaves the trust dialog on screen but erases the settings
     /// dialog and the key dialog, which then records no answer (evidence
-    /// e589b20d-e9ad-4c97-970f-7129ef15f93b); the add-directory dialog is erased too (not
-    /// measured).
+    /// e589b20d-e9ad-4c97-970f-7129ef15f93b); the add-directory and external imports dialogs
+    /// are erased too (not measured).
     fn interrupt(&self) -> Answer {
         match self {
             Dialog::ApiKey { .. } => Answer::Erase(quit(1)),
             Dialog::Trust { .. } => declined(1),
             Dialog::Settings(_) => Answer::Erase(quit(1)),
-            Dialog::AddDirectory(_) => Answer::Erase(quit(1)),
+            Dialog::AddDirectory(_) | Dialog::ExternalImports(_) => Answer::Erase(quit(1)),
         }
     }
 }
@@ -812,6 +925,7 @@ struct Shown {
     spinner: Option<String>,
     panel: Option<Vec<String>>,
     panel_cursor: Option<(usize, usize)>,
+    panel_inverse: Option<(usize, usize, usize)>,
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
@@ -829,6 +943,10 @@ impl Shell<'_> {
             }
             Input::Key(key @ (Key::PageUp | Key::PageDown | Key::CtrlEnd)) => {
                 self.page(key, width, height);
+                return Vec::new();
+            }
+            Input::Key(Key::BackTab) => {
+                self.conversation.cycle_mode();
                 return Vec::new();
             }
             Input::Paste(text) if self.conversation.modal() => {
@@ -864,6 +982,17 @@ impl Shell<'_> {
                 | Effect::Login { .. }
                 | Effect::Logout { .. }
                 | Effect::Model { .. } => self.queue.push_back(effect),
+                // The housekeeping runs at the first submitted line, a command's included
+                // (fixtures/settings/permissions-panel-flows-120x40.json, delete-project-ask).
+                Effect::Permissions { line } => {
+                    self.housekeep();
+                    self.conversation.permissions(line)
+                }
+                Effect::AddDirectory { path, line } => {
+                    self.housekeep();
+                    self.conversation
+                        .add_directory(&path, line, &mut self.transcript)
+                }
                 effect => effects.push(effect),
             }
         }
@@ -879,9 +1008,7 @@ impl Shell<'_> {
             match effect {
                 Effect::Submit(prompt) => {
                     self.scroll = 0;
-                    if let Some(housekeeping) = self.housekeeping.take() {
-                        housekeeping();
-                    }
+                    self.housekeep();
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
                 Effect::Effort { level, line } => {
@@ -904,6 +1031,13 @@ impl Shell<'_> {
                 }
                 _ => unreachable!("only conversation commands enter the queue"),
             }
+        }
+    }
+
+    /// Runs the housekeeping of the first submitted line, once.
+    fn housekeep(&mut self) {
+        if let Some(housekeeping) = self.housekeeping.take() {
+            housekeeping();
         }
     }
 
@@ -977,7 +1111,9 @@ impl Shell<'_> {
                             | Effect::AccountCommand(_)
                             | Effect::Login { .. }
                             | Effect::Logout { .. }
-                            | Effect::Model { .. } => {}
+                            | Effect::Model { .. }
+                            | Effect::Permissions { .. }
+                            | Effect::AddDirectory { .. } => {}
                         }
                     }
                 }
@@ -1092,12 +1228,17 @@ impl Shell<'_> {
                 .with_placeholder(self.conversation.placeholder()),
             menu: self.composer.menu(),
             notice: self.composer.notice(),
-            footer: self.composer.footer().or_else(|| self.interrupt_hint()),
+            footer: self
+                .composer
+                .footer()
+                .or_else(|| self.mode_footer())
+                .or_else(|| self.interrupt_hint()),
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
-            panel: self.conversation.panel(width),
-            panel_cursor: self.conversation.panel_cursor(width),
+            panel: self.conversation.panel_at(width, height),
+            panel_cursor: self.conversation.panel_cursor(width, height),
+            panel_inverse: self.conversation.panel_inverse(),
             detailed: self.conversation.detailed(),
             scroll: self.scroll,
             group: self.conversation.group(Instant::now(), width),
@@ -1116,6 +1257,7 @@ impl Shell<'_> {
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
             panel_cursor: shown.panel_cursor,
+            panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
             scroll: shown.scroll,
             group: shown.group.clone(),
@@ -1132,6 +1274,26 @@ impl Shell<'_> {
         }
         (self.conversation.busy() && self.composer.draft().is_empty())
             .then_some("  esc to interrupt")
+    }
+
+    /// The footer of a mode other than the default one, with the interrupt hint while a Turn runs
+    /// with an empty draft (fixtures/authorization/mode-cycle-no-auto-120x40.json,
+    /// settings/permission-default-mode-and-bypass-120x40.json,
+    /// terminal/classic-stream-and-esc-120x40.json). The default mode's footer names the '?'
+    /// shortcuts, which Ryuzi does not have, so it stays as it was.
+    fn mode_footer(&self) -> Option<&'static str> {
+        let busy = self.conversation.busy() && self.composer.draft().is_empty();
+        Some(match (self.conversation.mode(), busy) {
+            (Mode::Default | Mode::BypassPermissions, _) => return None,
+            (Mode::AcceptEdits, false) => "  ⏵⏵ accept edits on (shift+tab to cycle)",
+            (Mode::AcceptEdits, true) => {
+                "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt"
+            }
+            (Mode::Plan, false) => "  ⏸ plan mode on (shift+tab to cycle)",
+            (Mode::Plan, true) => "  ⏸ plan mode on (shift+tab to cycle) · esc to interrupt",
+            (Mode::DontAsk, false) => "  ⏵⏵ don't ask on (shift+tab to cycle)",
+            (Mode::DontAsk, true) => "  ⏵⏵ don't ask on (shift+tab to cycle) · esc to interrupt",
+        })
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,

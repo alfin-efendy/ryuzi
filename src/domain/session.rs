@@ -90,8 +90,9 @@ struct Configured {
 #[derive(Debug, Clone)]
 pub struct Session {
     history: Vec<Message>,
-    /// The prompt of the Turn being answered, which joins the history with its reply.
-    running: Option<String>,
+    /// The prompt of the Turn being answered, with the files its mentions attached, which join
+    /// the history before it with its reply.
+    running: Option<(Vec<Attachment>, String)>,
     active: Option<ModelRef>,
     /// The launch's configured Model while only Providers without access list it, in place of an
     /// Active Model.
@@ -102,6 +103,9 @@ pub struct Session {
     awaiting_prompt: bool,
     /// Counts the changes to the Session content: a prompt submitted, and its Turn ending.
     revision: u64,
+    /// System messages that follow the next prompt, and those that followed the running Turn's.
+    notes: Vec<Message>,
+    carried: Vec<Message>,
 }
 
 impl Default for Session {
@@ -114,6 +118,8 @@ impl Default for Session {
             pending: None,
             awaiting_prompt: true,
             revision: 0,
+            notes: Vec::new(),
+            carried: Vec::new(),
         }
     }
 }
@@ -121,6 +127,24 @@ impl Default for Session {
 impl Session {
     pub fn history(&self) -> &[Message] {
         &self.history
+    }
+
+    /// Sends `message` after the next submitted prompt, and keeps it there in the history.
+    pub fn note(&mut self, message: Message) {
+        self.notes.push(message);
+    }
+
+    /// Takes back `message`, noted for the next submitted prompt and not sent yet; whether it
+    /// was.
+    pub fn withdraw(&mut self, message: &Message) -> bool {
+        let noted = self.notes.len();
+        self.notes.retain(|note| note != message);
+        self.notes.len() < noted
+    }
+
+    /// The messages that follow the running Turn's prompt.
+    pub fn carried(&self) -> &[Message] {
+        &self.carried
     }
 
     pub fn active(&self) -> Option<&ModelRef> {
@@ -297,23 +321,36 @@ impl Session {
         self.pending.take().map(|(model, _)| model)
     }
 
+    /// [`Session::submit_with`] with nothing attached.
+    #[cfg(test)]
+    pub fn submit(&mut self, prompt: &str, recipient: &str) -> Result<ModelRef, Denied> {
+        self.submit_with(prompt, Vec::new(), recipient)
+    }
+
     /// Checks a submitted `prompt` to `recipient` immediately before it is sent, and returns the
     /// Model it may name. Its Turn starts, and it releases the wait for a prompt. A prompt waits
-    /// for a running Turn to end.
-    pub fn submit(&mut self, prompt: &str, recipient: &str) -> Result<ModelRef, Denied> {
+    /// for a running Turn to end. The files its mentions `attached` join the history just before
+    /// it when its Turn completes.
+    pub fn submit_with(
+        &mut self,
+        prompt: &str,
+        attached: Vec<Attachment>,
+        recipient: &str,
+    ) -> Result<ModelRef, Denied> {
         if self.running.is_some() {
             return Err(Denied::TurnRunning);
         }
         let active = self.route(recipient)?;
         self.awaiting_prompt = false;
-        self.running = Some(prompt.to_owned());
+        self.running = Some((attached, prompt.to_owned()));
+        self.carried = std::mem::take(&mut self.notes);
         self.revision += 1;
         Ok(active)
     }
 
     /// Checks a helper's request to `recipient` immediately before it is sent, and returns the
     /// Model it may name. Every helper is checked alike, whatever it is for: only
-    /// [`Session::submit`] releases the wait for a prompt.
+    /// [`Session::submit_with`] releases the wait for a prompt.
     pub fn dispatch(&self, recipient: &str) -> Result<ModelRef, Denied> {
         let active = self.route(recipient)?;
         if self.awaiting_prompt {
@@ -351,27 +388,31 @@ impl Session {
 
     /// The running Turn completed with `reply`: its prompt and the reply join the history.
     pub fn complete(&mut self, reply: &str) {
-        if let Some(prompt) = self.running.take() {
-            self.history.push(Message::User(prompt));
-            self.history.push(Message::Assistant(reply.to_owned()));
-            self.revision += 1;
-        }
+        self.complete_with(vec![Message::Assistant(reply.to_owned())]);
     }
 
     /// The running Turn completed, adding `messages` after its prompt: its replies' content
     /// blocks and the results that answered their tool uses.
     pub fn complete_with(&mut self, messages: Vec<Message>) {
-        if let Some(prompt) = self.running.take() {
+        if let Some((attached, prompt)) = self.running.take() {
+            if !attached.is_empty() {
+                self.history.push(Message::Attached(attached));
+            }
             self.history.push(Message::User(prompt));
+            self.history.append(&mut self.carried);
             self.history.extend(messages);
             self.revision += 1;
         }
     }
 
-    /// The running Turn ended without a reply: its prompt is dropped (a failed Turn's record is
-    /// M3's).
+    /// The running Turn ended without a reply: its prompt and its attachments are dropped (a
+    /// failed Turn's record is M3's).
     pub fn fail(&mut self) {
         if self.running.take().is_some() {
+            // Its notes go with the next prompt instead.
+            let mut notes = std::mem::take(&mut self.carried);
+            notes.append(&mut self.notes);
+            self.notes = notes;
             self.revision += 1;
         }
     }

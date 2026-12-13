@@ -60,6 +60,11 @@ pub struct HttpOptions {
     pub list_changed_at: Option<u64>,
     /// The tools `tools/list` offers after that notification.
     pub tools_after_change: Option<Vec<Tool>>,
+    /// (JSON-RPC method, HTTP status) pairs: a `POST` carrying that method
+    /// gets the status instead of an answer, and the peer never sees it.
+    pub method_status: Vec<(String, u16)>,
+    /// Headers added to every status answer, of a fault or a method.
+    pub status_headers: Vec<(String, String)>,
 }
 
 impl HttpOptions {
@@ -73,6 +78,8 @@ impl HttpOptions {
             auth: false,
             list_changed_at: None,
             tools_after_change: None,
+            method_status: Vec::new(),
+            status_headers: Vec::new(),
         }
     }
 }
@@ -473,6 +480,9 @@ impl Server {
             .and_then(|m| m.get("method"))
             .and_then(Value::as_str)
             .map(str::to_owned);
+        if let Some(code) = self.method_status(method.as_deref()) {
+            return self.status(seq, w, code);
+        }
         let initialize = method.as_deref() == Some("initialize");
         if !initialize && !self.session_live(session.as_deref()) {
             return self.session_not_found(seq, w);
@@ -500,10 +510,7 @@ impl Server {
                 Action::Delay(ms) => thread::sleep(Duration::from_millis(ms)),
                 Action::Send(line) => lines.push(line),
                 Action::Exit(code) => self.exit(code),
-                Action::Status(code) => {
-                    let text = format!("mcp-peer status {code}");
-                    return self.respond(seq, w, code, &[], "text/plain", &text);
-                }
+                Action::Status(code) => return self.status(seq, w, code),
                 Action::Expire => {
                     if let Some(id) = &session {
                         self.end_session(id);
@@ -540,6 +547,28 @@ impl Server {
     fn exit(&self, code: i32) -> ! {
         self.record("exit", json!({"code": code}));
         process::exit(code)
+    }
+
+    /// The status configured for this JSON-RPC method, if any.
+    fn method_status(&self, method: Option<&str>) -> Option<u16> {
+        let method = method?;
+        self.options
+            .method_status
+            .iter()
+            .find(|(m, _)| m == method)
+            .map(|(_, code)| *code)
+    }
+
+    /// A status answer instead of a JSON-RPC answer, with the status headers.
+    fn status(&self, seq: u64, w: &mut TcpStream, code: u16) -> io::Result<Flow> {
+        let headers: Vec<(&str, String)> = self
+            .options
+            .status_headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.clone()))
+            .collect();
+        let text = format!("mcp-peer status {code}");
+        self.respond(seq, w, code, &headers, "text/plain", &text)
     }
 
     /// No answer: keep the request open until the client gives up.
@@ -626,6 +655,9 @@ impl Server {
         let Ok(message) = serde_json::from_str::<Value>(body) else {
             return self.respond(seq, w, 400, &[], "text/plain", "Invalid message");
         };
+        if let Some(code) = self.method_status(message.get("method").and_then(Value::as_str)) {
+            return self.status(seq, w, code);
+        }
         let actions = lock(&self.peer).handle(body).1;
         let delayed = actions.iter().any(|a| matches!(a, Action::Delay(_)));
         if message.get("method").and_then(Value::as_str) == Some("tools/call")
@@ -640,10 +672,7 @@ impl Server {
             )
         }) {
             return match action {
-                Action::Status(code) => {
-                    let text = format!("mcp-peer status {code}");
-                    self.respond(seq, w, *code, &[], "text/plain", &text)
-                }
+                Action::Status(code) => self.status(seq, w, *code),
                 Action::Expire => {
                     self.end_legacy(session.as_deref().unwrap_or_default());
                     self.respond(seq, w, 404, &[], "text/plain", "Could not find session")

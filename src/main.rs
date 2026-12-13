@@ -15,12 +15,16 @@ use adapters::output::antigravity::Antigravity;
 use adapters::output::credentials::{Memory, Protected};
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::OpenCode;
+use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
-use adapters::output::{files, git_ignore, instructions, process, repository, settings, temporary};
+use adapters::output::{
+    files, git_ignore, instructions, plugins, process, repository, settings, temporary,
+};
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
 use application::model::ModelSources;
 use application::retry::Interrupt;
+use application::tools::bash::Timeouts;
 use application::tools::Actions;
 use application::workspace::{Opening, Profile};
 use domain::context::SystemOptions;
@@ -46,6 +50,7 @@ fn main() -> ExitCode {
             model,
             permissions,
             reopen,
+            plugin_dirs,
         }) => match open_workspace() {
             Some(opening) => {
                 // A `--resume` value that is not a UUID is a title or a picker's search term,
@@ -100,6 +105,7 @@ fn main() -> ExitCode {
                     key,
                     permissions,
                     opened,
+                    plugin_dirs,
                 )
             }
             None => cli::unsupported(),
@@ -118,7 +124,18 @@ fn main() -> ExitCode {
                 .iter()
                 .map(|dir| instructions::normalize(&workspace.join(dir)))
                 .collect();
-            let (project_env, notices) = print_settings();
+            let (key, trusted) = print_trust(&workspace);
+            let (project_env, mut notices) = print_settings(&workspace, &key, trusted);
+            // The plugins are read without running anything; an untrusted Workspace's own
+            // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
+            let plugins = plugins::load(&workspace, &options.plugin_dirs);
+            if !trusted {
+                notices.extend(print::withheld_plugin_notices(
+                    &plugins.plugins,
+                    &profile::project_key(&key),
+                    &state_file().display().to_string(),
+                ));
+            }
             let var = |name: &str| {
                 let same = |other: &String| match cfg!(windows) {
                     true => other.eq_ignore_ascii_case(name),
@@ -157,12 +174,17 @@ fn main() -> ExitCode {
                 }
             };
             // Both adapters receive the Session context and the permitted tools.
-            let mut actions = print_actions(&options.permissions);
-            let additional = actions.places().working[1..].to_vec();
+            let mut actions = print_actions(&options.permissions, trusted);
             let offered = actions.offered();
-            let shell = offered.iter().any(|tool| tool.name == "Bash");
-            let (context, attachments) =
-                instructions::session("print", &workspace, &system, &added, &additional, shell);
+            let offers_bash = offered.iter().any(|tool| tool.name == "Bash");
+            let (context, attachments) = instructions::session(
+                "print",
+                &workspace,
+                &system,
+                &added,
+                actions.places().additional(),
+                offers_bash,
+            );
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
@@ -252,7 +274,11 @@ fn main() -> ExitCode {
                         match unsupported(&provider) {
                             true => Err(print::Unconfigured::Unsupported),
                             false => {
-                                let ignore_local_settings = print_ignores_local_settings();
+                                // The comparator lists its local settings file in the global git
+                                // ignore file when the Workspace is trusted and the file loads
+                                // (ADR 0004).
+                                let ignore_local_settings =
+                                    trusted && settings::local_settings_load(&workspace);
                                 let interrupt = Interrupt::default();
                                 let console = interrupt.clone();
                                 // Housekeeping, as on the comparator, once before the run's
@@ -287,9 +313,71 @@ fn main() -> ExitCode {
                     }
                 },
             };
-            print::run(options, &notices, configured, actions, context, &|prompt| {
-                files::attachments(prompt, &workspace)
-            })
+            let attach = |prompt: &str| files::attachments(prompt, &workspace);
+            print::run(
+                options, &notices, configured, actions, context, &plugins, &attach,
+            )
+        }
+        Ok(Invocation::MarketplaceAdd { source }) => {
+            let workspace = env::current_dir().unwrap_or_default();
+            let figures = figures();
+            match plugins::add_marketplace(&workspace, &source) {
+                Ok(Added::New {
+                    name,
+                    path,
+                    moved,
+                    ignored,
+                }) => {
+                    let mut text = cli::plugin::marketplace_added(&name, figures.tick);
+                    if let Some(before) = moved {
+                        text += &cli::plugin::marketplace_moved(&name, &before, &path);
+                    }
+                    if let Some((file, why)) = ignored {
+                        text += &cli::plugin::settings_ignored(&file, &why, figures.warning);
+                    }
+                    cli::answer(&text)
+                }
+                Ok(Added::Again(name)) => {
+                    cli::answer(&cli::plugin::marketplace_known(&name, figures.tick))
+                }
+                Err(refusal) => {
+                    let (progress, reason) = cli::plugin::add_refused(&refusal, figures.cross);
+                    let _ = cli::answer(&progress);
+                    cli::refuse(&reason, 1)
+                }
+            }
+        }
+        Ok(Invocation::PluginInstall { plugin, scope }) => {
+            let workspace = env::current_dir().unwrap_or_default();
+            let figures = figures();
+            match plugins::install(&workspace, &plugin, scope) {
+                Ok(Installed::New { key, ignored }) => {
+                    let mut text = cli::plugin::installed(&plugin, &key, scope, figures.tick);
+                    if let Some((file, why)) = ignored {
+                        text += &cli::plugin::settings_ignored(&file, &why, figures.warning);
+                    }
+                    cli::answer(&text)
+                }
+                Ok(Installed::Again {
+                    key,
+                    root,
+                    recorded,
+                    available,
+                }) => cli::answer(&cli::plugin::already_installed(
+                    &plugin,
+                    &key,
+                    scope,
+                    &root,
+                    (recorded.as_deref(), available.as_deref()),
+                    figures.tick,
+                )),
+                Err(refusal) => {
+                    let (progress, reason) =
+                        cli::plugin::install_refused(&plugin, &refusal, figures.cross);
+                    let _ = cli::answer(&progress);
+                    cli::refuse(&reason, 1)
+                }
+            }
         }
         Ok(Invocation::AuthStatus { text }) => {
             let chat = access_chat();
@@ -500,11 +588,11 @@ fn headless_chat(
 /// Print mode's Actions in the current directory: the command line's permissions over the user,
 /// project and local settings files, an untrusted workspace's project allow rules and additional
 /// directories dropped, judged against the workspace, the directories `--add-dir` and the
-/// settings add, and the home directory, with Git Bash and the local files. A console interrupt
-/// stops a running command (fixtures/print/interrupt-during-tool-call.json).
-fn print_actions(launch: &Launch) -> Actions<Local> {
+/// settings add, and the home directory, with Git Bash and the local files and the timeouts the
+/// environment sets. A console interrupt stops a running command
+/// (fixtures/print/interrupt-during-tool-call.json).
+fn print_actions(launch: &Launch, trusted: bool) -> Actions<Local> {
     let workspace = env::current_dir().unwrap_or_default();
-    let trusted = print_trust(&workspace).1;
     let sources = settings::permission_settings(&workspace);
     let sources: Vec<(Source, &SourceSettings)> = sources
         .iter()
@@ -520,6 +608,7 @@ fn print_actions(launch: &Launch) -> Actions<Local> {
     );
     let effects = Local::new(|name| env::var(name).ok(), true);
     Actions::new(Policy::new(launch, &sources, trusted), places, effects)
+        .with_timeouts(Timeouts::from_env(|name| env::var(name).ok()))
 }
 
 /// Whether a trust record trusts the current directory, as a launch decides it.
@@ -546,36 +635,35 @@ fn open_workspace() -> Option<Opening<GlobalState>> {
     Opening::new(GlobalState::load()?, workspace, root, &settings)
 }
 
-/// The env values print mode applies from the current directory's project settings file, over
-/// the process environment, and the notices about what an untrusted Workspace's file sets but
-/// print mode ignores.
-fn print_settings() -> (Vec<(String, String)>, Vec<String>) {
-    let Ok(workspace) = env::current_dir() else {
-        return Default::default();
-    };
-    let values = settings::project_values(&workspace);
+/// The env values print mode applies from the project settings file of `workspace`, over the
+/// process environment, and the notices about what an untrusted Workspace's file sets but print
+/// mode ignores. `key` is the folder whose trust record decides, and `trusted` its answer.
+fn print_settings(
+    workspace: &Path,
+    key: &Path,
+    trusted: bool,
+) -> (Vec<(String, String)>, Vec<String>) {
+    let values = settings::project_values(workspace);
     if values == ProjectValues::default() {
         return Default::default();
     }
-    let (key, trusted) = print_trust(&workspace);
     let values = values.in_print_mode(trusted);
-    let state_file = profile::state_file().unwrap_or_else(|| ".ryuzi.json".into());
     let notices = print::untrusted_notices(
         &values,
-        &profile::project_key(&key),
-        &state_file.display().to_string(),
+        &profile::project_key(key),
+        &state_file().display().to_string(),
     );
     (values.env, notices)
 }
 
-/// Whether print mode lists the local settings file in the global git ignore file before its
-/// request: the comparator does so for its own when the Workspace is trusted and its local file
-/// loads (ADR 0004).
-fn print_ignores_local_settings() -> bool {
-    let Ok(workspace) = env::current_dir() else {
-        return false;
-    };
-    settings::local_settings_load(&workspace) && print_trust(&workspace).1
+/// The global state file, as print mode's notices name it.
+fn state_file() -> PathBuf {
+    profile::state_file().unwrap_or_else(|| ".ryuzi.json".into())
+}
+
+/// The figures a `plugin` form prints, for the terminal the environment names.
+fn figures() -> cli::plugin::Figures {
+    cli::plugin::figures(|name| env::var(name).ok())
 }
 
 /// The folder whose trust record decides print mode in `workspace`, and whether that record

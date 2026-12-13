@@ -1153,6 +1153,7 @@ dependencies = [
  "native-tls",
  "ratatui",
  "regex",
+ "regex-syntax",
  "ring",
  "serde_json",
  "time",

@@ -1,0 +1,155 @@
+{
+  "case": "no-key-configured-model-launch-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "20775cdc-ea52-4f4a-80b3-9c683e7231b1",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "fresh home, CLAUDE_CONFIG_DIR, app data, TEMP/TMP and workspace per run under a probe root outside the account's home directory, with no .claude, CLAUDE.md, CLAUDE.local.md, AGENTS.md or .git between it and the drive root; the home directory is the workspace's parent",
+    "the environment is built from scratch: minimal PATH of system folders without git, NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at a refusing loopback guard (measured on 127.0.0.1:19170; it logs each request line with its client process and answers 403), NO_PROXY=127.0.0.1,localhost",
+    "git egress guard: GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND at a stub that logs its arguments and exits 255; git is not on PATH and the stub logged nothing",
+    "the profile's .claude.json is seeded with completed onboarding for this version and the workspace trusted; user settings hold only {\"theme\": \"auto\"} (two-space indentation, CRLF). No ANTHROPIC_AUTH_TOKEN, no apiKeyHelper and no stored credential",
+    "ANTHROPIC_BASE_URL points at the loopback recording mock (tools/mock-provider), except in case 'https base URL with a key'",
+    "the comparator's process tree had its TCP endpoints sampled every 25 ms, and the Windows Credential Manager target names (names only) were compared before and after each run",
+    "no prompt is submitted; the launch is watched for about 14 s and closed with Ctrl+C twice"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-haiku-4-5"],
+  "stdinUtf8": null,
+  "summary": "Without any credential, a launch that configures a model opens the normal shell: the header names the configured model with 'API Usage Billing', row 35 carries a right-aligned 'Not logged in · run /login', and Ctrl+C twice exits with status 0. Nothing is requested, nothing is written to the settings files, and no credential target is added. A model from the project file also shows its origin notice. With a key and an https base URL that nothing serves, the same shell opens without the row 35 notice.",
+  "cases": [
+    {
+      "name": "--model, no key",
+      "argv": ["--model", "claude-haiku-4-5"],
+      "env": "ANTHROPIC_API_KEY not set; customApiKeyResponses.approved is empty",
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} Haiku 4.5 · {billingLabel}",
+            "3": "{logo} ~\\workspace",
+            "35": "{padTo118}Not logged in · run /login",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "blankRows": "0 and 4 to 34",
+          "drawnCursor": { "row": 37, "column": 2 },
+          "title": "✳ {productName}",
+          "files": {
+            "profile": ["modified .claude.json", "added backups/.claude.json.backup.{ms}", "added sessions/{pid}.json", "added sessions/{pid}.{hash}.key"],
+            "temp": ["added claude/"]
+          },
+          "note": "{billingLabel} is 'API Usage Billing' although no credential is configured. Row 35 is present from the composer's first frame and stays for the whole launch (last snapshot about 14 s after the first frame); no start-up effort notice is shown for this model. No 'Not logged in' text appears anywhere else, and nothing asks for a login"
+        },
+        {
+          "input": { "keys": ["Ctrl+O"] },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} Haiku 4.5 · {billingLabel}",
+            "3": "{logo} ~\\workspace",
+            "38": "{ruleFullWidth}",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          },
+          "blankRows": "0, 4 to 37",
+          "note": "the detailed view hides row 35 and the composer"
+        },
+        {
+          "input": { "keys": ["Ctrl+O"] },
+          "rows": {
+            "35": "{padTo118}Not logged in · run /login",
+            "37": "❯ ",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          },
+          "note": "back to the composer; row 35 returns. The footer suffix follows timedEffects"
+        },
+        {
+          "input": { "keys": ["Ctrl+C"] },
+          "rows": { "35": "{padTo118}Not logged in · run /login", "39": "  Press Ctrl-C again to exit" }
+        },
+        {
+          "input": { "keys": ["Ctrl+C"] },
+          "exitCode": 0,
+          "afterExit": "the main screen is blank with the cursor shown at row 0 column 0: no resume hint, because the session gained no record",
+          "files": { "profile": ["modified .claude.json", "removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key"] }
+        }
+      ]
+    },
+    {
+      "name": "--model, empty key variable",
+      "argv": ["--model", "claude-haiku-4-5"],
+      "env": "ANTHROPIC_API_KEY set to the empty string (the condition of the earlier x-model-no-key runs)",
+      "same": "identical to '--model, no key' at every step, row, file change and exit status"
+    },
+    {
+      "name": "https base URL with a key",
+      "argv": ["--model", "claude-haiku-4-5"],
+      "env": "a dummy sk-ant-api03- key in ANTHROPIC_API_KEY, its last 20 characters approved, and ANTHROPIC_BASE_URL=https://127.0.0.1:9/, where nothing listens",
+      "same": "identical to '--model, no key' except that row 35 stays blank in every snapshot",
+      "note": "no connection to 127.0.0.1:9 or any other endpoint was sampled; nothing is sent before a prompt"
+    },
+    {
+      "name": "project file, no key",
+      "argv": [],
+      "env": "ANTHROPIC_API_KEY not set; the workspace's .claude/settings.json holds {\"model\": \"claude-haiku-4-5\"}",
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": {
+            "2": "{logo} Haiku 4.5 · {billingLabel}",
+            "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+            "35": "{padTo118}Not logged in · run /login",
+            "37": "❯ ",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "note": "the origin notice stands alone on row 5, with no hidden-notice row, as with a key (fixtures/terminal/model-origin-display.json shows it behind '1 more notice hidden' only when another notice comes first)"
+        },
+        {
+          "input": { "keys": ["Ctrl+O"] },
+          "rows": {
+            "2": "{logo} Haiku 4.5 · {billingLabel}",
+            "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model",
+            "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+          },
+          "note": "the notice keeps row 5 in the detailed view; row 35 and the composer are hidden"
+        },
+        { "input": { "keys": ["Ctrl+O"] }, "rows": { "5": "▎ Using Haiku 4.5 (from .claude\\settings.json) · /model", "35": "{padTo118}Not logged in · run /login" } },
+        { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0, "afterExit": "blank main screen, cursor at row 0 column 0" }
+      ],
+      "files": "as in '--model, no key'. The project settings file is not changed"
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "settings": "user settings.json keeps its seeded bytes; the project file is unchanged",
+    "workspace": "unchanged",
+    "temporaryDirectory": "claude/ added at startup",
+    "exitCode": 0
+  },
+  "negativePath": "Case 'https base URL with a key': with a credential the row 35 notice is absent, and an https base URL that nothing serves is not contacted before a prompt. A submitted prompt without a key is refused locally (no-key-prompt-refusal-120x40.json).",
+  "staticOnly": "The bundle draws the row 35 text in its error color as 'Not logged in · run /login' unless a remote session, an unusable ANTHROPIC_PROFILE or another login-state message applies; under NO_COLOR no style was recorded on it.",
+  "multiProvider": "ADR 0036: the shell opens with a launch-configured Model whose Provider has no access, as here, and a bare ID resolves among Ryuzi's Providers. Under ADR 0001 Ryuzi has no built-in catalog, so the label 'Haiku 4.5' is the comparator's. The billing label and the row 35 login notice name the comparator's single account; they are recorded here as reference behavior, and this fixture does not decide Ryuzi's wording for them.",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{logo}"],
+    "undecided": {
+      "billingLabel": "'API Usage Billing' comes from the comparator's credential type and is shown even with no credential",
+      "loginNotice": "'Not logged in · run /login' names the comparator's single login command",
+      "modelLabel": "'Haiku 4.5' is the comparator's catalog label for claude-haiku-4-5",
+      "settingsPath": ".claude\\settings.json is the comparator's project file name"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in fixtures/access/login-menu-cancel-120x40.json and fixtures/terminal/model-origin-display.json; {padTo118} is spaces up to the text, which ends at cell 117 so that cells 118 and 119 stay blank; {ms}, {pid} and {hash} vary per run.",
+    "The composer prompt is ❯ followed by a no-break space. Rows not listed are blank or as in the previous step.",
+    "Timed effects follow fixtures/discovery/slash-menu-120x40.json: the footer suffix ' · ← for agents' and the .claude.json write about 10 s after the first frame are not compared per step. A .claude.json rewrite can show .claude.json.lock and .claude.json.tmp.{pid}.{hex} in the snapshot that catches it (both removed again), and the file-watch probe claude/fswatch-probe-{hex}/ can appear and go in the temporary directory; neither is compared.",
+    "Transient start-up frames are not compared: the logo rows 1 to 3 can show animation frames (or no logo) during the first seconds, and a first footer frame read '  ⏵⏵ auto mode on' before the model's manual mode applied (https-url run-2 at 4.5 s); every settled snapshot shows the rows above.",
+    "The hidden terminal cursor position, byte sequences, repaint order and timing are not compared."
+  ],
+  "coverage": "nokey-flag run-2 and run-3, nokey-flag-empty run-1 and run-2, https-url run-1 and run-2 and nokey-project run-1 and run-2 each agreed pairwise on every settled screen, drawn cursor, cursor visibility, file change, settings bytes, main-screen transcript and exit status after the normalizations; nokey-flag run-1 is a pilot with the same scenario and also agrees. nokey-flag and nokey-flag-empty agree with each other step for step. No run sent a request to the mock or the guard, showed an endpoint beyond loopback, added or removed a credential target, or made the git stub log a line. Earlier evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa and cf36ea9b-91af-4e49-8525-f345a1740034 (x-model-no-key, x-model-https-url, x-origin-project-no-key) showed the same rows; this fixture is the characterized record of them."
+}

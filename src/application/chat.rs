@@ -6,12 +6,13 @@
 mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
+use std::path::Path;
 use std::sync::Arc;
 
 use super::retry::{Interrupt, Retrying};
-use super::tools::ToolSpec;
+use super::tools::{self, ToolSpec};
 use crate::domain::action::ToolUse;
-use crate::domain::context::Context;
+use crate::domain::context::{self, Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, Reply, TurnError};
@@ -409,6 +410,39 @@ impl Chat {
         self.context = Arc::new(context);
     }
 
+    /// `dir` became a working directory of the Session (/add-dir). Before the Session's first
+    /// request the environment message lists it; after one, that message stays as it was sent
+    /// and the next prompt's request carries the comparator's environment update after the
+    /// prompt, which the history keeps there (ADR 0048; evidence
+    /// 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278).
+    pub fn add_directory(&mut self, dir: &Path) {
+        if !self.session.is_empty() {
+            let update = tools::directories_added(&[dir.to_path_buf()]);
+            self.session.note(Message::System(update));
+            return;
+        }
+        let mut context = (*self.context).clone();
+        if let Some(environment) = &mut context.environment {
+            *environment = context::with_directory(environment, dir);
+        }
+        self.context = Arc::new(context);
+    }
+
+    /// `dir` is no longer a working directory of the Session (the /permissions panel's Workspace
+    /// tab): what [`Chat::add_directory`] would have told the Model and has not sent yet is taken
+    /// back. What the comparator tells the Model of a folder removed is not measured.
+    pub fn remove_directory(&mut self, dir: &Path) {
+        let update = tools::directories_added(&[dir.to_path_buf()]);
+        if self.session.withdraw(&Message::System(update)) || !self.session.is_empty() {
+            return;
+        }
+        let mut context = (*self.context).clone();
+        if let Some(environment) = &mut context.environment {
+            *environment = context::without_directory(environment, dir);
+        }
+        self.context = Arc::new(context);
+    }
+
     /// Uses `credential`, from the environment variable `variable`, for `provider` in this
     /// process: before a saved one, and never saved.
     pub fn use_environment(&mut self, provider: &str, variable: &str, credential: Credential) {
@@ -798,9 +832,17 @@ impl Chat {
         self.session.cancel()
     }
 
-    /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
-    /// to the Active Model.
+    /// [`Chat::submit_with`] with nothing attached; print mode attaches a prompt's files to its
+    /// request itself.
     pub fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
+        self.submit_with(prompt, &Mentioned::default())
+    }
+
+    /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
+    /// to the Active Model. The files its mentions attached, `mentioned`, go just before the
+    /// prompt and join the history with it; the notices for files too large to attach open this
+    /// request's environment message (fixtures/context/file-mentions-print.json).
+    pub fn submit_with(&mut self, prompt: &str, mentioned: &Mentioned) -> Result<Outgoing, Denied> {
         let recipient = self.session.recipient()?;
         let attempts = self
             .combo
@@ -815,8 +857,19 @@ impl Chat {
             (p, c, None)
         };
         let mut messages = self.session.history().to_vec();
-        let model = self.session.submit(prompt, &recipient)?;
+        let attached = mentioned.attached.clone();
+        let model = self
+            .session
+            .submit_with(prompt, attached.clone(), &recipient)?;
+        if !attached.is_empty() {
+            messages.push(Message::Attached(attached));
+        }
         messages.push(Message::User(prompt.to_owned()));
+        messages.extend(self.session.carried().iter().cloned());
+        let context = match mentioned.notices.as_slice() {
+            [] => self.context.clone(),
+            notices => Arc::new(self.context.as_ref().clone().with_notices(notices)),
+        };
         Ok(Outgoing {
             attempts,
             provider,
@@ -825,7 +878,7 @@ impl Chat {
                 model: model_id.unwrap_or(model.id),
                 messages,
                 tools: self.tools.clone(),
-                context: self.context.clone(),
+                context,
             },
         })
     }

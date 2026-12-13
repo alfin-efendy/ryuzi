@@ -14,11 +14,11 @@ use std::fs;
 use std::time::Duration;
 
 use common::json::Json;
-use common::mock::{tool_use_script, MockProvider};
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, fixture_rows, forward,
-    header_row, keys, keys_apart, row, sleep, substitute, text, tree, wait_exit, wait_for, Probe,
-    Step, COMMAND, PRODUCT, TEMPORARY, VERSION,
+    header_row, keys, keys_apart, row, sleep, substitute, text, tree, wait_exit, wait_for,
+    wait_for_within, Probe, Step, COMMAND, PRODUCT, TEMPORARY, VERSION,
 };
 
 const TRUST_HEADING: &str = "Accessing workspace:";
@@ -1400,11 +1400,13 @@ fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
         .unwrap_or_else(|| panic!("no prompt: {rows:#?}"));
     assert_eq!(rows[question - 3], " mkdir marker");
     assert_eq!(rows[question + 1], " ❯ 1. Yes");
-    assert_eq!(rows[SIZE.1 - 1], " Esc to cancel");
+    // Tab to amend is offered while Yes has focus
+    // (fixtures/authorization/bash-prompt-amend-120x40.json).
+    assert_eq!(rows[SIZE.1 - 1], " Esc to cancel · Tab to amend");
     let replied = capture.screen("replied");
     let rows: Vec<String> = (0..SIZE.1).map(|index| row(replied, index)).collect();
     assert!(
-        !rows.iter().any(|text| text == " Esc to cancel"),
+        !rows.iter().any(|text| text.starts_with(" Esc to cancel")),
         "{rows:#?}"
     );
     assert!(
@@ -1425,6 +1427,110 @@ fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
     assert_eq!(result["type"].str(), "tool_result");
     assert_eq!(result["tool_use_id"].str(), "toolu_p20_000001");
     assert_eq!(result["content"].str(), "(Bash completed with no output)");
+    assert_eq!(
+        fs::read_to_string(&log).unwrap_or_default(),
+        "",
+        "git tried ssh"
+    );
+    probe.assert_no_provider_request();
+}
+
+/// fixtures/authorization/bash-process-control-120x40.json and bash-failures-120x40.json, the
+/// launch and the wait for a background command's end, through the shell's own loop on a
+/// console: the fixtures' `--permission-mode default --allowedTools Bash` opens the composer,
+/// the allowed background command starts without a prompt, and its end, with no key, draws
+/// '● Background command "Wait in the background" completed (exit code 0)' and sends the task
+/// notification on its own, whose reply follows. The fixtures' 40 s and 20 s sleeps are shortened
+/// to 2 s. At exit the command's task folder is gone, leaving only an empty ryuzi\ (ADR 0019).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_background_commands_end_starts_a_turn_with_allowed_tools_given_at_launch() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings("{\"model\": \"claude-sonnet-4-6\"}\n");
+    let harness = probe.dir("harness");
+    let input = "{\"command\": \"sleep 2; echo c08-bg-done\", \"description\": \"Wait in the \
+                 background\", \"run_in_background\": true}";
+    let scripts = [
+        tool_use_script("msg_p24_000001", "toolu_p24_000001", "Bash", input),
+        text_script("msg_p24_000002", "Started."),
+        text_script("msg_p24_000003", "Notified."),
+    ];
+    let mut args = Vec::new();
+    for (index, script) in scripts.iter().enumerate() {
+        let queued = harness.join(format!("queue-{}.sse", index + 1));
+        fs::write(&queued, script).unwrap();
+        args.extend([
+            "--queue-events".to_owned(),
+            queued.to_string_lossy().into_owned(),
+        ]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let stub = harness.join("ssh-stub.sh");
+    let log = harness.join("ssh.log");
+    let line = format!("printf '%s\\n' \"$*\" >> '{}'", forward(&log));
+    fs::write(&stub, format!("#!/bin/sh\n{line}\nexit 255\n")).unwrap();
+    let extra = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("GIT_ALLOW_PROTOCOL", "file".to_owned()),
+        ("GIT_TERMINAL_PROMPT", "0".to_owned()),
+        ("GIT_SSH_COMMAND", format!("sh '{}'", forward(&stub))),
+    ];
+    let steps = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        sleep("idle", 1000),
+        text("prompt", "Start the background wait."),
+        keys("send", &["Enter"]),
+        wait_for("started", "Started."),
+        wait_for_within("notified", "Notified.", 30_000),
+        // Ctrl+C arms the exit only once the notification turn has ended: its completion row.
+        wait_for("replied", "● Notified.\n\n✻ Worked for "),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let launch = ["--permission-mode", "default", "--allowedTools", "Bash"];
+    let capture = probe.launch_with(&launch, &workspace, SIZE, &steps, &extra);
+    assert_eq!(capture.exit_code(), 0);
+
+    let replied = capture.screen("replied");
+    let rows: Vec<String> = (0..SIZE.1).map(|index| row(replied, index)).collect();
+    let started = rows
+        .iter()
+        .position(|text| text == "● Started.")
+        .unwrap_or_else(|| panic!("no started reply: {rows:#?}"));
+    assert_eq!(rows[started - 2], "  Ran 1 shell command", "{rows:#?}");
+    assert_eq!(
+        rows[started + 4],
+        "● Background command \"Wait in the background\" completed (exit code 0)",
+        "{rows:#?}"
+    );
+    assert_eq!(rows[started + 6], "● Notified.", "{rows:#?}");
+
+    let bodies: Vec<Json> = mock
+        .log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|record| Json::parse(record["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(bodies.len(), 3);
+    let messages = bodies[2]["messages"].array();
+    let last = &messages[messages.len() - 1];
+    assert_eq!(last["role"].str(), "user");
+    let prompt = last["content"].array()[0]["text"].str();
+    assert!(
+        prompt.contains(
+            "<tool-use-id>toolu_p24_000001</tool-use-id>\n<output-file>"
+        ) && prompt.contains(
+            "<status>completed</status>\n<summary>Background command \"Wait in the background\" \
+             completed (exit code 0)</summary>"
+        ),
+        "{prompt}"
+    );
+    assert!(tree(&workspace).is_empty(), "{:?}", tree(&workspace));
+    assert_eq!(tree(&probe.temp), TEMPORARY);
     assert_eq!(
         fs::read_to_string(&log).unwrap_or_default(),
         "",

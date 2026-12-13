@@ -2,7 +2,8 @@
 //! opening the Workspace needs: whether it parses and whether it sets environment variables, and
 //! in print mode its environment values and the number of its allow rules. Also the user settings
 //! file, `settings.json` in the global data directory (ADR 0004), as far as its `tui` and `model`
-//! settings, and the `model` setting of the local, project and user settings files.
+//! settings, and the `model` setting of the local, project and user settings files. The plugin
+//! settings of all three: `enabledPlugins`, and the marketplaces the user declares.
 
 use std::fs;
 use std::io;
@@ -11,7 +12,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use super::profile;
-use crate::domain::permission::{Mode, Rule, Source, SourceSettings};
+use crate::domain::permission::{Kind, Mode, Rule, Source, SourceSettings};
+use crate::domain::plugin::Scope;
 use crate::domain::renderer::Renderer;
 use crate::domain::workspace::{ProjectSettings, ProjectValues, SettingsError};
 
@@ -48,7 +50,7 @@ fn set_renderer_in(file: &Path, renderer: Renderer) -> io::Result<()> {
         // (fixtures/terminal/tui-noops-120x40.json).
         let before = settings.get("tui").cloned();
         set_tui(settings, renderer);
-        settings.get("tui") != before.as_ref()
+        Ok(settings.get("tui") != before.as_ref())
     })
 }
 
@@ -65,7 +67,7 @@ pub fn set_user_model(model: &str) -> io::Result<()> {
 fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
     change(file, |settings| {
         settings.insert("model".into(), model.into());
-        true
+        Ok(true)
     })
 }
 
@@ -73,34 +75,407 @@ fn set_model_in(file: &Path, model: &str) -> io::Result<()> {
 /// `.ryuzi/settings.local.json` (ADR 0005), keeping every other key in its place, as a prompt's
 /// "don't ask again" choice saves it (fixtures/authorization/bash-repeat-approval-120x40.json:
 /// `{"permissions": {"allow": ["Bash(ping *)"]}}`, two-space indents and a final LF). A rule
-/// already there is not added again.
-pub fn add_local_allow_rule(workspace: &Path, rule: &str) -> io::Result<()> {
+/// already there is not added again. A file whose `permissions` or allow list has another shape
+/// is refused, as the /permissions panel's change refuses it.
+pub fn add_local_allow_rule(workspace: &Path, rule: &Rule) -> io::Result<()> {
     let file = workspace.join(".ryuzi").join("settings.local.json");
-    change(&file, |settings| {
+    let text = rule.text();
+    change_permissions(&file, Kind::Allow.name(), Order::Kept, |rules| {
+        add_once(rules, text)
+    })
+}
+
+/// Adds `entry` to `entries` unless it is there; whether it was added.
+fn add_once(entries: &mut Vec<Value>, entry: String) -> bool {
+    if entries.iter().any(|known| known.as_str() == Some(&entry)) {
+        return false;
+    }
+    entries.push(entry.into());
+    true
+}
+
+/// The key order of a settings file a permission change rewrites.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Order {
+    /// The comparator's, as the /permissions panel and /add-dir rewrite a file.
+    Comparators,
+    /// The file's own, as a permission prompt's save keeps it, which no fixture orders.
+    Kept,
+}
+
+/// The top-level keys whose place in a rewritten file the comparator decides, in its order: those
+/// fixtures/settings/settings-key-order-and-detailed-view-120x40.json measures. Its other known
+/// keys are not measured; they stay with the unknown ones, after these, in the file's order.
+const KEY_ORDER: [&str; 4] = ["env", "permissions", "model", "theme"];
+
+/// The keys of `permissions` that Ryuzi reads, in the comparator's order (allow before ask is
+/// measured, order-perm-add-mixed; the rest from its settings schema, static reading).
+const PERMISSION_ORDER: [&str; 6] = [
+    "allow",
+    "deny",
+    "ask",
+    "defaultMode",
+    "disableBypassPermissionsMode",
+    "additionalDirectories",
+];
+
+/// The keys of `object` in the comparator's order: those of `order` first, in that order, then
+/// the others in the object's.
+fn ordered(object: &mut Map<String, Value>, order: &[&str]) {
+    let mut entries: Vec<(String, Value)> = std::mem::take(object).into_iter().collect();
+    entries.sort_by_key(|(key, _)| {
+        order
+            .iter()
+            .position(|known| known == key)
+            .unwrap_or(order.len())
+    });
+    object.extend(entries);
+}
+
+/// Changes the list `list` of `permissions` in the settings file `file` with `edit`, which says
+/// whether it changed anything, as the comparator rewrites a file it saves a permission change
+/// in: with `order` the comparator's, the file's keys in its order, and a key the change adds
+/// last in its object (ADR 0005; fixtures/settings/settings-key-order-and-detailed-view-120x40.json,
+/// order-perm-add-mixed and order-perm-add-ask-only). An emptied list stays
+/// (permissions-panel-flows-120x40.json, delete-project-ask). A `permissions` that is not an
+/// object, or a list that is not an array, is left as it is, and the error is of the kind
+/// `InvalidData`.
+fn change_permissions(
+    file: &Path,
+    list: &str,
+    order: Order,
+    edit: impl FnOnce(&mut Vec<Value>) -> bool,
+) -> io::Result<()> {
+    let invalid = |what: String| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{}: {what}", file.display()),
+        )
+    };
+    let reorder = order == Order::Comparators;
+    change(file, |settings| {
+        if reorder {
+            ordered(settings, &KEY_ORDER);
+        }
         let permissions = settings
             .entry("permissions")
             .or_insert_with(|| Value::Object(Map::new()));
         let Some(permissions) = permissions.as_object_mut() else {
-            return false;
+            return Err(invalid("\"permissions\" is not a JSON object".to_owned()));
         };
-        let allow = permissions
-            .entry("allow")
-            .or_insert_with(|| Value::Array(Vec::new()));
-        let Some(allow) = allow.as_array_mut() else {
-            return false;
-        };
-        if allow.iter().any(|known| known.as_str() == Some(rule)) {
-            return false;
+        if reorder {
+            ordered(permissions, &PERMISSION_ORDER);
         }
-        allow.push(rule.into());
-        true
+        let entries = permissions
+            .entry(list)
+            .or_insert_with(|| Value::Array(Vec::new()));
+        match entries.as_array_mut() {
+            Some(entries) => Ok(edit(entries)),
+            None => Err(invalid(format!(
+                "\"permissions.{list}\" is not a JSON array"
+            ))),
+        }
+    })
+}
+
+/// Adds `rule` to the `kind` rules of the settings file `file`, as the /permissions panel saves
+/// it. A rule already there is not added again.
+pub fn add_rule(file: &Path, kind: Kind, rule: &Rule) -> io::Result<()> {
+    let text = rule.text();
+    change_permissions(file, kind.name(), Order::Comparators, |rules| {
+        add_once(rules, text)
+    })
+}
+
+/// Removes every entry that is `rule` from the `kind` rules of the settings file `file`, as the
+/// /permissions panel deletes it.
+pub fn delete_rule(file: &Path, kind: Kind, rule: &Rule) -> io::Result<()> {
+    change_permissions(file, kind.name(), Order::Comparators, |rules| {
+        let before = rules.len();
+        rules.retain(|known| known.as_str().and_then(Rule::parse).as_ref() != Some(rule));
+        rules.len() != before
+    })
+}
+
+/// Adds `folder` to the additional directories of the settings file `file`, as /add-dir's second
+/// choice remembers it: the path as given, a Windows path with backslashes
+/// (fixtures/settings/add-dir-120x40-and-print.json, remember-accept-edits).
+pub fn add_directory(file: &Path, folder: &Path) -> io::Result<()> {
+    let folder = folder.to_string_lossy().into_owned();
+    change_permissions(
+        file,
+        "additionalDirectories",
+        Order::Comparators,
+        |folders| add_once(folders, folder),
+    )
+}
+
+/// The settings file of `source` for `workspace`: the user file, or the project or local file
+/// (ADR 0004, ADR 0005). Other sources have none.
+pub fn source_file(workspace: &Path, source: Source) -> Option<PathBuf> {
+    let project = workspace.join(".ryuzi");
+    match source {
+        Source::User => user_settings_file(),
+        Source::Project => Some(project.join("settings.json")),
+        Source::Local => Some(project.join("settings.local.json")),
+        Source::CliArg | Source::Session => None,
+    }
+}
+
+/// The settings file of `scope` for `workspace`: the user settings file, or its project or local
+/// settings file (ADR 0004, ADR 0005).
+pub fn scope_file(scope: Scope, workspace: &Path) -> Option<PathBuf> {
+    let project = workspace.join(".ryuzi");
+    match scope {
+        Scope::User => user_settings_file(),
+        Scope::Project => Some(project.join("settings.json")),
+        Scope::Local => Some(project.join("settings.local.json")),
+    }
+}
+
+/// The `enabledPlugins` entries of the user, project and local settings files of `workspace`,
+/// each with its file's scope. A missing, unreadable or invalid file, and a value that is not a
+/// boolean, set nothing.
+pub fn enabled_plugins(workspace: &Path) -> Vec<(Scope, Vec<(String, bool)>)> {
+    [Scope::User, Scope::Project, Scope::Local]
+        .into_iter()
+        .map(|scope| {
+            let entries = scope_file(scope, workspace)
+                .and_then(|file| fs::read(file).ok())
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .and_then(|settings| {
+                    let enabled = settings.get("enabledPlugins")?.as_object()?;
+                    Some(
+                        enabled
+                            .iter()
+                            .filter_map(|(key, on)| Some((key.clone(), on.as_bool()?)))
+                            .collect(),
+                    )
+                })
+                .unwrap_or_default();
+            (scope, entries)
+        })
+        .collect()
+}
+
+/// Why a settings file a `plugin` form changed does not load, as its warning says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unloadable {
+    /// It is JSON but not an object.
+    NotObject,
+    /// Its `enabledPlugins`, or a value in it, is not valid: the first one's path (such as
+    /// `enabledPlugins.0`), and how many others are not.
+    Invalid { first: String, others: usize },
+}
+
+/// Declares the directory marketplace `name` at `path` in the user settings file `file`'s
+/// `extraKnownMarketplaces`, keeping every other key in its place
+/// (fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, afterPrep). An
+/// `extraKnownMarketplaces` that is not an object starts anew (evidence
+/// 658ce079-33e2-4c9d-bda6-35eca8539af4: c47, d13, d14). See `change_plugins` for the file's other
+/// forms.
+pub fn add_marketplace(file: &Path, name: &str, path: &str) -> io::Result<Option<Unloadable>> {
+    change_plugins(file, |settings| {
+        let known = settings
+            .entry("extraKnownMarketplaces")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !known.is_object() {
+            *known = Value::Object(Map::new());
+        }
+        if let Value::Object(known) = known {
+            let source = serde_json::json!({"source": {"source": "directory", "path": path}});
+            known.insert(name.to_owned(), source);
+        }
+    })
+}
+
+/// Sets `enabledPlugins.{key}` to true in the settings file `file`, keeping every other key in its
+/// place, as the comparator's install does with an `enabledPlugins` of another type (evidence
+/// 658ce079-33e2-4c9d-bda6-35eca8539af4: c44, c45, c46, d15, d16, d18): a string becomes an
+/// object of its characters by index, an array stays as it is, and any other value is replaced.
+/// See `change_plugins` for the file's other forms.
+pub fn enable_plugin(file: &Path, key: &str) -> io::Result<Option<Unloadable>> {
+    change_plugins(file, |settings| {
+        let enabled = settings
+            .entry("enabledPlugins")
+            .or_insert_with(|| Value::Object(Map::new()));
+        match enabled {
+            Value::Object(enabled) => {
+                enabled.insert(key.to_owned(), Value::Bool(true));
+            }
+            Value::Array(_) => {}
+            other => {
+                let mut object = Map::new();
+                if let Value::String(text) = other {
+                    for (index, c) in text.chars().enumerate() {
+                        object.insert(index.to_string(), Value::String(c.to_string()));
+                    }
+                }
+                object.insert(key.to_owned(), Value::Bool(true));
+                *other = Value::Object(object);
+            }
+        }
+    })
+}
+
+/// Checks that a `plugin` form can change the settings file `file`: an error of the kind
+/// `InvalidData` when it is there and not JSON.
+pub fn changeable(file: &Path) -> io::Result<()> {
+    match fs::read(file) {
+        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+            Ok(_) => Ok(()),
+            Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Applies `edit` to the settings file `file` as the comparator's `plugin` forms change it, and
+/// says why the file does not load afterwards, if it does not. A missing file, or one that holds
+/// JSON that is neither an object nor an array, is an empty object (d19). One that holds an array
+/// is written back with its value and does not load (batch B: b11; c48, c50). One that is not
+/// JSON is an error of the kind `InvalidData`. An object the comparator reads through its schema
+/// first has its keys in the schema's order (`in_schema_order`); the keys `edit` adds come last.
+/// The file is written with two-space indents and a final line feed; a missing directory is made.
+fn change_plugins(
+    file: &Path,
+    edit: impl FnOnce(&mut Map<String, Value>),
+) -> io::Result<Option<Unloadable>> {
+    let found = match fs::read(file) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Object(Map::new()),
+        Err(error) => return Err(error),
+    };
+    let (value, unloadable) = match found {
+        Value::Array(items) => (Value::Array(items), Some(Unloadable::NotObject)),
+        found => {
+            let mut settings = match found {
+                Value::Object(settings) => settings,
+                _ => Map::new(),
+            };
+            if read_through_schema(&settings) {
+                settings = in_schema_order(settings);
+            }
+            edit(&mut settings);
+            let unloadable = invalid_plugins(&settings);
+            (Value::Object(settings), unloadable)
+        }
+    };
+    let mut text = serde_json::to_string_pretty(&value)?;
+    text.push('\n');
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    fs::write(file, text)?;
+    Ok(unloadable)
+}
+
+/// Whether the comparator reads `settings` through its schema, as far as Ryuzi checks them: a
+/// `model` that is a string, an `extraKnownMarketplaces` that is an object, and an
+/// `enabledPlugins` that loads (`invalid_plugins`), where they are there. The comparator rewrites
+/// a file it reads so from what it read, and any other as it is (evidence
+/// 23f61f70-2f68-4074-b55f-cbc682e4957f: f01, e38; evidence 1f29efce-6959-4b90-8109-ce8517823f23:
+/// g15, g17, g18, g22).
+fn read_through_schema(settings: &Map<String, Value>) -> bool {
+    settings.get("model").is_none_or(Value::is_string)
+        && settings
+            .get("extraKnownMarketplaces")
+            .is_none_or(Value::is_object)
+        && invalid_plugins(settings).is_none()
+}
+
+/// `settings` with the keys the comparator's settings schema knows first, in its order, then the
+/// others in their own order (a static reading of the schema; measured in evidence
+/// 1f29efce-6959-4b90-8109-ce8517823f23: g15, g17, g22). Only the top level is ordered.
+fn in_schema_order(settings: Map<String, Value>) -> Map<String, Value> {
+    let place = |key: &str| {
+        SCHEMA_ORDER
+            .split_whitespace()
+            .position(|known| known == key)
+            .unwrap_or(usize::MAX)
+    };
+    let mut entries: Vec<(String, Value)> = settings.into_iter().collect();
+    entries.sort_by_cached_key(|(key, _)| place(key));
+    entries.into_iter().collect()
+}
+
+/// The top-level keys of the comparator's settings schema, in its order. Its keys behind a feature
+/// or an environment variable are left out, so they come after these, as other keys do.
+const SCHEMA_ORDER: &str = "$schema apiKeyHelper proxyAuthHelper awsCredentialExport \
+    awsAuthRefresh gcpAuthRefresh processWrapper policyHelper policyHelpers fileSuggestion \
+    respectGitignore breakReminder quietHours cleanupPeriodDays desktopSessionCleanupPeriodDays \
+    syncClaudeAiSkills syncClaudeAiPlugins skillListingMaxDescChars skillListingBudgetFraction \
+    wslInheritsWindowsSettings env attribution attributionProject attributionProjectPolicy \
+    includeCoAuthoredBy includeGitInstructions permissions additionalDirectoryConfigRoots model \
+    fallbackModel availableModels enforceAvailableModels availableModelsMatch deniedModels \
+    modelOverrides modelPicker modelPricing modelCatalogUrl modelCatalogPublicKey \
+    enableAllProjectMcpServers enabledMcpjsonServers disabledMcpjsonServers \
+    disableClaudeAiConnectors skillOverrides disableBundledSkills disableDirectMcpSkills \
+    managedMcpServers allowedMcpServers deniedMcpServers hooks worktree disableAllHooks \
+    disableReplyCheck disableAgentView disableRemoteControl disableWorkflows disableArtifact \
+    enableArtifact enableWorkflows workflowSizeGuideline workflowKeywordTriggerEnabled \
+    disableSkillShellExecution disableWindowsBashCommandSplit defaultShell bashEditDiffEnabled \
+    bashOutputMaxChars taskOutputMaxChars respondToBashCommands allowManagedHooksOnly \
+    allowedHttpHookUrls httpHookAllowedEnvVars allowManagedPermissionRulesOnly \
+    allowManagedMcpServersOnly disableLocalMcpServers desktopMcpServersListScope \
+    allowAllClaudeAiMcps allowClaudeInChromeWithManagedMcp strictPluginOnlyCustomization \
+    statusLine prUrlTemplate footerLinksRegexes subagentStatusLine enabledPlugins prependPlugins \
+    appendPlugins extraKnownMarketplaces additionalMarketplaces strictKnownMarketplaces \
+    allowedMarketplaces blockedMarketplaces disableCommandPluginSources disableSideloadFlags \
+    pluginSuggestionMarketplaces forceLoginMethod forceLoginGatewayUrl gatewayInternalNetworks \
+    parentSettingsBehavior managedSourcesBehavior forceLoginOrgUUID \
+    allowNestedModelAccessUnderForceLogin allowedProviders allowedAdminConsoleOrgUUIDs \
+    forceRemoteSettingsRefresh otelHeadersHelper outputStyle viewMode language \
+    skipWebFetchPreflight sandbox feedbackSurveyRate feedbackDrafts spinnerTipsEnabled \
+    clawdFileProgressEnabled spinnerVerbs spinnerTipsOverride syntaxHighlightingDisabled \
+    maxProseWidth spellcheck terminalTitleFromRename promptCacheTtl subagentPromptCacheTtl \
+    alwaysThinkingEnabled effortLevel maxEffortLevel modelSettings ultracode autoCompactWindow \
+    advisorModel fastMode fastModePerSessionOptIn promptSuggestionEnabled emojiCompletionEnabled \
+    awaySummaryEnabled responseComparisonEnabled showClearContextOnPlanAccept \
+    askUserQuestionTimeout dialogExpiry agent modelProposedGoals companyAnnouncements \
+    pluginConfigs remote autoUpdatesChannel minimumVersion requiredMinimumVersion \
+    requiredMaximumVersion downloadsMirrorUrl plansDirectory tui voice channelsEnabled \
+    allowedChannelPlugins prefersReducedMotion timeFormat timeZone doneMeansMerged \
+    totalTokensReminder totalTokensReminderBudget totalTokensReminderAfterUserTurn \
+    autoMemoryEnabled autoMemoryDirectory autoDreamEnabled showThinkingSummaries \
+    skipDangerousModePermissionPrompt skipWorkflowUsageWarning disableAutoMode remoteTools \
+    sshConfigs sshHostCommands claudeMd claudeMdExcludes pluginTrustMessage theme editorMode \
+    keybindingFlavor vimInsertModeRemaps verbose preferredNotifChannel autoCompactEnabled \
+    precomputeCompactionEnabled precomputeArmTokens autoCompactRaisedForLoad \
+    autoCompactOfferAnswer idleCompaction switchModelsOnFlag autoContinueAtUsageLimit \
+    autoScrollEnabled wheelScrollAccelerationEnabled fileCheckpointingEnabled showTurnDuration \
+    showMessageTimestamps terminalProgressBarEnabled todoFeatureEnabled teammateMode \
+    remoteControlAtStartup remoteControl isolatePeerMachines daemonColdStart crossSessionInbound \
+    remoteMessageReceipts autoUploadSessions inputNeededNotifEnabled agentPushNotifEnabled";
+
+/// Why `settings` does not load for its `enabledPlugins`: an array, or values that are neither
+/// true or false nor a list (c44, c45, d12, d17, d18).
+fn invalid_plugins(settings: &Map<String, Value>) -> Option<Unloadable> {
+    let invalid: Vec<String> = match settings.get("enabledPlugins")? {
+        Value::Object(enabled) => enabled
+            .iter()
+            .filter(|(_, on)| !matches!(on, Value::Bool(_) | Value::Array(_)))
+            .map(|(key, _)| format!("enabledPlugins.{key}"))
+            .collect(),
+        _ => vec!["enabledPlugins".to_owned()],
+    };
+    let first = invalid.first()?.clone();
+    Some(Unloadable::Invalid {
+        first,
+        others: invalid.len() - 1,
     })
 }
 
 /// Applies `edit` to the JSON object in the settings file `file`, or to an empty one when there
-/// is no file, and writes the result when `edit` returns true. A file that is not a JSON object
-/// is left as it is, and the error is of the kind `InvalidData`. A missing directory is made.
-fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>) -> bool) -> io::Result<()> {
+/// is no file, and writes the result when `edit` returns true. A file that is not a JSON object,
+/// or that `edit` refuses, is left as it is, and the error is of the kind `InvalidData`. A
+/// missing directory is made.
+fn change(
+    file: &Path,
+    edit: impl FnOnce(&mut Map<String, Value>) -> io::Result<bool>,
+) -> io::Result<()> {
     let mut settings = match fs::read(file) {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(Value::Object(settings)) => settings,
@@ -114,7 +489,7 @@ fn change(file: &Path, edit: impl FnOnce(&mut Map<String, Value>) -> bool) -> io
         Err(error) if error.kind() == io::ErrorKind::NotFound => Map::new(),
         Err(error) => return Err(error),
     };
-    if !edit(&mut settings) {
+    if !edit(&mut settings)? {
         return Ok(());
     }
     let mut text = serde_json::to_string_pretty(&settings)?;
@@ -177,6 +552,9 @@ fn zen_proxies_in(settings: &Value) -> Vec<String> {
 
 /// The project settings file of `workspace`, relative to it.
 pub const PROJECT_FILE: &str = ".ryuzi/settings.json";
+
+/// The local settings file of `workspace`, relative to it (ADR 0005).
+pub const LOCAL_FILE: &str = ".ryuzi/settings.local.json";
 
 /// Reads the project settings file of `workspace`. A missing or unreadable file counts as absent.
 pub fn project_settings(workspace: &Path) -> ProjectSettings {
@@ -471,22 +849,129 @@ mod tests {
         assert_eq!(read(r#"{"model": "m"}"#), Some(SourceSettings::default()));
     }
 
+    /// A prompt's saved rule joins the local allow rules once, the file's keys kept in their
+    /// order; a local file whose `permissions` or allow list has another shape is left as it is
+    /// and refused, as the panel's save refuses it, so the prompt's save reports nothing saved.
     #[test]
     fn a_saved_rule_joins_the_local_allow_rules_once() {
         let scratch = profile::tests::Scratch::new("local-rule");
         let file = scratch.0.join(".ryuzi").join("settings.local.json");
-        add_local_allow_rule(&scratch.0, "Bash(ping *)").unwrap();
+        let ping = Rule::parse("Bash(ping *)").unwrap();
+        add_local_allow_rule(&scratch.0, &ping).unwrap();
         assert_eq!(
             fs::read_to_string(&file).unwrap(),
             "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ping *)\"\n    ]\n  }\n}\n"
         );
-        add_local_allow_rule(&scratch.0, "Bash(ping *)").unwrap();
-        add_local_allow_rule(&scratch.0, "Bash(git *)").unwrap();
+        add_local_allow_rule(&scratch.0, &ping).unwrap();
+        add_local_allow_rule(&scratch.0, &Rule::parse("Bash(git *)").unwrap()).unwrap();
         let settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(
             settings["permissions"]["allow"],
             serde_json::json!(["Bash(ping *)", "Bash(git *)"])
         );
+        fs::write(
+            &file,
+            r#"{"model": "m", "permissions": {"ask": ["Bash(x)"]}, "env": {}}"#,
+        )
+        .unwrap();
+        add_local_allow_rule(&scratch.0, &ping).unwrap();
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\n  \"model\": \"m\",\n  \"permissions\": {\n    \"ask\": [\n      \"Bash(x)\"\n    \
+             ],\n    \"allow\": [\n      \"Bash(ping *)\"\n    ]\n  },\n  \"env\": {}\n}\n"
+        );
+        for seed in [
+            r#"{"permissions": []}"#,
+            r#"{"permissions": {"allow": "x"}}"#,
+        ] {
+            fs::write(&file, seed).unwrap();
+            let error = add_local_allow_rule(&scratch.0, &ping).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{seed}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), seed);
+        }
+    }
+
+    /// fixtures/settings/settings-key-order-and-detailed-view-120x40.json (order-perm-add-mixed,
+    /// order-perm-add-ask-only) and permissions-panel-flows-120x40.json (add-ask-user,
+    /// delete-project-ask): a rule the panel adds or deletes rewrites the file with the known keys
+    /// in the comparator's order, the others after them, and a new key last in its object.
+    #[test]
+    fn a_rewritten_settings_file_takes_the_comparators_key_order() {
+        let order: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/settings/settings-key-order-and-detailed-view-120x40.json"
+        ))
+        .unwrap();
+        let flows: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/settings/permissions-panel-flows-120x40.json"
+        ))
+        .unwrap();
+        let case = |fixture: &Value, name: &str| -> Value {
+            let cases = fixture["cases"].as_array().unwrap();
+            cases
+                .iter()
+                .find(|case| case["name"] == name)
+                .unwrap()
+                .clone()
+        };
+        // Its own name: profile's key-order test runs in the same process.
+        let scratch = profile::tests::Scratch::new("settings-key-order");
+        let file = scratch.0.join("settings.json");
+        let read = || fs::read_to_string(&file).unwrap();
+        let rule = |text: &str| Rule::parse(text).unwrap();
+
+        let mixed = case(&order, "order-model-mixed");
+        fs::write(&file, mixed["seed"]["user"].as_str().unwrap()).unwrap();
+        add_rule(&file, Kind::Allow, &rule("Bash(echo c09)")).unwrap();
+        let expected = case(&order, "order-perm-add-mixed");
+        assert_eq!(read(), expected["writes"]["user"].as_str().unwrap());
+
+        let ask_only = case(&order, "order-perm-add-ask-only");
+        fs::write(&file, ask_only["seed"]["user"].as_str().unwrap()).unwrap();
+        add_rule(&file, Kind::Allow, &rule("Bash(echo c09)")).unwrap();
+        assert_eq!(read(), ask_only["writes"]["user"].as_str().unwrap());
+
+        fs::write(&file, r#"{"theme": "auto"}"#).unwrap();
+        add_rule(&file, Kind::Ask, &rule("Bash(echo c09-ask)")).unwrap();
+        let add_ask = case(&flows, "add-ask-user");
+        assert_eq!(read(), add_ask["writes"]["user"].as_str().unwrap());
+
+        let seeded = flows["seed"]["seeded"]["project"].as_str().unwrap();
+        fs::write(&file, seeded).unwrap();
+        delete_rule(&file, Kind::Ask, &rule("Bash(echo project-ask)")).unwrap();
+        let deleted = case(&flows, "delete-project-ask");
+        assert_eq!(read(), deleted["writes"]["project"].as_str().unwrap());
+
+        // remember-accept-edits: the folder as a Windows path, in a new local file.
+        let local = scratch.0.join(".ryuzi").join("settings.local.json");
+        add_directory(&local, Path::new(r"D:\p\extraA")).unwrap();
+        assert_eq!(
+            fs::read_to_string(&local).unwrap(),
+            "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"D:\\\\p\\\\extraA\"\n    ]\n  }\n}\n"
+        );
+    }
+
+    /// A settings file whose `permissions` is not an object, or whose list is not an array, takes
+    /// no change and says so, so that the panel can warn that the change was not saved.
+    #[test]
+    fn a_permission_change_to_a_file_of_another_shape_fails_and_writes_nothing() {
+        let scratch = profile::tests::Scratch::new("permission-shape");
+        let file = scratch.0.join("settings.json");
+        let rule = Rule::parse("Bash(echo c09)").unwrap();
+        for seed in [
+            r#"{"permissions": []}"#,
+            r#"{"permissions": {"allow": "Bash"}}"#,
+            "[]",
+        ] {
+            fs::write(&file, seed).unwrap();
+            let error = add_rule(&file, Kind::Allow, &rule).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{seed}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), seed);
+        }
+        fs::write(&file, r#"{"permissions": {"additionalDirectories": {}}}"#).unwrap();
+        let error = add_directory(&file, Path::new(r"D:\p\extraA")).unwrap_err();
+        assert!(error
+            .to_string()
+            .ends_with("\"permissions.additionalDirectories\" is not a JSON array"));
     }
 
     #[test]
@@ -550,6 +1035,144 @@ mod tests {
             assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{text}");
             assert_eq!(read(), text);
         }
+    }
+
+    /// Evidence 658ce079-33e2-4c9d-bda6-35eca8539af4, groups c and d.
+    #[test]
+    fn a_plugin_form_changes_a_settings_file_as_the_comparator_does() {
+        let scratch = profile::tests::Scratch::new("plugin-settings");
+        let file = scratch.0.join("settings.json");
+        let enable = |text: &str| {
+            fs::write(&file, text).unwrap();
+            let why = enable_plugin(&file, "p@m").unwrap();
+            (fs::read_to_string(&file).unwrap(), why)
+        };
+        let invalid = |first: &str, others| {
+            Some(Unloadable::Invalid {
+                first: first.into(),
+                others,
+            })
+        };
+        let enabled = "{\n  \"enabledPlugins\": {\n    \"p@m\": true\n  }\n}\n".to_owned();
+        assert_eq!(
+            enable(r#"{"enabledPlugins": "ab"}"#),
+            (
+                "{\n  \"enabledPlugins\": {\n    \"0\": \"a\",\n    \"1\": \"b\",\n    \
+                 \"p@m\": true\n  }\n}\n"
+                    .to_owned(),
+                invalid("enabledPlugins.0", 1)
+            )
+        );
+        assert_eq!(
+            enable(r#"{"enabledPlugins": []}"#),
+            (
+                "{\n  \"enabledPlugins\": []\n}\n".to_owned(),
+                invalid("enabledPlugins", 0)
+            )
+        );
+        assert_eq!(
+            enable(r#"{"enabledPlugins": {"a@b": "yes"}}"#).1,
+            invalid("enabledPlugins.a@b", 0)
+        );
+        assert_eq!(enable(r#"{"enabledPlugins": {"a@b": ["x"]}}"#).1, None);
+        assert_eq!(enable(r#"{"enabledPlugins": 5}"#), (enabled.clone(), None));
+        assert_eq!(enable(r#"{"enabledPlugins": ""}"#), (enabled.clone(), None));
+        assert_eq!(
+            enable(r#"{"enabledPlugins": null}"#),
+            (enabled.clone(), None)
+        );
+        assert_eq!(enable("5"), (enabled, None));
+        assert_eq!(
+            enable("[]"),
+            ("[]\n".to_owned(), Some(Unloadable::NotObject))
+        );
+        fs::write(&file, "{").unwrap();
+        let error = enable_plugin(&file, "p@m").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{");
+        for known in ["[1]", "\"ab\"", "{}"] {
+            fs::write(&file, format!("{{\"extraKnownMarketplaces\": {known}}}")).unwrap();
+            assert_eq!(add_marketplace(&file, "m", "D:\\m").unwrap(), None);
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                "{\n  \"extraKnownMarketplaces\": {\n    \"m\": {\n      \"source\": {\n        \
+                 \"source\": \"directory\",\n        \"path\": \"D:\\\\m\"\n      }\n    }\n  }\n}\n",
+                "{known}"
+            );
+        }
+    }
+
+    /// Evidence 23f61f70-2f68-4074-b55f-cbc682e4957f (f01, e38) and
+    /// 1f29efce-6959-4b90-8109-ce8517823f23 (g15, g17, g18, g22).
+    #[test]
+    fn a_plugin_form_writes_a_file_that_loads_in_the_schemas_order() {
+        let keys: Vec<&str> = SCHEMA_ORDER.split_whitespace().collect();
+        assert_eq!(keys.len(), 203);
+        assert_eq!((keys[0], keys[202]), ("$schema", "agentPushNotifEnabled"));
+        let scratch = profile::tests::Scratch::new("plugin-settings-order");
+        let file = scratch.0.join("settings.json");
+        let add = |text: &str| {
+            fs::write(&file, text).unwrap();
+            add_marketplace(&file, "m", "D:\\m").unwrap();
+            let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            let keys: Vec<String> = written.as_object().unwrap().keys().cloned().collect();
+            keys
+        };
+        // f01, e38: the plugin's key comes before the marketplaces once the file is read back.
+        assert_eq!(
+            add(r#"{"extraKnownMarketplaces": {}, "enabledPlugins": {"p@m": true}}"#),
+            ["enabledPlugins", "extraKnownMarketplaces"]
+        );
+        // g15: known keys in the schema's order, then the others.
+        assert_eq!(
+            add(
+                r#"{"zz": 1, "theme": "dark", "extraKnownMarketplaces": {}, "model": "m",
+                    "enabledPlugins": {}, "$schema": "x"}"#
+            ),
+            [
+                "$schema",
+                "model",
+                "enabledPlugins",
+                "extraKnownMarketplaces",
+                "theme",
+                "zz"
+            ]
+        );
+        // g17: a key the form adds comes last.
+        assert_eq!(
+            add(r#"{"theme": "dark", "model": "m"}"#),
+            ["model", "theme", "extraKnownMarketplaces"]
+        );
+        fs::write(
+            &file,
+            r#"{"theme": "dark", "extraKnownMarketplaces": {}, "model": "m"}"#,
+        )
+        .unwrap();
+        enable_plugin(&file, "p@m").unwrap();
+        let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let keys: Vec<&String> = written.as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys,
+            ["model", "extraKnownMarketplaces", "theme", "enabledPlugins"]
+        );
+        // g22: other keys after the known ones.
+        assert_eq!(
+            add(r#"{"zz": 1, "extraKnownMarketplaces": {}}"#),
+            ["extraKnownMarketplaces", "zz"]
+        );
+        // A file the comparator does not read through its schema keeps its order (c47, d13, g18).
+        assert_eq!(
+            add(r#"{"theme": "dark", "model": 5, "enabledPlugins": {}}"#),
+            ["theme", "model", "enabledPlugins", "extraKnownMarketplaces"]
+        );
+        assert_eq!(
+            add(r#"{"theme": "dark", "extraKnownMarketplaces": 5, "model": "m"}"#),
+            ["theme", "extraKnownMarketplaces", "model"]
+        );
+        assert_eq!(
+            add(r#"{"theme": "dark", "enabledPlugins": [], "model": "m"}"#),
+            ["theme", "enabledPlugins", "model", "extraKnownMarketplaces"]
+        );
     }
 
     #[test]

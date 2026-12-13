@@ -94,6 +94,15 @@ pub enum Effect {
         selector: String,
         line: String,
     },
+    /// `/permissions`, typed as `line`.
+    Permissions {
+        line: String,
+    },
+    /// `/add-dir <path>`, or bare `/add-dir` with `path` empty, typed as `line`.
+    AddDirectory {
+        path: String,
+        line: String,
+    },
 }
 
 /// The open list and what it was made from. Nothing is selected until Down or Up when the list
@@ -421,8 +430,10 @@ impl Composer {
             Key::Meta('d') => draft.delete_word_after(),
             Key::MetaBackspace => draft.delete_word_before(),
             Key::MetaEnter => draft.insert("\n"),
-            // meta-p opens the model picker, which waits for the Active Model (ADR 0018).
+            // meta-p opens the model picker, which waits for the Active Model (ADR 0018). The
+            // shell takes Shift+Tab before the composer, for the mode cycle.
             Key::Tab
+            | Key::BackTab
             | Key::CtrlHome
             | Key::CtrlEnd
             | Key::PageUp
@@ -875,6 +886,11 @@ impl Composer {
                 selector: selector.to_owned(),
                 line: line.clone(),
             },
+            ("permissions", _) => Effect::Permissions { line: line.clone() },
+            ("add-dir", path) => Effect::AddDirectory {
+                path: path.to_owned(),
+                line: line.clone(),
+            },
             _ => return None,
         };
         self.draft.clear();
@@ -899,7 +915,9 @@ impl Composer {
                         let description = match command.origin {
                             Origin::User => format!("{} (user)", command.description),
                             Origin::Project => format!("{} (project)", command.description),
-                            Origin::Local | Origin::Prompt => command.description.clone(),
+                            Origin::Local | Origin::Prompt | Origin::Plugin => {
+                                command.description.clone()
+                            }
                         };
                         Item { label, description }
                     })

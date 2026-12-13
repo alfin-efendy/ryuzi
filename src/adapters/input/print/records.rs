@@ -23,23 +23,27 @@ use crate::application::tools::{self, Actions, Effects, Report, Step};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
+use crate::domain::plugin::Inventory;
 use crate::domain::session::Message;
 use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
-/// and the results written so far with their usage.
+/// the plugins it loaded and those that failed, and the results written so far with their usage.
 pub struct Records {
     session: String,
     model: String,
     mode: Mode,
     cwd: String,
+    plugins: String,
+    plugin_errors: Option<String>,
     results: usize,
     totals: Vec<(ModelRef, Usage)>,
 }
 
 impl Records {
-    /// The records of a run in Session `session`.
-    pub fn new(model: ModelRef, mode: Mode, session: String) -> Records {
+    /// The records of a run in Session `session` with the plugins of `inventory`.
+    pub fn new(model: ModelRef, mode: Mode, session: String, inventory: &Inventory) -> Records {
+        let (plugins, plugin_errors) = plugin_lists(inventory);
         Records {
             session,
             model: model.id,
@@ -47,15 +51,19 @@ impl Records {
             cwd: env::current_dir()
                 .map(|cwd| cwd.display().to_string())
                 .unwrap_or_default(),
+            plugins,
+            plugin_errors,
             results: 0,
             totals: Vec::new(),
         }
     }
 
-    /// Writes system/init, with the names of the tools `actions` offers and the permission mode.
-    /// Where the comparator reports its other built-in inventories, vendor features or paths
-    /// Ryuzi has no equivalent of, Ryuzi reports empty lists, its own state and ADR 0020's zero
-    /// values (.scratch/full-product/clearances/P08.json).
+    /// Writes system/init, with the names of the tools `actions` offers, the permission mode and
+    /// the user's plugins, with plugin_errors after them when one failed to load
+    /// (fixtures/extensions/plugin-dir-print.json). Where the comparator reports its other
+    /// built-in inventories, vendor features or paths Ryuzi has no equivalent of, Ryuzi reports
+    /// empty lists, its own state and ADR 0020's zero values
+    /// (.scratch/full-product/clearances/P08.json).
     pub fn init<E: Effects>(&self, actions: &Actions<E>, key_source: &str) {
         let empty = || "[]".to_owned();
         let (yes, no) = (|| "true".to_owned(), || "false".to_owned());
@@ -64,7 +72,11 @@ impl Records {
             .iter()
             .map(|tool| string(tool.name))
             .collect();
-        write(&object(&[
+        let errors = self
+            .plugin_errors
+            .iter()
+            .map(|errors| ("plugin_errors", errors.clone()));
+        let members: Vec<(&str, String)> = [
             ("type", string("system")),
             ("subtype", string("init")),
             ("cwd", string(&self.cwd)),
@@ -80,7 +92,11 @@ impl Records {
             ("output_style", string("default")),
             ("agents", empty()),
             ("skills", empty()),
-            ("plugins", empty()),
+            ("plugins", self.plugins.clone()),
+        ]
+        .into_iter()
+        .chain(errors)
+        .chain([
             ("capabilities", empty()),
             ("analytics_disabled", yes()),
             ("product_feedback_disabled", yes()),
@@ -99,7 +115,9 @@ impl Records {
             ("view_mode", string("default")),
             ("powershell_path", string("")),
             ("written_at", string(&now())),
-        ]));
+        ])
+        .collect();
+        write(&object(&members));
     }
 
     /// Writes records as the Turn runs, then exactly one result. A dropped connection writes
@@ -168,6 +186,7 @@ impl Records {
             session: &self.session,
             usage,
             index: self.results,
+            origin: None,
             started,
             denials: denied,
         };
@@ -234,11 +253,15 @@ impl Records {
             format!("[{}]", object(&[("id", string(&call.id)), member]))
         };
         let (used, meta) = match report {
-            Report::Ran { grant, shell } => {
+            Report::Ran { grant, shell, .. } => {
                 let used = match shell {
                     Some(run) => object(&[
-                        ("stdout", string(run.stdout.trim_end_matches(['\n', '\r']))),
-                        ("stderr", string(run.stderr.trim_end_matches(['\n', '\r']))),
+                        // Standard output and standard error are one stream, which the
+                        // comparator reports as stdout (evidence
+                        // c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0: they interleave in the
+                        // order written; no fixture records it yet).
+                        ("stdout", string(run.output.trim_end_matches(['\n', '\r']))),
+                        ("stderr", string("")),
                         ("interrupted", run.interrupted.to_string()),
                         ("isImage", "false".to_owned()),
                         ("noOutputExpected", "false".to_owned()),
@@ -247,7 +270,8 @@ impl Records {
                 };
                 (used, entry(("permission_decision", decision(*grant))))
             }
-            Report::Rejected => (
+            // Print mode asks nobody, so a call is never declined there.
+            Report::Rejected | Report::Declined => (
                 string("User rejected tool use"),
                 entry(("non_execution_kind", string("user-rejected"))),
             ),
@@ -705,9 +729,99 @@ fn now() -> String {
     process::iso_time(process::now_ms())
 }
 
+/// system/init's plugins, each `{name, path, source, version}` (version only when the manifest
+/// has one), and its plugin_errors, `None` when every plugin loaded.
+fn plugin_lists(inventory: &Inventory) -> (String, Option<String>) {
+    let path = |path: &std::path::Path| string(&path.display().to_string());
+    let plugins: Vec<String> = inventory
+        .plugins
+        .iter()
+        .map(|plugin| {
+            let mut members = vec![
+                ("name", string(&plugin.name)),
+                ("path", path(&plugin.root)),
+                ("source", string(&plugin.key())),
+            ];
+            if let Some(version) = &plugin.version {
+                members.push(("version", string(version)));
+            }
+            object(&members)
+        })
+        .collect();
+    let errors: Vec<String> = inventory
+        .failures
+        .iter()
+        .map(|failure| {
+            object(&[
+                ("plugin", string(&failure.plugin)),
+                ("type", string(failure.kind.name())),
+                ("message", string(&failure.message)),
+                ("path", path(&failure.path)),
+            ])
+        })
+        .collect();
+    let list = |items: Vec<String>| format!("[{}]", items.join(","));
+    let errors = (!errors.is_empty()).then(|| list(errors));
+    (list(plugins), errors)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugins_list_name_path_source_and_version_and_errors_only_when_one_failed() {
+        use crate::domain::plugin::{Failure, FailureKind, Plugin, Source as PluginSource};
+        let plugin = Plugin {
+            name: "c10-plugin".into(),
+            source: PluginSource::Inline,
+            root: r"D:\w\c10-plugin".into(),
+            version: Some("0.0.1".into()),
+            commands: Vec::new(),
+            agents: Vec::new(),
+            hooks: 0,
+            servers: 0,
+            enabled: Default::default(),
+        };
+        let loaded = Inventory {
+            plugins: vec![plugin],
+            failures: Vec::new(),
+        };
+        assert_eq!(
+            plugin_lists(&loaded),
+            (
+                r#"[{"name":"c10-plugin","path":"D:\\w\\c10-plugin","source":"c10-plugin@inline","version":"0.0.1"}]"#.to_owned(),
+                None
+            )
+        );
+        let failed = Inventory {
+            plugins: Vec::new(),
+            failures: vec![
+                Failure {
+                    plugin: "inline[0]".into(),
+                    kind: FailureKind::Generic,
+                    message: "Failed".into(),
+                    path: r"D:\w\p".into(),
+                },
+                Failure {
+                    plugin: "inline[1]".into(),
+                    kind: FailureKind::PathNotFound,
+                    message: "Path not found: D:\\w\\q".into(),
+                    path: r"D:\w\q".into(),
+                },
+            ],
+        };
+        assert_eq!(
+            plugin_lists(&failed),
+            (
+                "[]".to_owned(),
+                Some(
+                    r#"[{"plugin":"inline[0]","type":"generic-error","message":"Failed","path":"D:\\w\\p"},{"plugin":"inline[1]","type":"path-not-found","message":"Path not found: D:\\w\\q","path":"D:\\w\\q"}]"#
+                        .to_owned()
+                )
+            )
+        );
+    }
 
     #[test]
     fn user_records_give_their_prompts_and_a_malformed_line_refuses_all() {

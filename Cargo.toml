@@ -24,6 +24,9 @@ native-tls = "0.2.18"
 ratatui = "0.29.0"
 # Ripgrep's regular expressions, for the Grep tool: its syntax and its parse errors.
 regex = "1.13.2"
+# The parser under `regex`, for ripgrep's refusal of a line end in a pattern outside multiline
+# mode (fixtures/context/grep-tool-results-more-print.json).
+regex-syntax = "0.8.12"
 # preserve_order keeps the keys of a rewritten .ryuzi.json in their place.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # The cells a character takes, for wrapping and placing the drafted text.

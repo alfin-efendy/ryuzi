@@ -24,6 +24,8 @@ use crate::domain::journal::{self, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
+mod panel;
+
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
 const ANTHROPIC_KEY: &str = "test-anthropic-key-p06";
@@ -2856,14 +2858,25 @@ fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
     assert_eq!(composer_row(&shell), "❯\u{a0}Draft text");
 }
 
+/// The files of a tool shell's effects, which a test may change while a prompt is open.
+type Files = Arc<Mutex<Vec<(PathBuf, Vec<u8>)>>>;
+
 /// Effects in memory for the shell's tool loop: the commands run, each ending at once with no
-/// output, except a held one, which runs until it is cancelled or released.
+/// output, with exit code 3 when it ends with 'exit 3' and 0 otherwise, except a held one, which
+/// runs until it is cancelled or released. A background command is task [`TASK`], which ends
+/// when the test says so.
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
-    /// The files a Read finds.
-    files: Vec<(PathBuf, Vec<u8>)>,
+    /// The files a Read finds, and a Write or an Edit changes.
+    files: Files,
+    /// The background commands that ended, with their exit codes, not yet looked at.
+    ended: Arc<Mutex<Vec<(String, i32)>>>,
 }
+
+/// The ID of a background command the in-memory effects start, and its output file.
+const TASK: &str = "b1a2b3c4d";
+const TASK_FILE: &str = r"D:\t\ryuzi\0123456789abcdef\S1\tasks\b1a2b3c4d.output";
 
 impl Effects for MemoryEffects {
     fn has_shell(&self) -> bool {
@@ -2872,10 +2885,10 @@ impl Effects for MemoryEffects {
 
     fn bash(
         &mut self,
-        command: &str,
-        _cwd: &Path,
+        shell: &crate::application::tools::ShellCommand<'_>,
         cancel: &crate::application::tools::Cancel,
     ) -> Result<crate::application::tools::ShellRun, String> {
+        let command = shell.command;
         self.ran.lock().unwrap().push(command.to_owned());
         if let Some((held, release)) = &self.held {
             if command == *held {
@@ -2885,35 +2898,57 @@ impl Effects for MemoryEffects {
             }
         }
         Ok(crate::application::tools::ShellRun {
-            code: Some(0),
+            code: Some(if command.ends_with("exit 3") { 3 } else { 0 }),
             interrupted: cancel.is_cancelled(),
             ..Default::default()
         })
     }
 
-    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
-        self.files
-            .iter()
-            .find(|(file, _)| file == path)
-            .map(|(_, bytes)| bytes.clone())
-            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    fn start_task(
+        &mut self,
+        shell: &crate::application::tools::ShellCommand<'_>,
+        _session: &str,
+    ) -> Result<crate::application::tools::Task, String> {
+        self.ran.lock().unwrap().push(shell.command.to_owned());
+        Ok(crate::application::tools::Task {
+            id: TASK.to_owned(),
+            file: PathBuf::from(TASK_FILE),
+        })
     }
 
-    fn write(&mut self, _path: &Path, _content: &[u8]) -> io::Result<()> {
+    fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
+        let mut ended = self.ended.lock().unwrap();
+        (!ended.is_empty()).then(|| ended.remove(0))
+    }
+
+    fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        file(&self.files, path).ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
+    fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        put_file(&self.files, path, content);
         Ok(())
     }
 
     fn exists(&self, path: &Path) -> bool {
-        self.is_dir(path) || self.files.iter().any(|(file, _)| file == path)
+        self.is_dir(path) || file(&self.files, path).is_some()
     }
 
-    /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`.
+    /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`; and the folder of a
+    /// file a Read finds.
     fn is_dir(&self, path: &Path) -> bool {
-        self.ran.lock().unwrap().iter().any(|command| {
-            command
-                .strip_prefix("mkdir -p ")
-                .is_some_and(|name| path == Path::new(r"D:\p\ws").join(name))
-        })
+        let holds_file = self
+            .files
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(file, _)| file.parent() == Some(path));
+        holds_file
+            || self.ran.lock().unwrap().iter().any(|command| {
+                command
+                    .strip_prefix("mkdir -p ")
+                    .is_some_and(|name| path == Path::new(r"D:\p\ws").join(name))
+            })
     }
 
     fn resolved(&self, _path: &Path) -> Option<PathBuf> {
@@ -2935,16 +2970,48 @@ impl Effects for MemoryEffects {
     }
 }
 
-/// What a tool shell recorded: the requests, the commands run and the rules saved.
+/// The bytes of the file at `path` in `files`, if there is one.
+fn file(files: &Files, path: &Path) -> Option<Vec<u8>> {
+    files
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(file, _)| file == path)
+        .map(|(_, bytes)| bytes.clone())
+}
+
+/// Puts `content` in the file at `path` in `files`, making it if it is missing.
+fn put_file(files: &Files, path: &Path, content: &[u8]) {
+    let mut files = files.lock().unwrap();
+    match files.iter_mut().find(|(file, _)| file == path) {
+        Some((_, bytes)) => *bytes = content.to_vec(),
+        None => files.push((path.to_path_buf(), content.to_vec())),
+    }
+}
+
+/// What a tool shell recorded: the requests, the commands run, the rules saved and its files;
+/// and where the test ends its background commands.
 struct ToolRecord {
     provider: Arc<Recording>,
     ran: Arc<Mutex<Vec<String>>>,
     rules: Arc<Mutex<Vec<String>>>,
+    files: Files,
+    ended: Arc<Mutex<Vec<(String, i32)>>>,
 }
 
 impl ToolRecord {
     fn ran(&self) -> Vec<String> {
         self.ran.lock().unwrap().clone()
+    }
+
+    /// The text of the file at `path`, if there is one.
+    fn file(&self, path: &str) -> Option<String> {
+        file(&self.files, Path::new(path)).map(|bytes| String::from_utf8(bytes).unwrap())
+    }
+
+    /// Ends background command `task` with exit code `code`.
+    fn end_task(&self, task: &str, code: i32) {
+        self.ended.lock().unwrap().push((task.to_owned(), code));
     }
 
     fn rules(&self) -> Vec<String> {
@@ -2980,10 +3047,13 @@ fn tool_shell_in<'a>(
     let provider = anthropic().turns(turns).shared();
     let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
     let ran = Arc::new(Mutex::new(Vec::new()));
+    let files = Arc::new(Mutex::new(files));
+    let ended = Arc::new(Mutex::new(Vec::new()));
     let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
         ran: ran.clone(),
         held,
-        files,
+        files: files.clone(),
+        ended: ended.clone(),
     });
     let actions = Arc::new(Mutex::new(Actions::new(policy, places, effects)));
     let rules = Arc::new(Mutex::new(Vec::new()));
@@ -2998,6 +3068,8 @@ fn tool_shell_in<'a>(
             provider,
             ran,
             rules,
+            files,
+            ended,
         },
     )
 }
@@ -3027,8 +3099,9 @@ fn assert_blinking(row: &str, text: &str) {
 }
 
 /// The Bash prompt's rows from its rule to its hint for `mkdir marker` in D:\p\ws, with `focus`
-/// on a choice from 0: the comparator's layout without its auto-mode choice (ADR 0025) and
-/// without the amend hint, which waits for the amend input.
+/// on a choice from 0: the comparator's layout without its auto-mode choice (ADR 0025). The hint
+/// offers Tab to amend while Yes or No has focus
+/// (fixtures/authorization/bash-prompt-amend-120x40.json).
 fn mkdir_prompt(focus: usize) -> Vec<String> {
     let marker = |index| if index == focus { '❯' } else { ' ' };
     let mut rows = vec![
@@ -3050,8 +3123,339 @@ fn mkdir_prompt(focus: usize) -> Vec<String> {
     for (index, label) in choices.iter().enumerate() {
         rows.push(format!(" {} {}. {label}", marker(index), index + 1));
     }
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    let hint = match focus {
+        1 => " Esc to cancel",
+        _ => " Esc to cancel · Tab to amend",
+    };
+    rows.extend([String::new(), hint.to_owned()]);
     rows
+}
+
+/// Types `text` key by key.
+fn type_text(shell: &mut Shell<'_>, text: &str) {
+    for c in text.chars() {
+        shell.key(Key::Char(c));
+    }
+}
+
+/// fixtures/authorization/bash-prompt-amend-120x40.json, the steps: Tab on No turns its row into
+/// an input whose placeholder asks what to do differently, with the cursor cell on its first
+/// character and the hint without Tab. Enter with words refuses the call with them as the reason
+/// and sends the request at once, with no interruption; the next call's group counts the refused
+/// one, and an Esc on its prompt leaves both calls not run.
+#[test]
+fn no_with_words_refuses_the_call_and_the_turn_goes_on() {
+    let mut boot = Boot::default();
+    let first = bash_call(
+        "toolu_c08_080901",
+        "mkdir marker",
+        "Create a marker directory",
+    );
+    let second = bash_call(
+        "toolu_c08_080902",
+        "mkdir marker2",
+        "Create the second marker directory",
+    );
+    let turns = vec![vec![first.clone()], vec![second], text("Second answer.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.screen()[26..], mkdir_prompt(0));
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[26..], mkdir_prompt(2));
+    shell.key(Key::Tab);
+    let screen = shell.screen();
+    assert_eq!(
+        screen[37],
+        " ❯ 3. No, and tell Ryuzi what to do differently"
+    );
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), [(37, 10)]);
+    type_text(&mut shell, "Use marker2 instead.");
+    assert_eq!(shell.screen()[37], " ❯ 3. No, Use marker2 instead.");
+    assert_eq!(shell.inverse(), [(37, 30)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| {
+        shell
+            .conversation
+            .panel(WIDTH)
+            .is_some_and(|rows| rows.iter().any(|row| row == " mkdir marker2"))
+    });
+    let screen = shell.screen();
+    assert_blinking(&screen[8], "Creating the second marker directory");
+    // The comparator draws a no-break space before the count, here as after the Turn
+    // (differential of wave 10; the fixture writes it as a space).
+    assert_eq!(screen[9], "  ⎿ \u{a0}1 action not run · rejected");
+    assert_eq!(screen[10], "  ⎿  $ mkdir marker2");
+    assert_eq!(screen[35], " ❯ 1. Yes");
+    assert_eq!(screen[39], " Esc to cancel · Tab to amend");
+    let said =
+        "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. \
+                if it was a file edit, the new_string was NOT written to the file). To tell you \
+                how to proceed, the user said:\nUse marker2 instead.";
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![first]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+                "toolu_c08_080901",
+                said
+            ))]),
+        ]
+    );
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=11],
+        [
+            "  Did not run 2 calls",
+            "  ⎿ \u{a0}$ mkdir marker",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+            "  ⎿ \u{a0}1 action not run · rejected",
+        ]
+    );
+    assert!(record.ran().is_empty(), "nothing runs");
+    assert_eq!(record.provider.requests().len(), 2);
+}
+
+/// The same fixture's Yes case: Tab on Yes opens its input and a second Tab closes it; Enter with
+/// words runs the call, sends the words after its result in the same message, and draws them as a
+/// prompt row under the call's row.
+#[test]
+fn yes_with_words_runs_the_call_and_sends_them_after_its_result() {
+    let mut boot = Boot::default();
+    let call = bash_call(
+        "toolu_c08_080901",
+        "mkdir marker",
+        "Create a marker directory",
+    );
+    let turns = vec![vec![call.clone()], text("Amend done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Tab);
+    let screen = shell.screen();
+    assert_eq!(screen[35], " ❯ 1. Yes, and tell Ryuzi what to do next");
+    assert_eq!(screen[39], " Esc to cancel");
+    assert_eq!(shell.inverse(), [(35, 11)]);
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[26..], mkdir_prompt(0));
+    assert_eq!(shell.inverse(), []);
+    shell.key(Key::Tab);
+    // The cursor cell follows a typed space too: after 'Then ' it is the cell after the space
+    // (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
+    type_text(&mut shell, "Then ");
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then");
+    assert_eq!(shell.inverse(), [(35, 16)]);
+    type_text(&mut shell, "report the path.");
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then report the path.");
+    assert_eq!(shell.inverse(), [(35, 32)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir marker"]);
+    let screen = shell.screen();
+    assert_eq!(screen[8], "  Ran 1 shell command");
+    assert_eq!(screen[10], "❯ Then report the path.");
+    assert_eq!(screen[12], "● Amend done.");
+    assert!(screen[14].starts_with("✻ Worked for "), "{:?}", screen[14]);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let result = ToolResult::ran(
+        "toolu_c08_080901",
+        "(Bash completed with no output)",
+        Some(false),
+    );
+    assert_eq!(
+        requests[1].messages[1..],
+        [
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(result),
+                Content::Text("Then report the path.".into()),
+            ]),
+        ]
+    );
+}
+
+/// The same fixture's toggle case: Enter on an empty No input is a plain No.
+#[test]
+fn an_empty_amend_on_no_is_a_plain_no() {
+    let mut boot = Boot::default();
+    let call = bash_call(
+        "toolu_c08_080901",
+        "mkdir marker",
+        "Create a marker directory",
+    );
+    let turns = vec![vec![call], text("Second answer.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Create the marker directory.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Tab);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=10],
+        [
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}$ mkdir marker",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+        ]
+    );
+    assert!(record.ran().is_empty());
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+const ACCEPT_EDITS_FOOTER: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
+const PLAN_FOOTER: &str = "  ⏸ plan mode on (shift+tab to cycle)";
+
+/// fixtures/authorization/mode-cycle-no-auto-120x40.json: without auto mode, Shift+Tab in the
+/// composer cycles the default mode, acceptEdits and plan mode, each with its footer, and nothing
+/// is drawn on row 35 on the way back to the default mode (ADR 0041's owner edit, D53). Ryuzi's
+/// default footer stays as it was. The mode the cycle reaches decides the next prompt's calls:
+/// acceptEdits runs a mkdir in the workspace without asking.
+#[test]
+fn shift_tab_cycles_the_modes_without_auto_mode() {
+    let mut boot = Boot::default();
+    let call = bash_call("t1", "mkdir marker", "Create a marker directory");
+    let turns = vec![vec![call], text("Done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    assert_eq!(shell.screen()[39], "");
+    for footer in [ACCEPT_EDITS_FOOTER, PLAN_FOOTER, "", ACCEPT_EDITS_FOOTER] {
+        shell.key(Key::BackTab);
+        let screen = shell.screen();
+        assert_eq!(screen[39], footer);
+        assert_eq!(screen[35], "");
+    }
+    shell.prompt("Create the marker directory.");
+    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert_eq!(record.ran(), ["mkdir marker"]);
+    assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+}
+
+/// fixtures/settings/permission-default-mode-and-bypass-120x40.json: the shell starts in the mode
+/// its settings give, with that mode's footer; from dontAsk the first Shift+Tab goes to the
+/// default mode, and the cycle does not offer dontAsk again.
+#[test]
+fn the_shell_starts_in_its_settings_mode_and_the_cycle_leaves_dont_ask() {
+    for (mode, footer) in [
+        (Mode::AcceptEdits, ACCEPT_EDITS_FOOTER),
+        (Mode::Plan, PLAN_FOOTER),
+        (Mode::DontAsk, "  ⏵⏵ don't ask on (shift+tab to cycle)"),
+    ] {
+        let mut boot = Boot::default();
+        let mut policy = Policy::default();
+        policy.mode = mode;
+        let (mut shell, _) = tool_shell(&mut boot, Vec::new(), policy, None);
+        assert_eq!(shell.screen()[39], footer, "{mode:?}");
+        if mode == Mode::DontAsk {
+            for footer in ["", ACCEPT_EDITS_FOOTER, PLAN_FOOTER, ""] {
+                shell.key(Key::BackTab);
+                assert_eq!(shell.screen()[39], footer);
+            }
+        }
+    }
+}
+
+/// A start in bypassPermissions needs the comparator's consent dialog, which Ryuzi does not draw
+/// yet, so the shell starts in the default mode instead; the other modes start as given.
+#[test]
+fn the_shell_does_not_start_in_bypass_permissions_without_its_consent() {
+    assert_eq!(interactive_start(Mode::BypassPermissions), Mode::Default);
+    for mode in [Mode::Default, Mode::AcceptEdits, Mode::Plan, Mode::DontAsk] {
+        assert_eq!(interactive_start(mode), mode);
+    }
+}
+
+/// fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask: with auto mode
+/// disabled, which is always Ryuzi's case, the comparator asks for a Write in plan mode with the
+/// default mode's prompt, and Esc refuses it before it runs (also the P20 parity check, evidence
+/// c4a9bb08-d078-443d-b1be-6eef96efc524, plan-start-write). The shell's plan mode, from its
+/// settings or from the cycle, decides calls as the default mode does, and its footer stays.
+#[test]
+fn the_shell_asks_for_a_write_in_plan_mode() {
+    for start in [Mode::Plan, Mode::Default] {
+        let mut boot = Boot::default();
+        let input = serde_json::json!({"file_path": r"D:\p\ws\note.txt", "content": "p20 note\n"});
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        let write = Content::ToolUse(ToolUse {
+            id: "toolu_p20_000301".into(),
+            name: "Write".into(),
+            input,
+        });
+        let turns = vec![vec![write], text("Second answer.")];
+        let mut policy = Policy::default();
+        policy.mode = start;
+        let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+        if start == Mode::Default {
+            shell.key(Key::BackTab);
+            shell.key(Key::BackTab);
+        }
+        assert_eq!(shell.screen()[39], PLAN_FOOTER, "{start:?}");
+        shell.enter("Write the note.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+        let screen = shell.screen();
+        assert!(
+            shell.conversation.panel(WIDTH).is_some(),
+            "{start:?}: {screen:#?}"
+        );
+        assert!(
+            screen.iter().any(|row| row == " Create file"),
+            "{screen:#?}"
+        );
+        assert!(screen.iter().any(|row| row == " ❯ 1. Yes"), "{screen:#?}");
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(shell.screen()[39], PLAN_FOOTER, "{start:?}");
+        assert_eq!(record.provider.requests().len(), 1, "{start:?}");
+    }
+}
+
+/// fixtures/authorization/grant-outside-and-repeat-120x40.json, w10-e2-outside: a command whose
+/// target lies outside the working directories offers the folder that holds it, written in full;
+/// choice 2 runs the command and the next request announces that folder after the result.
+#[test]
+fn choice_two_for_a_path_outside_offers_its_folder() {
+    let mut boot = Boot::default();
+    let call = bash_call(
+        "toolu_c08_100201",
+        "mkdir -p ../x",
+        "Create the x directory beside the workspace",
+    );
+    let turns = vec![vec![call], text("Done 1.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("First.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[31], " mkdir -p ../x");
+    assert_eq!(
+        screen[35..],
+        [
+            " ❯ 1. Yes",
+            r"   2. Yes, and always allow access to D:\p from this project",
+            "   3. No",
+            "",
+            " Esc to cancel · Tab to amend",
+        ]
+    );
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir -p ../x"]);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let update = "# Environment update\n - Additional working directories added:\n  - D:\\p";
+    assert_eq!(
+        requests[1].messages.last(),
+        Some(&Message::System(update.into()))
+    );
 }
 
 const REJECTION: &str = "The user doesn't want to proceed with this tool use. The tool use was \
@@ -3077,7 +3481,7 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
         let turns = vec![vec![call.clone()], text("Second answer.")];
         let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
         shell.enter("Create the marker directory.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
         let screen = shell.screen();
         assert_eq!(screen[6], "❯ Create the marker directory.");
         assert_blinking(&screen[8], "Creating a marker directory");
@@ -3161,7 +3565,7 @@ fn yes_runs_the_call_once_and_its_group_collapses_after_the_reply() {
     let turns = vec![vec![call.clone()], text("Done 1.")];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.enter("Second.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     assert_blinking(&shell.screen()[8], "Creating directory m1");
     shell.key(Key::Char('1'));
     shell.wait(|shell| !shell.conversation.busy());
@@ -3228,7 +3632,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     ];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.enter("Create the marker directory.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_blinking(&screen[8], "Pinging the loopback address once");
     assert_eq!(
@@ -3241,7 +3645,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert!(record.rules().is_empty());
 
     shell.enter("Again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.inverse(), [], "no cursor cell while Yes has focus");
     shell.key(Key::Down);
     let screen = shell.screen();
@@ -3259,7 +3663,7 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert_eq!(record.rules(), ["Bash(ping *)"]);
 
     shell.prompt("Once more.");
-    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert!(shell.conversation.panel_at(WIDTH, HEIGHT).is_none());
     assert_eq!(record.ran().len(), 3);
     let screen = shell.screen();
     assert_eq!(screen[22], "❯ Once more.");
@@ -3287,7 +3691,7 @@ fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
     let mut boot = Boot::default();
     let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
     shell.enter("Ping it.");
-    shell.take_until(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.take_until(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     for key in [
         Key::Char('2'),
         Key::Down,
@@ -3331,7 +3735,10 @@ fn queued_login_does_not_cover_a_tool_permission_prompt() {
     shell.enter("Ping it.");
     shell.enter("/login");
     let open = |shell: &Shell, row: &str| {
-        let rows = shell.conversation.panel(WIDTH).unwrap_or_default();
+        let rows = shell
+            .conversation
+            .panel_at(WIDTH, HEIGHT)
+            .unwrap_or_default();
         rows.iter().any(|shown| shown == row)
     };
     assert!(!open(&shell, "  Select a provider:"));
@@ -3381,13 +3788,13 @@ fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     let choice =
         |dir: &str| format!("   2. Yes, and always allow access to {dir} from this project");
     shell.enter("Create the marker directory.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[36], choice(r"D:\p\ws"));
     shell.key(Key::Enter);
     shell.wait(|shell| !shell.conversation.busy());
 
     shell.enter("Again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[36], choice(r"D:\p\ws\marker"));
     shell.key(Key::Down);
     assert_eq!(shell.inverse(), [], "no cursor cell for a folder");
@@ -3396,7 +3803,7 @@ fn choice_two_for_a_path_adds_the_folder_for_the_session() {
     assert!(record.rules().is_empty(), "nothing is saved");
 
     shell.enter("Once more.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_eq!(screen[4], "❯ Create the marker directory.");
     assert_eq!(screen[20], "❯ Once more.");
@@ -3841,6 +4248,157 @@ fn a_running_call_shows_its_description_and_collapses_after_the_follow_up() {
     assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
 }
 
+/// fixtures/authorization/bash-failures-120x40.json, step 1: with `--allowedTools Bash` the call
+/// runs without a prompt, and once the reply after it ends it collapses to 'Ran 1 shell command ·
+/// 1 failed', counting the error result and showing neither output stream.
+#[test]
+fn a_failed_shell_command_is_counted_in_its_collapsed_row() {
+    let mut boot = Boot::default();
+    let command = "echo c08-out; echo c08-err >&2; exit 3";
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    let turns = vec![
+        vec![bash_call("toolu_c08_081501", command, "Fail on purpose")],
+        text("Step 1 done."),
+    ];
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+    shell.enter("Run the failing command.");
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), [command]);
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Run the failing command.");
+    assert_eq!(
+        screen[8..=10],
+        ["  Ran 1 shell command · 1 failed", "", "● Step 1 done."]
+    );
+}
+
+/// fixtures/authorization/bash-process-control-120x40.json, the checks prompt: four replies that
+/// are each one call. The comparator folds them into 'Read 1 file, ran 3 shell commands · 1
+/// failed', which Ryuzi does not build (P24.json, narrowed.foldedSummaryRow); each call that ran
+/// collapses to its own row when the next call starts, and the blocked sleep, which runs nothing,
+/// leaves its 'Did not run 1 call' rows, so that no call goes without a row.
+#[test]
+fn calls_in_replies_of_their_own_each_keep_a_row() {
+    let mut boot = Boot::default();
+    let launch = permission::Launch {
+        allow: vec![Rule::parse("Bash").unwrap()],
+        ..permission::Launch::default()
+    };
+    let head = "head -c 30001 /dev/zero | tr '\\0' x";
+    let turns = vec![
+        vec![bash_call(
+            "toolu_c08_090552",
+            "echo c08-max",
+            "Print a marker",
+        )],
+        vec![bash_call(
+            "toolu_c08_090553",
+            "echo c08-err-only >&2",
+            "Print to stderr",
+        )],
+        vec![bash_call("toolu_c08_090554", head, "Print many x")],
+        vec![bash_call("toolu_c08_090555", "sleep 25", "Wait")],
+        text("Checks done."),
+    ];
+    let policy = Policy::new(&launch, &[], true);
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+    shell.enter("Run the checks.");
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        record.ran(),
+        ["echo c08-max", "echo c08-err-only >&2", head]
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Run the checks.");
+    assert_eq!(
+        screen[8..=16],
+        [
+            "  Ran 1 shell command",
+            "",
+            "  Ran 1 shell command",
+            "",
+            "  Ran 1 shell command",
+            "",
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}$ sleep 25",
+            "",
+        ]
+    );
+    assert_eq!(screen[17], "● Checks done.");
+}
+
+/// fixtures/authorization/bash-failures-120x40.json and bash-process-control-120x40.json, the
+/// wait for a background command's end: with no key, the end draws '● Background command
+/// "{description}" completed (exit code 0)' and sends the task notification as the next prompt,
+/// whose reply and completion row follow; Esc does not withdraw it. A reopened Session shows
+/// the row in the prompt's place.
+#[test]
+fn a_background_commands_end_starts_a_turn_of_its_own() {
+    let scratch = Scratch::new("tui-notification-turn");
+    let path = scratch.0.join("S1.jsonl");
+    let input = serde_json::json!({
+        "command": "sleep 20; echo c08-bg-done",
+        "description": "Wait in the background",
+        "run_in_background": true,
+    });
+    let serde_json::Value::Object(input) = input else {
+        unreachable!()
+    };
+    let call = Content::ToolUse(ToolUse {
+        id: "toolu_c08_081504".into(),
+        name: "Bash".into(),
+        input,
+    });
+    let row = "● Background command \"Wait in the background\" completed (exit code 0)";
+    let live = {
+        let mut boot = Boot::default();
+        let turns = vec![vec![call], text("Step 5 done."), text("Notified.")];
+        let (mut shell, record) = journal_shell(&mut boot, turns, allow_bash(), None, &path);
+        shell.prompt("Run the background command.");
+        assert_eq!(record.ran(), ["sleep 20; echo c08-bg-done"]);
+        let screen = shell.screen();
+        assert_eq!(screen[6], "❯ Run the background command.");
+        assert_eq!(
+            screen[8..=10],
+            ["  Ran 1 shell command", "", "● Step 5 done."]
+        );
+        assert!(screen[12].starts_with("✻ Worked for "), "{:?}", screen[12]);
+        assert!(shell.conversation.deadline(Instant::now()).is_some());
+        assert_eq!(record.provider.requests().len(), 2);
+        record.end_task(TASK, 0);
+        shell.take_until(|shell| shell.conversation.busy());
+        shell.key(Key::Esc);
+        assert!(shell.conversation.busy());
+        shell.wait(|shell| !shell.conversation.busy());
+        let screen = shell.screen();
+        assert_eq!(screen[14], row);
+        assert_eq!(screen[16], "● Notified.");
+        assert!(screen[18].starts_with("✻ Worked for "), "{:?}", screen[18]);
+        assert_eq!(shell.conversation.deadline(Instant::now()), None);
+        let requests = record.provider.requests();
+        assert_eq!(requests.len(), 3);
+        let Some(Message::User(prompt)) = requests[2].messages.last() else {
+            panic!("{:?}", requests[2].messages.last());
+        };
+        assert!(prompt.starts_with("<system-reminder>\n"));
+        assert!(prompt.contains(&format!(
+            "<task-id>{TASK}</task-id>\n<tool-use-id>toolu_c08_081504</tool-use-id>\n\
+             <output-file>{TASK_FILE}</output-file>\n<status>completed</status>\n<summary>\
+             Background command \"Wait in the background\" completed (exit code 0)</summary>"
+        )));
+        screen
+    };
+    let mut boot = Boot::default();
+    let (shell, _) = journal_shell(&mut boot, Vec::new(), allow_bash(), None, &path);
+    let screen = shell.screen();
+    assert_eq!(screen[6..=10], live[6..=10]);
+    assert_eq!(screen[14..=16], live[14..=16]);
+}
+
 #[test]
 fn a_description_is_shown_in_its_ing_form() {
     use super::conversation::gerund;
@@ -3934,7 +4492,7 @@ fn a_read_outside_the_workspace_asks_with_the_folder_choice() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_eq!(screen[6], "❯ Read the outside notes.");
     assert_blinking(&screen[8], r"Reading ~\outside\notes.txt");
@@ -4005,7 +4563,7 @@ fn esc_at_the_read_prompt_denies_the_read() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
     let screen = shell.screen();
@@ -4061,7 +4619,7 @@ fn choice_two_allows_reading_the_folder_for_the_session() {
         outside_files(),
     );
     shell.enter("Read the outside notes.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     shell.key(Key::Down);
     assert_eq!(shell.screen()[39], " Esc to cancel");
     shell.key(Key::Enter);
@@ -4069,7 +4627,10 @@ fn choice_two_allows_reading_the_folder_for_the_session() {
     assert_eq!(shell.screen()[10], "● Done.");
 
     shell.prompt("Read it again.");
-    assert!(shell.conversation.panel(WIDTH).is_none(), "no prompt");
+    assert!(
+        shell.conversation.panel_at(WIDTH, HEIGHT).is_none(),
+        "no prompt"
+    );
     assert!(record.rules().is_empty(), "nothing is saved");
     let requests = record.provider.requests();
     assert_eq!(requests.len(), 4);
@@ -4107,7 +4668,7 @@ fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
     let files = vec![(PathBuf::from(source), b"alpha\n".to_vec())];
     let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, read_places(), files);
     shell.enter("Read the source.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     let screen = shell.screen();
     assert_blinking(&screen[8], r"Reading src\a.txt");
     assert_eq!(screen[9], r"  ⎿  src\a.txt");
@@ -4126,7 +4687,7 @@ fn a_read_ask_rule_offers_accept_edits_then_asks_yes_or_no() {
     );
 
     shell.enter("Read it again.");
-    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
     assert_eq!(shell.screen()[28..], read_prompt(source, &["Yes", "No"], 0));
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
@@ -4170,7 +4731,7 @@ fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
             Vec::new(),
         );
         shell.enter("Create the marker directory.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
         let choice = |marker| format!(" {marker} 2. Yes, and always allow access to {ws} {first}");
         let screen = shell.screen();
         assert_eq!(screen[24], "", "{length}");
@@ -4184,7 +4745,7 @@ fn a_choice_wider_than_the_row_wraps_its_words_six_cells_in() {
                 format!("      {rest}"),
                 "   3. No".to_owned(),
                 String::new(),
-                " Esc to cancel".to_owned(),
+                " Esc to cancel · Tab to amend".to_owned(),
             ],
             "{length}"
         );
@@ -4210,7 +4771,12 @@ fn read_prompt_rows(path: &str, choices: &[String], margins: bool) -> Vec<String
     rows.extend(margins.then(String::new));
     rows.push(" Do you want to proceed?".to_owned());
     rows.extend(choices.iter().cloned());
-    rows.extend([String::new(), " Esc to cancel".to_owned()]);
+    // Tab to amend is offered while Yes or No has focus (bash-prompt-amend-120x40.json).
+    let hint = match choices.iter().any(|choice| choice.starts_with(" ❯ 2. ")) {
+        true => " Esc to cancel",
+        false => " Esc to cancel · Tab to amend",
+    };
+    rows.extend([String::new(), hint.to_owned()]);
     rows
 }
 
@@ -4271,7 +4837,7 @@ fn the_outside_read_prompt_follows_the_root_length_layouts() {
         let (mut shell, _) =
             tool_shell_in(&mut boot, turns, Policy::default(), None, places, files);
         shell.enter("Read the note.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
         let expected = read_prompt_rows(&outside, &choices, length <= 68);
         let screen = shell.screen();
         let top = screen.len() - expected.len();
@@ -4318,7 +4884,7 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         let (mut shell, _) = tool_shell_in(&mut boot, turns, policy, None, places, files);
         let margins = length <= 73;
         shell.enter("Read the source.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
         let choices = [
             " ❯ 1. Yes".to_owned(),
             accept.to_owned(),
@@ -4335,7 +4901,7 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         shell.wait(|shell| !shell.conversation.busy());
 
         shell.enter("Read it again.");
-        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
         let choices = [" ❯ 1. Yes".to_owned(), "   2. No".to_owned()];
         let expected = read_prompt_rows(&source, &choices, margins);
         let screen = shell.screen();
@@ -4347,4 +4913,1440 @@ fn the_ask_rule_read_prompt_leaves_out_its_blank_rows_for_a_long_path() {
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
+}
+
+/// A Read call with `input`: its file_path and any of offset, limit and pages.
+fn read_call_with(id: &str, input: serde_json::Value) -> Content {
+    let serde_json::Value::Object(input) = input else {
+        unreachable!()
+    };
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: "Read".into(),
+        input,
+    })
+}
+
+/// A call of `name` with `input`.
+fn tool_call(id: &str, name: &str, input: serde_json::Value) -> Content {
+    let serde_json::Value::Object(input) = input else {
+        panic!("an input object")
+    };
+    Content::ToolUse(ToolUse {
+        id: id.into(),
+        name: name.into(),
+        input,
+    })
+}
+
+/// The Read prompt's rows from its rule to its hint on a screen `width` columns wide: the call's
+/// rows `call` between the dashed rules, the choices as drawn, and the blank rows around the call
+/// when `margins`. Yes has focus, so the hint offers ' · Tab to amend' (P20-amend.json).
+fn read_prompt_layout(
+    width: usize,
+    call: &[String],
+    choices: &[String],
+    margins: bool,
+) -> Vec<String> {
+    let mut rows = vec!["─".repeat(width), " Read file".to_owned()];
+    rows.extend(margins.then(String::new));
+    rows.push("╌".repeat(width));
+    rows.extend(call.iter().cloned());
+    rows.push("╌".repeat(width));
+    rows.extend(margins.then(String::new));
+    rows.push(" Do you want to proceed?".to_owned());
+    rows.extend(choices.iter().cloned());
+    rows.extend([String::new(), " Esc to cancel · Tab to amend".to_owned()]);
+    rows
+}
+
+/// A Write call of `content` to `path`.
+fn write_call(id: &str, path: &str, content: &str) -> Content {
+    tool_call(
+        id,
+        "Write",
+        serde_json::json!({"file_path": path, "content": content}),
+    )
+}
+
+/// An Edit call of `path` from `old` to `new`, with `replace_all` when it is given.
+fn edit_call(id: &str, path: &str, old: &str, new: &str, all: Option<bool>) -> Content {
+    let mut input = serde_json::json!({"file_path": path, "old_string": old, "new_string": new});
+    if let Some(all) = all {
+        input["replace_all"] = all.into();
+    }
+    tool_call(id, "Edit", input)
+}
+
+/// The workspace files of fixtures/authorization/edit-write-remaining-120x40.json and
+/// write-over-and-edit-failures-120x40.json, LF line ends.
+fn edit_files() -> Vec<(PathBuf, Vec<u8>)> {
+    [
+        ("existing.txt", "old line\n"),
+        ("unread.txt", "unread line\n"),
+        ("same.txt", "same line\n"),
+        ("multi.txt", "x = 1\nx = 1\n"),
+    ]
+    .into_iter()
+    .map(|(name, text)| (Path::new(r"D:\p\ws").join(name), text.as_bytes().to_vec()))
+    .collect()
+}
+
+/// A shell with the files of [`edit_files`], in the default mode, in the workspace D:\p\ws in
+/// the home directory D:\p, as the fixtures' run directory holds their workspace.
+fn edit_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolRecord) {
+    tool_shell_in(
+        boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        edit_files(),
+    )
+}
+
+/// Choice 2 of a file prompt.
+const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file edits and common \
+                            file commands) for this session";
+
+/// A file prompt's rows from its rule to its hint, in the comparator's layout
+/// (fixtures/authorization/write-over-and-edit-failures-120x40.json, edit-write-remaining-120x40.json):
+/// the title, the file named from the workspace, a blank row, the `preview` between dashed rules,
+/// a blank row, the question and the choices, each further row of a choice six cells in, with
+/// `focus` on a choice from 0. Choice 2 leaves out ' (shift+tab)', which is not offered yet; the
+/// hint offers ' · Tab to amend' while Yes or No has focus (P20-amend.json).
+fn file_prompt(
+    title: &str,
+    file: &str,
+    preview: &[&str],
+    question: &str,
+    choices: &[&str],
+    focus: usize,
+) -> Vec<String> {
+    let mut rows = vec![
+        "─".repeat(WIDTH),
+        format!(" {title}"),
+        format!(" {file}"),
+        String::new(),
+        "╌".repeat(WIDTH),
+    ];
+    rows.extend(preview.iter().map(|row| (*row).to_owned()));
+    rows.extend(["╌".repeat(WIDTH), String::new(), format!(" {question}")]);
+    for (index, label) in choices.iter().enumerate() {
+        let marker = if index == focus { '❯' } else { ' ' };
+        for (at, row) in label.split('\n').enumerate() {
+            rows.push(match at {
+                0 => format!(" {marker} {}. {row}", index + 1),
+                _ => format!("      {row}"),
+            });
+        }
+    }
+    let hint = match focus == 0 || focus + 1 == choices.len() {
+        true => " Esc to cancel · Tab to amend",
+        false => " Esc to cancel",
+    };
+    rows.extend([String::new(), hint.to_owned()]);
+    rows
+}
+
+/// fixtures/authorization/read-prompt-root-lengths-120x40-80x24.json (C08, evidence
+/// 4baf93ad-aa94-4e0c-9e9d-d6ec84a93fda), past webfetch-read-ask-prompt-120x40.json's lengths:
+/// - the Read row ' Read({path})' is broken after column 118 and goes on in column 1, mid-word
+///   (readRow), and ends ' · lines {a}-{b}' with offset and limit, ' · from line {a}' with offset
+///   alone;
+/// - the blank rows around the call are left out once the input's summary reaches the width less
+///   20, offset and limit counted ('file_path: "{path}", offset: 1, limit: 2'), and on a screen of
+///   fewer than 28 rows whatever its length (blankRows);
+/// - a folder longer than choice 2's column starts after 'from ' and is broken at the column's
+///   end, so choice 2 takes two rows again (choice2).
+///
+/// Each added row moves the rows above it up by one, and one blank row stays above the rule.
+#[test]
+fn the_read_prompt_follows_the_long_root_offset_and_short_screen_layouts() {
+    #[derive(Clone, Copy)]
+    enum Case {
+        Outside,
+        OffsetLimit,
+        Offset,
+        AskRule,
+    }
+    use Case::{AskRule, Offset, OffsetLimit, Outside};
+    let cases = [
+        (Outside, 93, 120),
+        (Outside, 94, 120),
+        (Outside, 95, 120),
+        (Outside, 98, 120),
+        (Outside, 99, 120),
+        (Outside, 105, 120),
+        (Outside, 106, 120),
+        (Outside, 120, 120),
+        (AskRule, 99, 120),
+        (AskRule, 100, 120),
+        (OffsetLimit, 47, 120),
+        (OffsetLimit, 48, 120),
+        (Offset, 57, 120),
+        (Offset, 58, 120),
+        (Outside, 28, 80),
+        (Outside, 29, 80),
+        (Outside, 41, 80),
+        (Outside, 42, 80),
+        (AskRule, 33, 80),
+        (AskRule, 34, 80),
+    ];
+    let accept = "Yes, and switch to accept edits (auto-approve file edits and common file \
+                  commands) for this session";
+    for (kind, length, width) in cases {
+        let height = if width == 120 { 40 } else { 24 };
+        let (home, posix) = root_of(length);
+        let outside = format!(r"{home}\outside\notes.txt");
+        let source = format!(r"{home}\ws\src\a.txt");
+        let folder = format!("{posix}/outside");
+        let (call, policy, files) = match kind {
+            AskRule => {
+                let settings = permission::SourceSettings {
+                    ask: vec![Rule::parse("Read(src/**)").unwrap()],
+                    ..Default::default()
+                };
+                let policy = Policy::new(
+                    &permission::Launch::default(),
+                    &[(permission::Source::User, &settings)],
+                    true,
+                );
+                let call = read_call("toolu_c08_100611", &source);
+                (
+                    call,
+                    policy,
+                    vec![(PathBuf::from(&source), b"alpha\n".to_vec())],
+                )
+            }
+            _ => {
+                let input = match kind {
+                    OffsetLimit => {
+                        serde_json::json!({"file_path": outside, "offset": 1, "limit": 2})
+                    }
+                    Offset => serde_json::json!({"file_path": outside, "offset": 1}),
+                    _ => serde_json::json!({"file_path": outside}),
+                };
+                let call = read_call_with("toolu_c08_100601", input);
+                let files = vec![(PathBuf::from(&outside), b"outside line 1\n".to_vec())];
+                (call, Policy::default(), files)
+            }
+        };
+        // The Read rows: the call drawn whole, or broken after its 113th character of path.
+        let call_rows = match (kind, length, width) {
+            (AskRule, 100, 120) => vec![format!(" Read({source}"), " )".to_owned()],
+            (AskRule, ..) => vec![format!(" Read({source})")],
+            (OffsetLimit, ..) => vec![format!(" Read({outside} · lines 1-2)")],
+            (Offset, ..) => vec![format!(" Read({outside} · from line 1)")],
+            (Outside, 95.., 120) => vec![
+                format!(" Read({}", &outside[..113]),
+                format!(" {})", &outside[113..]),
+            ],
+            (Outside, ..) => vec![format!(" Read({outside})")],
+        };
+        let second: Vec<String> = match (kind, length, width) {
+            (AskRule, _, 120) => vec![format!("   2. {accept}")],
+            (AskRule, ..) => vec![
+                "   2. Yes, and switch to accept edits (auto-approve file edits and common file"
+                    .to_owned(),
+                "      commands) for this session".to_owned(),
+            ],
+            (OffsetLimit | Offset, ..) => vec![format!(
+                "   2. Yes, allow reading from {folder} during this session"
+            )],
+            (Outside, 93, 120) => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during this"),
+                "      session".to_owned(),
+            ],
+            (Outside, 94..=98, 120) => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during"),
+                "      this session".to_owned(),
+            ],
+            (Outside, 99..=105, 120) => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder}"),
+                "      during this session".to_owned(),
+            ],
+            (Outside, _, 120) => vec![
+                format!("   2. Yes, allow reading from {}", &posix[..89]),
+                format!("      {}/outside during this session", &posix[89..]),
+            ],
+            (Outside, 28 | 29, _) => vec![
+                format!("   2. Yes, allow reading from {folder} during this"),
+                "      session".to_owned(),
+            ],
+            (Outside, 41, _) => vec![
+                format!("   2. Yes, allow reading from {folder}"),
+                "      during this session".to_owned(),
+            ],
+            (Outside, ..) => vec![
+                "   2. Yes, allow reading from".to_owned(),
+                format!("      {folder} during this session"),
+            ],
+        };
+        let mut choices = vec![" ❯ 1. Yes".to_owned()];
+        choices.extend(second);
+        choices.push("   3. No".to_owned());
+        let margins = matches!((kind, length), (OffsetLimit, 47) | (Offset, 57));
+        let expected = read_prompt_layout(width, &call_rows, &choices, margins);
+
+        let places = Places {
+            working: vec![PathBuf::from(format!(r"{home}\ws"))],
+            home: Some(PathBuf::from(&home)),
+        };
+        let turns = vec![vec![call], text("Done.")];
+        let mut boot = Boot::default();
+        let (mut shell, record) = tool_shell_in(&mut boot, turns, policy, None, places, files);
+        shell.enter("Read the note.");
+        shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
+        let screen = shell.screen_at(width, height);
+        let top = screen.len() - expected.len();
+        assert_eq!(screen[top..], expected, "{length} at {width}x{height}");
+        assert_eq!(screen[top - 1], "", "{length} at {width}x{height}");
+        // Esc: nothing is read and nothing more is sent.
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(record.provider.requests().len(), 1, "{length}");
+    }
+}
+
+/// The Read row beyond the measured offset cases, by static reading of the comparator's Read
+/// renderer (chunk-jy8ws8ad.js) and of its dialog's input summary (chunk-7efwbsvy.js): a limit
+/// alone reads from line 1, an offset of 0 names no line, pages are named, and an input with a
+/// key the renderer does not draw is shown as its summary.
+#[test]
+fn a_read_row_names_its_lines_and_breaks_at_the_width() {
+    let cases = [
+        (
+            serde_json::json!({"file_path": OUTSIDE, "limit": 5}),
+            r" Read(D:\p\outside\notes.txt · lines 1-5)",
+        ),
+        (
+            serde_json::json!({"file_path": OUTSIDE, "offset": 3, "limit": 2}),
+            r" Read(D:\p\outside\notes.txt · lines 3-4)",
+        ),
+        (
+            serde_json::json!({"file_path": OUTSIDE, "offset": 0}),
+            r" Read(D:\p\outside\notes.txt)",
+        ),
+        (
+            serde_json::json!({"file_path": OUTSIDE, "pages": "1-3"}),
+            r" Read(D:\p\outside\notes.txt · pages 1-3)",
+        ),
+        (
+            serde_json::json!({"file_path": OUTSIDE, "allow_large": true}),
+            r#" Read(file_path: "D:\p\outside\notes.txt", allow_large: true)"#,
+        ),
+    ];
+    for (input, row) in cases {
+        let mut boot = Boot::default();
+        let call = read_call_with("toolu_c08_100601", input);
+        let turns = vec![vec![call], text("Done.")];
+        let (mut shell, _) = tool_shell_in(
+            &mut boot,
+            turns,
+            Policy::default(),
+            None,
+            read_places(),
+            outside_files(),
+        );
+        shell.enter("Read the note.");
+        shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
+        let screen = shell.screen();
+        let at = screen
+            .iter()
+            .position(|line| line == " Read file")
+            .expect("the prompt is drawn");
+        assert_eq!(screen[at + 3], row);
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// A journal that holds its first record until the test lets it go, as a slow disk holds the
+/// first record's lock file and its sync. It gives up after a while, so that a shell that waits for
+/// it on its input step fails the test rather than hanging it.
+struct HeldJournal {
+    entered: Sender<()>,
+    release: Option<std::sync::mpsc::Receiver<()>>,
+    records: Arc<Mutex<Vec<Record>>>,
+    gave_up: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl crate::application::session::Journal for HeldJournal {
+    fn append(&mut self, record: &Record) -> Result<(), String> {
+        if let Some(release) = self.release.take() {
+            let _ = self.entered.send(());
+            if release.recv_timeout(Duration::from_secs(5)).is_err() {
+                self.gave_up
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        self.records.lock().unwrap().push(record.clone());
+        Ok(())
+    }
+}
+
+/// Wave 9 report, finding 1c (lane TIP-tools, evidence d516ab80-a258-475f-9de5-64206e1b7912,
+/// read-outside-digit-3, step p1-enter): Ryuzi drew nothing for 400 ms after a Session's first
+/// Enter while its journal took the lock and synced it. The comparator draws the prompt and its
+/// spinner at once (fixtures/settings/webfetch-read-ask-prompt-120x40.json and
+/// authorization/read-outside-prompt-120x40.json, step p1-enter), so Enter draws them before the
+/// journal records the prompt, and the request waits for the record: a prompt the journal has not
+/// recorded is not sent (ADR 0010, part 4).
+#[test]
+fn the_first_enter_draws_the_prompt_before_the_journal_records_it() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    let (entered, writing) = std::sync::mpsc::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    let journal = HeldJournal {
+        entered,
+        release: Some(held),
+        records: Arc::default(),
+        gave_up: Arc::default(),
+    };
+    let (records, gave_up) = (journal.records.clone(), journal.gave_up.clone());
+    shell.transcript = shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+    shell.enter("Say done.");
+    assert!(
+        !gave_up.load(std::sync::atomic::Ordering::SeqCst),
+        "Enter waited for the journal before the frame"
+    );
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Say done.");
+    assert!(screen[34].ends_with(" Working…"), "{:?}", screen[34]);
+    // The request waits for the prompt's record, which the journal is writing now.
+    writing
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the journal records the prompt");
+    assert!(
+        record.provider.requests().is_empty(),
+        "nothing is sent before the prompt is recorded"
+    );
+    release.send(()).unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(shell.screen()[8], "● Done.");
+    assert_eq!(record.provider.requests().len(), 1);
+    assert_eq!(
+        records.lock().unwrap()[0],
+        Record::Message(user("Say done."))
+    );
+    assert!(!gave_up.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+/// A journal whose first record fails, as on a full disk, and whose later records are kept.
+#[derive(Default)]
+struct FullOnce {
+    failed: bool,
+}
+
+impl crate::application::session::Journal for FullOnce {
+    fn append(&mut self, _: &Record) -> Result<(), String> {
+        match std::mem::replace(&mut self.failed, true) {
+            false => Err("the disk is full".into()),
+            true => Ok(()),
+        }
+    }
+}
+
+/// A prompt the journal cannot record is not sent: the row under it says why, the Session drops
+/// it, and the composer takes the next prompt (ADR 0010, part 4).
+#[test]
+fn a_prompt_the_journal_cannot_record_is_not_sent() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    shell.transcript = shell.conversation.open_journal(
+        Recorder::new(Box::<FullOnce>::default()),
+        &Reopened::default(),
+    );
+    shell.enter("Say done.");
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Say done.");
+    assert_eq!(
+        screen[7],
+        "  ⎿ \u{a0}The Session could not be recorded: the disk is full"
+    );
+    assert!(record.provider.requests().is_empty(), "nothing is sent");
+    shell.prompt("Say again.");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].messages, [user("Say again.")]);
+}
+
+/// The Overwrite prompt of existing.txt: its preview a line diff against the file on disk.
+fn overwrite_prompt() -> Vec<String> {
+    file_prompt(
+        "Overwrite file",
+        "existing.txt",
+        &["  1 -old line", "  1 +new line"],
+        "Do you want to overwrite existing.txt?",
+        &["Yes", ACCEPT_EDITS, "No"],
+        0,
+    )
+}
+
+/// The rows a rejected Write of existing.txt leaves: its call, the rejection and the content it
+/// would have written, numbered.
+const REJECTED_WRITE: [&str; 3] = [
+    "● Write(existing.txt)",
+    "  ⎿ \u{a0}Rejected write to existing.txt",
+    "      1 new line",
+];
+
+/// fixtures/authorization/edit-write-remaining-120x40.json, steps 0 to 2: the Read runs and
+/// collapses to 'Read 1 file' above the Write's row; a Write over an existing file asks with its
+/// title, the file, the line diff against the file on disk and the question naming the file. Esc,
+/// and No on the same prompt, reject the write alike: the call's row, 'Rejected write to …' and
+/// the content it would have written, the file unchanged, nothing sent until the next prompt,
+/// which carries the rejection, the interruption and the prompt.
+#[test]
+fn an_overwrite_asks_with_its_diff_and_esc_or_no_reject_it() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\existing.txt";
+    let first = write_call("toolu_c08_090352", path, "new line\n");
+    let turns = vec![
+        vec![read_call("toolu_c08_090351", path)],
+        vec![first.clone()],
+        vec![write_call("toolu_c08_090353", path, "new line\n")],
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("Replace the old line.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Replace the old line.");
+    assert_eq!(screen[8], "  Read 1 file");
+    assert_blinking(&screen[10], "Write(existing.txt)");
+    assert!(screen[11..25].iter().all(String::is_empty), "{screen:#?}");
+    assert_eq!(screen[25..], overwrite_prompt());
+
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[10..=12], REJECTED_WRITE);
+    assert!(screen[13].is_empty());
+    assert_eq!(record.file(path).as_deref(), Some("old line\n"));
+    assert_eq!(record.provider.requests().len(), 2, "nothing is sent");
+
+    shell.enter("Try again.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[14], "❯ Try again.");
+    assert_eq!(screen[16..=18], REJECTED_WRITE);
+    assert_eq!(record.file(path).as_deref(), Some("old line\n"));
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[2].messages[3..],
+        [
+            Message::AssistantBlocks(vec![first]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::not_run("toolu_c08_090352", REJECTION)),
+                Content::Text("[Request interrupted by user for tool use]\n".into()),
+            ]),
+            user("Try again."),
+        ]
+    );
+}
+
+/// fixtures/authorization/edit-write-remaining-120x40.json, steps 3 to 5: a Write of a new file
+/// outside the workspace asks. Its row names the file under '~', the prompt's header from the
+/// workspace; the preview numbers the content; choice 2 adds a session grant for the file's
+/// folder to the switch to acceptEdits, its label breaking after 'Yes, and' with its second row
+/// six cells in. Esc rejects it and nothing is made.
+#[test]
+fn a_write_outside_asks_to_create_it_with_a_grant_for_its_folder() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\outside\new.txt";
+    let turns = vec![vec![write_call("toolu_c08_090354", path, "outside note\n")]];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    let grant =
+        format!("{ACCEPT_EDITS}; Yes, and\nalways allow access to D:\\p\\outside for this session");
+    let prompt = |focus| {
+        file_prompt(
+            "Create file",
+            r"..\outside\new.txt",
+            &["  1 outside note"],
+            "Do you want to create new.txt?",
+            &["Yes", &grant, "No"],
+            focus,
+        )
+    };
+    shell.enter("Write outside.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], r"Write(~\outside\new.txt)");
+    assert_eq!(screen[25..], prompt(0));
+    for (key, focus) in [(Key::Down, 1), (Key::Down, 2), (Key::Up, 1), (Key::Up, 0)] {
+        shell.key(key);
+        assert_eq!(shell.screen()[25..], prompt(focus));
+    }
+
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[8..=10],
+        [
+            r"● Write(~\outside\new.txt)",
+            "  ⎿ \u{a0}Rejected write to ~\\outside\\new.txt",
+            "      1 outside note",
+        ]
+    );
+    assert_eq!(record.file(path), None, "nothing is made");
+}
+
+/// fixtures/settings/add-dir-120x40-and-print.json, writeOutsideAddedDir: in acceptEdits, a Write
+/// outside the working directories asks with choice 2 the session grant for its folder alone,
+/// leaving out ' (shift+tab)' (P20: the key is not offered yet).
+#[test]
+fn a_write_outside_in_accept_edits_offers_its_folder_for_the_session() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\extraB\note.txt";
+    let turns = vec![vec![write_call("toolu_c09_000005", path, "c09 note\n")]];
+    let launch = permission::Launch {
+        mode: Some(permission::Mode::AcceptEdits),
+        ..permission::Launch::default()
+    };
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::new(&launch, &[], true),
+        None,
+        read_places(),
+        edit_files(),
+    );
+    shell.enter("Write note B.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let expected = file_prompt(
+        "Create file",
+        r"..\extraB\note.txt",
+        &["  1 c09 note"],
+        "Do you want to create note.txt?",
+        &[
+            "Yes",
+            r"Yes, and always allow access to D:\p\extraB for this session",
+            "No",
+        ],
+        0,
+    );
+    let screen = shell.screen();
+    assert_blinking(&screen[8], r"Write(~\extraB\note.txt)");
+    assert_eq!(screen[screen.len() - expected.len()..], expected);
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[9],
+        "  ⎿ \u{a0}Rejected write to ~\\extraB\\note.txt"
+    );
+    assert_eq!(record.file(path), None, "nothing is made");
+}
+
+/// fixtures/authorization/edit-write-remaining-120x40.json, steps 6 and 7: an Edit of a file the
+/// Session never read asks as any edit, with no read-first error: 'Edit file', the file, the line
+/// diff and the question. Esc leaves 'Rejected update to …' and the diff, the file unchanged.
+#[test]
+fn an_edit_of_an_unread_file_asks_with_its_diff() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\unread.txt";
+    let edit = edit_call("toolu_c08_090355", path, "unread line", "edited line", None);
+    let (mut shell, record) = edit_shell(&mut boot, vec![vec![edit]]);
+    shell.enter("Edit the unread file.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], "Update(unread.txt)");
+    assert_eq!(
+        screen[25..],
+        file_prompt(
+            "Edit file",
+            "unread.txt",
+            &[" 1 -unread line", " 1 +edited line"],
+            "Do you want to make this edit to unread.txt?",
+            &["Yes", ACCEPT_EDITS, "No"],
+            0,
+        )
+    );
+
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[8..=11],
+        [
+            "● Update(unread.txt)",
+            "  ⎿ \u{a0}Rejected update to unread.txt",
+            "      1 -unread line",
+            "      1 +edited line",
+        ]
+    );
+    assert_eq!(record.file(path).as_deref(), Some("unread line\n"));
+}
+
+/// fixtures/authorization/edit-write-remaining-120x40.json, step 8: an Edit whose old_string
+/// equals its new_string fails its input check before the permission check, and MultiEdit is no
+/// tool of this build: neither asks. The Edit draws its row and "Couldn't edit file"; the
+/// MultiEdit error follows with no row of its own and no blank row before it.
+#[test]
+fn an_edit_that_changes_nothing_and_multi_edit_fail_without_a_prompt() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\same.txt";
+    let multi = tool_call(
+        "toolu_c08_090358",
+        "MultiEdit",
+        serde_json::json!({"file_path": path, "edits": [{"old_string": "same line", "new_string": "multi line"}]}),
+    );
+    let turns = vec![
+        vec![read_call("toolu_c08_090356", path)],
+        vec![edit_call(
+            "toolu_c08_090357",
+            path,
+            "same line",
+            "same line",
+            None,
+        )],
+        vec![multi],
+        text("Edits done."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.prompt("Edit the same file.");
+    let screen = shell.screen();
+    assert_eq!(screen[6], "❯ Edit the same file.");
+    assert_eq!(
+        screen[8..=14],
+        [
+            "  Read 1 file",
+            "",
+            "● Update(same.txt)",
+            "  ⎿ \u{a0}Couldn't edit file",
+            "  ⎿ \u{a0}Error: No such tool available: MultiEdit",
+            "",
+            "● Edits done.",
+        ]
+    );
+    let requests = record.provider.requests();
+    let last = |index: usize| requests[index].messages.last().unwrap().clone();
+    assert_eq!(
+        last(2),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+            "toolu_c08_090357",
+            "<tool_use_error>No changes to make: old_string and new_string are exactly the \
+             same.</tool_use_error>",
+        ))])
+    );
+    assert_eq!(
+        last(3),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+            "toolu_c08_090358",
+            "<tool_use_error>Error: No such tool available: MultiEdit</tool_use_error>",
+        ))])
+    );
+    assert_eq!(record.file(path).as_deref(), Some("same line\n"));
+}
+
+/// An Edit of a file that does not exist fails before any prompt and draws 'File not found'
+/// under its row (static reading of the comparator's bundle, chunk-2b7sfn90.js; no fixture
+/// measures the row).
+#[test]
+fn an_edit_of_a_missing_file_draws_file_not_found() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\missing.txt";
+    let turns = vec![
+        vec![edit_call("toolu_p22_000001", path, "x", "y", None)],
+        text("Edit failed."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.prompt("Edit a missing file.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=11],
+        [
+            "● Update(missing.txt)",
+            "  ⎿ \u{a0}File not found",
+            "",
+            "● Edit failed.",
+        ]
+    );
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages.last().unwrap().clone(),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+            "toolu_p22_000001",
+            "<tool_use_error>File does not exist. Note: your current working directory is \
+             D:\\p\\ws.</tool_use_error>",
+        ))])
+    );
+    assert_eq!(record.file(path), None);
+}
+
+/// The rows of input checks that fail before any prompt, as the comparator drew them in the
+/// default mode outside any fixture (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case
+/// refusal-rows, two runs per side): an Edit of a missing file draws 'File not found'; a Write and
+/// an Edit of a file outside the working directories that the Session never read are refused, the
+/// Write drawing "Couldn't write file" and the Edit 'File must be read first'.
+#[test]
+fn an_unread_file_outside_draws_its_refusal_rows() {
+    let mut boot = Boot::default();
+    let (missing, outside) = (r"D:\p\ws\zz-missing.txt", r"D:\p\outside\old.txt");
+    let turns = vec![
+        vec![edit_call("toolu_p22f_000021", missing, "x", "y", None)],
+        vec![write_call("toolu_p22f_000022", outside, "new line\n")],
+        vec![edit_call(
+            "toolu_p22f_000023",
+            outside,
+            "old line",
+            "new line",
+            None,
+        )],
+        text("Stopped."),
+    ];
+    let mut files = edit_files();
+    files.push((PathBuf::from(outside), b"old line\n".to_vec()));
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        files,
+    );
+    shell.prompt("Change it.");
+    let screen = shell.screen();
+    assert_eq!(
+        screen[8..=17],
+        [
+            "● Update(zz-missing.txt)",
+            "  ⎿ \u{a0}File not found",
+            "",
+            r"● Write(~\outside\old.txt)",
+            "  ⎿ \u{a0}Couldn't write file",
+            "",
+            r"● Update(~\outside\old.txt)",
+            "  ⎿ \u{a0}File must be read first",
+            "",
+            "● Stopped.",
+        ]
+    );
+    let requests = record.provider.requests();
+    let not_read = "<tool_use_error>File has not been read yet. Read it first before writing to \
+                    it.</tool_use_error>";
+    for (index, id) in [(2, "toolu_p22f_000022"), (3, "toolu_p22f_000023")] {
+        assert_eq!(
+            requests[index].messages.last().unwrap().clone(),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(id, not_read))])
+        );
+    }
+    assert_eq!(record.file(outside).as_deref(), Some("old line\n"));
+}
+
+/// A Write over a workspace file the Session never read asks with the Overwrite prompt and its
+/// diff, and Yes writes it, drawing the Edit-style summary, as the comparator does in the default
+/// mode (evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc, case unread-overwrite, two runs per side).
+#[test]
+fn yes_on_an_overwrite_of_an_unread_file_writes_it() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\unread.txt";
+    let turns = vec![
+        vec![write_call("toolu_p22f_000024", path, "unread replaced\n")],
+        text("Write done."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("Change it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[8], "Write(unread.txt)");
+    assert_eq!(
+        screen[25..],
+        file_prompt(
+            "Overwrite file",
+            "unread.txt",
+            &["  1 -unread line", "  1 +unread replaced"],
+            "Do you want to overwrite unread.txt?",
+            &["Yes", ACCEPT_EDITS, "No"],
+            0,
+        )
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[8..=13],
+        [
+            "● Write(unread.txt)",
+            "  ⎿ \u{a0}Added 1 line, removed 1 line",
+            "      1 -unread line",
+            "      1 +unread replaced",
+            "",
+            "● Write done.",
+        ]
+    );
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages.last().unwrap().clone(),
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+            "toolu_p22f_000024",
+            "The file D:\\p\\ws\\unread.txt has been updated successfully. (file state is current \
+             in your context — no need to Read it back)",
+            None,
+        ))])
+    );
+    assert_eq!(record.file(path).as_deref(), Some("unread replaced\n"));
+}
+
+/// Lines `first` to `last` of a long file, '{prefix} {n}' each, LF line ends.
+fn numbered_lines(prefix: &str, first: usize, last: usize) -> String {
+    (first..=last).map(|n| format!("{prefix} {n}\n")).collect()
+}
+
+/// The long files of evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, beside [`edit_files`]:
+/// edit.txt and over.txt of 60 lines each.
+fn long_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolRecord) {
+    let mut files = edit_files();
+    for (name, prefix) in [("edit.txt", "edit line"), ("over.txt", "old line")] {
+        let text = numbered_lines(prefix, 1, 60);
+        files.push((Path::new(r"D:\p\ws").join(name), text.into_bytes()));
+    }
+    tool_shell_in(boot, turns, Policy::default(), None, read_places(), files)
+}
+
+/// The Edit of edit.txt that replaces its lines 5 to 44 'edit line {n}' with 'edited line {n}'.
+fn long_edit(id: &str) -> Content {
+    let block = |prefix: &str| {
+        (5..=44)
+            .map(|n| format!("{prefix} {n}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    edit_call(
+        id,
+        r"D:\p\ws\edit.txt",
+        &block("edit line"),
+        &block("edited line"),
+        None,
+    )
+}
+
+/// The screen of a file prompt taller than the screen, as the comparator draws it at 120x40: the
+/// `preview` rows that fit, then the dashed rule, the question and the choices, and ' ↑ {more}
+/// more lines' in place of the blank row above the hint (evidence
+/// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). Choice 2 leaves out ' (shift+tab)',
+/// which is not offered yet; Yes has focus, so the hint offers ' · Tab to amend' (P20-amend.json).
+fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String> {
+    let mut rows = preview;
+    rows.extend([
+        "╌".repeat(WIDTH),
+        String::new(),
+        format!(" {question}"),
+        " ❯ 1. Yes".to_owned(),
+        format!("   2. {ACCEPT_EDITS}"),
+        "   3. No".to_owned(),
+        format!(" ↑ {more} more lines"),
+        " Esc to cancel · Tab to amend".to_owned(),
+    ]);
+    rows
+}
+
+/// The rows of the transcript entry that starts with `row`.
+fn entry_rows(shell: &Shell, row: &str) -> Vec<String> {
+    shell
+        .transcript
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Rows(rows) if rows.first().is_some_and(|first| first == row) => {
+                Some(rows.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The rows of the Edit of [`long_edit`] under its row: three lines of context, the 40 removed
+/// lines, the 40 added ones and three more lines of context, five cells in.
+fn long_edit_rows() -> Vec<String> {
+    let mut rows: Vec<String> = (2..=4)
+        .map(|n| format!("     {n:>3}  edit line {n}"))
+        .collect();
+    rows.extend((5..=44).map(|n| format!("     {n:>3} -edit line {n}")));
+    rows.extend((5..=44).map(|n| format!("     {n:>3} +edited line {n}")));
+    rows.extend((45..=47).map(|n| format!("     {n:>3}  edit line {n}")));
+    rows
+}
+
+/// The rows of a 60-line Write under its row: the first ten lines and '… +50 lines'.
+fn long_write_rows() -> Vec<String> {
+    let mut rows: Vec<String> = (1..=10)
+        .map(|n| format!("     {n:>3} create line {n}"))
+        .collect();
+    rows.push("     … +50 lines".to_owned());
+    rows
+}
+
+/// A prompt taller than the screen keeps its question, choices and hint on the screen: it shows
+/// its end, with ' ↑ {n} more lines' counting the rows above the screen, for the Create prompt of a
+/// new 60-line file, the Edit prompt of a 40-line edit and the Overwrite prompt of a 60-line file
+/// (evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-yes, two runs). After Yes, the
+/// Write of the new file draws its first ten lines and '… +50 lines'; the Edit and the Overwrite
+/// draw every row of their hunks.
+#[test]
+fn a_long_prompt_shows_its_end_and_yes_draws_the_comparators_rows() {
+    let mut boot = Boot::default();
+    let long = r"D:\p\ws\long.txt";
+    let over = r"D:\p\ws\over.txt";
+    let turns = vec![
+        vec![write_call(
+            "toolu_p22g_000001",
+            long,
+            &numbered_lines("create line", 1, 60),
+        )],
+        text("Stopped one."),
+        vec![long_edit("toolu_p22g_000002")],
+        text("Stopped two."),
+        vec![write_call(
+            "toolu_p22g_000003",
+            over,
+            &numbered_lines("new line", 1, 60),
+        )],
+        text("Stopped three."),
+    ];
+    let (mut shell, record) = long_shell(&mut boot, turns);
+
+    shell.enter("Create it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let preview = (29..=60)
+        .map(|n| format!("  {n} create line {n}"))
+        .collect();
+    assert_eq!(
+        shell.screen(),
+        long_prompt(preview, "Do you want to create long.txt?", 33)
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Write(long.txt)".to_owned(),
+        "  ⎿ \u{a0}Wrote 60 lines to long.txt".to_owned(),
+    ];
+    rows.extend(long_write_rows());
+    rows.extend([String::new(), "● Stopped one.".to_owned()]);
+    assert_eq!(shell.screen()[8..=22], rows);
+    assert_eq!(
+        record.file(long),
+        Some(numbered_lines("create line", 1, 60))
+    );
+
+    shell.enter("Edit it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let mut preview: Vec<String> = (16..=44)
+        .map(|n| format!(" {n} +edited line {n}"))
+        .collect();
+    preview.extend((45..=47).map(|n| format!(" {n}  edit line {n}")));
+    assert_eq!(
+        shell.screen(),
+        long_prompt(preview, "Do you want to make this edit to edit.txt?", 59)
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Update(edit.txt)".to_owned(),
+        "  ⎿ \u{a0}Added 40 lines, removed 40 lines".to_owned(),
+    ];
+    rows.extend(long_edit_rows());
+    assert_eq!(entry_rows(&shell, "● Update(edit.txt)"), rows);
+
+    shell.enter("Overwrite it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let preview = (29..=60).map(|n| format!("  {n} +new line {n}")).collect();
+    assert_eq!(
+        shell.screen(),
+        long_prompt(preview, "Do you want to overwrite over.txt?", 93)
+    );
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Write(over.txt)".to_owned(),
+        "  ⎿ \u{a0}Added 60 lines, removed 60 lines".to_owned(),
+    ];
+    rows.extend((1..=60).map(|n| format!("     {n:>3} -old line {n}")));
+    rows.extend((1..=60).map(|n| format!("     {n:>3} +new line {n}")));
+    assert_eq!(entry_rows(&shell, "● Write(over.txt)"), rows);
+    assert_eq!(record.file(over), Some(numbered_lines("new line", 1, 60)));
+}
+
+/// Esc on the Create prompt of a new 60-line file draws 'Rejected write to long.txt', its first
+/// ten lines and '… +50 lines'; Esc on the Edit prompt of a 40-line edit draws every row of its
+/// hunks (evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-no, two runs).
+#[test]
+fn a_rejected_long_write_draws_its_first_ten_lines_and_an_edit_every_row() {
+    let mut boot = Boot::default();
+    let long = r"D:\p\ws\long.txt";
+    let turns = vec![
+        vec![write_call(
+            "toolu_p22g_000011",
+            long,
+            &numbered_lines("create line", 1, 60),
+        )],
+        vec![long_edit("toolu_p22g_000012")],
+    ];
+    let (mut shell, record) = long_shell(&mut boot, turns);
+    shell.enter("Create it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Write(long.txt)".to_owned(),
+        "  ⎿ \u{a0}Rejected write to long.txt".to_owned(),
+    ];
+    rows.extend(long_write_rows());
+    assert_eq!(shell.screen()[8..=20], rows);
+    assert!(shell.screen()[21].is_empty());
+    assert_eq!(record.file(long), None, "nothing is made");
+
+    shell.enter("Edit it.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    let mut rows = vec![
+        "● Update(edit.txt)".to_owned(),
+        "  ⎿ \u{a0}Rejected update to edit.txt".to_owned(),
+    ];
+    rows.extend(long_edit_rows());
+    assert_eq!(entry_rows(&shell, "● Update(edit.txt)"), rows);
+    assert_eq!(
+        record.file(r"D:\p\ws\edit.txt"),
+        Some(numbered_lines("edit line", 1, 60))
+    );
+}
+
+/// The Edit prompt of the replace_all call of multi.txt: every replaced line in the preview, the
+/// removed ones first.
+fn multi_prompt() -> Vec<String> {
+    file_prompt(
+        "Edit file",
+        "multi.txt",
+        &[" 1 -x = 1", " 2 -x = 1", " 1 +x = 2", " 2 +x = 2"],
+        "Do you want to make this edit to multi.txt?",
+        &["Yes", ACCEPT_EDITS, "No"],
+        0,
+    )
+}
+
+/// fixtures/authorization/write-over-and-edit-failures-120x40.json: Yes on the Overwrite prompt
+/// writes the file and draws the Edit-style summary with the diff. A missing old_string and a
+/// non-unique one without replace_all fail before any prompt, each drawing "Couldn't edit file";
+/// the replace_all Edit asks with both removed lines, then both added lines, and Yes draws its
+/// summary. The results reach the next requests with the comparator's texts.
+#[test]
+fn yes_on_an_overwrite_and_a_replace_all_edit_draws_their_diffs() {
+    let mut boot = Boot::default();
+    let (existing, multi) = (r"D:\p\ws\existing.txt", r"D:\p\ws\multi.txt");
+    let turns = vec![
+        vec![read_call("toolu_c08_081401", existing)],
+        vec![write_call("toolu_c08_081402", existing, "new line\n")],
+        text("Write done."),
+        vec![read_call("toolu_c08_081403", multi)],
+        vec![edit_call(
+            "toolu_c08_081404",
+            multi,
+            "absent text",
+            "y = 2",
+            None,
+        )],
+        vec![edit_call("toolu_c08_081405", multi, "x = 1", "x = 2", None)],
+        vec![edit_call(
+            "toolu_c08_081406",
+            multi,
+            "x = 1",
+            "x = 2",
+            Some(true),
+        )],
+        text("Edits done."),
+    ];
+    let (mut shell, record) = edit_shell(&mut boot, turns);
+    shell.enter("Replace the old line.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert_blinking(&screen[10], "Write(existing.txt)");
+    assert_eq!(screen[25..], overwrite_prompt());
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let written = [
+        "● Write(existing.txt)",
+        "  ⎿ \u{a0}Added 1 line, removed 1 line",
+        "      1 -old line",
+        "      1 +new line",
+        "",
+        "● Write done.",
+    ];
+    let screen = shell.screen();
+    assert_eq!(screen[10..=15], written);
+    assert!(screen[17].starts_with("✻ Worked for "), "{:?}", screen[17]);
+    assert_eq!(record.file(existing).as_deref(), Some("new line\n"));
+
+    shell.enter("Fix the x lines.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let failed = [
+        "● Update(multi.txt)",
+        "  ⎿ \u{a0}Couldn't edit file",
+        "",
+        "● Update(multi.txt)",
+        "  ⎿ \u{a0}Couldn't edit file",
+    ];
+    let screen = shell.screen();
+    assert_eq!(screen[2..=7], written);
+    assert_eq!(screen[11], "❯ Fix the x lines.");
+    assert_eq!(screen[13], "  Read 1 file");
+    assert_eq!(screen[15..=19], failed);
+    assert_blinking(&screen[21], "Update(multi.txt)");
+    assert_eq!(screen[23..], multi_prompt());
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[15], "❯ Fix the x lines.");
+    assert_eq!(screen[19..=23], failed);
+    assert_eq!(
+        screen[25..=32],
+        [
+            "● Update(multi.txt)",
+            "  ⎿ \u{a0}Added 2 lines, removed 2 lines",
+            "      1 -x = 1",
+            "      2 -x = 1",
+            "      1 +x = 2",
+            "      2 +x = 2",
+            "",
+            "● Edits done.",
+        ]
+    );
+    assert_eq!(record.file(multi).as_deref(), Some("x = 2\nx = 2\n"));
+
+    // The fixture's expected.toolResults.
+    let current = " (file state is current in your context — no need to Read it back)";
+    let sent: Vec<ToolResult> = record
+        .provider
+        .requests()
+        .iter()
+        .filter_map(|request| match request.messages.last() {
+            Some(Message::UserBlocks(blocks)) => match blocks.first() {
+                Some(Content::ToolResult(result)) => Some(result.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let content = |id: &str| {
+        let result = sent.iter().find(|result| result.tool_use_id == id);
+        result.map(|result| result.content.clone()).unwrap()
+    };
+    assert_eq!(
+        content("toolu_c08_081402"),
+        format!(r"The file D:\p\ws\existing.txt has been updated successfully.{current}")
+    );
+    assert_eq!(
+        content("toolu_c08_081404"),
+        "<tool_use_error>String to replace not found in file.\nString: absent \
+         text</tool_use_error>"
+    );
+    assert_eq!(
+        content("toolu_c08_081405"),
+        "<tool_use_error>Found 2 matches of the string to replace, but replace_all is false. To \
+         replace all occurrences, set replace_all to true. To replace only one occurrence, please \
+         provide more context to uniquely identify the instance.\nString: x = 1</tool_use_error>"
+    );
+    assert_eq!(
+        content("toolu_c08_081406"),
+        format!(
+            r"The file D:\p\ws\multi.txt has been updated. All occurrences were successfully replaced.{current}"
+        )
+    );
+}
+
+/// Delivery of P22: a preview that went stale while its prompt was open, measured on the
+/// comparator at 120x40 (evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2). The file changed on
+/// disk after the Overwrite or Edit prompt showed its diff, then Yes. A Write of a file the
+/// Session read writes nothing and the model is told to read the file again; a file made while
+/// a Create prompt was open, never read, is written over, its rows the diff against what it held
+/// (evidence d9f504d6-edd5-4b44-b7e2-e21ae4159e55, and 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc
+/// in three runs per side, case stale-write-new). An Edit is made again
+/// on what the file holds now: with its old_string gone it writes nothing either, and with it
+/// still there the edit is made on the changed file, noting the other changes when the Session
+/// had read the file.
+#[test]
+fn a_stale_preview_is_applied_only_where_it_still_applies() {
+    let stale = "File content has changed since it was last read. This commonly happens when a \
+                 linter or formatter run via Bash rewrites the file. Call Read on this file to \
+                 refresh, then retry the edit.";
+    let stale_rows = [
+        "  ⎿ \u{a0}Error: File content has changed since it was last read. This commonly happens \
+         when a linter or formatter run via",
+        "     Bash rewrites the file. Call Read on this file to refresh, then retry the edit.",
+    ];
+    let modified = r"The file D:\p\ws\unread.txt has been updated successfully. (note: the file had been modified on disk since you last read it — the edit applied cleanly, but the file contains other changes not in your context. Read it before edits that depend on surrounding content.)";
+    let kept_rows = [
+        "  ⎿ \u{a0}Added 1 line, removed 1 line",
+        "      1 -unread line",
+        "      1 +edited line",
+        "      2  added meanwhile",
+    ];
+    let written_over = r"The file D:\p\ws\fresh.txt has been updated successfully. (file state is current in your context — no need to Read it back)";
+    let written_over_rows = [
+        "  ⎿ \u{a0}Added 1 line, removed 1 line",
+        "      1 -made meanwhile",
+        "      1 +new line",
+    ];
+    let existing = r"D:\p\ws\existing.txt";
+    let fresh = r"D:\p\ws\fresh.txt";
+    let unread = r"D:\p\ws\unread.txt";
+    let read = |path| read_call("toolu_p22_000000", path);
+    let edit = || {
+        edit_call(
+            "toolu_p22_000001",
+            unread,
+            "unread line",
+            "edited line",
+            None,
+        )
+    };
+    let gone = "changed meanwhile\n";
+    let kept = "unread line\nadded meanwhile\n";
+    let cases = [
+        (
+            "stale-write",
+            vec![
+                read(existing),
+                write_call("toolu_p22_000001", existing, "new line\n"),
+            ],
+            existing,
+            gone,
+            gone,
+            (false, stale.to_owned()),
+            &stale_rows[..],
+        ),
+        (
+            "stale-write-new",
+            vec![write_call("toolu_p22_000001", fresh, "new line\n")],
+            fresh,
+            "made meanwhile\n",
+            "new line\n",
+            (true, written_over.to_owned()),
+            &written_over_rows[..],
+        ),
+        (
+            "stale-edit",
+            vec![edit()],
+            unread,
+            gone,
+            gone,
+            (
+                false,
+                "String not found in file. Failed to apply edit.".to_owned(),
+            ),
+            &["  ⎿ \u{a0}Error: String not found in file. Failed to apply edit."][..],
+        ),
+        (
+            "stale-edit-kept",
+            vec![edit()],
+            unread,
+            kept,
+            "edited line\nadded meanwhile\n",
+            (
+                true,
+                r"The file D:\p\ws\unread.txt has been updated successfully.".to_owned(),
+            ),
+            &kept_rows[..],
+        ),
+        (
+            "stale-edit-read",
+            vec![read(unread), edit()],
+            unread,
+            gone,
+            gone,
+            (false, stale.to_owned()),
+            &stale_rows[..],
+        ),
+        (
+            "stale-edit-read-kept",
+            vec![read(unread), edit()],
+            unread,
+            kept,
+            "edited line\nadded meanwhile\n",
+            (true, modified.to_owned()),
+            &kept_rows[..],
+        ),
+    ];
+    for (name, calls, path, changed, after, (made, result), rows) in cases {
+        let mut boot = Boot::default();
+        let mut turns: Vec<Vec<Content>> = calls.into_iter().map(|call| vec![call]).collect();
+        turns.push(text("Stopped."));
+        let (mut shell, record) = edit_shell(&mut boot, turns);
+        shell.enter("Change it.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        put_file(&record.files, Path::new(path), changed.as_bytes());
+        shell.key(Key::Enter);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(record.file(path).as_deref(), Some(after), "{name}");
+        let expected = match made {
+            true => ToolResult::ran("toolu_p22_000001", result, None),
+            false => ToolResult::not_run("toolu_p22_000001", result),
+        };
+        let requests = record.provider.requests();
+        assert_eq!(
+            requests.last().unwrap().messages.last(),
+            Some(&Message::UserBlocks(vec![Content::ToolResult(expected)])),
+            "{name}"
+        );
+        let screen = shell.screen();
+        let header = if path == existing {
+            "● Write(existing.txt)"
+        } else if path == fresh {
+            "● Write(fresh.txt)"
+        } else {
+            "● Update(unread.txt)"
+        };
+        let at = screen.iter().position(|row| row == header).expect(name);
+        assert_eq!(screen[at + 1..=at + rows.len()], *rows, "{name}");
+    }
+}
+
+/// Delivery of P22 with P13's journal: an Edit whose reply was recorded but whose result never
+/// was is reopened with its outcome unknown and never applied again: the next prompt sends the
+/// unknown outcome, and the file stays as it was.
+#[test]
+fn a_reopened_edit_with_its_outcome_unknown_is_not_applied_again() {
+    use crate::application::session::Journal;
+
+    let scratch = Scratch::new("tui-unknown-edit");
+    let path = scratch.0.join("S1.jsonl");
+    let file = r"D:\p\ws\unread.txt";
+    let edit = edit_call("toolu_p22_000002", file, "unread line", "edited line", None);
+    {
+        let mut writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+        for record in [
+            Record::Message(user("Edit it.")),
+            Record::Message(Message::AssistantBlocks(vec![edit.clone()])),
+        ] {
+            writer.append(&record).unwrap();
+        }
+    }
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Next reply.")],
+        Policy::default(),
+        None,
+        &path,
+    );
+    put_file(&record.files, Path::new(file), b"unread line\n");
+    shell.prompt("Next prompt.");
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].messages[2],
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::unknown(
+            "toolu_p22_000002"
+        ))])
+    );
+    assert_eq!(record.file(file).as_deref(), Some("unread line\n"));
 }

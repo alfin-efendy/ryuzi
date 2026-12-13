@@ -135,6 +135,31 @@ pub fn tool_use_script(message: &str, id: &str, name: &str, input: &str) -> Stri
         r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":5}}"#.to_owned(),
         r#"{"type":"message_stop"}"#.to_owned(),
     ];
+    script(&events)
+}
+
+/// A queued mock script (`--queue-events`) of one text block, `text`, ending the turn: the
+/// default stream's shape with the text in one delta.
+pub fn text_script(message: &str, text: &str) -> String {
+    let events = [
+        format!(
+            r#"{{"type":"message_start","message":{{"id":"{message}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
+        ),
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#
+            .to_owned(),
+        format!(
+            r#"{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":{}}}}}"#,
+            quote(text)
+        ),
+        r#"{"type":"content_block_stop","index":0}"#.to_owned(),
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}"#.to_owned(),
+        r#"{"type":"message_stop"}"#.to_owned(),
+    ];
+    script(&events)
+}
+
+/// The SSE text of `events`, each named by its type.
+fn script(events: &[String]) -> String {
     events
         .iter()
         .map(|data| {

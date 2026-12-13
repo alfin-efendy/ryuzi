@@ -23,7 +23,7 @@ use serde_json::{json, Map, Value};
 use super::{history, process};
 use crate::application::session::Journal;
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
-use crate::domain::context::Attachment;
+use crate::domain::context::{Attachment, Reading};
 use crate::domain::journal::{Record, NO_RESPONSE};
 use crate::domain::session::Message;
 
@@ -100,6 +100,16 @@ pub fn path(data: &Path, workspace: &Path, session: &str) -> PathBuf {
     data.join("projects")
         .join(project_key(workspace))
         .join(format!("{session}.jsonl"))
+}
+
+/// The folder a command's long output is saved in for Session `session` of the workspace
+/// `workspace` (fixtures/authorization/bash-failures-print.json:
+/// `projects/{projectKey}/{sessionId}/tool-results/`).
+pub fn tool_results(data: &Path, workspace: &Path, session: &str) -> PathBuf {
+    data.join("projects")
+        .join(project_key(workspace))
+        .join(session)
+        .join("tool-results")
 }
 
 /// The journal of Session `session` in any project of the profile at `data`.
@@ -245,11 +255,23 @@ impl Writer {
                 "system",
                 vec![("subtype", json!("message")), ("content", json!(text))],
             ),
-            // The files a prompt's mentions attached, each with its path and numbered text.
+            // The files a prompt's mentions attached, each with its path and numbered text, and
+            // the lines read of it or that it is a folder.
             Record::Message(Message::Attached(files)) => {
                 let files = files
                     .iter()
-                    .map(|file| json!({"path": file.path, "numbered": file.numbered}))
+                    .map(|file| {
+                        let mut entry = json!({"path": file.path, "numbered": file.numbered});
+                        match file.reading {
+                            Reading::Whole => {}
+                            Reading::Lines { offset, limit } => {
+                                entry["offset"] = json!(offset);
+                                entry["limit"] = json!(limit);
+                            }
+                            Reading::Folder => entry["folder"] = json!(true),
+                        }
+                        entry
+                    })
                     .collect();
                 ("attachment", vec![("files", Value::Array(files))])
             }
@@ -476,8 +498,15 @@ fn decode(line: &[u8]) -> Option<(Record, String, Option<String>)> {
                 .as_array()?
                 .iter()
                 .map(|file| {
+                    let number = |key| file.get(key).and_then(Value::as_u64);
+                    let reading = match (file.get("folder"), number("offset"), number("limit")) {
+                        (Some(Value::Bool(true)), _, _) => Reading::Folder,
+                        (_, Some(offset), Some(limit)) => Reading::Lines { offset, limit },
+                        _ => Reading::Whole,
+                    };
                     Some(Attachment {
                         path: file.get("path")?.as_str()?.into(),
+                        reading,
                         numbered: file.get("numbered")?.as_str()?.to_owned(),
                     })
                 })
@@ -625,7 +654,23 @@ mod tests {
         let scratch = Scratch::new("journal-round-trip");
         let mut input = Map::new();
         input.insert("command".into(), json!("echo é"));
+        let attached = |path: &str, reading| Attachment {
+            path: path.into(),
+            reading,
+            numbered: "2\tb".into(),
+        };
         let written = vec![
+            Record::Message(Message::Attached(vec![
+                attached(r"D:\w\ws\a.txt", Reading::Whole),
+                attached(
+                    r"D:\w\ws\b.txt",
+                    Reading::Lines {
+                        offset: 2,
+                        limit: 1,
+                    },
+                ),
+                attached(r"D:\w\ws\src", Reading::Folder),
+            ])),
             prompt("First prompt."),
             Record::Message(Message::AssistantBlocks(vec![
                 Content::Thinking {

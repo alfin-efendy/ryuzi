@@ -317,6 +317,34 @@ fn history_holds_completed_exchanges_in_order() {
     );
 }
 
+#[test]
+fn a_prompts_attachments_join_the_history_before_it_or_go_with_it() {
+    let first = model("anthropic", "anthropic-default");
+    let attached = vec![Attachment {
+        path: "D:\\w\\a.txt".into(),
+        reading: crate::domain::context::Reading::Whole,
+        numbered: "1\ta".into(),
+    }];
+    let mut session = with_history(&first);
+    session
+        .submit_with("Dropped.", attached.clone(), "anthropic")
+        .unwrap();
+    session.fail();
+    assert_eq!(session.history().len(), 2);
+    session
+        .submit_with("Second prompt.", attached.clone(), "anthropic")
+        .unwrap();
+    session.complete_with(vec![Message::Assistant("Second reply.".into())]);
+    assert_eq!(
+        session.history()[2..],
+        [
+            Message::Attached(attached),
+            Message::User("Second prompt.".into()),
+            Message::Assistant("Second reply.".into()),
+        ]
+    );
+}
+
 fn unconnected(id: &str, providers: &[&str]) -> Unconnected {
     Unconnected {
         id: id.to_owned(),
