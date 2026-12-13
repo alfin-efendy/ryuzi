@@ -624,13 +624,10 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
     };
     let mut labels = host.rsplit('.').zip(decoded_host.rsplit('.'));
     let suffix = pattern.strip_prefix("*.");
+    // Each label is a glob, also after a leading '*.' (a static reading of the comparator).
     let matches = suffix.unwrap_or(pattern).rsplit('.').all(|part| {
         labels.next().is_some_and(|(ascii, unicode)| {
-            if suffix.is_some() {
-                part == ascii || part == unicode
-            } else {
-                wildcard(part, ascii) || (ascii != unicode && wildcard(part, unicode))
-            }
+            wildcard(part, ascii) || (ascii != unicode && wildcard(part, unicode))
         })
     });
     matches
@@ -1139,6 +1136,12 @@ mod tests {
             ("bü*cher.example", "bü.xcher.example", false),
             ("*cher.example", "bücher.example.evil", false),
             ("＊cher.example", "bücher.example", false),
+            // By a static reading of the comparator, each label after a leading '*.' is a glob.
+            ("*.ex*.com", "a.example.com", true),
+            ("*.*.example.com", "a.b.example.com", true),
+            ("*.example.*", "a.example.com", true),
+            ("*.ex*.com", "example.com", false),
+            ("*.ex*.com", "a.sample.com", false),
         ] {
             let url = url::Url::parse(&format!("https://{domain}/")).unwrap();
             let host = url.host_str().unwrap().trim_end_matches('.');
