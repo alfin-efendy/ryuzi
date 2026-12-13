@@ -1120,7 +1120,14 @@ fn file_command(part: &str, places: &Places) -> Option<(String, Vec<(PathBuf, St
         if !rest.is_empty() && !rest.starts_with('/') {
             return None;
         }
-        let path = normalize(&home.join(rest.trim_start_matches('/')));
+        // `~/D:/x` and `~/'\x'` name folders under the home directory in the shell, while joined
+        // as a path the rest would replace the home directory, or all of it but its drive. Such
+        // a word stays one that hides what it names.
+        let below = Path::new(rest.trim_start_matches('/'));
+        if below.has_root() || matches!(below.components().next(), Some(Component::Prefix(_))) {
+            return None;
+        }
+        let path = normalize(&home.join(below));
         if removes && same_path(&path, home) {
             return None;
         }
@@ -2565,6 +2572,28 @@ mod tests {
                 ),
                 "{command}"
             );
+        }
+        // Nor is a home word whose rest is a drive path or starts with a backslash. The shell
+        // writes under the home directory, while joined as a path the rest would replace the
+        // home directory, here with a folder in the workspace. With `Bash(mkdir *)` the
+        // comparator refuses `mkdir -p ~/D:/…` ("… which contains a suspicious Windows path
+        // pattern that requires manual approval.") and `mkdir -p ~/'\…'` (the outside text),
+        // one run each on 2026-12-14; the other two were not run.
+        for command in [
+            "mkdir -p ~/D:/p/ws/x",
+            "mkdir -p ~/'\\p\\ws\\x'",
+            "mkdir -p \"$HOME/D:/p/ws/x\"",
+            "rm -rf ~/D:/p/ws/x",
+        ] {
+            for policy in [&wildcard, &accept] {
+                assert!(
+                    matches!(
+                        policy.decide(Call::Bash(command), &places),
+                        Decision::Ask(Ask::Command(_))
+                    ),
+                    "{command} {policy:?}"
+                );
+            }
         }
     }
 
