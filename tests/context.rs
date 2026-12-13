@@ -303,13 +303,10 @@ fn roles(body: &Json) -> Vec<String> {
 }
 
 /// The instruction sources of a request's instructions reminder, in order: each one's path, kind
-/// and text. Ryuzi sends each file's text trimmed, as the comparator does.
+/// and text. Ryuzi sends each file's text trimmed, as the comparator does. The reminder opens the
+/// first prompt's message, which a mention's Read call comes before.
 fn sources(body: &Json) -> Vec<(String, String, String)> {
-    let first = &body["messages"].array()[0];
-    let Some(block) = blocks(first)
-        .into_iter()
-        .find(|block| block["text"].str().starts_with(INSTRUCTIONS))
-    else {
+    let Some(block) = opening(body, INSTRUCTIONS) else {
         return Vec::new();
     };
     let text = block["text"].str();
@@ -331,6 +328,21 @@ fn sources(body: &Json) -> Vec<(String, String, String)> {
             (path.to_owned(), kind.to_owned(), text.to_owned())
         })
         .collect()
+}
+
+/// The block of the first prompt's message that starts with `start`: that message is the first,
+/// or the second after a mention's Read call.
+fn opening(body: &Json, start: &str) -> Option<Json> {
+    body["messages"]
+        .array()
+        .iter()
+        .take(2)
+        .flat_map(blocks)
+        .find(|block| {
+            block
+                .get("text")
+                .is_some_and(|text| text.str().starts_with(start))
+        })
 }
 
 /// `(path, kind, text)` for the expected sources, the text trimmed as sent.
@@ -1154,7 +1166,10 @@ fn the_system_field_has_three_blocks_and_the_options_join_as_measured() {
 /// fixtures/context/prompt-sources-print.json: whatever the prompt's source, argument, stdin,
 /// both, or stream-json user records, the instructions and attribution reminders are the first
 /// two blocks of the first user message only; a later request keeps that message, sends the
-/// environment message as a plain string and puts cache_control on its last block.
+/// environment message as a plain string and puts cache_control on its last block. The
+/// stream-json output is system/init, assistant and result/success for each user record, and no
+/// record names an instruction file or carries its text: init's memory_paths holds only the
+/// auto-memory entry.
 #[test]
 fn the_prompt_source_does_not_move_the_reminders() {
     let layout = [
@@ -1252,16 +1267,37 @@ fn the_prompt_source_does_not_move_the_reminders() {
                 "{name}"
             );
         }
+        if argv == stream {
+            let stdout = run.stdout();
+            let records: Vec<Json> = stdout.lines().map(Json::parse).collect();
+            let kinds: Vec<String> = records
+                .iter()
+                .map(|record| match record.get("subtype") {
+                    Some(subtype) => format!("{}/{}", record["type"].str(), subtype.str()),
+                    None => record["type"].str().to_owned(),
+                })
+                .collect();
+            let turn = ["system/init", "assistant", "result/success"];
+            assert_eq!(kinds, turn.repeat(prompts.len()), "{name}");
+            for init in records
+                .iter()
+                .filter(|record| record["type"].str() == "system")
+            {
+                let Json::Object(members) = &init["memory_paths"] else {
+                    panic!("{name}: memory_paths is not an object");
+                };
+                let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+                assert_eq!(keys, ["auto"], "{name}");
+            }
+            assert!(!stdout.contains("AGENTS.md"), "{name}: {stdout}");
+            assert!(!stdout.contains("P16 probe marker"), "{name}: {stdout}");
+        }
     }
 }
 
 /// The git context reminder's recorded fields: each label of Ryuzi's own wording and its value.
 fn git_fields(body: &Json) -> Vec<(String, String)> {
-    let first = &body["messages"].array()[0];
-    let block = blocks(first)
-        .into_iter()
-        .find(|block| block["text"].str().starts_with(GIT_CONTEXT))
-        .expect("a git context reminder");
+    let block = opening(body, GIT_CONTEXT).expect("a git context reminder");
     let text = block["text"].str().to_owned();
     let mut fields = Vec::new();
     for part in text.split("\n\n") {
@@ -1686,4 +1722,113 @@ fn a_mentioned_file_is_attached_as_a_read() {
     assert!(notice.contains(&run.path("workspace/big.txt")), "{notice}");
     assert!(notice.contains("(293KB)"), "{notice}");
     assert!(rest.starts_with("# Environment"), "{rest}");
+}
+
+/// fixtures/context/mention-with-instructions-print.json (evidence
+/// d4263411-2028-4dc6-a948-13888481c85d), with Ryuzi's file name (ADR 0026): neither the
+/// instruction file nor the repository moves the mention. The Read call is the first user
+/// message, a plain string; the second starts with the Read result, then the instructions
+/// reminder, the git context reminder in a repository only, the attribution reminder and the
+/// prompt unchanged. Only system[1], system[2] and the environment message carry a cache marker.
+#[test]
+fn a_mention_comes_before_the_instruction_and_git_reminders() {
+    let prompt = "Summarize @notes.txt please";
+    let instructions = marker("ws-AGENTS.md");
+    for repository in [false, true] {
+        let name = match repository {
+            true => "inside a repository",
+            false => "outside a repository",
+        };
+        let dirs = FreshDirs::new();
+        let ws = dirs.workspace.clone();
+        let home = dirs.dir("home").to_path_buf();
+        fs::write(ws.join("AGENTS.md"), &instructions).unwrap();
+        fs::write(ws.join("notes.txt"), "note line 1\n").unwrap();
+        if repository {
+            git(&ws, &home, &["init", "-q", "-b", "main"]);
+            git(&ws, &home, &["config", "user.name", "P16 Probe"]);
+            git(
+                &ws,
+                &home,
+                &["config", "user.email", "p16-probe@example.invalid"],
+            );
+            git(&ws, &home, &["add", "-A"]);
+            git(&ws, &home, &["commit", "-q", "-m", "p16 probe commit"]);
+        }
+        let mut case = Case::new(&[]);
+        case.argv = vec!["-p".into(), prompt.into()];
+        // As measured, git is on PATH only in the repository case.
+        case.git = repository;
+        let run = run_in(dirs, &case);
+        run.assert_answered(1, name);
+        let body = &run.bodies()[0];
+        assert_eq!(roles(body), ["user", "user", "system"], "{name}");
+        let messages = body["messages"].array();
+        let input = format!(
+            "{{\"file_path\":{}}}",
+            quote(&run.path("workspace/notes.txt"))
+        );
+        assert_eq!(
+            messages[0]["content"],
+            Json::String(format!("{READ_CALL}{input}\n</system-reminder>")),
+            "{name}"
+        );
+        let wanted: Vec<&str> = match repository {
+            true => vec!["read result", "instructions", "git", "attribution", prompt],
+            false => vec!["read result", "instructions", "attribution", prompt],
+        };
+        assert_eq!(kinds(&messages[1]), wanted, "{name}");
+        assert_eq!(
+            blocks(&messages[1])[0]["text"].str(),
+            format!("{READ_RESULT}1\tnote line 1\n2\t\n</system-reminder>"),
+            "{name}"
+        );
+        assert_eq!(
+            sources(body),
+            expect(
+                &run,
+                &[("workspace/AGENTS.md", "project", instructions.as_str())]
+            ),
+            "{name}"
+        );
+        assert!(
+            !format!("{:?}", body["system"]).contains("P16 probe marker"),
+            "{name}: the instructions text reached the system field"
+        );
+        assert!(
+            !environment(body).contains("P16 probe marker"),
+            "{name}: the instructions text reached the environment message"
+        );
+        if repository {
+            let fields = git_fields(body);
+            for (label, value) in [
+                ("Current branch", "main"),
+                ("Main branch", "main"),
+                ("Git user", "P16 Probe"),
+                ("Status", "(clean)"),
+            ] {
+                assert!(
+                    fields.contains(&(label.into(), value.into())),
+                    "{name}: {fields:?}"
+                );
+            }
+        }
+        let flag = if repository { "true" } else { "false" };
+        assert!(
+            environment(body).contains(&format!(" - Is a git repository: {flag}\n")),
+            "{name}"
+        );
+        // The cache markers: system[1], system[2] and the environment message's block only.
+        let marked = |block: &Json| {
+            block
+                .get("cache_control")
+                .is_some_and(|marker| marker["type"].str() == "ephemeral")
+        };
+        let system: Vec<bool> = body["system"].array().iter().map(marked).collect();
+        assert_eq!(system, [false, true, true], "{name}");
+        assert!(marked(&blocks(&messages[2])[0]), "{name}");
+        for message in &messages[..2] {
+            assert!(!blocks(message).iter().any(marked), "{name}");
+        }
+    }
 }

@@ -279,19 +279,19 @@ pub struct Context {
 impl Context {
     /// The context of a Session: the system field, the instructions reminder when a source
     /// loads, the git context reminder in a repository, the attribution reminder when the Session
-    /// offers the Bash tool that makes commits (`shell`), as the comparator sends it only then
-    /// (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf), and the environment
+    /// offers the Bash tool that makes commits (`offers_bash`), as the comparator sends it only
+    /// then (lane TIP-tools, evidence a75c6c38-89e8-4545-ad7d-9918c8819caf), and the environment
     /// message.
     pub fn new(
         system: Vec<SystemBlock>,
         instructions: &[Instruction],
         git: Option<&GitStatus>,
         environment: &Environment,
-        shell: bool,
+        offers_bash: bool,
     ) -> Context {
         let mut reminders: Vec<String> = instructions_reminder(instructions).into_iter().collect();
         reminders.extend(git.map(git_reminder));
-        if shell {
+        if offers_bash {
             reminders.push(attribution_reminder());
         }
         Context {
@@ -313,27 +313,78 @@ impl Context {
     }
 }
 
-/// A file a prompt's mention attached: its absolute path and its lines as the Read tool returns
-/// them.
+/// A file or folder a prompt's mention attached: its absolute path, what was read of it, and
+/// what the tool that reads it returns: the lines read, numbered as the Read tool numbers them,
+/// or the folder's entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attachment {
     pub path: PathBuf,
+    pub reading: Reading,
     pub numbered: String,
 }
 
+/// What a mention's attachment read, as if the Model had called a tool: the whole file, or
+/// `limit` lines of it from line `offset`, through the Read tool; or a folder's entries, through
+/// the Bash tool's `ls` (fixtures/discovery/mention-breadth-120x40.json).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    Whole,
+    Lines { offset: u64, limit: u64 },
+    Folder,
+}
+
 impl Attachment {
-    /// The reminder that the Read tool was called, with its input as compact JSON.
+    /// The reminder that the tool was called, with its input as compact JSON.
     pub fn call(&self) -> String {
-        let input = serde_json::json!({ "file_path": self.path.display().to_string() });
+        let path = self.path.display().to_string();
+        let input = match self.reading {
+            Reading::Whole => serde_json::json!({ "file_path": path }),
+            Reading::Lines { offset, limit } => {
+                serde_json::json!({ "file_path": path, "offset": offset, "limit": limit })
+            }
+            Reading::Folder => serde_json::json!({
+                "command": format!("ls '{path}'"),
+                "description": format!("Lists files in {path}"),
+            }),
+        };
         reminder(&format!(
-            "The Read tool was called with this input: {input}"
+            "The {} tool was called with this input: {input}",
+            self.tool()
         ))
     }
 
-    /// The reminder that holds the Read tool's result.
+    /// The reminder that holds the tool's result.
     pub fn result(&self) -> String {
-        reminder(&format!("The Read tool returned:\n{}", self.numbered))
+        reminder(&format!(
+            "The {} tool returned:\n{}",
+            self.tool(),
+            self.numbered
+        ))
     }
+
+    fn tool(&self) -> &'static str {
+        match self.reading {
+            Reading::Folder => "Bash",
+            Reading::Whole | Reading::Lines { .. } => "Read",
+        }
+    }
+}
+
+/// What a prompt's mentions attach: each file and folder once, the notices for files too large to
+/// attach, and the rows the shell draws under the prompt for them, in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Mentioned {
+    pub attached: Vec<Attachment>,
+    pub notices: Vec<String>,
+    pub rows: Vec<String>,
+}
+
+/// A prompt's mention of a path: the path as typed, without the double quotes a path with a
+/// space is written in, and the first and last line that a '#L' suffix names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mention {
+    pub path: String,
+    pub lines: Option<(u64, u64)>,
 }
 
 /// The notice for a mentioned file too large to attach, with its path and size.
@@ -365,9 +416,11 @@ pub fn size_text(bytes: u64) -> String {
     format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
 }
 
-/// The '@' words of a prompt in order: an '@' at the start or after whitespace, then the
-/// characters up to the next whitespace (file-mentions-print.json).
-pub fn mentions(prompt: &str) -> Vec<String> {
+/// The mentions of a prompt in order: an '@' at the start or after whitespace, then the
+/// characters up to the next whitespace (file-mentions-print.json), or a path in double quotes,
+/// which may hold spaces; a '#' ends the path, and the lines it names follow it
+/// (fixtures/discovery/mention-breadth-120x40.json).
+pub fn mentions(prompt: &str) -> Vec<Mention> {
     let mut found = Vec::new();
     let mut previous: Option<char> = None;
     for (at, c) in prompt.char_indices() {
@@ -377,12 +430,54 @@ pub fn mentions(prompt: &str) -> Vec<String> {
             continue;
         }
         let rest = &prompt[at + 1..];
-        let word: String = rest.chars().take_while(|c| !c.is_whitespace()).collect();
-        if !word.is_empty() {
-            found.push(word);
+        let word =
+            |text: &str| -> String { text.chars().take_while(|c| !c.is_whitespace()).collect() };
+        let quoted = rest
+            .strip_prefix('"')
+            .and_then(|inner| inner.split_once('"'));
+        let (path, suffix) = match quoted {
+            Some((path, after)) => (path.to_owned(), word(after)),
+            None => {
+                let typed = word(rest);
+                match typed.split_once('#') {
+                    Some((path, lines)) => (path.to_owned(), format!("#{lines}")),
+                    None => (typed, String::new()),
+                }
+            }
+        };
+        if !path.is_empty() {
+            found.push(Mention {
+                path,
+                lines: named_lines(&suffix),
+            });
         }
     }
     found
+}
+
+/// The first and last line a mention's suffix names: '#L' and a line or a range 'first-last',
+/// then anything after another '#'; or the same without the 'L' when no other '#' follows. One
+/// line is a range of one.
+fn named_lines(suffix: &str) -> Option<(u64, u64)> {
+    let rest = suffix.strip_prefix('#')?;
+    let (rest, marked) = match rest.strip_prefix('L') {
+        Some(rest) => (rest, true),
+        None => (rest, false),
+    };
+    let range = match rest.split_once('#') {
+        Some(_) if !marked => return None,
+        Some((range, _)) => range,
+        None => rest,
+    };
+    let number = |text: &str| match text.bytes().all(|byte| byte.is_ascii_digit()) {
+        true => text.parse::<u64>().ok(),
+        false => None,
+    };
+    let (first, last) = match range.split_once('-') {
+        Some((first, last)) => (number(first)?, number(last)?),
+        None => (number(range)?, number(range)?),
+    };
+    Some((first, last.max(first)))
 }
 
 /// `text` without the whitespace the comparator's trim removes at either end.
@@ -460,11 +555,77 @@ mod tests {
 
     #[test]
     fn mentions_are_at_words_at_the_start_or_after_whitespace() {
+        let paths = |prompt: &str| -> Vec<String> {
+            mentions(prompt)
+                .into_iter()
+                .map(|mention| mention.path)
+                .collect()
+        };
         assert_eq!(
-            mentions("@a.txt and @..\\b.txt, not x@y.z or @"),
+            paths("@a.txt and @..\\b.txt, not x@y.z or @"),
             ["a.txt", "..\\b.txt,"]
         );
         assert!(mentions("no mention").is_empty());
+        assert_eq!(
+            paths("look at @\"my notes.txt\" and @src\\ please"),
+            ["my notes.txt", "src\\"]
+        );
+    }
+
+    #[test]
+    fn a_mention_names_lines_after_a_hash() {
+        let lines = |prompt: &str| mentions(prompt).remove(0).lines;
+        assert_eq!(mentions("@notes.txt#L2-4 x")[0].path, "notes.txt");
+        assert_eq!(lines("@notes.txt#L2-4 x"), Some((2, 4)));
+        assert_eq!(lines("@notes.txt#L5"), Some((5, 5)));
+        assert_eq!(lines("@notes.txt#2-4"), Some((2, 4)));
+        assert_eq!(lines("@notes.txt#L2-4#tail"), Some((2, 4)));
+        assert_eq!(lines("@notes.txt#2-4#tail"), None);
+        assert_eq!(lines("@notes.txt#section"), None);
+        assert_eq!(lines("@\"my notes.txt\"#L3"), Some((3, 3)));
+        assert_eq!(lines("@notes.txt"), None);
+    }
+
+    #[test]
+    fn an_attachment_is_called_as_the_tool_that_reads_it() {
+        let file = |reading| Attachment {
+            path: PathBuf::from(r"D:\w\notes.txt"),
+            reading,
+            numbered: "2\tb".into(),
+        };
+        let call = |attachment: &Attachment| {
+            let call = attachment.call();
+            let inner = call
+                .strip_prefix("<system-reminder>\n")
+                .and_then(|call| call.strip_suffix("\n</system-reminder>"))
+                .unwrap()
+                .to_owned();
+            inner
+        };
+        assert_eq!(
+            call(&file(Reading::Whole)),
+            r#"The Read tool was called with this input: {"file_path":"D:\\w\\notes.txt"}"#
+        );
+        assert_eq!(
+            call(&file(Reading::Lines {
+                offset: 2,
+                limit: 3
+            })),
+            r#"The Read tool was called with this input: {"file_path":"D:\\w\\notes.txt","offset":2,"limit":3}"#
+        );
+        let folder = Attachment {
+            path: PathBuf::from(r"D:\w\src"),
+            reading: Reading::Folder,
+            numbered: "app\nlib.rs".into(),
+        };
+        assert_eq!(
+            call(&folder),
+            r#"The Bash tool was called with this input: {"command":"ls 'D:\\w\\src'","description":"Lists files in D:\\w\\src"}"#
+        );
+        assert_eq!(
+            folder.result(),
+            "<system-reminder>\nThe Bash tool returned:\napp\nlib.rs\n</system-reminder>"
+        );
     }
 
     #[test]

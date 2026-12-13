@@ -3,7 +3,7 @@
 //! Ryuzi's identity (ADR 0001) and project directory (ADR 0005). Rows that depend on an Active
 //! Model are left blank until M2 and M4 (ADR 0018).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -131,6 +131,104 @@ pub fn add_directory_dialog(width: usize, folder: &Path, focus: usize, armed: bo
     };
     rows.push(format!(" {footer}"));
     rows
+}
+
+/// How many imports the external imports dialog lists in full; with more it lists two fewer and
+/// two summary rows (screen.nine; the limit itself is read from the comparator, not measured).
+const IMPORTS_LISTED: usize = 8;
+
+/// The external imports dialog's rows, from the blank row above its rule to its footer, in the
+/// comparator's layout and words with Ryuzi's names (ADR 0043, ADR 0003;
+/// fixtures/context/external-imports-dialog-120x40.json, screen.three and screen.nine). `focus`
+/// is 0 for 'No, disable external imports' and 1 for 'Yes, allow external imports'. The row
+/// where the comparator links its security documentation is left blank: what Ryuzi shows there
+/// is not decided (the fixture's ryuziDifference.open).
+pub fn external_imports_dialog(
+    width: usize,
+    imports: &[PathBuf],
+    focus: usize,
+    armed: bool,
+) -> Vec<String> {
+    let text = width.saturating_sub(4);
+    let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!("  {row}"));
+    let mut rows = vec![
+        String::new(),
+        rule(width),
+        "  Allow external AGENTS.md file imports?".into(),
+        String::new(),
+    ];
+    let warning = "This project's AGENTS.md or .ryuzi/rules imports files outside the current \
+                   working directory. Never allow this for third-party repositories.";
+    rows.extend(indent(wrap::words(warning, text)));
+    rows.push(String::new());
+    rows.push("  External imports:".into());
+    let listed = match imports.len() <= IMPORTS_LISTED {
+        true => imports.len(),
+        false => IMPORTS_LISTED - 2,
+    };
+    for import in &imports[..listed] {
+        let path = cut_middle(&import.to_string_lossy(), text.saturating_sub(2));
+        rows.push(format!("    {path}"));
+    }
+    let hidden = imports.len() - listed;
+    if hidden > 0 {
+        rows.push(format!("    … +{hidden} imports not shown."));
+        rows.push("    Yes covers those too, plus any this project adds later.".into());
+    }
+    rows.push(String::new());
+    let important = format!(
+        "Important: Only use {PRODUCT} with files you trust. Accessing untrusted files may pose \
+         security risks"
+    );
+    rows.extend(indent(wrap::words(&important, text)));
+    // The security link's row.
+    rows.push(String::new());
+    rows.push(String::new());
+    let labels = [
+        "No, disable external imports",
+        "Yes, allow external imports",
+    ];
+    for (index, label) in labels.iter().enumerate() {
+        let marker = if index == focus { '❯' } else { ' ' };
+        rows.push(format!("  {marker} {label}"));
+    }
+    rows.push(String::new());
+    let footer = if armed {
+        CTRL_C_HINT
+    } else {
+        "Enter to confirm · Esc to disable"
+    };
+    rows.push(format!("  {footer}"));
+    rows
+}
+
+/// `text` in at most `room` cells: whole when it fits, else its start, '…' and its end, the
+/// start taking half of `room` (the comparator cuts a long import path in the middle; not
+/// measured).
+fn cut_middle(text: &str, room: usize) -> String {
+    if wrap::cells(text) <= room {
+        return text.into();
+    }
+    let graphemes: Vec<&str> = text.graphemes(true).collect();
+    let start = room / 2;
+    let head = fitting(graphemes.iter().copied(), start);
+    let mut tail = fitting(
+        graphemes.iter().rev().copied(),
+        room.saturating_sub(start + 1),
+    );
+    tail.reverse();
+    format!("{}…{}", head.concat(), tail.concat())
+}
+
+/// The first graphemes of `parts` that fit in `cells` cells.
+fn fitting<'a>(parts: impl Iterator<Item = &'a str>, cells: usize) -> Vec<&'a str> {
+    let mut used = 0;
+    parts
+        .take_while(|grapheme| {
+            used += draft::grapheme_cells(grapheme);
+            used <= cells
+        })
+        .collect()
 }
 
 /// The line a launch leaves on the main screen once the add-directory dialog was declined, where
@@ -2042,6 +2140,88 @@ mod tests {
         assert_eq!(rows[last], " Enter to confirm · Esc to exit");
         let yes = add_directory_dialog(120, Path::new(r"D:\p\outside"), 1, false);
         assert_eq!(yes[last - 2], " ❯ Yes, add it");
+    }
+
+    /// fixtures/context/external-imports-dialog-120x40.json, screen.three, with Ryuzi's names
+    /// (ADR 0043): the rows from the blank row above the rule to the footer, No first and
+    /// focused; the security link row is blank, as what Ryuzi shows there is not decided.
+    #[test]
+    fn the_external_imports_dialog_lists_the_imports() {
+        let imports: Vec<PathBuf> = ["proj\\outside-rel.md", "proj\\outside-abs.md", "tilde.md"]
+            .iter()
+            .map(|name| PathBuf::from(format!(r"D:\h\{name}")))
+            .collect();
+        let rows = external_imports_dialog(120, &imports, 0, false);
+        let wanted = [
+            String::new(),
+            rule(120),
+            "  Allow external AGENTS.md file imports?".into(),
+            String::new(),
+            "  This project's AGENTS.md or .ryuzi/rules imports files outside the current working \
+             directory. Never allow this for"
+                .into(),
+            "  third-party repositories.".into(),
+            String::new(),
+            "  External imports:".into(),
+            r"    D:\h\proj\outside-rel.md".into(),
+            r"    D:\h\proj\outside-abs.md".into(),
+            r"    D:\h\tilde.md".into(),
+            String::new(),
+            "  Important: Only use Ryuzi with files you trust. Accessing untrusted files may pose \
+             security risks"
+                .into(),
+            String::new(),
+            String::new(),
+            "  ❯ No, disable external imports".into(),
+            "    Yes, allow external imports".into(),
+            String::new(),
+            "  Enter to confirm · Esc to disable".into(),
+        ];
+        assert_eq!(rows, wanted);
+        let yes = external_imports_dialog(120, &imports, 1, false);
+        assert_eq!(yes[15], "    No, disable external imports");
+        assert_eq!(yes[16], "  ❯ Yes, allow external imports");
+        let armed = external_imports_dialog(120, &imports, 0, true);
+        assert_eq!(armed[18], format!("  {CTRL_C_HINT}"));
+    }
+
+    /// screen.nine: more than eight imports list the first six and two summary rows; up to
+    /// eight are all listed (static reading only).
+    #[test]
+    fn the_external_imports_dialog_summarizes_more_than_eight() {
+        let imports = |count: usize| -> Vec<PathBuf> {
+            (1..=count)
+                .map(|n| PathBuf::from(format!(r"D:\h\proj\ext{n}.md")))
+                .collect()
+        };
+        let rows = external_imports_dialog(120, &imports(9), 0, false);
+        assert_eq!(rows[7], "  External imports:");
+        assert_eq!(rows[8], r"    D:\h\proj\ext1.md");
+        assert_eq!(rows[13], r"    D:\h\proj\ext6.md");
+        assert_eq!(rows[14], "    … +3 imports not shown.");
+        assert_eq!(
+            rows[15],
+            "    Yes covers those too, plus any this project adds later."
+        );
+        assert_eq!(rows[16], "");
+        assert_eq!(rows[20], "  ❯ No, disable external imports");
+        assert_eq!(rows[23], "  Enter to confirm · Esc to disable");
+        assert_eq!(rows.len(), 24);
+        let eight = external_imports_dialog(120, &imports(8), 0, false);
+        assert_eq!(eight[15], r"    D:\h\proj\ext8.md");
+        assert_eq!(eight[16], "");
+    }
+
+    #[test]
+    fn a_long_import_path_is_cut_in_the_middle() {
+        assert_eq!(cut_middle(r"D:\abcdefgh.md", 20), r"D:\abcdefgh.md");
+        assert_eq!(cut_middle(r"D:\abcdefgh.md", 9), r"D:\a…h.md");
+        let long = PathBuf::from(format!(r"D:\{}.md", "x".repeat(60)));
+        let rows = external_imports_dialog(40, &[long], 0, false);
+        let path = rows.iter().find(|row| row.starts_with(r"    D:\")).unwrap();
+        // Four cells of indent and the 34 cells the path is cut to, two short of the edge.
+        assert_eq!(wrap::cells(path), 38);
+        assert!(path.contains('…') && path.ends_with("xx.md"), "{path}");
     }
 
     /// fixtures/authorization/read-outside-prompt-120x40.json, cases[2] and its outsideLength

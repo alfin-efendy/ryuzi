@@ -1135,15 +1135,12 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .position(|window| window == needle)
 }
 
-/// A file's lines numbered from 1, each number and its line joined by a tab, as the Read tool
-/// returns them (fixtures/settings/permission-rule-forms-print.json: 'alpha' and LF give
-/// '1\talpha\n2\t').
-pub fn numbered(text: &str) -> String {
-    text.split('\n')
-        .enumerate()
-        .map(|(index, line)| format!("{}\t{line}", index + 1))
-        .collect::<Vec<_>>()
-        .join("\n")
+/// A file's lines as the Read tool returns them, from line `offset` for `limit` lines when given:
+/// numbered, each number and its line joined by a tab (fixtures/settings/
+/// permission-rule-forms-print.json: 'alpha' and LF give '1\talpha\n2\t'), and an empty file as
+/// its warning.
+pub fn numbered(text: &str, offset: Option<u64>, limit: Option<u64>) -> String {
+    read::lines(text, offset, limit)
 }
 
 /// A Turn's outcome after its tool loop.

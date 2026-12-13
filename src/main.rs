@@ -158,11 +158,16 @@ fn main() -> ExitCode {
             };
             // Both adapters receive the Session context and the permitted tools.
             let mut actions = print_actions(&options.permissions);
-            let additional = actions.places().working[1..].to_vec();
             let offered = actions.offered();
-            let shell = offered.iter().any(|tool| tool.name == "Bash");
-            let (context, attachments) =
-                instructions::session("print", &workspace, &system, &added, &additional, shell);
+            let offers_bash = offered.iter().any(|tool| tool.name == "Bash");
+            let (context, attachments) = instructions::session(
+                "print",
+                &workspace,
+                &system,
+                &added,
+                actions.places().additional(),
+                offers_bash,
+            );
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }

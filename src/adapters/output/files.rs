@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 
 use super::instructions::normalize;
 use crate::application::tools::numbered;
-use crate::domain::context::{self, Attachment};
+use crate::domain::context::{self, Attachment, Mentioned, Reading};
 use crate::domain::mention;
 
 /// The most entries the bare @ reads, and the most files a walk collects.
@@ -238,30 +238,57 @@ const BINARY: [&str; 40] = [
     "sqlite",
 ];
 
-/// The files the mentions of `prompt` attach, each once, resolved against `working`, as the Read
-/// tool returns them; and the notices for files too large to attach. A missing path, a folder and
-/// a file that is not text are left out without notice; a file outside `working` is attached like
-/// any other (ADR 0026).
-pub fn attachments(prompt: &str, working: &Path) -> (Vec<Attachment>, Vec<String>) {
-    let mut attached: Vec<Attachment> = Vec::new();
-    let mut notices = Vec::new();
+/// What the mentions of `prompt` attach, resolved against `working`: each file once, as the Read
+/// tool returns it or the lines a mention names; each folder once, as its sorted entry names; the
+/// notices for files too large to attach; and the shell's row for each, which names the path as
+/// typed (fixtures/discovery/mention-submit-120x40.json, mention-breadth-120x40.json and
+/// mention-file-kinds-120x40.json). A missing path and a file that is not text are left out
+/// without notice or row; a path outside `working` is attached like any other (ADR 0026).
+pub fn attachments(prompt: &str, working: &Path) -> Mentioned {
+    let mut mentioned = Mentioned::default();
     for mention in context::mentions(prompt) {
-        let path = normalize(&working.join(&mention));
-        if attached.iter().any(|file| file.path == path) || !path.is_file() {
+        let path = normalize(&working.join(&mention.path));
+        if mentioned.attached.iter().any(|file| file.path == path) {
+            continue;
+        }
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
+        if metadata.is_dir() {
+            let Ok(entries) = fs::read_dir(&path) else {
+                continue;
+            };
+            let mut names: Vec<String> = entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            mentioned
+                .rows
+                .push(format!("Listed directory {}", mention.path));
+            mentioned.attached.push(Attachment {
+                path,
+                reading: Reading::Folder,
+                numbered: names.join("\n"),
+            });
             continue;
         }
         let binary = path
             .extension()
             .and_then(OsStr::to_str)
             .is_some_and(|extension| BINARY.contains(&extension.to_lowercase().as_str()));
-        let Ok(metadata) = fs::metadata(&path) else {
-            continue;
-        };
         if binary {
             continue;
         }
         if metadata.len() > ATTACH_MOST {
-            notices.push(context::oversized_notice(&path, metadata.len()));
+            mentioned
+                .notices
+                .push(context::oversized_notice(&path, metadata.len()));
+            mentioned.rows.push(format!(
+                "Referenced {} (not read: too large, {})",
+                mention.path,
+                context::size_text(metadata.len())
+            ));
             continue;
         }
         let Ok(bytes) = fs::read(&path) else {
@@ -271,16 +298,100 @@ pub fn attachments(prompt: &str, working: &Path) -> (Vec<Attachment>, Vec<String
             continue;
         }
         let text = String::from_utf8_lossy(&bytes);
-        attached.push(Attachment {
-            numbered: numbered(&text),
+        // The row counts the file's lines read, without the empty one after a final line end.
+        let (reading, numbered, count) = match mention.lines {
+            Some((offset, last)) => {
+                let limit = last - offset + 1;
+                let skipped = usize::try_from(offset.saturating_sub(1)).unwrap_or(usize::MAX);
+                let taken = usize::try_from(limit).unwrap_or(usize::MAX);
+                (
+                    Reading::Lines { offset, limit },
+                    numbered(&text, Some(offset), Some(limit)),
+                    text.lines().skip(skipped).take(taken).count(),
+                )
+            }
+            None => (
+                Reading::Whole,
+                numbered(&text, None, None),
+                text.lines().count().max(1),
+            ),
+        };
+        let unit = if count == 1 { "line" } else { "lines" };
+        mentioned
+            .rows
+            .push(format!("Read {} ({count} {unit})", mention.path));
+        mentioned.attached.push(Attachment {
             path,
+            reading,
+            numbered,
         });
     }
-    (attached, notices)
+    mentioned
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mentions_attach_files_lines_and_folders_with_their_rows() {
+        let scratch = super::super::profile::tests::Scratch::new("mention-attachments");
+        let working = scratch.0.join("ws");
+        fs::create_dir_all(working.join(r"src\app")).unwrap();
+        fs::write(working.join(r"src\lib.rs"), "pub fn probe() {}\n").unwrap();
+        let notes: String = (1..=6).map(|n| format!("note line {n}\n")).collect();
+        fs::write(working.join("notes.txt"), notes).unwrap();
+        fs::write(working.join("my notes.txt"), "one\ntwo\n").unwrap();
+        fs::write(working.join("empty.txt"), "").unwrap();
+        fs::write(working.join("blob.bin"), "text in a binary name").unwrap();
+        fs::write(working.join("big.txt"), "x".repeat(300_000)).unwrap();
+        let mentioned = attachments(
+            "@src\\ @notes.txt#L2-4 @\"my notes.txt\" @empty.txt @blob.bin @big.txt @nosuch \
+             @notes.txt#L2-4",
+            &working,
+        );
+        assert_eq!(
+            mentioned.rows,
+            [
+                "Listed directory src\\",
+                "Read notes.txt (3 lines)",
+                "Read my notes.txt (2 lines)",
+                "Read empty.txt (1 line)",
+                "Referenced big.txt (not read: too large, 293KB)",
+            ]
+        );
+        let attached: Vec<(PathBuf, Reading, &str)> = mentioned
+            .attached
+            .iter()
+            .map(|file| (file.path.clone(), file.reading, file.numbered.as_str()))
+            .collect();
+        assert_eq!(
+            attached,
+            [
+                (working.join("src"), Reading::Folder, "app\nlib.rs"),
+                (
+                    working.join("notes.txt"),
+                    Reading::Lines {
+                        offset: 2,
+                        limit: 3
+                    },
+                    "2\tnote line 2\n3\tnote line 3\n4\tnote line 4"
+                ),
+                (
+                    working.join("my notes.txt"),
+                    Reading::Whole,
+                    "1\tone\n2\ttwo\n3\t"
+                ),
+                (
+                    working.join("empty.txt"),
+                    Reading::Whole,
+                    crate::application::tools::numbered("", None, None).as_str()
+                ),
+            ]
+        );
+        assert_eq!(mentioned.notices.len(), 1);
+        assert!(mentioned.notices[0].contains("(293KB)"));
+    }
 
     #[test]
     fn a_subfolder_sees_git_paths_relative_to_it() {

@@ -29,7 +29,7 @@ use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::tools::{run_turn, Actions, Answer, Cancel, Effects, Report, Step};
 use crate::domain::action::ToolUse;
-use crate::domain::context::{Attachment, Context};
+use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::model::ModelRef;
 use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
@@ -50,7 +50,7 @@ const INTERRUPTED: &str = "[Request interrupted by user]";
 const NO_MODEL: &str = "Error: No model is configured. Pass --model, set \"model\" in settings, or set ANTHROPIC_MODEL.";
 
 /// Reads the files a prompt's mentions attach, with the notices for those too large to attach.
-pub type Attach<'a> = dyn Fn(&str) -> (Vec<Attachment>, Vec<String>) + 'a;
+pub type Attach<'a> = dyn Fn(&str) -> Mentioned + 'a;
 
 /// Why print mode has no Model to send a prompt to.
 pub enum Unconfigured {
@@ -373,13 +373,14 @@ pub fn run<P: FnOnce(), E: Effects>(
     if !session.reopened.history.is_empty() {
         run.chat.restore(session.reopened.history.clone());
     }
-    let (attached, oversized) = attach(&prompt);
+    let mentioned = attach(&prompt);
+    let (attached, oversized) = (mentioned.attached.clone(), mentioned.notices.clone());
     run.chat.set_context(context.with_notices(&oversized));
     let outgoing = match run.submit(&prompt, attached) {
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
     };
-    if let Err(code) = record_prompt(&mut session, &prompt) {
+    if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt) {
         return code;
     }
     let recorder = &mut session.recorder;
@@ -685,7 +686,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
-        if let Err(code) = record_prompt(&mut session, &prompt) {
+        if let Err(code) = record_prompt(&mut session, &[], &prompt) {
             return code;
         }
         records.init(&actions, run.key_source);
@@ -747,10 +748,14 @@ fn open<P>(reopen: &Reopen, configured: Option<&Configured<P>>) -> Result<Opened
     session::open(reopen, opener, &cwd)
 }
 
-/// Records a submitted prompt before its request; a Session that cannot record it fails the run
-/// before anything is sent.
-fn record_prompt(session: &mut Opened, prompt: &str) -> Result<(), ExitCode> {
-    session.recorder.prompt(prompt).map_err(|why| {
+/// Records a submitted prompt, after the files its mentions `attached`, before its request; a
+/// Session that cannot record it fails the run before anything is sent.
+fn record_prompt(
+    session: &mut Opened,
+    attached: &[Attachment],
+    prompt: &str,
+) -> Result<(), ExitCode> {
+    session.recorder.prompt(attached, prompt).map_err(|why| {
         fail(&TurnError::Failed(format!(
             "the Session could not be recorded: {why}"
         )))

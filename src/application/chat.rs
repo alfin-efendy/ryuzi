@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::retry::{Interrupt, Retrying};
 use super::tools::ToolSpec;
 use crate::domain::action::ToolUse;
-use crate::domain::context::Context;
+use crate::domain::context::{Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, Reply, TurnError};
@@ -798,9 +798,17 @@ impl Chat {
         self.session.cancel()
     }
 
-    /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
-    /// to the Active Model.
+    /// [`Chat::submit_with`] with nothing attached; print mode attaches a prompt's files to its
+    /// request itself.
     pub fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
+        self.submit_with(prompt, &Mentioned::default())
+    }
+
+    /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
+    /// to the Active Model. The files its mentions attached, `mentioned`, go just before the
+    /// prompt and join the history with it; the notices for files too large to attach open this
+    /// request's environment message (fixtures/context/file-mentions-print.json).
+    pub fn submit_with(&mut self, prompt: &str, mentioned: &Mentioned) -> Result<Outgoing, Denied> {
         let recipient = self.session.recipient()?;
         let attempts = self
             .combo
@@ -815,8 +823,18 @@ impl Chat {
             (p, c, None)
         };
         let mut messages = self.session.history().to_vec();
-        let model = self.session.submit(prompt, &recipient)?;
+        let attached = mentioned.attached.clone();
+        let model = self
+            .session
+            .submit_with(prompt, attached.clone(), &recipient)?;
+        if !attached.is_empty() {
+            messages.push(Message::Attached(attached));
+        }
         messages.push(Message::User(prompt.to_owned()));
+        let context = match mentioned.notices.as_slice() {
+            [] => self.context.clone(),
+            notices => Arc::new(self.context.as_ref().clone().with_notices(notices)),
+        };
         Ok(Outgoing {
             attempts,
             provider,
@@ -825,7 +843,7 @@ impl Chat {
                 model: model_id.unwrap_or(model.id),
                 messages,
                 tools: self.tools.clone(),
-                context: self.context.clone(),
+                context,
             },
         })
     }

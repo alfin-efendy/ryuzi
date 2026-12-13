@@ -3,6 +3,7 @@
 //! result for an Action whose outcome is unknown and a reply for a Turn left unanswered, and does
 //! so once, right before its next prompt (fixtures/sessions/print-killed-action.json, step 2).
 
+use crate::domain::context::Attachment;
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::session::Message;
 
@@ -36,10 +37,14 @@ impl Recorder {
         }
     }
 
-    /// A submitted prompt, before any request: what the Session owes, then the prompt.
-    pub fn prompt(&mut self, prompt: &str) -> Result<(), String> {
+    /// A submitted prompt, before any request: what the Session owes, the files its mentions
+    /// `attached`, if any, then the prompt.
+    pub fn prompt(&mut self, attached: &[Attachment], prompt: &str) -> Result<(), String> {
         for record in std::mem::take(&mut self.owed) {
             self.journal.append(&record)?;
+        }
+        if !attached.is_empty() {
+            self.message(&Message::Attached(attached.to_vec()))?;
         }
         self.message(&Message::User(prompt.to_owned()))
     }
@@ -61,6 +66,7 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::context::Reading;
     use crate::domain::journal;
     use std::sync::{Arc, Mutex};
 
@@ -86,13 +92,19 @@ mod tests {
             memory.0.lock().unwrap().is_empty(),
             "nothing before a prompt"
         );
-        recorder.prompt("Second prompt.").unwrap();
-        recorder.prompt("Third prompt.").unwrap();
+        recorder.prompt(&[], "Second prompt.").unwrap();
+        let attached = vec![Attachment {
+            path: "D:\\w\\a.txt".into(),
+            reading: Reading::Whole,
+            numbered: "1\ta".into(),
+        }];
+        recorder.prompt(&attached, "Third prompt.").unwrap();
         assert_eq!(
             *memory.0.lock().unwrap(),
             [
                 Record::NoResponse,
                 Record::Message(Message::User("Second prompt.".into())),
+                Record::Message(Message::Attached(attached)),
                 Record::Message(Message::User("Third prompt.".into())),
             ]
         );

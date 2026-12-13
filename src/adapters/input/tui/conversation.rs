@@ -27,6 +27,7 @@ use crate::application::tools::{
     REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolUse};
+use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{self, Places, Rule};
@@ -73,6 +74,8 @@ pub struct Pin {
 /// Saves a selection as the `model` user setting, the default for new sessions, or says why it
 /// was not saved.
 pub type Save = Box<dyn FnMut(&str) -> Result<(), String>>;
+/// Reads what a prompt's mentions attach.
+pub type Attach = Box<dyn Fn(&str) -> Mentioned>;
 
 pub struct Conversation {
     chat: Chat,
@@ -101,6 +104,8 @@ pub struct Conversation {
     /// The Session's journal, which records each Turn as it runs (ADR 0010, part 4); none when
     /// the Session is not kept.
     journal: Option<SharedRecorder>,
+    /// Reads what a submitted prompt's mentions attach; none attaches nothing.
+    attach: Option<Attach>,
 }
 
 /// Background provider work that can be dismissed without saving a late result.
@@ -1083,11 +1088,18 @@ impl Conversation {
             actions: None,
             places: None,
             journal: None,
+            attach: None,
         }
     }
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
         self.effort = effort;
+        self
+    }
+
+    /// Attaches what a submitted prompt's mentions name, as `attach` reads it.
+    pub fn with_attach(mut self, attach: Attach) -> Conversation {
+        self.attach = Some(attach);
         self
     }
 
@@ -1868,7 +1880,9 @@ impl Conversation {
     /// words (ADR 0036). The thread sends it once the journal has recorded it (and, in a reopened
     /// Session, what the Session owed it first), so that the prompt and its spinner are drawn
     /// before the journal's first record takes its lock and syncs it, as the comparator draws them
-    /// at once (wave 9 report, finding 1c). A prompt the journal cannot record is not sent.
+    /// at once (wave 9 report, finding 1c). A prompt the journal cannot record is not sent. What
+    /// its mentions attach goes just before it, and each attachment's row under its echo
+    /// (fixtures/discovery/mention-submit-120x40.json).
     pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
         for text in accounts::billing_warnings(&self.chat.billing_kinds(), self.chat.is_combo()) {
             if !self.warned_billing.contains(&text) {
@@ -1877,12 +1891,19 @@ impl Conversation {
             }
         }
         self.placeholder = None;
-        let result = match (self.chat.submit(&prompt), &self.launch_error) {
+        let mentioned = self
+            .attach
+            .as_ref()
+            .map(|attach| attach(&prompt))
+            .unwrap_or_default();
+        let submitted = self.chat.submit_with(&prompt, &mentioned);
+        let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
                 let journal = self.journal.clone();
-                self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
-                Vec::new()
+                let attached = mentioned.attached.clone();
+                self.running = Some(start(outgoing, prompt.clone(), attached, actions, journal, now));
+                mentioned.rows
             }
             (Err(Denied::NoModel), Some(error)) => vec![error.clone()],
             (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
@@ -2752,14 +2773,15 @@ pub fn duration(elapsed: Duration) -> String {
 }
 
 /// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. The
-/// thread first records the prompt in `journal`, and sends nothing when it cannot, or when the
-/// Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs the Turn's tool loop:
+/// thread first records the prompt in `journal`, after the files its mentions `attached`, and
+/// sends nothing when it cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs the Turn's tool loop:
 /// it asks the shell about each call that needs approval and waits for the answer, and reports
 /// each call as it runs and ends. The Turn's messages go to `journal` as they come (ADR 0010,
 /// part 4).
 fn start(
     outgoing: Outgoing,
     prompt: String,
+    attached: Vec<Attachment>,
     actions: Option<SharedActions>,
     journal: Option<SharedRecorder>,
     now: Instant,
@@ -2775,7 +2797,7 @@ fn start(
             journal
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .prompt(&recorded)
+                .prompt(&attached, &recorded)
         });
         if let Err(why) = first {
             let _ = send.send(Event::Unrecorded(why));
