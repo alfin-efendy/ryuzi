@@ -29,7 +29,8 @@
     "scope": "Controlled TLS receiver without hosted checks. Respect redirects, permissions and time limits."
   },
   "checks": [
-    "tests/tool_loop.rs"
+    "tests/tool_loop.rs",
+    "tests/terminal_web_fetch.rs"
   ],
   "differential": ".scratch/full-product/waves/p25-webfetch-differential.md",
   "unverified": [

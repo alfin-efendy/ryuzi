@@ -22,12 +22,13 @@
     ],
     "F09": [
       "fixtures/authorization/web-tools-120x40.json",
-      "fixtures/authorization/web-prompt-choices-120x40.json"
+      "fixtures/authorization/web-prompt-choices-120x40.json",
+      "docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md"
     ]
   },
   "clearedBy": "Owner acceptance of the scoped branch work on 2026-12-13.",
   "conditions": {
-    "scope": "Only the Anthropic responder can send the isolated query. Require explicit permission. Compare with a controlled receiver."
+    "scope": "Only the Anthropic responder can send the isolated query. Require explicit permission. Compare with a controlled receiver. Esc cancels. The Tab amendment hint is omitted while the P20 action remains deferred."
   },
   "checks": [
     "tests/tool_loop.rs",
