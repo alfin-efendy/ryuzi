@@ -713,6 +713,57 @@ mod tests {
     }
 
     #[test]
+    fn counts_include_contributions_shadowed_by_skill_and_source_precedence() {
+        let contribution = |path: &str, origin, skill, model_invocable| Command {
+            origin,
+            file: Some(PromptFile {
+                path: path.into(),
+                skill,
+                user_invocable: true,
+                model_invocable,
+            }),
+            ..user("probe", "Probe contribution.")
+        };
+        let user_command = contribution("user/commands/probe.md", Origin::User, false, true);
+        let user_skill = contribution("user/skills/probe/SKILL.md", Origin::User, true, false);
+        let near_skill = contribution("near/skills/probe/SKILL.md", Origin::Project, true, true);
+        let far_skill = contribution("far/skills/probe/SKILL.md", Origin::Project, true, true);
+        let near_command = contribution("near/commands/probe.md", Origin::Project, false, true);
+
+        for (user, project, winner, count) in [
+            (
+                vec![user_command.clone()],
+                vec![near_command.clone()],
+                &user_command,
+                2,
+            ),
+            (
+                vec![user_command.clone()],
+                vec![near_skill.clone(), far_skill.clone()],
+                &near_skill,
+                3,
+            ),
+            (
+                vec![user_command.clone(), user_skill.clone()],
+                vec![near_skill.clone()],
+                &user_skill,
+                2,
+            ),
+            (
+                vec![],
+                vec![near_command.clone(), near_skill.clone(), far_skill.clone()],
+                &near_skill,
+                3,
+            ),
+        ] {
+            let catalog = Catalog::new(user, project, false);
+            assert_eq!(catalog.find("probe"), Some(winner));
+            assert_eq!(catalog.reloadable_prompts()["probe"], count);
+            assert_eq!(names(&catalog, &catalog.search("probe")), ["probe"]);
+        }
+    }
+
+    #[test]
     fn the_menu_lists_local_then_user_then_project_then_prompt_commands() {
         let project = Command {
             origin: Origin::Project,

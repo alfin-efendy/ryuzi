@@ -435,6 +435,69 @@ mod tests {
         .is_err());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn plan_key_masks_a_rotated_saved_grant() {
+        use crate::adapters::output::{
+            credentials::{Change, Dpapi, Protected},
+            profile::tests::Scratch,
+            recording::Recording,
+        };
+        use crate::application::chat::{Chat, Credential};
+
+        const OLD_ACCESS: &str = "old-access-token-for-plan-fixture";
+        const OLD_REFRESH: &str = "old-refresh-token-for-plan-fixture";
+        const NEW_ACCESS: &str = "new-access-token-for-plan-fixture";
+        const NEW_REFRESH: &str = "new-refresh-token-for-plan-fixture";
+        let cfg = registration("anthropic").unwrap();
+        let stored = Credential::oauth(
+            json!({
+                "plan_provider": cfg.provider,
+                "client_id": cfg.client,
+                "scope": cfg.scopes,
+                "expires_at": u64::MAX,
+                "access_token": OLD_ACCESS,
+                "refresh_token": OLD_REFRESH,
+            }),
+            None,
+        )
+        .unwrap();
+        let scratch = Scratch::new("plan-key-mask");
+        let path = Some(scratch.0.join("credentials.json"));
+        let mut store = Protected::at(path.clone(), Dpapi);
+        store
+            .change(cfg.provider, Change::Add("work", &stored, false))
+            .unwrap();
+        let provider = Recording::new(cfg.provider, "Anthropic", &["fixture"], Some("fixture"));
+        let mut chat = Chat::new(vec![provider.shared()], Box::new(store));
+        chat.login(cfg.provider).unwrap();
+        let pinned = chat.catalog_credential(cfg.provider).unwrap().unwrap();
+        let mask = chat.credential_mask();
+        assert_eq!(mask.redact(OLD_ACCESS), "<token>");
+        assert_eq!(mask.redact(OLD_REFRESH), "<token>");
+        assert_eq!(mask.redact(NEW_ACCESS), NEW_ACCESS);
+        assert_eq!(mask.redact(NEW_REFRESH), NEW_REFRESH);
+
+        // A second process rotated the saved grant after the catalog obtained its credential.
+        let other = Protected::at(path, Dpapi);
+        other
+            .update_authorization(cfg.provider, &pinned, |grant| {
+                grant.insert("access_token".into(), json!(NEW_ACCESS));
+                grant.insert("refresh_token".into(), json!(NEW_REFRESH));
+            })
+            .unwrap();
+        let key = other
+            .plan_key(cfg.provider, &pinned, &Interrupt::default())
+            .unwrap();
+        assert_eq!(key.secret(), NEW_ACCESS);
+        assert_eq!(key.account_id, pinned.account_id);
+        assert_eq!(key.revision, pinned.revision);
+        assert_eq!(mask.redact(NEW_ACCESS), "<token>");
+        assert_eq!(mask.redact(NEW_REFRESH), "<token>");
+        assert_eq!(mask.redact(OLD_ACCESS), "<token>");
+        assert_eq!(mask.redact(OLD_REFRESH), "<token>");
+    }
+
     #[test]
     fn public_subscription_registrations_are_the_first_party_clients() {
         let claude = registration("anthropic").unwrap();

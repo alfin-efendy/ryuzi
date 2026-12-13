@@ -3648,8 +3648,8 @@ fn print_websearch_is_an_isolated_anthropic_request_and_returns_sources() {
     assert_eq!(results[0]["tool_use_id"].str(), "toolu_search");
     let answer = results[0]["content"].str();
     assert_eq!(answer, concat!(
-        "Web search results for query: \"garden birds\"\n\nA garden visitor.\n\n",
-        "Links: [{\"title\":\"Heron\",\"url\":\"https://example.org/birds\"}]\n\n\n",
+        "Web search results for query: \"garden birds\"\n\n",
+        "Links: [{\"title\":\"Heron\",\"url\":\"https://example.org/birds\"}]\n\nA garden visitor.\n\n\n",
         "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
     ));
     assert!(run.result()["permission_denials"].array().is_empty());

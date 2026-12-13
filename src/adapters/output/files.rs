@@ -192,25 +192,28 @@ pub(super) fn matching_markdown(
     name: Option<&str>,
 ) -> Vec<(Vec<String>, PathBuf)> {
     let mut found = Vec::new();
+    let mut remaining = WALK_MOST;
     walk_markdown(
         folder,
         depth,
         name,
         &mut Vec::new(),
         &mut Vec::new(),
+        &mut remaining,
         &mut found,
     );
     found
 }
 
-/// One folder of [`markdown_files`]; `inside` holds the real paths of the folders the walk is
-/// in.
+/// One folder of [`markdown_files`]. Track ancestor paths to avoid cycles and share the entry
+/// budget across all branches, even when links reach the same folder by multiple paths.
 fn walk_markdown(
     folder: &Path,
     depth: usize,
     target: Option<&str>,
     parts: &mut Vec<String>,
     inside: &mut Vec<PathBuf>,
+    remaining: &mut usize,
     found: &mut Vec<(Vec<String>, PathBuf)>,
 ) {
     let Ok(real) = fs::canonicalize(folder) else {
@@ -223,7 +226,14 @@ fn walk_markdown(
         return;
     };
     inside.push(real);
-    for entry in entries.flatten() {
+    for entry in entries {
+        if *remaining == 0 {
+            break;
+        }
+        *remaining -= 1;
+        let Ok(entry) = entry else {
+            continue;
+        };
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         let tail = target.and_then(|target| target.strip_prefix(&name)?.strip_prefix(':'));
@@ -236,7 +246,7 @@ fn walk_markdown(
         if path.is_dir() {
             if depth > 0 && (target.is_none() || tail.is_some()) {
                 parts.push(name);
-                walk_markdown(&path, depth - 1, tail, parts, inside, found);
+                walk_markdown(&path, depth - 1, tail, parts, inside, remaining, found);
                 parts.pop();
             }
         } else if let Some(stem) = stem {
@@ -446,6 +456,35 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success(), "mklink /J {link:?} {target:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn markdown_walk_shares_an_entry_budget_across_linked_folders() {
+        let scratch = super::super::profile::tests::Scratch::new("markdown-budget");
+        let commands = scratch.0.join("commands");
+        let elsewhere = scratch.0.join("elsewhere");
+        fs::create_dir_all(&commands).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("linked.md"), "linked").unwrap();
+        junction(&commands.join("first"), &elsewhere);
+        junction(&commands.join("second"), &elsewhere);
+
+        assert_eq!(markdown_to_depth(&commands, 64).len(), 2);
+        let mut remaining = 3;
+        let mut found = Vec::new();
+        walk_markdown(
+            &commands,
+            64,
+            None,
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut remaining,
+            &mut found,
+        );
+        assert_eq!(remaining, 0);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0[1], "linked");
     }
 
     #[cfg(windows)]

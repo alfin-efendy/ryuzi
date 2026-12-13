@@ -50,8 +50,8 @@ const DETECTIONS: [Rule; 13] = [
 const EXPORT_MASKS: [Rule; 14] = [
     export_service,
     export_web_token,
-    bearer,
-    basic,
+    export_bearer,
+    export_basic,
     anthropic_key,
     project_key,
     sk_key,
@@ -116,8 +116,8 @@ fn export_service(chars: &[char], at: usize) -> Option<(usize, String)> {
 }
 
 fn export_web_token(chars: &[char], at: usize) -> Option<(usize, String)> {
-    if let Some(end) = web_token_parts(chars, at) {
-        return Some((end, "<jwt>".into()));
+    if let Some(token) = json_web_token(chars, at) {
+        return Some(token);
     }
     let (mut end, _) = web_token_seen(chars, at)?;
     while chars.get(end) == Some(&'.') {
@@ -128,6 +128,55 @@ fn export_web_token(chars: &[char], at: usize) -> Option<(usize, String)> {
         end += 1 + length;
     }
     Some((end, TOKEN.into()))
+}
+
+/// Removes the trailing space and optional quote before a header value or name.
+fn before_header_quote(chars: &[char]) -> &[char] {
+    let end = chars.iter().rposition(|c| !space(*c)).map_or(0, |i| i + 1);
+    match &chars[..end] {
+        [prefix @ .., '\'' | '"'] => prefix,
+        _ => &chars[..end],
+    }
+}
+
+fn authorization_scheme(chars: &[char], at: usize) -> bool {
+    let [field @ .., ':'] = before_header_quote(&chars[..at]) else {
+        return false;
+    };
+    let field = before_header_quote(field)
+        .rsplit(|c| !key(*c))
+        .next()
+        .unwrap_or_default();
+    ["Authorization", "Proxy-Authorization"]
+        .into_iter()
+        .any(|name| name.len() == field.len() && starts_folded(field, 0, name))
+}
+
+fn scheme_replacement(chars: &[char], at: usize, value: usize) -> String {
+    let mut lead: String = chars[at..value].iter().collect();
+    lead.push_str(TOKEN);
+    lead
+}
+
+fn export_bearer(chars: &[char], at: usize) -> Option<(usize, String)> {
+    let value = bearer_value(chars, at, usize::MAX)?;
+    let end = if authorization_scheme(chars, at) {
+        let (units, end) = bearer_units(chars, value, true);
+        (units > 0).then_some(end)?
+    } else {
+        bearer_seen(chars, at)?.0
+    };
+    Some((end, scheme_replacement(chars, at, value)))
+}
+
+fn export_basic(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if !starts_folded(chars, at, "Basic") || !authorization_scheme(chars, at) {
+        return None;
+    }
+    let spaces = run(chars, at + 5, space);
+    let value = at + 5 + spaces;
+    let length = run(chars, value, basic_char);
+    (spaces > 0 && length > 0).then(|| (value + length, scheme_replacement(chars, at, value)))
 }
 
 /// Whether `text` holds secret-like text.

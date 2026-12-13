@@ -1090,6 +1090,7 @@ dependencies = [
  "form_urlencoded",
  "htmd",
  "http",
+ "icu_normalizer",
  "idna",
  "ignore",
  "native-tls",

@@ -340,19 +340,24 @@ impl Composer {
         self.catalog = catalog;
         self.refresh(true, now);
         if let Some(old) = selected {
-            let retained = match &mut self.list {
-                Some(List::Commands { found, selected }) => {
-                    *selected = found
-                        .iter()
-                        .position(|row| old.command.same_entry(self.catalog.get(row.index)));
-                    selected.is_some()
-                }
-                _ => false,
+            let retained = match &self.list {
+                Some(List::Commands { found, .. }) => self.row_for(found, &old),
+                _ => None,
             };
-            if !retained && old.command.file.is_some() {
+            if let Some(List::Commands { selected, .. }) = &mut self.list {
+                *selected = retained;
+            }
+            if retained.is_none() && old.command.file.is_some() {
                 self.replaced_prompt = Some(old);
             }
         }
+    }
+
+    fn row_for(&self, found: &[Found], prompt: &CompletedPrompt) -> Option<usize> {
+        found.iter().position(|row| {
+            prompt.command.same_entry(self.catalog.get(row.index))
+                && prompt.typed == self.typed(row)
+        })
     }
 
     pub fn draft(&self) -> &Draft {
@@ -413,12 +418,14 @@ impl Composer {
                 (Vec::new(), true)
             }
             (Input::Key(Key::Enter), None)
-                if before == "/setup" || self.completed_prompt.is_some() =>
+                if before == "/setup" && self.completed_prompt.is_none() =>
             {
                 (self.enter(), true)
             }
             (Input::Key(key), old) => {
-                if !matches!(key, Key::Up | Key::Down | Key::Esc) {
+                if !matches!(key, Key::Up | Key::Down)
+                    || !matches!(self.list, Some(List::Commands { .. }))
+                {
                     self.replaced_prompt = old;
                 }
                 match self.list_key(key) {
@@ -643,8 +650,14 @@ impl Composer {
                 self.draft.insert(choice);
                 Some((Vec::new(), true))
             }
-            // Tab with nothing selected completes the first entry.
+            // Tab completes the first result when neither a row nor a draft completion is held.
             (Key::Tab, List::Commands { found, selected }) => {
+                if let Some(prompt) = self.completed_prompt.as_ref().filter(|prompt| {
+                    selected.is_none() && self.draft.text().strip_prefix('/') == Some(&prompt.typed)
+                }) {
+                    self.draft.set(&format!("/{} ", prompt.typed), true);
+                    return Some((Vec::new(), true));
+                }
                 let found = found[selected.unwrap_or(0)].clone();
                 let typed = self.typed(&found);
                 self.draft.clear();
@@ -817,11 +830,18 @@ impl Composer {
         };
         match found.first() {
             Some(first) => {
-                let leads = command::leads(self.catalog.get(first.index), query);
-                Some(List::Commands {
-                    selected: leads.then_some(0),
-                    found,
-                })
+                let selected = if self.replaced_prompt.is_some() {
+                    None
+                } else if let Some(prompt) = self
+                    .completed_prompt
+                    .as_ref()
+                    .filter(|prompt| prompt.typed == query)
+                {
+                    self.row_for(&found, prompt)
+                } else {
+                    command::leads(self.catalog.get(first.index), query).then_some(0)
+                };
+                Some(List::Commands { selected, found })
             }
             None => (!query.is_empty()).then_some(List::NoMatch),
         }
@@ -938,10 +958,22 @@ impl Composer {
             Some(meant) => format!("Unknown command: /{name}. Did you mean /{meant}?"),
             None => format!("Unknown command: /{name}"),
         };
+        Self::command_notice(notice, "unknown skill", args)
+    }
+
+    pub(super) fn replaced_command(name: &str, args: &str) -> Vec<Entry> {
+        Self::command_notice(
+            format!("/{name} changed. Select it again to run it."),
+            &format!("/{name}"),
+            args,
+        )
+    }
+
+    fn command_notice(notice: String, from: &str, args: &str) -> Vec<Entry> {
         let mut entries = vec![Entry::Notice(notice)];
         if !args.is_empty() {
             entries.push(Entry::Notice(format!(
-                "Args from unknown skill: {}",
+                "Args from {from}: {}",
                 secret::masked(args)
             )));
         }
@@ -2019,6 +2051,88 @@ mod tests {
                 model_invocable: true,
             }),
         }
+    }
+
+    #[test]
+    fn enter_chooses_the_highlighted_prompt_after_backspacing_a_tab_completion() {
+        let start = Instant::now();
+        let first = probe_prompt("probe-x", "commands/probe-x.md", false, Origin::Project);
+        let next = probe_prompt("probe-xyz", "commands/probe-xyz.md", false, Origin::Project);
+        let catalog = Catalog::new(vec![], vec![first, next.clone()], false);
+        for key in [Key::Enter, Key::Tab] {
+            let mut composer = Composer::new(catalog.clone(), None);
+            typed(&mut composer, "/probe-x", start);
+            press(&mut composer, Key::Tab, start);
+            press(&mut composer, Key::Backspace, start);
+            press(&mut composer, Key::Down, start);
+            composer.set_catalog(catalog.clone(), start);
+            assert_eq!(selected(&composer).as_deref(), Some("/probe-xyz"));
+
+            if key == Key::Tab {
+                press(&mut composer, Key::Tab, start);
+                assert_eq!(composer.draft().text(), "/probe-xyz ");
+            }
+            let effects = press(&mut composer, Key::Enter, start);
+            assert!(
+                effects.iter().any(|effect| matches!(
+                    effect, Effect::SubmitCommand(Invocation { command, .. }) if command == &next
+                )),
+                "{effects:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_tab_completion_requires_navigation_to_select_its_replacement() {
+        let start = Instant::now();
+        let command = probe_prompt("probe-x", "commands/probe-x.md", false, Origin::Project);
+        let skill = probe_prompt("probe-x", "skills/probe-x/SKILL.md", true, Origin::Project);
+        let catalog = |command| Catalog::new(vec![], vec![command], false);
+        for navigate in [false, true] {
+            let mut composer = Composer::new(catalog(command.clone()), None);
+            typed(&mut composer, "/probe-x", start);
+            press(&mut composer, Key::Tab, start);
+            composer.set_catalog(catalog(skill.clone()), start);
+            press(&mut composer, Key::Backspace, start);
+            assert_eq!(selected(&composer), None);
+
+            let expected = if navigate {
+                press(&mut composer, Key::Down, start);
+                &skill
+            } else {
+                &command
+            };
+            press(&mut composer, Key::Tab, start);
+            let effects = press(&mut composer, Key::Enter, start);
+            assert!(
+                effects.iter().any(|effect| matches!(
+                    effect, Effect::SubmitCommand(Invocation { command, .. }) if command == expected
+                )),
+                "{effects:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_catalog_refreshes_and_cursor_motion_keep_a_replaced_prompt_unselected() {
+        let start = Instant::now();
+        let command = probe_prompt("probe-x", "commands/probe-x.md", false, Origin::Project);
+        let skill = probe_prompt("probe-x", "skills/probe-x/SKILL.md", true, Origin::Project);
+        let catalog = |command| Catalog::new(vec![], vec![command], false);
+        let mut composer = Composer::new(catalog(command.clone()), None);
+        typed(&mut composer, "/probe-x", start);
+        composer.set_catalog(catalog(skill.clone()), start);
+        assert_eq!(selected(&composer), None);
+
+        for key in [Key::Left, Key::Home, Key::Right, Key::End] {
+            press(&mut composer, key, start);
+            composer.set_catalog(catalog(skill.clone()), start);
+            assert_eq!(selected(&composer), None, "{key:?}");
+        }
+        let effects = press(&mut composer, Key::Enter, start);
+        assert!(effects.iter().any(|effect| matches!(
+            effect, Effect::SubmitCommand(Invocation { command: selected, .. }) if selected == &command
+        )), "{effects:?}");
     }
 
     #[test]

@@ -207,18 +207,34 @@ impl Pages {
                     status(response.status)
                 ));
             }
-            return match page_content(response, results, cancel) {
-                Ok((_, saved)) if cancel.is_cancelled() || Instant::now() >= end => {
-                    if let Some(path) = saved {
-                        let _ = std::fs::remove_file(path);
-                    }
-                    failed(String::new(), cancel, &clock, end, self.deadline)
-                }
-                Ok((page, _)) => Fetched::Page(page),
-                Err(error) => failed(error.to_string(), cancel, &clock, end, self.deadline),
-            };
+            return finish_page(
+                page_content(response, results, cancel),
+                cancel,
+                &clock,
+                end,
+                self.deadline,
+            );
         }
         unreachable!("the last redirect returns an error")
+    }
+}
+
+fn finish_page(
+    content: io::Result<(Page, Option<PathBuf>)>,
+    cancel: &Cancel,
+    clock: &PageClock,
+    end: Instant,
+    budget: Duration,
+) -> Fetched {
+    match content {
+        Ok((_, saved)) if cancel.is_cancelled() || Instant::now() >= end => {
+            if let Some(path) = saved {
+                let _ = std::fs::remove_file(path);
+            }
+            failed(String::new(), cancel, clock, end, budget)
+        }
+        Ok((page, _)) => Fetched::Page(page),
+        Err(error) => failed(error.to_string(), cancel, clock, end, budget),
     }
 }
 
@@ -574,6 +590,58 @@ mod tests {
         });
         assert!(server.join().unwrap()[0].starts_with("GET /active "));
         assert!(pages.cached.is_empty());
+    }
+
+    #[test]
+    fn webfetch_refuses_an_invalid_origin_at_the_adapter_boundary() {
+        let call = action("https://example.invalid/page".to_owned());
+        let mut fetch = Fetch::parse(&call).unwrap();
+        fetch.url = Url::parse("https://a%24b.invalid/page").unwrap();
+        let mut pages = Pages::new(None);
+        let result = pages.fetch_with(&fetch, None, &Cancel::default(), |_| {
+            panic!("an invalid origin must be refused before proxy or network setup")
+        });
+        assert!(matches!(result, Fetched::Error(error) if error == "Invalid HTTPS origin."));
+        assert!(pages.cached.is_empty());
+    }
+
+    #[test]
+    fn webfetch_discards_binary_saved_before_cancellation_or_deadline() {
+        let scratch = crate::adapters::output::profile::tests::Scratch::new("webfetch-cancel-save");
+        let budget = Duration::from_secs(60);
+        for cancelled in [true, false] {
+            let (saved, path) =
+                save_binary(&scratch.0, "application/octet-stream", "bin", b"sample").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"sample");
+            let page = Page {
+                text: "sample".into(),
+                saved,
+                receipt: Receipt {
+                    bytes: 6,
+                    status: "200 OK".into(),
+                },
+            };
+            let cancel = Cancel::default();
+            let end = if cancelled {
+                cancel.cancel();
+                Instant::now() + budget
+            } else {
+                Instant::now()
+            };
+            let clock = PageClock::new(end, Duration::from_secs(30), cancel.clone());
+            let result = finish_page(Ok((page, Some(path.clone()))), &cancel, &clock, end, budget);
+            if cancelled {
+                assert!(matches!(result, Fetched::Cancelled));
+            } else {
+                assert!(
+                    matches!(result, Fetched::Error(error) if error == "Fetch did not complete within the 60s deadline")
+                );
+            }
+            assert!(
+                !path.exists(),
+                "binary should be removed after the download fails"
+            );
+        }
     }
 
     #[test]

@@ -430,27 +430,50 @@ fn exports_and_clear_act_on_the_selected_history() {
     assert_eq!(row(overwrite, 36), "  ❯ No, change the name");
     assert_eq!(row(overwrite, 37), "    Yes, overwrite");
     assert_eq!(row(overwrite, 39), "  Enter to confirm · Esc to go back");
-    assert!(capture.screen("export result")["rows"]
+    let screen: Vec<_> = capture.screen("export result")["rows"]
         .array()
         .iter()
-        .any(|line| { line.str().trim_end() == format!("  ⎿ \u{a0}{first_result}") }));
+        .map(|line| line.str().trim_end())
+        .collect();
+    let result_row = format!("  ⎿ \u{a0}{first_result}");
+    assert!(screen.contains(&result_row.as_str()));
+    let header_at = screen
+        .iter()
+        .position(|line| line.ends_with(&format!("{PRODUCT} v{VERSION}")))
+        .expect("Session header");
+    let worked = screen
+        .iter()
+        .find(|line| line.starts_with("✻ Worked for "))
+        .expect("Turn completion");
 
     let exported = fs::read_to_string(workspace.join("conv.txt")).unwrap();
-    assert!(exported.contains("Alpha topic. <token>"), "{exported}");
-    assert!(exported.contains("Alpha reply."), "{exported}");
-    assert!(!exported.contains("/export"), "{exported}");
-    assert!(!exported.contains(&token), "{exported}");
-    assert!(
-        exported.contains("Echoed relay credential <token>."),
-        "{exported}"
-    );
-    assert!(!exported.contains(RELAY_KEY), "{exported}");
-    assert!(!exported.contains("Bravo"), "{exported}");
-    assert!(!exported.ends_with('\n') && !exported.contains('\r'));
+    let mut expected = screen[header_at..header_at + 3].to_vec();
+    expected.extend([
+        "",
+        "",
+        "❯ Alpha topic. <token>",
+        "",
+        "● Alpha reply. Echoed relay credential <token>.",
+        "",
+        worked,
+    ]);
+    assert_eq!(exported, expected.join("\n"));
+
     let subcopy = fs::read_to_string(subfolder).unwrap();
-    assert!(subcopy.starts_with(&exported), "{subcopy}");
-    assert!(subcopy.contains("the file already exists"), "{subcopy}");
-    assert!(!subcopy.contains("/export sub/conv.md"), "{subcopy}");
+    let first_rows = if result_row.chars().count() <= 80 {
+        result_row
+    } else {
+        format!(
+            "  ⎿ \u{a0}Conversation exported to\n     {}",
+            workspace.join("conv.txt").display()
+        )
+    };
+    let expected_subcopy = format!(
+        "{exported}\n\n❯ /export conv\n{first_rows}\n\n❯ /export conv.txt\n\
+         {}\n     overwrite it",
+        "  ⎿ \u{a0}Couldn't export conversation: the file already exists · run /export to"
+    );
+    assert_eq!(subcopy, expected_subcopy);
     let overwritten = fs::read_to_string(&dest).unwrap();
     assert!(overwritten.contains("Export cancelled"), "{overwritten}");
     assert!(overwritten.contains("/export sub/conv.md"), "{overwritten}");
@@ -573,6 +596,16 @@ fn the_shell_forks_history_without_changing_the_parent() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
 
+    let ended = original_records
+        .iter()
+        .find(|record| record["subtype"] == "turn_duration")
+        .expect("parent Turn completion");
+    let completed = format!(
+        "✻ Worked for {}s · done {}",
+        ended["durationMs"].as_u64().unwrap() / 1000,
+        ended["clock"].as_str().unwrap()
+    );
+
     // A changed endpoint requires consent before any of the inherited content leaves.
     let other = MockProvider::start_with(&probe.dir("other"), &[]);
     let rejected = probe.launch_with(
@@ -622,6 +655,7 @@ fn the_shell_forks_history_without_changing_the_parent() {
         let restored = capture.screen("parent restored");
         assert_eq!(row(restored, 6), "❯ Alpha topic.");
         assert_eq!(row(restored, 8), "● Alpha reply.");
+        assert_eq!(row(restored, 10), completed);
         let kept = journals(&probe);
         let child = kept.iter().find(|entry| !previous.contains(entry)).unwrap();
         let journal = fs::read_to_string(projects.join(child)).unwrap();

@@ -34,16 +34,21 @@ const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
 /// `data/{name}-{market}` folder only when one of its hooks runs (evidence
 /// 8460b317-c0a0-413d-bac5-98d350b3115f), which is P30's.
 pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
-    load_with(workspace, dirs, true)
+    load_with(workspace, profile::data_dir().as_deref(), dirs, true)
 }
 
 /// Reloads the prompt contributions with the same plugin resolution as launch.
-pub fn prompt_commands(workspace: &Path, dirs: &[String]) -> Vec<Command> {
-    load_with(workspace, dirs, false).commands()
+pub fn prompt_commands(workspace: &Path, data_dir: Option<&Path>, dirs: &[String]) -> Vec<Command> {
+    load_with(workspace, data_dir, dirs, false).commands()
 }
 
-fn load_with(workspace: &Path, dirs: &[String], read_extensions: bool) -> Inventory {
-    let enabled = settings::enabled_plugins(workspace);
+fn load_with(
+    workspace: &Path,
+    data_dir: Option<&Path>,
+    dirs: &[String],
+    read_extensions: bool,
+) -> Inventory {
+    let enabled = settings::enabled_plugins(workspace, data_dir);
     let mut inventory = Inventory::default();
     for (index, dir) in dirs.iter().enumerate() {
         let root = instructions::normalize(&workspace.join(dir));
@@ -67,7 +72,7 @@ fn load_with(workspace: &Path, dirs: &[String], read_extensions: bool) -> Invent
             }
         }
     }
-    let folder = plugins_dir();
+    let folder = data_dir.map(|dir| dir.join("plugins"));
     let read_file = |name: &str| read_object(&folder.as_ref()?.join(name));
     let installed = read_file("installed_plugins.json")
         .and_then(|installed| installed.get("plugins")?.as_object().cloned())

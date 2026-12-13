@@ -34,12 +34,17 @@ enum Request {
     Check(Invocation, bool),
 }
 
+pub(super) enum Refusal {
+    Missing,
+    Replaced,
+}
+
 pub(super) enum Update {
     Catalog(Catalog, Option<String>),
     Checked {
         invocation: Invocation,
         transfer: bool,
-        expanded: Option<(String, String)>,
+        expanded: Result<(String, String), Refusal>,
     },
 }
 
@@ -54,12 +59,13 @@ pub(super) struct Skills {
 impl Skills {
     pub fn start(
         workspace: PathBuf,
+        data_dir: Option<PathBuf>,
         plugin_dirs: Vec<String>,
         plugin_commands: Vec<Command>,
         wake: impl Fn() + Send + 'static,
     ) -> Skills {
-        let watch = Watch::new(&workspace, Instant::now());
-        let catalog = catalog(&workspace, &watch, plugin_commands);
+        let watch = Watch::new(&workspace, data_dir.as_deref(), Instant::now());
+        let catalog = catalog(&workspace, data_dir.as_deref(), &watch, plugin_commands);
         let (requests, work) = mpsc::channel();
         let (publish, updates) = mpsc::channel();
         let input = Arc::new(Mutex::new(None));
@@ -67,6 +73,7 @@ impl Skills {
         thread::spawn(move || {
             let worker = Watcher {
                 workspace,
+                data_dir,
                 plugin_dirs,
                 watch,
             };
@@ -114,6 +121,7 @@ impl Skills {
 
 struct Watcher {
     workspace: PathBuf,
+    data_dir: Option<PathBuf>,
     plugin_dirs: Vec<String>,
     watch: Watch,
 }
@@ -134,17 +142,21 @@ impl Watcher {
             match next {
                 Ok(Request::Input) => {
                     let last = input.lock().unwrap().take();
-                    if last.is_some_and(|last| self.watch.input(&self.workspace, last)) {
+                    if last.is_some_and(|last| {
+                        self.watch
+                            .input(&self.workspace, self.data_dir.as_deref(), last)
+                    }) {
                         publish(Update::Catalog(self.catalog(), None));
                     }
                 }
                 Ok(Request::Reload(line)) => {
-                    self.watch.discover(&self.workspace, now);
+                    self.watch
+                        .discover(&self.workspace, self.data_dir.as_deref(), now);
                     publish(Update::Catalog(self.catalog(), Some(line)));
                 }
                 Ok(Request::Check(invocation, transfer)) => {
                     let expanded = self.expand(&invocation);
-                    if expanded.is_none() {
+                    if expanded.is_err() {
                         publish(Update::Catalog(self.catalog(), None));
                     }
                     publish(Update::Checked {
@@ -165,32 +177,40 @@ impl Watcher {
     fn catalog(&self) -> Catalog {
         catalog(
             &self.workspace,
+            self.data_dir.as_deref(),
             &self.watch,
-            plugins::prompt_commands(&self.workspace, &self.plugin_dirs),
+            plugins::prompt_commands(&self.workspace, self.data_dir.as_deref(), &self.plugin_dirs),
         )
     }
 
-    fn expand(&self, invocation: &Invocation) -> Option<(String, String)> {
+    fn expand(&self, invocation: &Invocation) -> Result<(String, String), Refusal> {
         let fresh = if invocation.command.origin == Origin::Plugin {
             // Plugin manifests can change the name, location or enablement of the selected file.
             self.catalog()
         } else {
             let (user, project) = commands::named(
                 &self.workspace,
+                self.data_dir.as_deref(),
                 |folder| self.watch.watches(folder),
                 invocation.typed(),
             );
             Catalog::new(user, project, false)
         };
-        let current = fresh.find(invocation.typed())?;
+        let current = fresh.find(invocation.typed()).ok_or(Refusal::Missing)?;
         if !invocation.command.same_entry(current) {
-            return None;
+            return Err(Refusal::Replaced);
         }
-        commands::expand(current, &invocation.args)
+        commands::expand(current, &invocation.args).ok_or(Refusal::Missing)
     }
 }
 
-fn catalog(workspace: &Path, watch: &Watch, plugins: Vec<Command>) -> Catalog {
-    let (user, project) = commands::contributions(workspace, |folder| watch.watches(folder));
+fn catalog(
+    workspace: &Path,
+    data_dir: Option<&Path>,
+    watch: &Watch,
+    plugins: Vec<Command>,
+) -> Catalog {
+    let (user, project) =
+        commands::contributions(workspace, data_dir, |folder| watch.watches(folder));
     Catalog::new(user, project, false).with_plugins(plugins)
 }

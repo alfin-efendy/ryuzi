@@ -83,10 +83,19 @@ fn contribution_shell<'a>(
     boot: &'a mut Boot,
     conversation: Conversation,
     workspace: &Path,
+    plugin_dirs: Vec<String>,
 ) -> Shell<'a> {
     let mut shell = shell(boot, conversation);
     shell.workspace = workspace.to_owned();
-    let skills = Skills::start(workspace.to_owned(), Vec::new(), Vec::new(), || {});
+    let data_dir = workspace.join("profile");
+    let plugin_commands = plugins::prompt_commands(workspace, Some(&data_dir), &plugin_dirs);
+    let skills = Skills::start(
+        workspace.to_owned(),
+        Some(data_dir),
+        plugin_dirs,
+        plugin_commands,
+        || {},
+    );
     shell
         .composer
         .set_catalog(skills.catalog.clone(), Instant::now());
@@ -100,13 +109,6 @@ fn skill_workspace(label: &str) -> (Scratch, PathBuf) {
     std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
     std::fs::write(&skill, "The original skill. $ARGUMENTS\n").unwrap();
     (workspace, skill)
-}
-
-fn refused_skill(shell: &Shell<'_>) -> bool {
-    shell
-        .transcript
-        .iter()
-        .any(|entry| matches!(entry, Entry::Notice(text) if text == "Unknown command: /p29-skill"))
 }
 
 #[test]
@@ -133,7 +135,7 @@ fn transfer_approval_checks_that_the_selected_skill_is_still_available() {
     )
     .unwrap();
     let mut boot = Boot::default();
-    let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0);
+    let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0, Vec::new());
 
     shell.prompt("Establish the first destination.");
     assert_eq!(first.requests().len(), 1);
@@ -147,12 +149,13 @@ fn transfer_approval_checks_that_the_selected_skill_is_still_available() {
     std::fs::remove_file(skill).unwrap();
     shell.key(Key::Up);
     shell.key(Key::Enter);
-    shell.wait(|shell| refused_skill(shell) || !second.requests().is_empty());
+    let refusal = "Unknown command: /p29-skill";
+    shell.wait(|shell| has_notice(shell, refusal) || !second.requests().is_empty());
     assert!(
         second.requests().is_empty(),
         "the deleted skill reached the transfer destination"
     );
-    assert!(refused_skill(&shell));
+    assert!(has_notice(&shell, refusal));
 
     shell.enter("A new submission.");
     assert!(shell
@@ -175,7 +178,7 @@ fn a_withdrawn_skill_cannot_rebind_to_a_same_named_command() {
     let mut chat = chat(std::slice::from_ref(&provider));
     chat.login("anthropic").unwrap();
     let mut boot = Boot::default();
-    let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0);
+    let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0, Vec::new());
 
     shell.enter("/p29-skill old marker");
     shell.wait(|_| provider.requests().len() == 1);
@@ -192,16 +195,64 @@ fn a_withdrawn_skill_cannot_rebind_to_a_same_named_command() {
     });
     shell.enter("");
     drop(release);
-    shell.wait(|shell| refused_skill(shell) || provider.requests().len() > 1);
+    shell.wait(|shell| {
+        has_notice(shell, "/p29-skill changed. Select it again to run it.")
+            || provider.requests().len() > 1
+    });
     assert_eq!(
         provider.requests().len(),
         1,
         "the fallback command received the old draft"
     );
-    assert!(refused_skill(&shell));
-    assert!(shell.transcript.iter().any(|entry| {
-        matches!(entry, Entry::Notice(text) if text == "Args from unknown skill: old marker")
-    }));
+    assert!(has_notice(
+        &shell,
+        "/p29-skill changed. Select it again to run it."
+    ));
+    assert!(has_notice(&shell, "Args from /p29-skill: old marker"));
+}
+
+fn has_notice(shell: &Shell<'_>, expected: &str) -> bool {
+    shell
+        .transcript
+        .iter()
+        .any(|entry| matches!(entry, Entry::Notice(text) if text == expected))
+}
+
+#[test]
+fn a_disabled_plugin_skill_reports_the_typed_alias_and_masks_its_arguments() {
+    let workspace = Scratch::new("p29-alias");
+    let dir = workspace.0.join("provider-plugin/skills/p29-alias");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), "An aliased plugin skill.\n").unwrap();
+    let provider = anthropic().shared();
+    let mut chat = chat(std::slice::from_ref(&provider));
+    chat.login("anthropic").unwrap();
+    let mut boot = Boot::default();
+    let mut shell = contribution_shell(
+        &mut boot,
+        talk(chat).0,
+        &workspace.0,
+        vec!["provider-plugin".into()],
+    );
+
+    for ch in "/p29-alias".chars() {
+        shell.key(Key::Char(ch));
+    }
+    shell.key(Key::Tab);
+    assert_eq!(shell.composer.draft().text(), "/p29-alias ");
+    let data_dir = workspace.0.join("profile");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::write(
+        data_dir.join("settings.json"),
+        r#"{"enabledPlugins":{"provider-plugin@inline":false}}"#,
+    )
+    .unwrap();
+    shell.enter("key=sk-ant-abcd1234");
+    let refusal = "Unknown command: /p29-alias";
+    shell.wait(|shell| has_notice(shell, refusal) || !provider.requests().is_empty());
+    assert!(provider.requests().is_empty());
+    assert!(has_notice(&shell, refusal));
+    assert!(has_notice(&shell, "Args from unknown skill: key=<token>"));
 }
 
 /// The selections saved as the `model` user setting.
@@ -1502,6 +1553,60 @@ fn export_masks_additional_service_tokens() {
         view::export_text("/export notes-xoxb-.txt", &Default::default()),
         "/export notes-xoxb-.txt"
     );
+}
+
+#[test]
+fn export_keeps_dotted_identifiers_and_masks_web_tokens() {
+    let mask = Default::default();
+    for text in [
+        "key_management_service.encryption_keys.rotation_policy",
+        "money_transfer_service.process_payment.validate_amount",
+    ] {
+        assert_eq!(view::export_text(text, &mask), text);
+    }
+    let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.fixtureSignature";
+    assert_eq!(
+        view::export_text(&format!("Before {jwt}. After."), &mask),
+        "Before <jwt>. After."
+    );
+    assert_eq!(view::export_text(&format!("id-{jwt}"), &mask), "id-<jwt>");
+    let two_parts = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0";
+    assert_eq!(
+        view::export_text(&format!("Before {two_parts}. After."), &mask),
+        "Before <token>. After."
+    );
+}
+
+#[test]
+fn export_keeps_prose_and_masks_authorization_values() {
+    let mask = Default::default();
+    for text in [
+        "Bonds are bearer instruments.",
+        "Mode: basic settings",
+        "Mode: Basic configuration2026",
+    ] {
+        assert_eq!(view::export_text(text, &mask), text);
+    }
+    for (text, expected) in [
+        (
+            r#"curl -H "Authorization: Bearer abcdefgh""#,
+            r#"curl -H "Authorization: Bearer <token>""#,
+        ),
+        (
+            r#"{"authorization":"bearer abcdefgh"}"#,
+            r#"{"authorization":"bearer <token>"}"#,
+        ),
+        (
+            "Proxy-Authorization: Basic dXNlcjpwYXNz",
+            "Proxy-Authorization: Basic <token>",
+        ),
+        (
+            "Before Bearer PROBE0FAKE0TOKEN00, after.",
+            "Before Bearer <token>, after.",
+        ),
+    ] {
+        assert_eq!(view::export_text(text, &mask), expected);
+    }
 }
 
 #[test]

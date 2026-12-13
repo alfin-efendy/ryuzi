@@ -534,14 +534,14 @@ fn unstreamed(
     }
     stream.count(&message["usage"]);
     let blocks = message["content"].as_array().cloned().unwrap_or_default();
-    if search {
-        let mut results = SearchResults::default();
-        for block in &blocks {
-            results.observe(block);
+    stream.search = search.then(SearchResults::default);
+    for block in &blocks {
+        if let Some(results) = &mut stream.search {
+            results.observe(block, &mut stream.text);
         }
-        stream.search = Some(results);
-    }
-    for block in blocks.iter().filter(|block| block["type"] == "text") {
+        if block["type"] != "text" {
+            continue;
+        }
         let text = block["text"].as_str().unwrap_or_default();
         delta(Delta::BlockStart { thinking: false });
         stream.push_text(Some(text), first_event, delta);
@@ -1709,12 +1709,12 @@ fn request_id<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
 /// belong in the client tool result sent back to the conversation.
 #[derive(Default)]
 struct SearchResults {
-    links: Vec<Value>,
+    sections: Vec<String>,
     failed: bool,
 }
 
 impl SearchResults {
-    fn observe(&mut self, block: &Value) {
+    fn observe(&mut self, block: &Value, text: &mut String) {
         if block["type"] != "web_search_tool_result" {
             return;
         }
@@ -1722,14 +1722,37 @@ impl SearchResults {
             self.failed = true;
             return;
         };
+        // Each server result separates runs of text. Keep one group per search.
+        if !text.is_empty() {
+            self.sections.push(std::mem::take(text));
+        }
+        let mut links = Vec::new();
         for result in results {
             if result["type"] != "web_search_result" {
                 continue;
             }
             if let (Some(title), Some(url)) = (result["title"].as_str(), result["url"].as_str()) {
-                self.links.push(json!({"title":title,"url":url}));
+                links.push(json!({"title":title,"url":url}));
             }
         }
+        self.sections.push(if links.is_empty() {
+            "No links found.".to_owned()
+        } else {
+            format!("Links: {}", Value::Array(links))
+        });
+    }
+
+    fn finish(mut self, text: String) -> String {
+        if self.failed {
+            return String::new();
+        }
+        if self.sections.is_empty() {
+            return text;
+        }
+        if !text.is_empty() {
+            self.sections.push(text);
+        }
+        self.sections.join("\n\n")
     }
 }
 
@@ -1868,7 +1891,7 @@ impl Stream {
                 report(Event::BlockStart);
                 let block = &event["content_block"];
                 if let Some(results) = &mut self.search {
-                    results.observe(block);
+                    results.observe(block, &mut self.text);
                 }
                 let kind = match block["type"].as_str() {
                     Some("text") => Kind::Text,
@@ -2113,12 +2136,7 @@ impl Stream {
             });
         };
         if let Some(results) = self.search {
-            if results.failed {
-                self.text.clear();
-            } else if !results.links.is_empty() {
-                self.text.push_str("\n\nLinks: ");
-                self.text.push_str(&Value::Array(results.links).to_string());
-            }
+            self.text = results.finish(self.text);
         }
         Ok(Reply {
             model: model.to_owned(),
@@ -2344,6 +2362,31 @@ mod tests {
         assert!(started
             .iter()
             .any(|delta| matches!(delta, Delta::ToolStart(name) if name == "lookup")));
+    }
+
+    #[test]
+    fn prompts_around_a_removed_thinking_only_reply_join_on_resume() {
+        use crate::domain::journal::{reopen, Record};
+
+        // The durable copy omits a signed thinking block that would require redaction.
+        let resumed = reopen(vec![
+            Record::Message(Message::User("First.".into())),
+            Record::Message(Message::AssistantBlocks(Vec::new())),
+            Record::Message(Message::User("Second.".into())),
+            Record::Message(Message::Assistant("Answer.".into())),
+        ]);
+        assert!(resumed.repairs.is_empty());
+        let wire = wire_messages(&resumed.history, &NONE, None);
+        assert_eq!(wire.len(), 2);
+        assert_eq!(
+            wire[0],
+            json!({"role":"user","content":[
+                {"type":"text","text":"First."},
+                {"type":"text","text":"Second."}
+            ]})
+        );
+        assert_eq!(wire[1]["role"], "assistant");
+        assert_eq!(wire[1]["content"][0]["text"], "Answer.");
     }
 
     /// The request carries the tools after the messages, each with its name, description and
@@ -3495,6 +3538,54 @@ mod tests {
             })
         );
         assert_eq!(answer.gateway, gateway);
+    }
+
+    #[test]
+    fn web_search_keeps_each_group_of_public_links_in_reply_order() {
+        let blocks = [
+            json!({"type":"text","text":"Start."}),
+            json!({"type":"web_search_tool_result","content":[
+                {"type":"web_search_result","title":"Heron","url":"https://example.org/h","encrypted_content":"private"},
+                {"type":"web_search_result","title":"Egret","url":"https://example.org/e"}
+            ]}),
+            json!({"type":"text","text":"First."}),
+            json!({"type":"text","text":"Next."}),
+            json!({"type":"web_search_tool_result","content":[]}),
+            json!({"type":"text","text":"Last."}),
+        ];
+        let expected = concat!(
+            "Start.\n\nLinks: [{\"title\":\"Heron\",\"url\":\"https://example.org/h\"},",
+            "{\"title\":\"Egret\",\"url\":\"https://example.org/e\"}]\n\n",
+            "First.Next.\n\nNo links found.\n\nLast."
+        );
+
+        let body = json!({"content":blocks,"stop_reason":"end_turn"}).to_string();
+        let reply = unstreamed(
+            Box::new(std::io::Cursor::new(body)),
+            Instant::now(),
+            "m",
+            None,
+            true,
+            &mut |_| {},
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(reply.text, expected);
+
+        let mut stream = Stream::new(Instant::now(), "m", None);
+        stream.search = Some(SearchResults::default());
+        let mut emit = |event: Value| {
+            stream
+                .apply(&event.to_string(), &mut |_| {}, &mut |_| {})
+                .unwrap();
+        };
+        emit(json!({"type":"message_start","message":{"id":"search"}}));
+        for (index, block) in blocks.iter().enumerate() {
+            emit(json!({"type":"content_block_start","index":index,"content_block":block}));
+            emit(json!({"type":"content_block_stop","index":index}));
+        }
+        emit(json!({"type":"message_stop"}));
+        assert_eq!(stream.finish("m").unwrap().text, expected);
     }
 
     /// A request sent without streaming gets one JSON message: its text blocks are reported as

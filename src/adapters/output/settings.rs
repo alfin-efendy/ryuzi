@@ -113,26 +113,33 @@ pub fn scope_file(scope: Scope, workspace: &Path) -> Option<PathBuf> {
 /// The `enabledPlugins` entries of the user, project and local settings files of `workspace`,
 /// each with its file's scope. A missing, unreadable or invalid file, and a value that is not a
 /// boolean, set nothing.
-pub fn enabled_plugins(workspace: &Path) -> Vec<(Scope, Vec<(String, bool)>)> {
-    [Scope::User, Scope::Project, Scope::Local]
-        .into_iter()
-        .map(|scope| {
-            let entries = scope_file(scope, workspace)
-                .and_then(|file| fs::read(file).ok())
-                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                .and_then(|settings| {
-                    let enabled = settings.get("enabledPlugins")?.as_object()?;
-                    Some(
-                        enabled
-                            .iter()
-                            .filter_map(|(key, on)| Some((key.clone(), on.as_bool()?)))
-                            .collect(),
-                    )
-                })
-                .unwrap_or_default();
-            (scope, entries)
-        })
-        .collect()
+pub fn enabled_plugins(
+    workspace: &Path,
+    data_dir: Option<&Path>,
+) -> Vec<(Scope, Vec<(String, bool)>)> {
+    [
+        (Scope::User, data_dir.map(|dir| dir.join("settings.json"))),
+        (Scope::Project, scope_file(Scope::Project, workspace)),
+        (Scope::Local, scope_file(Scope::Local, workspace)),
+    ]
+    .into_iter()
+    .map(|(scope, file)| {
+        let entries = file
+            .and_then(|file| fs::read(file).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|settings| {
+                let enabled = settings.get("enabledPlugins")?.as_object()?;
+                Some(
+                    enabled
+                        .iter()
+                        .filter_map(|(key, on)| Some((key.clone(), on.as_bool()?)))
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        (scope, entries)
+    })
+    .collect()
 }
 
 /// Why a settings file a `plugin` form changed does not load, as its warning says.

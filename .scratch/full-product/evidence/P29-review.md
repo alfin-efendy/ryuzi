@@ -34,3 +34,13 @@ This pass used Ryuzi and local mocks. Comparator timing tolerances, startup late
 | `cargo test -j 2 --locked --test terminal_discovery contributed_commands_in_the_default_renderer -- --ignored --test-threads 1` | 1 |
 
 All scoped checks passed. Rustfmt on the changed Rust files and `git diff --check` also passed.
+
+## Independent recheck of 7e2ccc4
+
+- The composer regressions reproduced Enter invoking the Tab-completed command after Down highlighted another row, and a subsequent catalog refresh highlighting a replacement after the original selection was lost. Enter and Tab now honor the highlight after explicit navigation. Refreshes preserve the selected file and typed name. Repeated refreshes and cursor movement keep an unavailable selection pending for validation. Tab after a stale completion keeps that identity until the user chooses another row.
+- Skills and commands use the first source for a shared physical root. When a profile and project share the same folder, its entries keep the user origin and count once. Tests cover launch at the root, a Workspace beneath the repository root, and discovery of a new shared watch folder.
+- Markdown walks examine up to 100,000 directory entries per root, using the existing file-walk limit. Linked branches share that limit. The Windows junction check verifies that small walks still find both named links and that traversing one link consumes the budget available to the next.
+- A refused selection whose name now resolves to another entry asks the user to select it again. The transfer and restored draft checks still require successful validation before sending anything. The disabled-plugin test verifies the typed alias and masked arguments with a fixture profile passed to the worker.
+- Focused unit checks cover precedence before reload counts, whole and positional substitutions, quoted words, and the unused-argument suffix. The idle conhost check now watches for an early match throughout the negative observation window.
+
+The recheck passed 52 composer, 94 shell, 9 command and watcher, 4 file adapter, and 15 command catalog tests. The recheck used an isolated test root and profile. It did not repeat comparator measurements. The standalone skills panel and print invocation remain outside this P29 entry.

@@ -28,8 +28,10 @@ pub struct Watch {
 }
 
 impl Watch {
-    pub fn new(workspace: &Path, now: Instant) -> Self {
-        let roots: Vec<_> = candidates(workspace).filter(|root| root.is_dir()).collect();
+    pub fn new(workspace: &Path, data_dir: Option<&Path>, now: Instant) -> Self {
+        let roots: Vec<_> = candidates(workspace, data_dir)
+            .filter(|root| root.is_dir())
+            .collect();
         let observed = snapshot(&roots);
         Self {
             roots,
@@ -57,7 +59,7 @@ impl Watch {
     }
 
     /// Discovers a newly created, populated root only when the user interacts.
-    pub fn input(&mut self, workspace: &Path, now: Instant) -> bool {
+    pub fn input(&mut self, workspace: &Path, data_dir: Option<&Path>, now: Instant) -> bool {
         if !self.roots.is_empty()
             && now.duration_since(self.last_input) >= IDLE_AFTER
             && self.settling.is_none()
@@ -71,12 +73,12 @@ impl Watch {
             return false;
         }
         self.last_discovery = now;
-        self.discover(workspace, now) && self.settling.is_none()
+        self.discover(workspace, data_dir, now) && self.settling.is_none()
     }
 
     /// A manual reload can discover populated directories before the input poll is due.
-    pub fn discover(&mut self, workspace: &Path, now: Instant) -> bool {
-        let new: Vec<_> = candidates(workspace)
+    pub fn discover(&mut self, workspace: &Path, data_dir: Option<&Path>, now: Instant) -> bool {
+        let new: Vec<_> = candidates(workspace, data_dir)
             .filter(|root| !self.watches(root))
             .filter(|root| {
                 fs::read_dir(root).is_ok_and(|mut entries| entries.any(|entry| entry.is_ok()))
@@ -127,10 +129,13 @@ impl Watch {
     }
 }
 
-fn candidates(workspace: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+fn candidates<'a>(
+    workspace: &'a Path,
+    data_dir: Option<&'a Path>,
+) -> impl Iterator<Item = PathBuf> + 'a {
     ["skills", "commands"]
         .into_iter()
-        .flat_map(|kind| folders(workspace, kind).map(|(path, _)| path))
+        .flat_map(move |kind| folders(workspace, data_dir, kind).map(|(path, _)| path))
 }
 
 fn snapshot(roots: &[PathBuf]) -> Snapshot {
@@ -151,6 +156,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_watcher_tracks_a_shared_profile_and_project_folder_once() {
+        let scratch = super::super::super::profile::tests::Scratch::new("skill-watch-shared");
+        let data_dir = scratch.0.join(".ryuzi");
+        let folder = data_dir.join("skills");
+        fs::create_dir_all(&folder).unwrap();
+        let start = Instant::now();
+        let mut watch = Watch::new(&scratch.0, Some(&data_dir), start);
+        assert_eq!(watch.roots, vec![folder.clone()]);
+
+        let commands = data_dir.join("commands");
+        fs::create_dir_all(&commands).unwrap();
+        fs::write(commands.join("probe.md"), "Probe command.").unwrap();
+        assert!(watch.discover(&scratch.0, Some(&data_dir), start));
+        assert_eq!(watch.roots, vec![folder, commands]);
+    }
+
+    #[test]
     fn returning_from_idle_preserves_an_in_progress_settle() {
         let scratch = super::super::super::profile::tests::Scratch::new("skill-settle");
         let start = Instant::now();
@@ -166,7 +188,7 @@ mod tests {
         let prompt = scratch.0.join("sample.md");
         fs::write(prompt, "First write.").unwrap();
         assert!(!watch.poll(start));
-        assert!(!watch.input(&scratch.0, start + STABILITY_POLL));
+        assert!(!watch.input(&scratch.0, None, start + STABILITY_POLL));
         assert!(!watch.poll(start + STABILITY_POLL));
         assert!(!watch.poll(start + STABILITY_POLL + DEBOUNCE));
         assert!(!watch.poll(start + SETTLE));

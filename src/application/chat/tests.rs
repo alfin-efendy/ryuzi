@@ -57,11 +57,130 @@ fn short_keys_are_masked_only_where_the_text_names_a_credential() {
 }
 
 #[test]
+fn short_keys_are_masked_in_flags_fields_and_authorization_examples() {
+    let mask = CredentialMask::default();
+    mask.include("openai", &Credential::api_key("x"));
+    mask.include("openai", &Credential::api_key("instruments"));
+    let cases = [
+        ("tool --api-key x", "tool --api-key <token>"),
+        ("tool --api-key=x", "tool --api-key=<token>"),
+        ("tool --token 'x'", "tool --token '<token>'"),
+        ("token=x", "token=<token>"),
+        (r#"{"token": "x"}"#, r#"{"token": "<token>"}"#),
+        ("auth_token=x", "auth_token=<token>"),
+        ("password=x", "password=<token>"),
+        ("curl -u :x", "curl -u :<token>"),
+        ("curl --user 'fixture:x'", "curl --user 'fixture:<token>'"),
+        (
+            "https://example.test/?key=x&sort=x",
+            "https://example.test/?key=<token>&sort=x",
+        ),
+        (
+            "https://example.test/?a=x&key=x",
+            "https://example.test/?a=x&key=<token>",
+        ),
+        (
+            r#"{"Authorization": "Bearer x"}"#,
+            r#"{"Authorization": "Bearer <token>"}"#,
+        ),
+        (
+            r#"{"Authorization": "Basic x"}"#,
+            r#"{"Authorization": "Basic <token>"}"#,
+        ),
+        (
+            r#"curl -H 'Authorization: bearer x'"#,
+            r#"curl -H 'Authorization: bearer <token>'"#,
+        ),
+        ("Bearer x.", "Bearer <token>."),
+        ("Bearer x/", "Bearer <token>/"),
+        ("Bearer x.more", "Bearer x.more"),
+        ("Bearer x/path", "Bearer x/path"),
+        (
+            "Authorization: Bearer x.more",
+            "Authorization: Bearer x.more",
+        ),
+        (
+            "Bonds are bearer instruments.",
+            "Bonds are bearer instruments.",
+        ),
+        (
+            "Bearer instruments belong here.",
+            "Bearer instruments belong here.",
+        ),
+        ("tool --api-key 'x extra'", "tool --api-key 'x extra'"),
+        (r#"password="x extra""#, r#"password="x extra""#),
+        ("tool --api-key xyz", "tool --api-key xyz"),
+        ("ordinary -u :x", "ordinary -u :x"),
+        (
+            "Go to key=x in the settings.",
+            "Go to key=x in the settings.",
+        ),
+    ];
+    let mismatches: Vec<_> = cases
+        .into_iter()
+        .filter_map(|(text, expected)| {
+            let actual = mask.redact(text);
+            (actual != expected).then_some((text, expected, actual))
+        })
+        .collect();
+    assert!(mismatches.is_empty(), "{mismatches:#?}");
+    assert_eq!(mask.redact_field("password", "x"), "<token>");
+    assert_eq!(mask.redact_field("token", "x"), "<token>");
+    assert_eq!(mask.redact_field("token", "x extra"), "x extra");
+    assert_eq!(
+        mask.redact_field("Authorization", "Basic x"),
+        "Basic <token>"
+    );
+    assert_eq!(
+        mask.redact_field("Authorization", "Bearer x"),
+        "Bearer <token>"
+    );
+}
+
+#[test]
 fn a_configured_key_is_known_even_before_the_provider_connects() {
     let mut f = fixture();
     f.chat
         .use_environment("openai", "OPENAI_API_KEY", Credential::api_key(OPENAI_KEY));
     assert_eq!(f.chat.credential_mask().redact(OPENAI_KEY), "<token>");
+}
+
+#[test]
+fn a_saved_key_is_known_when_its_provider_login_fails() {
+    struct RefusesLogin;
+    impl Provider for RefusesLogin {
+        fn id(&self) -> &str {
+            "openai"
+        }
+
+        fn name(&self) -> &str {
+            "OpenAI"
+        }
+
+        fn connect(&self, credential: &Credential) -> Result<Catalog, String> {
+            assert_eq!(credential.secret(), OPENAI_KEY);
+            Err("The recording Provider refused the key.".into())
+        }
+
+        fn stream(
+            &self,
+            _: &Request,
+            _: &Credential,
+            _: &mut dyn FnMut(Delta),
+            _: &mut dyn FnMut(crate::domain::turn::Event),
+            _: &Interrupt,
+        ) -> Result<Reply, TurnError> {
+            unreachable!("login is the only operation in this test")
+        }
+    }
+
+    let store = Memory::default().with("openai", Credential::api_key(OPENAI_KEY));
+    let mut chat = Chat::new(vec![Arc::new(RefusesLogin)], Box::new(store));
+    assert!(matches!(
+        chat.login("openai"),
+        Err(LoginError::Failed { .. })
+    ));
+    assert_eq!(chat.credential_mask().redact(OPENAI_KEY), "<token>");
 }
 
 #[test]

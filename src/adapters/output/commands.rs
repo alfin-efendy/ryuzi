@@ -6,6 +6,7 @@
 
 pub mod watch;
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -20,9 +21,14 @@ use crate::domain::plugin;
 const MAX_PROMPT_BYTES: u64 = 1024 * 1024;
 const MAX_COMMAND_DEPTH: usize = 64;
 
-/// User and project contribution directories, nearest project folder first.
-pub fn folders(workspace: &Path, kind: &str) -> impl Iterator<Item = (PathBuf, Origin)> {
-    profile::data_dir()
+/// Distinct user and project contribution directories, keeping the first source for each path.
+fn folders(
+    workspace: &Path,
+    data_dir: Option<&Path>,
+    kind: &str,
+) -> impl Iterator<Item = (PathBuf, Origin)> {
+    let mut seen = HashSet::new();
+    data_dir
         .map(|dir| (dir.join(kind), Origin::User))
         .into_iter()
         .chain(
@@ -30,34 +36,40 @@ pub fn folders(workspace: &Path, kind: &str) -> impl Iterator<Item = (PathBuf, O
                 .into_iter()
                 .map(|folder| (folder, Origin::Project)),
         )
+        .filter(move |(folder, _)| {
+            seen.insert(folder.canonicalize().unwrap_or_else(|_| folder.clone()))
+        })
 }
 
 /// The Workspace's contributions. Directory skills precede same-named Markdown commands
 /// from their source (fixtures/discovery/contributed-commands-120x40.json).
 pub fn contributions(
     workspace: &Path,
+    data_dir: Option<&Path>,
     active: impl Fn(&Path) -> bool,
 ) -> (Vec<Command>, Vec<Command>) {
-    contributions_with(workspace, active, None)
+    contributions_with(workspace, data_dir, active, None)
 }
 
 /// Resolves the same-name directory contributions without walking unrelated subtrees.
 pub fn named(
     workspace: &Path,
+    data_dir: Option<&Path>,
     active: impl Fn(&Path) -> bool,
     name: &str,
 ) -> (Vec<Command>, Vec<Command>) {
-    contributions_with(workspace, active, Some(name))
+    contributions_with(workspace, data_dir, active, Some(name))
 }
 
 fn contributions_with(
     workspace: &Path,
+    data_dir: Option<&Path>,
     active: impl Fn(&Path) -> bool,
     name: Option<&str>,
 ) -> (Vec<Command>, Vec<Command>) {
-    let enabled = settings::enabled_plugins(workspace);
+    let enabled = settings::enabled_plugins(workspace, data_dir);
     let project = workspace.join(".ryuzi").join("skills");
-    folders(workspace, "skills")
+    folders(workspace, data_dir, "skills")
         .filter(|(folder, _)| active(folder))
         .flat_map(|(folder, origin)| {
             let covered = origin == Origin::User || folder == project;
@@ -71,7 +83,7 @@ fn contributions_with(
                 })
         })
         .chain(
-            folders(workspace, "commands")
+            folders(workspace, data_dir, "commands")
                 .filter(|(folder, _)| active(folder))
                 .flat_map(|(folder, origin)| folder_commands(&folder, origin, name)),
         )
@@ -80,7 +92,7 @@ fn contributions_with(
 
 /// Markdown command paths within the supported directory depth, for the mention index.
 pub fn files(workspace: &Path) -> Vec<PathBuf> {
-    folders(workspace, "commands")
+    folders(workspace, profile::data_dir().as_deref(), "commands")
         .map(|(folder, _)| folder)
         .flat_map(|folder| files::markdown_to_depth(&folder, MAX_COMMAND_DEPTH))
         .map(|(_, path)| path)
@@ -267,6 +279,55 @@ fn command(name: String, text: &str, origin: Origin) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_folders_shared_with_the_project_count_once_as_user_contributions() {
+        let scratch = super::super::profile::tests::Scratch::new("command-shared-profile");
+        let data_dir = scratch.0.join(".ryuzi");
+        let command_dir = data_dir.join("commands");
+        let skill_dir = data_dir.join("skills/probe-skill");
+        let sub = scratch.0.join("sub");
+        fs::create_dir_all(scratch.0.join(".git")).unwrap();
+        fs::create_dir_all(sub.join(".ryuzi/commands")).unwrap();
+        fs::create_dir_all(&command_dir).unwrap();
+        fs::create_dir_all(&skill_dir).unwrap();
+        fs::write(command_dir.join("probe-command.md"), "User command.").unwrap();
+        fs::write(skill_dir.join("SKILL.md"), "User skill.").unwrap();
+        fs::write(sub.join(".ryuzi/commands/other.md"), "Project command.").unwrap();
+
+        for workspace in [&scratch.0, &sub] {
+            let (user, project) = contributions(workspace, Some(&data_dir), |_| true);
+            let catalog = crate::domain::command::Catalog::new(user, project, false);
+            for name in ["probe-command", "probe-skill"] {
+                assert_eq!(catalog.find(name).unwrap().origin, Origin::User);
+                assert_eq!(catalog.reloadable_prompts()[name], 1);
+            }
+            assert_eq!(catalog.find("other").is_some(), workspace == &sub);
+        }
+    }
+
+    #[test]
+    fn argument_substitutions_use_zero_based_words_and_the_original_whole_input() {
+        let args = r#"alpha "two words" 'last pair'"#;
+        assert_eq!(
+            substitute_arguments("$0 | $1 | $ARGUMENTS[2] | $ARGUMENTS", args),
+            format!("alpha | two words | last pair | {args}")
+        );
+        assert_eq!(
+            substitute_arguments("$ARGUMENTS[3] and $0", args),
+            "$ARGUMENTS[3] and alpha"
+        );
+    }
+
+    #[test]
+    fn unused_arguments_are_appended_as_a_suffix() {
+        assert_eq!(
+            substitute_arguments("Body.", "x y"),
+            "Body.\n\nARGUMENTS: x y"
+        );
+        assert_eq!(substitute_arguments("Body.", ""), "Body.");
+        assert_eq!(substitute_arguments("Body. $ARGUMENTS", ""), "Body. ");
+    }
 
     #[test]
     fn malformed_utf8_cannot_be_submitted_as_an_altered_prompt() {

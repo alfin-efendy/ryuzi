@@ -29,3 +29,19 @@ The empty-shell probe reproduced creation of the 32-byte binding key before any 
 Follow-up cases cover ordinary words after “basic”, named JSON fields, query assignments and actual authorization headers. The [context test](../../../tests/terminal_context.rs) compares the advertised working directories before and after clear. It keeps the settings folder and drops a folder approved at launch. A new [Actions test](../../../src/application/tools.rs) reads the same child twice, clears the Session and receives the child's instructions again.
 
 The fallback for publication uses a no-replace rename on Windows, Linux, Android and Apple targets. Platforms without this implementation fail the fallback instead of exposing a partial file. Only Windows ran here.
+
+## Independent recheck
+
+Four regression checks reproduced the failures at `7e2ccc4`. All passed after the changes.
+
+| Review item | Verification |
+| --- | --- |
+| R1 | Exports preserve the two reported dotted identifiers. Standalone and dash-prefixed JWTs and two-part web tokens are still masked. |
+| R4 | Short known values are masked in named fields, credential flags, `key` query assignments, curl user passwords, authorization headers and standalone Bearer examples. The checks preserve prose, quoted values that contain additional text, and dotted or slash-separated continuations. A final period or slash can end an unquoted example. Structured authorization fields also mask a known Basic or Bearer value. |
+| R5 | Exports preserve ordinary prose containing “bearer” or “basic”. Real authorization headers, including JSON forms, and standalone Bearer values that match the existing token detection rule are masked. |
+| R6 | A saved key is included in the process-local mask when its Provider refuses login. |
+| R7 | The Windows check calls `Protected::plan_key` with a pinned credential after another store writes a rotated synthetic grant. The request key uses the new access token, keeps the same account and revision, and adds both rotated tokens to the mask. The outgoing-credential unit also covers its rotation callback. |
+
+All 17 focused masking checks passed. All seven `terminal_sessions` conhost checks passed with isolated profiles and a loopback Provider. The conhost tests compare every line in the first two export files with the expected Ryuzi transcript, including the 80-column wrap and duplicate refusal. Forks restore the recorded completion row. The subscription check uses a locally rotated grant. An external OAuth refresh and native clipboard transfer remain unverified.
+
+The [Anthropic serialization test](../../../src/adapters/output/anthropic.rs) also checks an emptied thinking-only record between two prompts. On resume the adapter joins the prompts into two ordered text blocks in one user message and then sends the answer. This exercises local serialization. Hosted acceptance of a prior tool use after a signed block is removed remains unverified.

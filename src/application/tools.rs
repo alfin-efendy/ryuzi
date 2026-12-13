@@ -1507,6 +1507,7 @@ mod tests {
         folders: Vec<PathBuf>,
         commands: Vec<String>,
         links: Vec<(PathBuf, PathBuf)>,
+        page: Option<web_fetch::Page>,
     }
 
     impl Effects for &mut Memory {
@@ -1560,6 +1561,18 @@ mod tests {
         fn search(&mut self, _: &LineQuery) -> Result<Vec<FileHits>, String> {
             Ok(Vec::new())
         }
+
+        fn fetch(
+            &mut self,
+            _: &web_fetch::Fetch<'_>,
+            _: Option<&Path>,
+            _: &Cancel,
+        ) -> web_fetch::Fetched {
+            self.page.clone().map_or_else(
+                || web_fetch::Fetched::Error("WebFetch is unavailable.".into()),
+                web_fetch::Fetched::Page,
+            )
+        }
     }
 
     fn places() -> Places {
@@ -1567,6 +1580,42 @@ mod tests {
             working: vec![PathBuf::from(r"D:\p\ws")],
             home: None,
         }
+    }
+
+    #[test]
+    fn webfetch_cancellation_discards_a_dispatched_helper_summary() {
+        let mut effects = Memory {
+            page: Some(web_fetch::Page {
+                text: "Page contents.".into(),
+                saved: String::new(),
+                receipt: web_fetch::Receipt {
+                    bytes: 14,
+                    status: "200 OK".into(),
+                },
+            }),
+            ..Memory::default()
+        };
+        let policy = Policy::new(&Launch::default(), &[], true);
+        let mut actions = Actions::new(policy, places(), &mut effects);
+        let fetch = call(
+            "toolu_fetch",
+            "WebFetch",
+            r#"{"url":"https://example.invalid/","prompt":"Read it."}"#,
+        );
+        let cancel = Cancel::default();
+        let (result, report) = actions.run_web_fetch(&fetch, Grant::Mode, &cancel, |prompt| {
+            assert!(prompt.contains("Page contents."));
+            assert!(prompt.contains("Request: Read it."));
+            cancel.cancel();
+            Ok(reply(
+                vec![Content::Text("Late summary.".into())],
+                "end_turn",
+            ))
+        });
+        assert_eq!(report, Report::Rejected);
+        assert_eq!(result.tool_use_id, fetch.id);
+        assert_eq!(result.outcome, Outcome::NotRun);
+        assert_eq!(result.content, REJECTED);
     }
 
     #[test]

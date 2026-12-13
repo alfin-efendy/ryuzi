@@ -56,9 +56,8 @@ impl CredentialMask {
     fn redact_with_field(&self, field: Option<&str>, text: &str) -> String {
         let mask = self.0.read().unwrap_or_else(|error| error.into_inner());
         let mut matches = Vec::new();
-        let named = field.is_some_and(credential_field);
         for group in &mask.groups {
-            group.matches(text, &mask.check, named, &mut matches);
+            group.matches(text, &mask.check, field, &mut matches);
         }
         drop(mask);
         if matches.is_empty() {
@@ -109,9 +108,11 @@ impl Group {
         &self,
         text: &str,
         check: &RandomState,
-        named: bool,
+        field: Option<&str>,
         matches: &mut Vec<Range<usize>>,
     ) {
+        let named = field.is_some_and(credential_field);
+        let authorization = field.is_some_and(authorization_field);
         let bytes = text.as_bytes();
         let Some(first) = bytes.get(..self.len) else {
             return;
@@ -125,7 +126,7 @@ impl Group {
                 if let Some(candidate) = text.get(at..end) {
                     if (self.len >= MIN_INLINE_LENGTH
                         || named && at == 0 && end == bytes.len()
-                        || credential_value(text, at, end))
+                        || credential_value(text, at, end, authorization))
                         && checks.contains(&check.hash_one(candidate))
                     {
                         matches.push(at..end);
@@ -152,59 +153,126 @@ fn credential_field(field: &str) -> bool {
     matches!(
         field.as_str(),
         "authorization"
+            | "proxy-authorization"
             | "api_key"
             | "apikey"
             | "api-key"
             | "x-api-key"
+            | "token"
+            | "auth_token"
+            | "authtoken"
+            | "auth-token"
             | "access_token"
             | "accesstoken"
+            | "access-token"
             | "refresh_token"
             | "refreshtoken"
+            | "refresh-token"
+            | "password"
     ) || field.ends_with("_api_key")
 }
 
-/// A short configured value is only a match as the value of a named credential field or an
-/// authorization scheme. An identifier or a fragment of a longer value is ordinary text.
-fn credential_value(text: &str, at: usize, end: usize) -> bool {
-    if !text[end..].starts_with(|c: char| c.is_whitespace() || "\"',;)]}&#".contains(c))
-        && end != text.len()
-    {
-        return false;
+fn without_quote(prefix: &str) -> (&str, Option<char>) {
+    let quote = prefix.chars().next_back().filter(|c| "\"'`".contains(*c));
+    (
+        quote.map_or(prefix, |c| &prefix[..prefix.len() - c.len_utf8()]),
+        quote,
+    )
+}
+
+fn preceding_word(prefix: &str) -> (&str, &str) {
+    let before = prefix.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || "-_".contains(c));
+    (before, &prefix[before.len()..])
+}
+
+fn assigned_field(prefix: &str) -> Option<(&str, &str)> {
+    let field = prefix
+        .strip_suffix(['=', ':'])?
+        .trim_end_matches([' ', '\t']);
+    Some(preceding_word(without_quote(field).0))
+}
+
+fn authorization_field(field: &str) -> bool {
+    field.eq_ignore_ascii_case("authorization") || field.eq_ignore_ascii_case("proxy-authorization")
+}
+
+fn value_ends(suffix: &str, quote: Option<char>) -> bool {
+    if let Some(quote) = quote {
+        return suffix.starts_with(quote);
     }
-    let prefix = text[..at].trim_end_matches([' ', '\t']);
-    if prefix.len() != at {
-        let scheme = prefix.rsplit(|c: char| !c.is_ascii_alphabetic()).next();
-        if let Some(scheme) = scheme {
-            if scheme.eq_ignore_ascii_case("bearer") {
-                return true;
-            }
-            if scheme.eq_ignore_ascii_case("basic") {
-                return prefix[..prefix.len() - scheme.len()]
-                    .trim_end()
-                    .strip_suffix(':')
-                    .is_some_and(|name| {
-                        name.trim_end()
-                            .rsplit(char::is_whitespace)
-                            .next()
-                            .is_some_and(|s| {
-                                s.eq_ignore_ascii_case("authorization")
-                                    || s.eq_ignore_ascii_case("proxy-authorization")
-                            })
-                    });
-            }
+    // Final punctuation can end an example. Within a value, dots and slashes can be literal.
+    let suffix = suffix.strip_prefix(['.', '/']).unwrap_or(suffix);
+    suffix.is_empty()
+        || suffix.starts_with(|c: char| c.is_whitespace() || "\"'`,;)]}&#".contains(c))
+}
+
+fn curl_user(prefix: &str) -> Option<&str> {
+    let user = prefix.strip_suffix(':')?;
+    let (command, user) = user.rsplit_once(char::is_whitespace)?;
+    let (command, flag) = command.trim_end().rsplit_once(char::is_whitespace)?;
+    if !matches!(flag, "-u" | "--user") {
+        return None;
+    }
+    let executable = command
+        .rsplit(['\n', ';', '|', '&', '`'])
+        .next()?
+        .split_whitespace()
+        .next()?;
+    matches!(executable, "curl" | "curl.exe").then_some(user)
+}
+
+/// Short values must fill a named credential field, flag, or authorization value.
+fn credential_value(text: &str, at: usize, end: usize, authorization: bool) -> bool {
+    let prefix = &text[..at];
+    let suffix = &text[end..];
+    if let Some(user) = curl_user(prefix) {
+        let quote = user.chars().next().filter(|c| "\"'".contains(*c));
+        return value_ends(suffix, quote);
+    }
+
+    let (prefix, quote) = without_quote(prefix);
+    let lead = prefix.trim_end_matches([' ', '\t']);
+    if let Some((before, field)) = assigned_field(lead) {
+        let named = credential_field(field.strip_prefix("--").unwrap_or(field));
+        let query_key = lead.ends_with('=')
+            && field.eq_ignore_ascii_case("key")
+            && before.ends_with(['?', '&'])
+            && !before.ends_with("&&");
+        if named || query_key {
+            return value_ends(suffix, quote);
         }
     }
-    let prefix = prefix
-        .strip_suffix(['\'', '"'])
-        .unwrap_or(prefix)
-        .trim_end_matches([' ', '\t']);
-    let Some(field) = prefix.strip_suffix(['=', ':']) else {
+    if lead.len() == prefix.len() {
         return false;
-    };
-    let field = field.trim_end_matches([' ', '\t']);
-    let field = field.strip_suffix(['\'', '"']).unwrap_or(field);
-    field
-        .rsplit(|c: char| !(c.is_ascii_alphanumeric() || "-_".contains(c)))
-        .next()
-        .is_some_and(credential_field)
+    }
+
+    let (before, word) = preceding_word(lead);
+    if let Some(flag) = word.strip_prefix("--") {
+        return credential_field(flag) && value_ends(suffix, quote);
+    }
+    let bearer = word.eq_ignore_ascii_case("bearer");
+    if !bearer && !word.eq_ignore_ascii_case("basic") {
+        return false;
+    }
+
+    let (header, scheme_quote) = without_quote(before.trim_end_matches([' ', '\t']));
+    if authorization && before.trim().is_empty()
+        || assigned_field(header.trim_end_matches([' ', '\t']))
+            .is_some_and(|(_, field)| authorization_field(field))
+    {
+        return value_ends(suffix, scheme_quote.or(quote));
+    }
+    if bearer && scheme_quote.is_some() {
+        return value_ends(suffix, scheme_quote);
+    }
+    // A bare scheme can stand on its own line in an example. In a sentence it may be prose.
+    bearer
+        && before
+            .rsplit('\n')
+            .next()
+            .is_some_and(|line| line.trim().is_empty())
+        && matches!(
+            suffix.split('\n').next().unwrap_or_default().trim_end(),
+            "" | "." | "/"
+        )
 }

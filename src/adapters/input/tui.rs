@@ -52,7 +52,7 @@ use conversation::{Conversation, Pin, Save, SaveRule, SharedActions};
 use joined::Joined;
 use keys::{Input, Key};
 use menu::Menu;
-use skills::{Skills, Update};
+use skills::{Refusal as CommandRefusal, Skills, Update};
 pub use terminal::name_console;
 use terminal::{Console, Event};
 use view::{DraftView, Entry, Frame};
@@ -351,6 +351,7 @@ fn session<P: Profile>(
     let skills = launch.slash_commands.then(|| {
         Skills::start(
             workspace.clone(),
+            profile::data_dir(),
             launch.plugin_dirs,
             loaded.commands(),
             console.waker(),
@@ -1178,23 +1179,31 @@ impl Shell<'_> {
                     expanded,
                 } => {
                     if transfer {
-                        self.conversation
-                            .answer_command_transfer(expanded.is_some());
+                        self.conversation.answer_command_transfer(expanded.is_ok());
                     }
-                    if let Some((metadata, body)) = expanded {
-                        self.begin_submission();
-                        self.conversation.submit_command(
-                            invocation,
-                            metadata,
-                            body,
-                            now,
-                            &mut self.transcript,
-                        );
-                    } else {
-                        self.transcript.extend(
-                            self.composer
-                                .unknown_command(invocation.typed(), &invocation.args),
-                        );
+                    match expanded {
+                        Ok((metadata, body)) => {
+                            self.begin_submission();
+                            self.conversation.submit_command(
+                                invocation,
+                                metadata,
+                                body,
+                                now,
+                                &mut self.transcript,
+                            );
+                        }
+                        Err(CommandRefusal::Missing) => {
+                            self.transcript.extend(
+                                self.composer
+                                    .unknown_command(invocation.typed(), &invocation.args),
+                            );
+                        }
+                        Err(CommandRefusal::Replaced) => {
+                            self.transcript.extend(Composer::replaced_command(
+                                invocation.typed(),
+                                &invocation.args,
+                            ));
+                        }
                     }
                 }
             }

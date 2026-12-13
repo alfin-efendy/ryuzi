@@ -534,6 +534,44 @@ mod tests {
     }
 
     #[test]
+    fn compaction_after_an_unanswered_prompt_saves_its_closing_reply_once() {
+        let records = vec![prompt("Interrupted.")];
+        let reopened = journal::reopen(records.clone());
+        assert_eq!(reopened.repairs, [Record::NoResponse]);
+        let memory = Memory(Arc::new(Mutex::new(records)));
+        let mut recorder = Recorder::reopened(Box::new(memory.clone()), &reopened);
+        let summary = Message::Summary("Outcome.".into());
+        recorder.message(&summary).unwrap();
+        recorder.command("/compact", &[]).unwrap();
+
+        let restart = || journal::reopen(memory.0.lock().unwrap().clone());
+        let mut live = reopened.history;
+        journal::compact(&mut live, "Outcome.".into());
+        assert_eq!(restart().history, live);
+        assert!(restart().repairs.is_empty());
+        recorder.prompt("Next.", &m()).unwrap();
+        let answer = Message::Assistant("Answer.".into());
+        recorder.message(&answer).unwrap();
+        live.extend([Message::User("Next.".into()), answer]);
+        let resumed = restart();
+        assert_eq!(resumed.history, live);
+        assert_eq!(
+            resumed.records,
+            [
+                prompt("Interrupted."),
+                Record::NoResponse,
+                Record::Message(summary),
+                Record::Command {
+                    line: "/compact".into(),
+                    result: vec![],
+                },
+                prompt("Next."),
+                Record::Message(Message::Assistant("Answer.".into())),
+            ]
+        );
+    }
+
+    #[test]
     fn compaction_before_a_prompt_keeps_repaired_history_identical_after_restart() {
         let records = vec![
             prompt("First."),

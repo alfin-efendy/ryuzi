@@ -659,6 +659,7 @@ impl Chat {
                 reason: error.0,
             })?
             .ok_or_else(|| LoginError::NoCredential(name.clone()))?;
+        self.credential_mask.include(provider, &credential);
         let credential = credential.track_rotation(&self.credential_mask);
         let catalog = found
             .connect(&credential)
@@ -666,7 +667,6 @@ impl Chat {
                 name: name.clone(),
                 reason,
             })?;
-        self.credential_mask.include(provider, &credential);
         let login = self.session.login(
             provider,
             catalog.models.as_deref(),

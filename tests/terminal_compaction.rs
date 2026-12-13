@@ -13,7 +13,9 @@ const SIZE: (usize, usize) = (120, 40);
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn memory_lists_only_loaded_sources_and_closes_without_dispatch() {
-    let probe = Probe::new();
+    let mut probe = Probe::new();
+    // Use the home-relative profile from the fixture, independent of the test root's length.
+    probe.profile = probe.dir(r"home\profile");
     let ws = probe.dir(r"home\repo\ws");
     probe.seed_profile(&[&ws]);
     let project = ws.join("AGENTS.md");
@@ -61,17 +63,11 @@ fn memory_lists_only_loaded_sources_and_closes_without_dispatch() {
         .map(|i| row(screen.screen("panel"), i))
         .collect::<Vec<_>>()
         .join("\n");
-    let user = probe
-        .profile
-        .join("AGENTS.md")
-        .display()
-        .to_string()
-        .replace('\\', "/");
     let rows = screen.screen("panel");
     assert_eq!(row(rows, 33), "  Memory");
     assert_eq!(
         row(rows, 35),
-        format!("  ❯ User instructions      Saved in {user}")
+        "  ❯ User instructions      Saved in ~/profile/AGENTS.md"
     );
     assert_eq!(
         row(rows, 36),
@@ -401,29 +397,47 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
             .collect::<Vec<_>>()
     };
     let collapsed = lines("collapsed");
-    for expected in [
+    let grid = [
         "     ⛀ ⛀ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   Opus 5.5",
         "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   claude-opus-5-5",
         "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   96/400k tokens (<0.1%)",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶",
         "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   Estimated tokens by category",
         "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ System prompt: 36 (<0.1%)",
         "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛁ Memory files: 60 (<0.1%)",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶   ⛶ Free space: 399.9k (100%)",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶",
+        "     ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶ ⛶",
+        "",
+        "     Reference window: 400k tokens",
+        "",
+    ];
+    let summary = [
         "     5 memory files · 1 skill",
         "     /context all to expand",
-    ] {
-        assert!(
-            collapsed.iter().any(|line| line == expected),
-            "{expected} in {collapsed:#?}"
-        );
-    }
+    ];
+    let expected = [grid.as_slice(), &summary].concat();
+    assert!(
+        collapsed
+            .windows(expected.len())
+            .any(|rows| rows == expected),
+        "{collapsed:#?}"
+    );
     let expanded = lines("counts");
     let expected = [
+        "     Reference window: 400k tokens",
+        "",
+        "     Deferred tools",
+        "     WebFetch: 0 tokens",
+        "     WebSearch: 0 tokens",
+        "",
         "     Memory files · /memory",
         r"     ├ ~\profile\AGENTS.md: 12 tokens",
         r"     ├ ~\project\AGENTS.md: 12 tokens",
         "     ├ AGENTS.md: 12 tokens",
         r"     ├ .ryuzi\rules\style.md: 12 tokens",
         "     └ AGENTS.local.md: 12 tokens",
+        "     5 memory files · 1 skill",
     ];
     assert!(
         expanded

@@ -757,7 +757,7 @@ impl Prompt {
             Offer::Rule(rule) => Some(match &self.question.ask {
                 Ask::WebSearch(workspace) => format!(
                     "Yes, and don't ask again for Web Search commands in {}",
-                    workspace.display()
+                    web_permission_text(&workspace.to_string_lossy(), false)
                 ),
                 Ask::WebFetch { host, .. } => format!("Yes, and don't ask again for {host}"),
                 _ => format!(
@@ -2821,6 +2821,21 @@ impl Conversation {
 /// indented by.
 const CHOICE_INDENT: usize = 6;
 
+/// Keep controls and Unicode format characters visible in web consent panels.
+fn web_permission_text(text: &str, multiline: bool) -> std::borrow::Cow<'_, str> {
+    static CONTROLS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("valid Unicode categories")
+    });
+    CONTROLS.replace_all(text, |capture: &regex::Captures<'_>| {
+        let control = &capture[0];
+        if multiline && matches!(control, "\r\n" | "\n") {
+            "\n".to_owned()
+        } else {
+            control.chars().flat_map(char::escape_default).collect()
+        }
+    })
+}
+
 /// The permission prompt's rows, in the comparator's layout
 /// (fixtures/authorization/bash-prompt-deny-120x40.json, bash-repeat-approval-120x40.json): a
 /// rule, the tool's title and the call's description, the command between dashed rules, the
@@ -2841,7 +2856,7 @@ const CHOICE_INDENT: usize = 6;
 /// is an input in the comparator, whose wrapping is not measured, so it keeps one row.
 fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     let call = &prompt.call;
-    let text = |key: &str| call.text(key).unwrap_or_default().to_owned();
+    let text = |key: &str| call.text(key).unwrap_or_default();
     let name = |path: &str| {
         std::path::Path::new(path)
             .file_name()
@@ -2855,7 +2870,7 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     let question = match call.name.as_str() {
         "WebSearch" => {
             margin = false;
-            let query = text("query");
+            let query = web_permission_text(text("query"), false);
             rows.push(" Tool use".to_owned());
             rows.extend(wrap::hard(
                 &format!(" │ Ryuzi wants to search the web for: {query}"),
@@ -2870,6 +2885,7 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
                     Domains::Allowed(names) => ("Allowed", names),
                 };
                 let domains = domains.join(", ");
+                let domains = web_permission_text(&domains, false);
                 rows.extend(wrap::hard(&format!(" {label} domains: {domains}"), width));
             }
             rows.push("╌".repeat(width));
@@ -2885,16 +2901,10 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
                 width,
             ));
             rows.extend([String::new(), "╌".repeat(width)]);
-            rows.extend(wrap::hard(&format!(" url: {}", text("url")), width));
-            let mut shown = String::from(" prompt: ");
-            for ch in text("prompt").replace("\r\n", "\n").chars() {
-                if ch != '\n' && ch.is_control() {
-                    shown.extend(ch.escape_default());
-                } else {
-                    shown.push(ch);
-                }
-            }
-            rows.extend(wrap::hard(&shown, width));
+            let url = web_permission_text(text("url"), false);
+            rows.extend(wrap::hard(&format!(" url: {url}"), width));
+            let shown = web_permission_text(text("prompt"), true);
+            rows.extend(wrap::hard(&format!(" prompt: {shown}"), width));
             rows.push("╌".repeat(width));
             if let Ask::WebFetch {
                 rule: Some((rule, source)),
@@ -2912,6 +2922,7 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
                     || rule.tool.clone(),
                     |content| format!("{}({content})", rule.tool),
                 );
+                let rule = web_permission_text(&rule, false);
                 rows.extend([
                     String::new(),
                     format!(" Rule {rule} from {source} says to ask."),
@@ -2951,7 +2962,7 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
             "Do you want to proceed?".to_owned()
         }
         "Write" | "Edit" => {
-            let file = name(&text("file_path"));
+            let file = name(text("file_path"));
             let title = match call.name.as_str() {
                 "Write" => " Create file",
                 _ => " Edit file",
@@ -3019,6 +3030,79 @@ fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
     );
     assert!(rows.iter().any(|row| row == " prompt: First line"));
     assert!(rows.iter().any(|row| row == r"Second\tline\u{1b}."));
+}
+
+#[test]
+fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
+    let prompt = Prompt {
+        call: ToolUse {
+            id: "toolu_fetch".into(),
+            name: "WebFetch".into(),
+            input: serde_json::json!({
+                "url": "https://example.invalid/files/\u{202e}txt.exe\u{202c}",
+                "prompt": "Read \u{2066}the\u{2069} café menu\u{200b}."
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        },
+        question: Question {
+            ask: Ask::WebFetch {
+                host: "example.invalid".into(),
+                rule: Some((
+                    Rule::parse("WebFetch(domain:ex\u{ad}ample.invalid)").unwrap(),
+                    permission::Source::User,
+                )),
+            },
+            offer: Offer::Nothing,
+        },
+        focus: 0,
+        past: 0,
+        drawn: false,
+        reply: std::sync::mpsc::channel().0,
+    };
+    let rows = permission_rows(&prompt, 120);
+    for expected in [
+        r" url: https://example.invalid/files/\u{202e}txt.exe\u{202c}",
+        r" prompt: Read \u{2066}the\u{2069} café menu\u{200b}.",
+        r" Rule WebFetch(domain:ex\u{ad}ample.invalid) from user settings says to ask.",
+    ] {
+        assert!(rows.iter().any(|row| row == expected), "{rows:?}");
+    }
+}
+
+#[test]
+fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
+    let prompt = Prompt {
+        call: ToolUse {
+            id: "toolu_search".into(),
+            name: "WebSearch".into(),
+            input: serde_json::json!({
+                "query": "café \u{202e}menu\u{202c}",
+                "allowed_domains": ["exam\u{2066}ple.invalid\u{2069}"]
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        },
+        question: Question {
+            ask: Ask::WebSearch(std::path::PathBuf::from("Work\u{202e}space")),
+            offer: Offer::Rule(Rule::parse("WebSearch").unwrap()),
+        },
+        focus: 0,
+        past: 0,
+        drawn: false,
+        reply: std::sync::mpsc::channel().0,
+    };
+    let rows = permission_rows(&prompt, 120);
+    for expected in [
+        r" │ Ryuzi wants to search the web for: café \u{202e}menu\u{202c}",
+        r#" Web Search("café \u{202e}menu\u{202c}")"#,
+        r" Allowed domains: exam\u{2066}ple.invalid\u{2069}",
+        r"   2. Yes, and don't ask again for Web Search commands in Work\u{202e}space",
+    ] {
+        assert!(rows.iter().any(|row| row == expected), "{rows:?}");
+    }
 }
 
 /// The key panel: Ryuzi's own, in the pattern of the login menu, with one bullet for each

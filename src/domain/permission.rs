@@ -591,40 +591,54 @@ fn domain_matches(pattern: &str, host: &str) -> bool {
     let Some(pattern) = pattern.strip_prefix("domain:") else {
         return false;
     };
-    let unicode_host;
-    let (pattern, host) = if pattern.is_ascii() {
-        (pattern.to_ascii_lowercase(), host)
+    let pattern = if pattern.is_ascii() {
+        pattern.to_ascii_lowercase()
     } else {
-        // Match in Unicode so a wildcard inside a label can match the decoded host.
-        let (pattern, pattern_valid) = idna::domain_to_unicode(pattern);
-        let (normalized_host, host_valid) = idna::domain_to_unicode(host);
-        if pattern_valid.is_err() || host_valid.is_err() {
+        // A rule is a glob. Apply the same character mapping as the URL parser without
+        // applying hostname validity checks to the wildcard labels of the rule itself.
+        let mapped: String = icu_normalizer::uts46::Uts46Mapper::new()
+            .map_normalize(pattern.chars())
+            .collect();
+        if mapped.contains('\u{fffd}')
+            || mapped.matches('*').count() != pattern.matches('*').count()
+        {
             return false;
         }
-        unicode_host = normalized_host;
-        (pattern, unicode_host.as_str())
+        mapped
     };
     let pattern = pattern.trim_end_matches('.');
     if pattern == "*" {
         return true;
     }
-    if let Some(suffix) = pattern.strip_prefix("*.") {
-        return host.strip_suffix(suffix).is_some_and(|prefix| {
-            prefix
-                .strip_suffix('.')
-                .is_some_and(|labels| !labels.is_empty())
-        });
-    }
     if pattern.contains(':') {
         return pattern == host;
     }
-    let labels: Vec<_> = host.split('.').collect();
-    let parts: Vec<_> = pattern.split('.').collect();
-    parts.len() == labels.len()
-        && parts
-            .iter()
-            .zip(labels)
-            .all(|(pattern, label)| wildcard(pattern, label))
+
+    let unicode;
+    let decoded_host = if host.split('.').any(|label| label.starts_with("xn--")) {
+        let (name, valid) = idna::domain_to_unicode(host);
+        unicode = name;
+        valid.map_or(host, |()| unicode.as_str())
+    } else {
+        host
+    };
+    let mut labels = host.rsplit('.').zip(decoded_host.rsplit('.'));
+    let suffix = pattern.strip_prefix("*.");
+    let matches = suffix.unwrap_or(pattern).rsplit('.').all(|part| {
+        labels.next().is_some_and(|(ascii, unicode)| {
+            if suffix.is_some() {
+                part == ascii || part == unicode
+            } else {
+                wildcard(part, ascii) || (ascii != unicode && wildcard(part, unicode))
+            }
+        })
+    });
+    matches
+        && if suffix.is_some() {
+            labels.any(|(ascii, _)| !ascii.is_empty())
+        } else {
+            labels.next().is_none()
+        }
 }
 
 /// The source of the first rule in `list` that names one of `tools` and whose content, if any,
@@ -1102,6 +1116,93 @@ mod tests {
                     "{pattern}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn webfetch_rule_forms_match_unicode_and_punycode_labels() {
+        for (pattern, domain, matches) in [
+            ("*cher.example", "bücher.example", true),
+            ("xn--bcher-*.example", "bücher.example", true),
+            ("XN--BCHER-KVA.example", "bücher.example", true),
+            ("*cher.xn--bcher-kva.example", "bücher.bücher.example", true),
+            ("BÜCHER。example.", "xn--bcher-kva.example", true),
+            ("BÜCH*.example.", "xn--bcher-kva.example.", true),
+            ("bu\u{308}ch*.example", "bücher.example", true),
+            ("bücher.*", "xn--bcher-kva.example", true),
+            ("*.מבחן.קום", "deep.nested.מבחן.קום", true),
+            ("*בחן.קום", "מבחן.קום", true),
+            ("*.מבחן.קום", "מבחן.קום", false),
+            ("*.מבחן.קום", "nested.מבחןא.קום", false),
+            ("*.BÜCHER。example.", "evilbücher.example", false),
+            ("*.bücher.example", "nested.bücher.example", true),
+            ("bü*cher.example", "bü.xcher.example", false),
+            ("*cher.example", "bücher.example.evil", false),
+            ("＊cher.example", "bücher.example", false),
+        ] {
+            let url = url::Url::parse(&format!("https://{domain}/")).unwrap();
+            let host = url.host_str().unwrap().trim_end_matches('.');
+            let scoped = rule(&format!("WebFetch(domain:{pattern})"));
+            let context = format!("{pattern} against {domain} ({host})");
+            let user = SourceSettings {
+                deny: vec![scoped.clone()],
+                allow: vec![rule("WebFetch")],
+                ..SourceSettings::default()
+            };
+            let launch = Launch {
+                mode: Some(Mode::BypassPermissions),
+                ..Launch::default()
+            };
+            let deny_policy = policy(launch.clone(), &[(Source::User, user)], true);
+            let expected = if matches {
+                Decision::Deny(Denial::Domain(host.into()))
+            } else {
+                Decision::Allow(Grant::Mode)
+            };
+            assert_eq!(
+                deny_policy.decide_web_fetch(host),
+                expected,
+                "deny: {context}"
+            );
+
+            let user = SourceSettings {
+                ask: vec![scoped.clone()],
+                allow: vec![rule("WebFetch")],
+                ..SourceSettings::default()
+            };
+            let ask_policy = policy(launch, &[(Source::User, user)], true);
+            let expected = if matches {
+                Decision::Ask(Ask::WebFetch {
+                    host: host.into(),
+                    rule: Some((scoped.clone(), Source::User)),
+                })
+            } else {
+                Decision::Allow(Grant::Mode)
+            };
+            assert_eq!(
+                ask_policy.decide_web_fetch(host),
+                expected,
+                "ask: {context}"
+            );
+
+            let user = SourceSettings {
+                allow: vec![scoped],
+                ..SourceSettings::default()
+            };
+            let allow_policy = policy(Launch::default(), &[(Source::User, user)], true);
+            let expected = if matches {
+                Decision::Allow(Grant::Rule(Source::User))
+            } else {
+                Decision::Ask(Ask::WebFetch {
+                    host: host.into(),
+                    rule: None,
+                })
+            };
+            assert_eq!(
+                allow_policy.decide_web_fetch(host),
+                expected,
+                "allow: {context}"
+            );
         }
     }
 

@@ -280,10 +280,14 @@ fn a_completed_skill_does_not_submit_its_arguments_to_a_same_named_command() {
         keys("edit argument", &["End", "Backspace"]),
         text("edited argument", "r"),
         keys("submit stale completion", &["Enter"]),
-        wait_for_within("stale result", "Unknown command: /probe-choice", 3_000),
+        wait_for_within(
+            "stale result",
+            "/probe-choice changed. Select it again to run it.",
+            3_000,
+        ),
         wait_for_within(
             "stale arguments",
-            "Args from unknown skill: old marker",
+            "Args from /probe-choice: old marker",
             3_000,
         ),
         text("filter command", "/probe-choic"),
@@ -316,7 +320,7 @@ fn a_completed_skill_does_not_submit_its_arguments_to_a_same_named_command() {
     assert!(capture.screen("stale result")["rows"]
         .strings()
         .iter()
-        .any(|row| row.contains("Unknown command: /probe-choice")));
+        .any(|row| row.contains("/probe-choice changed. Select it again to run it.")));
     let body = Json::parse(requests[0]["bodyUtf8"].str());
     let blocks = body["messages"][0]["content"].array();
     assert_eq!(
@@ -447,7 +451,11 @@ fn returning_after_idle_discovers_a_deep_command() {
         wait_for_within("initial menu", "No commands match", 3_000),
         sleep("idle", 63_000),
         post("write deep command", &url),
-        sleep("still idle", 900),
+        observe_text(
+            "still idle",
+            "A deep command discovered on idle wake. (project)",
+            900,
+        ),
         keys("wake watcher", &["Backspace"]),
         wait_for_within(
             "deep command after input",
@@ -459,6 +467,7 @@ fn returning_after_idle_discovers_a_deep_command() {
     ];
     let capture = probe.launch(&workspace, (120, 40), &steps);
     assert_eq!(capture.exit_code(), 0);
+    assert!(!capture.waited("still idle"));
     assert!(capture.screen("still idle")["rows"]
         .strings()
         .iter()
@@ -540,7 +549,11 @@ fn disabling_a_directory_skill_leaves_its_same_named_prompt_command_available() 
         wait_for_within("project skill", "A project skill. (project)", 3_000),
         post("disable the skill", &url),
         keys("reject stale", &["Enter"]),
-        wait_for_within("unknown", "Unknown command: /probe-choice", 3_000),
+        wait_for_within(
+            "stale result",
+            "/probe-choice changed. Select it again to run it.",
+            3_000,
+        ),
         text("filter user command", "/probe-choice"),
         wait_for_within(
             "user command",
