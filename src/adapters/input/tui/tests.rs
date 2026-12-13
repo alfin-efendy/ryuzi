@@ -1327,8 +1327,32 @@ fn only_an_explicit_export_choice_requests_the_clipboard() {
     let mut cancelled = export::Dialog::new("/export".into(), &[], &Default::default());
     assert!(matches!(
         cancelled.input(Input::Key(Key::Esc), Path::new(".")),
-        Some(export::Choice::Result(_))
+        Some(export::Choice::Result(result)) if result == "Export cancelled"
     ));
+}
+
+#[test]
+fn clipboard_and_file_share_the_same_redacted_transcript() {
+    let scratch = Scratch::new("export-paths");
+    let target = scratch.0.join("subdirectory").join("notes.md");
+    let mut boot = Boot::default();
+    let (mut shell, _) = from_project(&mut boot, None);
+    let token = format!("xoxb-{}", "a".repeat(24));
+    shell
+        .transcript
+        .push(Entry::Reply(format!("Before\t{token} after.")));
+    shell.export_to(&target, false).unwrap();
+    let mut clipboard = String::new();
+    shell.export_clipboard("/export".into(), |text| {
+        clipboard = text.to_owned();
+        Ok(())
+    });
+    assert!(clipboard.contains("Before\t<token> after."));
+    assert!(!clipboard.contains(&token));
+    assert_eq!(clipboard, std::fs::read_to_string(&target).unwrap());
+    let again = shell.export_to(&target, false).unwrap_err();
+    assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(clipboard, std::fs::read_to_string(&target).unwrap());
 }
 
 #[test]
@@ -1340,7 +1364,48 @@ fn export_masks_additional_service_tokens() {
         "EAA",
     ] {
         let token = format!("{marker}{}", "a".repeat(50));
-        assert!(!view::export_text(&token, &Default::default()).contains(&token));
+        assert_eq!(
+            view::export_text(&format!("Before {token}. After."), &Default::default()),
+            "Before <token>. After."
+        );
+    }
+    assert_eq!(
+        view::export_text("Slack bot tokens start with xoxb-.", &Default::default()),
+        "Slack bot tokens start with xoxb-."
+    );
+    assert_eq!(
+        view::export_text("/export notes-xoxb-.txt", &Default::default()),
+        "/export notes-xoxb-.txt"
+    );
+}
+
+#[test]
+fn export_keeps_tab_separated_text_and_drops_terminal_controls() {
+    let entries = [Entry::Reply("Name\tValue\x07\nBefore\x1bAfter".into())];
+    let exported = view::export("workspace", None, &entries, &Default::default());
+    assert!(exported.contains("Name\tValue"), "{exported:?}");
+    assert!(exported.contains("BeforeAfter"), "{exported:?}");
+    assert!(!exported.contains(['\x07', '\x1b']));
+}
+
+#[test]
+fn export_result_wraps_at_eighty_columns() {
+    for width in 40..=45 {
+        let workspace = format!(r"D:\{}", "w".repeat(width - 3));
+        let file = format!(r"{workspace}\conv.txt");
+        let row = format!("Conversation exported to {file}");
+        let steps = [Entry::Submitted {
+            line: "/export conv".into(),
+            result: vec![row],
+        }];
+        let exported = view::export(&workspace, None, &steps, &Default::default());
+        let actual = exported.split_once("❯ /export conv\n").unwrap().1;
+        let expected = if width <= 41 {
+            format!("  ⎿ \u{a0}Conversation exported to {file}")
+        } else {
+            format!("  ⎿ \u{a0}Conversation exported to\n     {file}")
+        };
+        assert_eq!(actual, expected, "workspace length {width}");
     }
 }
 
@@ -3012,6 +3077,66 @@ fn tool_shell<'a>(
         home: None,
     };
     tool_shell_in(boot, turns, policy, held, places, Vec::new())
+}
+
+#[test]
+fn clear_requires_the_model_to_read_again_before_editing() {
+    let scratch = Scratch::new("clear-read-before-edit");
+    let mut boot = Boot::default();
+    let file = r"D:\p\ws\a.txt";
+    let edit = Content::ToolUse(ToolUse {
+        id: "edit_after_clear".into(),
+        name: "Edit".into(),
+        input: serde_json::json!({"file_path": file, "old_string":"before","new_string":"after"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    });
+    let turns = vec![
+        vec![read_call("read_before_clear", file)],
+        text("Read it."),
+        vec![edit],
+        text("Done."),
+    ];
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let mut policy = Policy::default();
+    policy.mode = permission::Mode::AcceptEdits;
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        policy,
+        None,
+        places,
+        vec![(file.into(), b"before".to_vec())],
+    );
+    shell.prompt("Read the file.");
+    assert!(matches!(
+        record.provider.requests()[1].messages.last(),
+        Some(Message::UserBlocks(blocks)) if matches!(
+            &blocks[0], Content::ToolResult(result) if result.content.contains("before")
+        )
+    ));
+    let recorder = Recorder::new(Box::new(Writer::create(
+        scratch.0.join("new.jsonl"),
+        Path::new(r"D:\p\ws"),
+        Entrypoint::Shell,
+    )));
+    shell.conversation.clear(recorder);
+    shell.prompt("Edit the file.");
+    let requests = record.provider.requests();
+    assert!(
+        matches!(
+            requests[3].messages.last(),
+            Some(Message::UserBlocks(blocks)) if matches!(
+                &blocks[0], Content::ToolResult(result) if result.content.contains("has not been read")
+            )
+        ),
+        "{:?}",
+        requests[3].messages
+    );
 }
 
 /// As [`tool_shell`], judged against `places`, with `files` for a Read to find.

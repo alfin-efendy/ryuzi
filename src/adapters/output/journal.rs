@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
-use super::{history, process};
+use super::{files, history, process};
 use crate::application::session::{
     Journal, Opened, Recorder, Refusal, Saved, Store, Unopened, Unsaved,
 };
@@ -165,11 +165,55 @@ pub struct Projects {
     pub recipient: Option<String>,
 }
 
+const ENVIRONMENT_BINDING: &str = "env-v2:";
+
+/// A process-local binding seed derived under this profile's secret.
+pub fn environment_recipient(
+    secret: &[u8; 32],
+    provider: &str,
+    endpoint: &str,
+    key: &str,
+) -> String {
+    let identity = json!(["journal-recipient-v2", provider, endpoint, key]).to_string();
+    format!("{ENVIRONMENT_BINDING}{}", binding_tag(secret, &identity))
+}
+
+fn binding_tag(secret: &[u8], message: &str) -> String {
+    use base64::prelude::*;
+    use ring::hmac;
+
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret);
+    BASE64_URL_SAFE_NO_PAD.encode(hmac::sign(&key, message.as_bytes()).as_ref())
+}
+
+fn bound_recipient(recipient: &str, id: &str) -> String {
+    match recipient.strip_prefix(ENVIRONMENT_BINDING) {
+        Some(seed) => format!(
+            "{ENVIRONMENT_BINDING}{}",
+            binding_tag(seed.as_bytes(), &id.to_ascii_lowercase())
+        ),
+        None => recipient.to_owned(),
+    }
+}
+
+pub fn matches_recipient(reopened: &Reopened, recipient: Option<&str>, shell: bool) -> bool {
+    let (Some(saved), Some(id), Some(recipient)) = (&reopened.recipient, &reopened.id, recipient)
+    else {
+        return false;
+    };
+    let saved = if shell {
+        saved.strip_prefix("shell:").unwrap_or(saved)
+    } else {
+        saved
+    };
+    saved == bound_recipient(recipient, id)
+}
+
 impl Store for Projects {
     fn create(&self, id: &str) -> Box<dyn Journal> {
         let journal = path(&self.data, &self.workspace, id);
         let mut writer = Writer::create(journal, &self.workspace, self.entrypoint);
-        writer.recipient.clone_from(&self.recipient);
+        writer.bind_recipient(self.recipient.as_deref());
         Box::new(writer)
     }
 
@@ -195,8 +239,9 @@ impl Store for Projects {
         match Writer::open(journal, &self.workspace, self.entrypoint) {
             Ok((mut writer, records)) => {
                 let mut reopened = journal::reopen(records);
-                reopened.recipient =
-                    std::mem::replace(&mut writer.recipient, self.recipient.clone());
+                reopened.recipient = writer.recipient.take();
+                reopened.id = Some(saved.id.clone());
+                writer.bind_recipient(self.recipient.as_deref());
                 Ok((Box::new(writer), reopened))
             }
             Err(OpenError::InUse(pid)) => Err(Unopened::InUse(pid)),
@@ -209,6 +254,7 @@ impl Store for Projects {
         let (records, recipient, _) = decode_records(&bytes, |_| {});
         let mut reopened = journal::reopen(records);
         reopened.recipient = recipient;
+        reopened.id = Some(saved.id.clone());
         reopened
     }
 
@@ -229,10 +275,11 @@ impl Store for Projects {
         });
         let mut reopened = journal::reopen(records);
         reopened.recipient = recipient;
+        reopened.id = Some(saved.id.clone());
         let recorder = if persist {
             let mut writer = Writer::create(child, &self.workspace, self.entrypoint);
-            writer.recipient.clone_from(&self.recipient);
             writer.stage_fork(copies, &saved.id);
+            writer.bind_recipient(self.recipient.as_deref());
             Recorder::forked(Box::new(writer), &reopened)
         } else {
             Recorder::forked(Box::new(Unsaved), &reopened)
@@ -289,9 +336,16 @@ pub struct Writer {
     /// Whether the journal ends inside a line, which the next record ends first.
     open_line: bool,
     /// The parent's copied records, published together at the child's first write.
-    fork: Option<Vec<u8>>,
-    /// The forking invocation's prompt ID, shared by the copied and new user records it writes.
+    fork: Option<Fork>,
+    /// The forking invocation's prompt ID, shared by copied user records and the first prompt.
     prompt_id: Option<String>,
+}
+
+struct Fork {
+    records: Vec<Map<String, Value>>,
+    parent: String,
+    /// What a record from this recipient looked like in the parent Session.
+    parent_recipient: Option<String>,
 }
 
 impl Writer {
@@ -339,8 +393,8 @@ impl Writer {
 
     fn stage_fork(&mut self, copies: Vec<Map<String, Value>>, parent: &str) {
         let prompt_id = history::new_session_id();
-        let mut bytes = Vec::new();
-        for mut record in copies {
+        let mut records = copies;
+        for record in &mut records {
             record.insert("sessionId".into(), json!(self.session));
             match record.get("type").and_then(Value::as_str) {
                 Some("user") => {
@@ -357,11 +411,27 @@ impl Writer {
                 .get("uuid")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            bytes.extend_from_slice(with_checksum(record).as_bytes());
-            bytes.push(b'\n');
         }
-        self.fork = Some(bytes);
+        self.fork = Some(Fork {
+            records,
+            parent: parent.to_owned(),
+            parent_recipient: None,
+        });
         self.prompt_id = Some(prompt_id);
+    }
+
+    fn bind_recipient(&mut self, recipient: Option<&str>) {
+        if let Some(fork) = &mut self.fork {
+            fork.parent_recipient =
+                recipient.map(|recipient| bound_recipient(recipient, &fork.parent));
+        }
+        self.recipient = recipient.map(|recipient| {
+            let binding = bound_recipient(recipient, &self.session);
+            match self.entrypoint {
+                Entrypoint::Shell => format!("shell:{binding}"),
+                Entrypoint::Print => binding,
+            }
+        });
     }
 
     fn own_new(&mut self) -> io::Result<()> {
@@ -394,7 +464,7 @@ impl Writer {
     }
 
     fn publish_fork(&mut self) -> io::Result<()> {
-        let Some(bytes) = self.fork.as_ref().filter(|bytes| !bytes.is_empty()) else {
+        let Some(fork) = self.fork.as_ref().filter(|fork| !fork.records.is_empty()) else {
             return Ok(());
         };
         let copy = self.journal.with_extension(format!("{}.fork", self.nonce));
@@ -402,10 +472,29 @@ impl Writer {
             .write(true)
             .create_new(true)
             .open(&copy)?;
-        let written = file.write_all(bytes).and_then(|()| file.sync_all());
+        let written = (|| {
+            for record in &fork.records {
+                let saved = record.get("recipient").and_then(Value::as_str);
+                let saved = saved.map(|binding| match self.entrypoint {
+                    Entrypoint::Shell => binding.strip_prefix("shell:").unwrap_or(binding),
+                    Entrypoint::Print => binding,
+                });
+                let mut record = record.clone();
+                // Rebind only a match. A copied legacy verifier or a binding to a different
+                // recipient cannot vouch for this child.
+                if let Some(recipient) = self.recipient.as_ref().filter(|_| {
+                    fork.parent_recipient.is_some() && saved == fork.parent_recipient.as_deref()
+                }) {
+                    record.insert("recipient".into(), json!(recipient));
+                } else {
+                    record.remove("recipient");
+                }
+                writeln!(file, "{}", with_checksum(record))?;
+            }
+            file.sync_all()
+        })();
         drop(file);
-        // Publishing a link exposes the entire copy at once and refuses a destination that exists.
-        let published = written.and_then(|()| fs::hard_link(&copy, &self.journal));
+        let published = written.and_then(|()| files::publish_new(&copy, &self.journal));
         let _ = fs::remove_file(&copy);
         published?;
         self.fork = None;
@@ -520,7 +609,11 @@ impl Writer {
             object.insert("recipient".into(), json!(recipient));
         }
         object.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
-        if let Some(prompt_id) = self.prompt_id.as_ref().filter(|_| kind == "user") {
+        if let Some(prompt_id) = self
+            .prompt_id
+            .as_ref()
+            .filter(|_| matches!(record, Record::Prompt { .. }))
+        {
             object.insert("promptId".into(), json!(prompt_id));
         }
         for (name, value) in members {
@@ -547,14 +640,16 @@ impl Writer {
         file.sync_data()?;
         self.open_line = false;
         self.leaf = Some(uuid);
+        if matches!(record, Record::Prompt { .. }) {
+            self.prompt_id = None;
+        }
         Ok(())
     }
 }
 
 impl Journal for Writer {
-    fn bind_shell(&mut self, recipient: Option<String>) {
-        // Even a bound shell Session requires an interactive launch to reopen it.
-        self.recipient = recipient.map(|key| format!("shell:{key}"));
+    fn bind_recipient(&mut self, recipient: Option<&str>) {
+        Writer::bind_recipient(self, recipient);
     }
 
     fn tool_results(&self) -> Option<PathBuf> {
@@ -913,6 +1008,45 @@ mod tests {
     fn writer(scratch: &Scratch) -> Writer {
         let journal = scratch.0.join("projects").join("ws").join("s1.jsonl");
         Writer::create(journal, Path::new(r"D:\w\ws"), Entrypoint::Print)
+    }
+
+    #[test]
+    fn only_the_forking_prompt_shares_the_copied_prompt_id() {
+        let scratch = Scratch::new("fork-prompt-id");
+        let mut writer = writer(&scratch);
+        let mut parent = Map::new();
+        parent.insert("type".into(), json!("user"));
+        parent.insert("uuid".into(), json!("parent-prompt"));
+        parent.insert("recipient".into(), json!("legacy-binding"));
+        writer.stage_fork(vec![parent], "parent");
+        let submit = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "anthropic::example".into(),
+        };
+        for record in [
+            Record::Message(Message::UserBlocks(vec![Content::ToolResult(
+                ToolResult::unknown("before-first-prompt"),
+            )])),
+            submit("Forking prompt"),
+            Record::Message(Message::UserBlocks(vec![Content::ToolResult(
+                ToolResult::unknown("within-first-turn"),
+            )])),
+            submit("Later prompt"),
+        ] {
+            writer.append(&record).unwrap();
+        }
+        let bytes = fs::read(&writer.journal).unwrap();
+        let records: Vec<_> = bytes
+            .split(|b| *b == b'\n')
+            .filter_map(checked_object)
+            .collect();
+        assert_eq!(records.len(), 5);
+        let stamp = records[0]["promptId"].as_str().unwrap();
+        assert!(!records[0].contains_key("recipient"));
+        assert_eq!(records[2]["promptId"], stamp);
+        for at in [1, 3, 4] {
+            assert!(!records[at].contains_key("promptId"), "{:?}", records[at]);
+        }
     }
 
     /// Every kind of record is read back as written, each line ending with the checksum of the

@@ -6,8 +6,7 @@
 //! a short 'sk-' word that stays as typed.
 
 //!
-//! Not modeled, and so shown as typed: Slack tokens and webhook URLs, and Square and Facebook
-//! tokens, which the comparator also replaces.
+//! Exports also mask Slack tokens and webhooks, and Square and Facebook tokens.
 
 /// A rule that may match at a position of the text: where the match ends and what replaces it.
 type Rule = fn(&[char], usize) -> Option<(usize, String)>;
@@ -48,12 +47,87 @@ const DETECTIONS: [Rule; 13] = [
     web_token_seen,
 ];
 
+const EXPORT_MASKS: [Rule; 14] = [
+    export_service,
+    export_web_token,
+    bearer,
+    basic,
+    anthropic_key,
+    project_key,
+    sk_key,
+    aws_key,
+    github_token,
+    github_pat,
+    gitlab_token,
+    google_key,
+    google_secret,
+    stripe_key,
+];
+
 /// `text` with each secret-like span replaced by `<token>`, `Bearer <token>`, `Basic <token>` or
 /// `<jwt>`.
 pub fn masked(text: &str) -> String {
     MASKS
         .iter()
         .fold(text.to_owned(), |text, rule| replace_all(&text, *rule))
+}
+
+/// Masks the secret spans in an exported line without dropping the surrounding text.
+pub fn exported(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while at < chars.len() {
+        let found = EXPORT_MASKS.iter().find_map(|rule| rule(&chars, at));
+        if let Some((end, replacement)) = found {
+            out.push_str(&replacement);
+            at = end;
+        } else {
+            out.push(chars[at]);
+            at += 1;
+        }
+    }
+    out
+}
+
+fn export_service(chars: &[char], at: usize) -> Option<(usize, String)> {
+    const PREFIXES: [&str; 8] = [
+        "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "xapp-", "sq0atp-", "sq0csp-",
+    ];
+    if let Some(prefix) = PREFIXES.iter().find(|prefix| starts(chars, at, prefix)) {
+        let start = at + prefix.len();
+        let length = run(chars, start, key);
+        return (length >= 16).then(|| (start + length, TOKEN.into()));
+    }
+    for host in ["hooks.slack.com/services/", "hooks.slack-gov.com/services/"] {
+        for scheme in ["https://", "http://", ""] {
+            if starts(chars, at, scheme) && starts(chars, at + scheme.len(), host) {
+                let start = at + scheme.len() + host.len();
+                let length = run(chars, start, |c| key(c) || c == '/');
+                return (length >= 16).then(|| (start + length, TOKEN.into()));
+            }
+        }
+    }
+    if starts(chars, at, "EAA") {
+        let length = run(chars, at, alphanumeric);
+        return (length >= 32).then(|| (at + length, TOKEN.into()));
+    }
+    None
+}
+
+fn export_web_token(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if let Some(end) = web_token_parts(chars, at) {
+        return Some((end, "<jwt>".into()));
+    }
+    let (mut end, _) = web_token_seen(chars, at)?;
+    while chars.get(end) == Some(&'.') {
+        let length = run(chars, end + 1, key);
+        if length == 0 {
+            break;
+        }
+        end += 1 + length;
+    }
+    Some((end, TOKEN.into()))
 }
 
 /// Whether `text` holds secret-like text.
@@ -296,9 +370,11 @@ fn project_key(chars: &[char], at: usize) -> Option<(usize, String)> {
 
 /// Another 'sk-' key after a word start: twenty or more key characters.
 fn sk_key(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if !starts(chars, at, "sk-") || !word_start(chars, at) {
+        return None;
+    }
     let length = run(chars, at + 3, key);
-    (starts(chars, at, "sk-") && word_start(chars, at) && length >= 20)
-        .then(|| (at + 3 + length, TOKEN.into()))
+    (length >= 20).then(|| (at + 3 + length, TOKEN.into()))
 }
 
 /// An 'sk-' key as detection reads it: twenty key characters and a digit among the first 65.
@@ -386,8 +462,11 @@ fn github_token(chars: &[char], at: usize) -> Option<(usize, String)> {
 
 /// A fine-grained GitHub token: 'github_pat_' and 82 or more word characters.
 fn github_pat(chars: &[char], at: usize) -> Option<(usize, String)> {
+    if !starts(chars, at, "github_pat_") {
+        return None;
+    }
     let length = run(chars, at + 11, word);
-    (starts(chars, at, "github_pat_") && length >= 82).then(|| (at + 11 + length, TOKEN.into()))
+    (length >= 82).then(|| (at + 11 + length, TOKEN.into()))
 }
 
 /// A GitLab token: one of its prefixes and twenty or more of its characters, after a word start

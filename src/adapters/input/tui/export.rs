@@ -8,7 +8,7 @@ use super::draft::Draft;
 use super::keys::{Input, Key};
 use super::view::{self, Entry};
 use super::wrap;
-use crate::adapters::output::{history, process, profile};
+use crate::adapters::output::{files, history, process, profile};
 use crate::application::chat::CredentialMask;
 use crate::domain::permission::Places;
 
@@ -289,9 +289,48 @@ pub fn save(path: &Path, content: &str, overwrite: bool) -> io::Result<()> {
         if overwrite {
             fs::rename(&stage, path)
         } else {
-            fs::hard_link(&stage, path)
+            files::publish_new(&stage, path)
         }
     });
     let _ = fs::remove_file(&stage);
     published
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+
+    #[test]
+    fn explicit_paths_resolve_and_keep_create_only_semantics() {
+        let scratch = Scratch::new("export-explicit-path");
+        let workspace = scratch.0.join("workspace");
+        assert_eq!(
+            path(&workspace, "conv").unwrap(),
+            workspace.join("conv.txt")
+        );
+        let file = path(&workspace, "sub/conv.md").unwrap();
+        assert_eq!(file, workspace.join("sub").join("conv.md"));
+        save(&file, "subfolder content", false).unwrap();
+        let up = path(&workspace, "../up.txt").unwrap();
+        assert_eq!(up, scratch.0.join("up.txt"));
+        let absolute = path(&workspace, up.to_str().unwrap()).unwrap();
+        assert_eq!(absolute, up);
+        save(&absolute, "first", false).unwrap();
+        #[cfg(windows)]
+        let duplicate = path(&workspace, r"..\up.txt").unwrap();
+        #[cfg(not(windows))]
+        let duplicate = up.clone();
+        assert_eq!(
+            save(&duplicate, "duplicate", false).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read_to_string(&up).unwrap(), "first");
+        save(&up, "replaced", true).unwrap();
+        assert_eq!(fs::read_to_string(&up).unwrap(), "replaced");
+        assert_eq!(
+            save(&workspace, "directory", true).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
 }

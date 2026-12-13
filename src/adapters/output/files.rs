@@ -22,6 +22,109 @@ const WALK_MOST: usize = 100_000;
 /// Folders of version-control systems, never walked.
 const VERSION_CONTROL: [&str; 6] = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
 
+/// Publishes a complete staging file in the same directory without replacing a destination.
+pub fn publish_new(stage: &Path, destination: &Path) -> std::io::Result<()> {
+    publish_new_with(stage, destination, |from, to| fs::hard_link(from, to))
+}
+
+fn publish_new_with(
+    stage: &Path,
+    destination: &Path,
+    link: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+
+    match link(stage, destination) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::Unsupported | ErrorKind::InvalidInput
+            ) || cfg!(windows) && error.raw_os_error() == Some(1) =>
+        {
+            publish_without_link(stage, destination)
+        }
+        result => result,
+    }
+}
+
+#[cfg(windows)]
+fn publish_without_link(stage: &Path, destination: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(source: *const u16, destination: *const u16, flags: u32) -> i32;
+    }
+
+    // Both paths are on the same volume. A zero flag set disallows replacing the destination.
+    let wide = |path: &Path| {
+        let mut name: Vec<_> = path.as_os_str().encode_wide().collect();
+        if name.contains(&0) {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+        }
+        name.push(0);
+        Ok(name)
+    };
+    let from = wide(&stage.canonicalize()?)?;
+    // Resolve the directory while keeping the destination itself subject to no replacement.
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = destination
+        .file_name()
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
+    let to = wide(&parent.canonicalize()?.join(name))?;
+    // The nul-terminated buffers are valid for the duration of the call.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn publish_without_link(stage: &Path, destination: &Path) -> std::io::Result<()> {
+    let mut source = fs::File::open(stage)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(source.metadata()?.permissions().mode());
+    }
+    let mut out = options.open(destination)?;
+    let result = std::io::copy(&mut source, &mut out).and_then(|_| out.sync_all());
+    drop(out);
+    if result.is_err() {
+        let _ = fs::remove_file(destination);
+    }
+    result
+}
+
+#[test]
+fn publish_new_on_a_volume_without_hard_links_never_replaces_existing_files() {
+    use crate::adapters::output::profile::tests::Scratch;
+    use std::io::ErrorKind;
+
+    for kind in [ErrorKind::Unsupported, ErrorKind::InvalidInput] {
+        let root = Scratch::new("publish-new");
+        let stage = root.0.join("staged");
+        let destination = root.0.join("destination");
+        let no_links = |_: &Path, _: &Path| Err(kind.into());
+        fs::write(&stage, b"complete content").unwrap();
+        publish_new_with(&stage, &destination, no_links).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), b"complete content");
+        fs::write(&stage, b"other content").unwrap();
+        assert_eq!(
+            publish_new_with(&stage, &destination, no_links)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&destination).unwrap(), b"complete content");
+    }
+}
+
 /// The launch folder's entries in the order the file system returns them, a folder with a
 /// trailing separator.
 pub fn top_level(workspace: &Path) -> Vec<String> {

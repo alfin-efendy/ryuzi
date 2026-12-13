@@ -412,6 +412,7 @@ pub struct Actions<E: Effects> {
     places: Places,
     effects: E,
     read: Vec<PathBuf>,
+    session_directories: Vec<PathBuf>,
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
 }
@@ -427,6 +428,7 @@ impl<E: Effects> Actions<E> {
             places,
             effects,
             read: Vec::new(),
+            session_directories: Vec::new(),
             attachments: None,
             tool_results: None,
         }
@@ -439,6 +441,16 @@ impl<E: Effects> Actions<E> {
 
     pub fn keep_tool_results_in(&mut self, folder: Option<PathBuf>) {
         self.tool_results = folder;
+    }
+
+    /// Drops read state and grants that belonged to the previous Session.
+    pub fn clear_session(&mut self) {
+        self.read.clear();
+        self.policy.clear_session();
+        self.places
+            .working
+            .retain(|directory| !self.session_directories.contains(directory));
+        self.session_directories.clear();
     }
 
     /// The files the read `call` that ran attaches, each with its text.
@@ -512,6 +524,7 @@ impl<E: Effects> Actions<E> {
             }
             Offer::Directory(dir) => {
                 let added = self.places.add(dir.clone()).then(|| dir.clone());
+                self.session_directories.extend(added.iter().cloned());
                 (Grant::Rule(Source::Session), added)
             }
             Offer::AcceptEdits => {
@@ -2162,6 +2175,29 @@ mod tests {
             actions.accept(&Offer::Directory(marker)),
             (Grant::Rule(Source::Session), None)
         );
+    }
+
+    #[test]
+    fn clear_drops_only_the_previous_sessions_scope_grants() {
+        let mut base = places();
+        let configured = PathBuf::from(r"D:\q\configured");
+        let outside = PathBuf::from(r"D:\q\granted");
+        let temporary = PathBuf::from(r"D:\q\temporary");
+        base.working.push(configured.clone());
+        let read = call("read", "Read", r#"{"file_path":"D:\\q\\granted\\a.txt"}"#);
+        let bash = call("bash", "Bash", r#"{"command":"echo marker"}"#);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), base, &mut memory);
+        actions.accept(&Offer::Directory(configured.clone()));
+        actions.accept(&Offer::Directory(temporary.clone()));
+        actions.accept(&Offer::ReadFolder(outside));
+        actions.accept(&Offer::Rule(Rule::parse("Bash(echo marker)").unwrap()));
+        assert!(matches!(actions.check(&read), Check::Run(_)));
+        actions.clear_session();
+        assert!(actions.places.working.contains(&configured));
+        assert!(!actions.places.working.contains(&temporary));
+        assert!(matches!(actions.check(&read), Check::Ask(_)));
+        assert!(matches!(actions.check(&bash), Check::Run(_)));
     }
 
     /// A path inside the workspace that leads outside through a link or a junction is judged by

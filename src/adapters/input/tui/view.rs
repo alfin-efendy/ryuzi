@@ -520,38 +520,9 @@ pub fn export_text(text: &str, mask: &CredentialMask) -> String {
 
     let plain: String = text
         .chars()
-        .filter(|&ch| ch == '\n' || !ch.is_control())
+        .filter(|&ch| matches!(ch, '\n' | '\t') || !ch.is_control())
         .collect();
-    let masked = secret::masked(&mask.redact(&plain));
-    // Export is a lasting copy. Also withhold service tokens the command-line
-    // masker leaves visible (domain::secret).
-    if secret::holds(&masked)
-        || [
-            "xoxb-",
-            "xoxp-",
-            "xoxa-",
-            "xoxr-",
-            "xoxs-",
-            "xapp-",
-            "hooks.slack.com/services/",
-            "hooks.slack-gov.com/services/",
-            "sq0atp-",
-            "sq0csp-",
-        ]
-        .iter()
-        .any(|marker| masked.contains(marker))
-        || masked.match_indices("EAA").any(|(at, _)| {
-            masked[at..]
-                .bytes()
-                .take_while(u8::is_ascii_alphanumeric)
-                .count()
-                >= 32
-        })
-    {
-        "<token>".into()
-    } else {
-        masked
-    }
+    secret::exported(&mask.redact(&plain))
 }
 
 /// The command echoed after '❯' and an ordinary space, and the result of /tui naming the

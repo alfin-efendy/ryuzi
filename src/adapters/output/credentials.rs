@@ -127,6 +127,7 @@ impl Protected<Dpapi> {
         // or just refreshed) with the fresh token as its secret.
         key.account_id.clone_from(&credential.account_id);
         key.revision.clone_from(&credential.revision);
+        credential.note_rotation(provider, &key);
         Ok(key)
     }
 

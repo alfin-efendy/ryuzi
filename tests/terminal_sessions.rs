@@ -318,8 +318,20 @@ fn exports_and_clear_act_on_the_selected_history() {
     let reply = format!("reply:Alpha reply. Echoed relay credential {RELAY_KEY}.");
     let mock = MockProvider::start_with(
         &probe.dir("mock"),
-        &["--respond", &reply, "--respond", "reply:Bravo reply."],
+        &[
+            "--respond",
+            &reply,
+            "--respond",
+            "reply:Bravo reply.",
+            "--respond",
+            "reply:Charlie reply.",
+            "--respond",
+            "reply:Delta reply.",
+        ],
     );
+    let dest = workspace.join("dialog.txt");
+    fs::write(&dest, b"Before the confirmed overwrite.").unwrap();
+    let result = |path: &Path| format!("Conversation exported to {}", path.display());
     let token = format!("AKIA{}", "1".repeat(16));
     let prompt = format!("Alpha topic. {token}");
     let enter = |label, draft| [text(label, draft), keys("submit", &["Enter"])];
@@ -331,22 +343,48 @@ fn exports_and_clear_act_on_the_selected_history() {
     steps.extend(enter("first prompt", &prompt));
     steps.push(wait_for("first reply", "Alpha reply."));
     steps.extend(enter("export", "/export conv"));
-    steps.push(wait_for("export result", "Conversation exported to"));
+    let first_result = result(&workspace.join("conv.txt"));
+    steps.push(wait_for("export result", &first_result));
     steps.extend(enter("repeat export", "/export conv.txt"));
     steps.push(wait_for("existing file", "the file already exists"));
+    steps.extend(enter("export subfolder", "/export sub/conv.md"));
+    let subfolder = workspace.join("sub").join("conv.md");
+    steps.push(wait_for("subfolder saved", &result(&subfolder)));
     steps.extend(enter("export dialog", "/export"));
     steps.extend([
         wait_for("destination", "Export conversation"),
-        keys("choose file", &["Down", "Enter"]),
+        keys("focus file", &["Down"]),
+        wait_for("file focused", "❯ Save to file"),
+        keys("choose file", &["Enter"]),
         wait_for("filename", "File name"),
         keys("select filename", &["Home"]),
         keys("remove default", &["Delete"; 65]),
     ]);
-    steps.extend(enter("name existing file", "conv.txt"));
+    steps.extend(enter("name existing file", "dialog.txt"));
     steps.extend([
         wait_for("overwrite dialog", "Overwrite this file?"),
-        keys("confirm overwrite", &["Down", "Enter"]),
-        wait_for("overwritten", "Conversation exported to"),
+        keys("return to filename", &["Enter"]),
+        wait_for("kept filename", "> dialog.txt"),
+        keys("back to destinations", &["Esc"]),
+        wait_for("destination again", "❯ Copy to clipboard"),
+        keys("cancel export", &["Esc"]),
+        wait_for("cancelled export", "Export cancelled"),
+    ]);
+    steps.extend(enter("export again", "/export"));
+    steps.extend([
+        wait_for("choose destination again", "Export conversation"),
+        keys("choose file again", &["Down", "Enter"]),
+        wait_for("filename again", "File name"),
+        keys("clear name start", &["Home"]),
+        keys("clear name", &["Delete"; 65]),
+    ]);
+    steps.extend(enter("overwrite existing file", "dialog.txt"));
+    steps.extend([
+        wait_for("overwrite dialog again", "Overwrite this file?"),
+        keys("focus yes", &["Down"]),
+        wait_for("yes focused", "❯ Yes, overwrite"),
+        keys("confirm overwrite", &["Enter"]),
+        wait_for("overwritten", &result(&dest)),
     ]);
     steps.extend(enter("clear", "/clear"));
     steps.push(wait_for("cleared", "❯ /clear"));
@@ -357,11 +395,50 @@ fn exports_and_clear_act_on_the_selected_history() {
     env.push(("ANTHROPIC_API_KEY", RELAY_KEY.into()));
     let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &env);
     assert_eq!(capture.exit_code(), 0);
+    assert_eq!(row(capture.screen("destination"), 33), "▔".repeat(120));
+    assert_eq!(
+        row(capture.screen("destination"), 34),
+        "  Export conversation"
+    );
+    assert_eq!(
+        row(capture.screen("destination"), 36),
+        "  ❯ Copy to clipboard  Copy the conversation to your system clipboard"
+    );
+    assert_eq!(
+        row(capture.screen("destination"), 39),
+        "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+    );
+    let filename_row = row(capture.screen("filename"), 37);
+    let name = filename_row
+        .strip_prefix("  > ")
+        .expect("default filename row");
+    let stamp = name
+        .strip_suffix("-alpha-topic-token.txt")
+        .expect("redacted prompt slug");
+    assert!(stamp.bytes().enumerate().all(|(i, b)| {
+        if [4, 7, 10].contains(&i) {
+            b == b'-'
+        } else {
+            b.is_ascii_digit()
+        }
+    }));
+    assert_eq!(stamp.len(), 17);
+    let overwrite = capture.screen("overwrite dialog");
+    assert_eq!(row(overwrite, 30), "▔".repeat(120));
+    assert_eq!(row(overwrite, 31), "  Overwrite this file?");
+    assert_eq!(row(overwrite, 34), format!("  {}", dest.display()));
+    assert_eq!(row(overwrite, 36), "  ❯ No, change the name");
+    assert_eq!(row(overwrite, 37), "    Yes, overwrite");
+    assert_eq!(row(overwrite, 39), "  Enter to confirm · Esc to go back");
+    assert!(capture.screen("export result")["rows"]
+        .array()
+        .iter()
+        .any(|line| { line.str().trim_end() == format!("  ⎿ \u{a0}{first_result}") }));
 
     let exported = fs::read_to_string(workspace.join("conv.txt")).unwrap();
     assert!(exported.contains("Alpha topic. <token>"), "{exported}");
     assert!(exported.contains("Alpha reply."), "{exported}");
-    assert!(exported.contains("the file already exists"), "{exported}");
+    assert!(!exported.contains("/export"), "{exported}");
     assert!(!exported.contains(&token), "{exported}");
     assert!(
         exported.contains("Echoed relay credential <token>."),
@@ -370,6 +447,13 @@ fn exports_and_clear_act_on_the_selected_history() {
     assert!(!exported.contains(RELAY_KEY), "{exported}");
     assert!(!exported.contains("Bravo"), "{exported}");
     assert!(!exported.ends_with('\n') && !exported.contains('\r'));
+    let subcopy = fs::read_to_string(subfolder).unwrap();
+    assert!(subcopy.starts_with(&exported), "{subcopy}");
+    assert!(subcopy.contains("the file already exists"), "{subcopy}");
+    assert!(!subcopy.contains("/export sub/conv.md"), "{subcopy}");
+    let overwritten = fs::read_to_string(&dest).unwrap();
+    assert!(overwritten.contains("Export cancelled"), "{overwritten}");
+    assert!(overwritten.contains("/export sub/conv.md"), "{overwritten}");
     let kept = journals(&probe);
     assert_eq!(kept.len(), 2);
     let records: Vec<String> = kept
@@ -379,7 +463,7 @@ fn exports_and_clear_act_on_the_selected_history() {
     assert!(records.iter().any(|journal| journal.contains(&prompt)
         && journal.contains(r#""subtype":"local_command""#)
         && journal.contains("/export conv")));
-    let (_, cleared) = kept
+    let (cleared_path, cleared) = kept
         .iter()
         .zip(&records)
         .find(|(_, journal)| journal.contains("Bravo topic."))
@@ -390,13 +474,42 @@ fn exports_and_clear_act_on_the_selected_history() {
         .unwrap()
         .contains(r#""line":"/clear""#));
     assert!(!cleared.contains("Alpha"));
+    let cleared_id = Path::new(cleared_path)
+        .file_stem()
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert_screen(
+        capture.screen("after-exit"),
+        &hint_rows(cleared_id),
+        "clear exit",
+    );
+    let mut continued = vec![wait_for("restored clear", "❯ /clear")];
+    continued.extend(prompt_steps("Continue cleared history.", "Charlie reply."));
+    let continued = probe.launch_with(&["--continue"], &workspace, SIZE, &continued, &env);
+    assert_eq!(continued.exit_code(), 0);
+    let restored = continued.screen("restored clear");
+    assert_eq!(row(restored, 6), "❯ /clear");
+    assert_eq!(row(restored, 8), "❯ Bravo topic.");
+    assert_eq!(row(restored, 10), "● Bravo reply.");
+    assert_screen(
+        continued.screen("after-exit"),
+        &hint_rows(cleared_id),
+        "continue cleared",
+    );
+    let old_path = kept.iter().find(|path| *path != cleared_path).unwrap();
+    let old_id = Path::new(old_path).file_stem().unwrap().to_str().unwrap();
+    let mut resumed = vec![wait_for("restored export", "❯ /export sub/conv.md")];
+    resumed.extend(prompt_steps("Continue original history.", "Delta reply."));
+    let resumed = probe.launch_with(&["--resume", old_id], &workspace, SIZE, &resumed, &env);
+    assert_eq!(resumed.exit_code(), 0);
     let sent: Vec<Json> = mock
         .log()
         .iter()
         .filter(|entry| entry["type"].str() == "request")
         .map(|entry| Json::parse(entry["bodyUtf8"].str()))
         .collect();
-    assert_eq!(sent.len(), 2);
+    assert_eq!(sent.len(), 4);
     assert_eq!(sent[1]["model"].str(), MODEL);
     let roles: Vec<&str> = sent[1]["messages"]
         .array()
@@ -408,6 +521,15 @@ fn exports_and_clear_act_on_the_selected_history() {
         sent[1]["messages"][0]["content"].array().last().unwrap()["text"].str(),
         "Bravo topic."
     );
+    assert!(sent[2]["messages"].to_text().contains("Bravo topic."));
+    assert!(sent[3]["messages"].to_text().contains("Alpha topic."));
+    for request in &sent[1..] {
+        let messages = request["messages"].to_text();
+        assert!(
+            !messages.contains("/clear") && !messages.contains("/export"),
+            "{messages}"
+        );
+    }
     probe.assert_no_provider_request();
 }
 
@@ -445,6 +567,11 @@ fn the_shell_forks_history_without_changing_the_parent() {
     assert_eq!(original.len(), 1);
     let parent = projects.join(&original[0]);
     let bytes = fs::read(&parent).unwrap();
+    let original_records: Vec<serde_json::Value> = std::str::from_utf8(&bytes)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
 
     // A changed endpoint requires consent before any of the inherited content leaves.
     let other = MockProvider::start_with(&probe.dir("other"), &[]);
@@ -492,11 +619,25 @@ fn the_shell_forks_history_without_changing_the_parent() {
         steps.extend(prompt_steps(topic, reply));
         let capture = probe.launch_with(args, &workspace, SIZE, &steps, &environment(&mock));
         assert_eq!(capture.exit_code(), 0, "{args:?}");
+        let restored = capture.screen("parent restored");
+        assert_eq!(row(restored, 6), "❯ Alpha topic.");
+        assert_eq!(row(restored, 8), "● Alpha reply.");
         let kept = journals(&probe);
         let child = kept.iter().find(|entry| !previous.contains(entry)).unwrap();
         let journal = fs::read_to_string(projects.join(child)).unwrap();
         assert!(journal.contains(&format!(r#""requestSessionId":"{U}""#)));
         assert!(journal.contains("Alpha topic.") && journal.contains(topic));
+        let copied: Vec<serde_json::Value> = journal
+            .lines()
+            .take(original_records.len())
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(copied.len(), original_records.len());
+        for (child_record, parent_record) in copied.iter().zip(&original_records) {
+            for field in ["uuid", "parentUuid", "timestamp", "type", "message"] {
+                assert_eq!(child_record[field], parent_record[field], "{field}");
+            }
+        }
         assert_eq!(fs::read(&parent).unwrap(), bytes);
         let id = Path::new(child).file_stem().unwrap().to_str().unwrap();
         if let Some(chosen) = chosen {
@@ -505,6 +646,29 @@ fn the_shell_forks_history_without_changing_the_parent() {
         assert_screen(capture.screen("after-exit"), &hint_rows(id), "fork exit");
     }
     assert_eq!(requested(&mock), [MODEL, MODEL, MODEL, MODEL]);
+    let requests = mock.log();
+    for (request, topic) in requests
+        .iter()
+        .filter(|e| e["type"].str() == "request")
+        .skip(1)
+        .zip(["Bravo topic.", "Charlie topic.", "Delta topic."])
+    {
+        let body = Json::parse(request["bodyUtf8"].str());
+        let messages = body["messages"].array();
+        let roles: Vec<_> = messages
+            .iter()
+            .map(|message| message["role"].str())
+            .collect();
+        assert_eq!(roles, ["user", "system", "assistant", "user"]);
+        for (message, text) in [(0, "Alpha topic."), (2, "Alpha reply."), (3, topic)] {
+            let content = &messages[message]["content"];
+            let actual = match content {
+                Json::String(text) => text,
+                blocks => blocks.array().last().unwrap()["text"].str(),
+            };
+            assert_eq!(actual, text);
+        }
+    }
     probe.assert_no_provider_request();
 }
 

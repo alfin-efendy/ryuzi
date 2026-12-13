@@ -369,6 +369,56 @@ pub fn data_dir() -> Option<PathBuf> {
     config_dir().or_else(|| Some(home_dir()?.join(".ryuzi")))
 }
 
+/// Profile secret for scoped Session recipient bindings. A missing key can be generated when
+/// persistence is enabled. An unreadable or damaged key leaves the recipient unbound.
+pub fn session_binding_key(create: bool) -> Option<[u8; 32]> {
+    use ring::rand::{SecureRandom, SystemRandom};
+    use std::fs::OpenOptions;
+
+    let root = data_dir()?;
+    let path = root.join("session-binding.key");
+    let read = || -> io::Result<[u8; 32]> {
+        use std::io::Read;
+
+        let mut file = File::open(&path)?;
+        let mut key = [0; 32];
+        file.read_exact(&mut key)?;
+        if file.read(&mut [0])? != 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(key)
+    };
+    match read() {
+        Ok(key) => return Some(key),
+        Err(error) if create && error.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+    fs::create_dir_all(&root).ok()?;
+    let mut key = [0; 32];
+    SystemRandom::new().fill(&mut key).ok()?;
+    let stage = root.join(format!(
+        ".{}.session-binding",
+        super::history::new_session_id()
+    ));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&stage).ok()?;
+    let written = file.write_all(&key).and_then(|()| file.sync_all());
+    drop(file);
+    let published = written.and_then(|()| super::files::publish_new(&stage, &path));
+    let _ = fs::remove_file(&stage);
+    match published {
+        Ok(()) => Some(key),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => read().ok(),
+        Err(_) => None,
+    }
+}
+
 fn config_dir() -> Option<PathBuf> {
     env::var_os("RYUZI_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
