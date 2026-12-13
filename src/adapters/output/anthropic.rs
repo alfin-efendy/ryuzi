@@ -1521,8 +1521,10 @@ fn tool_result(result: &ToolResult) -> Value {
         }]),
         None => Value::from(content.as_str()),
     };
+    // An error result that ran, such as a command's nonzero exit, has the members of one that
+    // did not (fixtures/authorization/bash-failures-print.json).
     match outcome {
-        Outcome::NotRun | Outcome::Unknown => json!({
+        Outcome::NotRun | Outcome::Unknown | Outcome::Ran(Some(true)) => json!({
             "type": "tool_result",
             "content": content,
             "is_error": true,

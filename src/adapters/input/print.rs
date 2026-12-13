@@ -24,10 +24,11 @@ use super::failure::{self, connection_dropped};
 use super::selection;
 use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::PROJECT_FILE;
-use crate::adapters::output::temporary;
+use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::tools::{run_turn, Actions, Answer, Cancel, Effects, Report, Step};
+use crate::application::tools::Notification;
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::model::ModelRef;
@@ -383,9 +384,15 @@ pub fn run<P: FnOnce(), E: Effects>(
     if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt) {
         return code;
     }
-    let recorder = &mut session.recorder;
-    let record = &mut |message: &Message| recorder.message(message);
+    // A command's long output is saved with the Session's journal
+    // (fixtures/authorization/bash-failures-print.json).
+    if let (Some(data), Some(workspace)) = (profile::data_dir(), actions.places().root()) {
+        let results = journal::tool_results(&data, workspace, &session.id);
+        actions.set_session(&session.id, results);
+    }
     if options.output == OutputFormat::StreamJson {
+        let recorder = &mut session.recorder;
+        let record = &mut |message: &Message| recorder.message(message);
         let mut records = Records::new(run.model.clone(), actions.mode(), session.id.clone());
         records.init(&actions, run.key_source);
         return match records.turn(
@@ -406,6 +413,8 @@ pub fn run<P: FnOnce(), E: Effects>(
         io::stdout().is_terminal(),
     );
     let mut notices = Notices::new(started);
+    let recorder = &mut session.recorder;
+    let record = &mut |message: &Message| recorder.message(message);
     let outcome = run.send(
         outgoing,
         &mut spending,
@@ -420,10 +429,61 @@ pub fn run<P: FnOnce(), E: Effects>(
         },
         &mut |_| {},
     );
+    // A background command that ended while its Turn ran was announced within that Turn
+    // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
+    // running: each one's end sends its notification as the next prompt, and the run answers with
+    // the last Turn's result
+    // (fixtures/authorization/bash-failures-print.json, bash-process-control-print.json). Ctrl+C
+    // during the wait ends it: the run answers with the last Turn's result, and the commands
+    // still running end with the run, their folders removed (ADR 0019; what the comparator does
+    // then is not measured).
+    let mut earlier = Usage::default();
+    let mut index = 0;
+    let interrupt = run.interrupt.clone();
+    let interrupted = || interrupt.is_set();
+    let mut outcome = outcome;
+    while let Ok(turn) = &outcome {
+        if !matches!(turn.end, End::Completed) || !actions.running() {
+            break;
+        }
+        let usage = turn.reply.usage.clone();
+        let Some(Notification {
+            prompt: notification,
+            ..
+        }) = actions.notification(Some(&interrupted))
+        else {
+            break;
+        };
+        let outgoing = match run.submit(&notification, Vec::new()) {
+            Ok(outgoing) => outgoing,
+            Err(denied) => return refused(&denied, options.output),
+        };
+        if let Err(code) = record_prompt(&mut session, &[], &notification) {
+            return code;
+        }
+        earlier = earlier + usage;
+        index += 1;
+        outcome = print_turn(
+            &mut run,
+            &mut actions,
+            outgoing,
+            &mut spending,
+            (&mut notices, console),
+            &mut session,
+        );
+    }
     match outcome {
         Ok(turn) => {
             let cost = spending.cost(&run.model.provider, &turn.reply.model, &turn.reply.usage);
             let text = match (options.output, turn.end) {
+                (OutputFormat::Json, _) if index > 0 => json_line(&notification_result(
+                    &turn,
+                    &run.model.provider,
+                    &spending,
+                    started,
+                    &session.id,
+                    (index, &earlier),
+                )),
                 (OutputFormat::Json, _) => json_line(&result(
                     &turn,
                     &run.model.provider,
@@ -471,6 +531,36 @@ pub fn run<P: FnOnce(), E: Effects>(
         }
         Err(error) => fail(&error),
     }
+}
+
+/// Runs a notification's Turn, the checked request `outgoing`, in print mode as the run's first
+/// Turn runs: nobody is asked about a call, `spending` is charged, the Session's `session`
+/// journal records the Turn as it runs, and a retry's wait is noticed on a console that
+/// `notices` tells.
+fn print_turn<P: FnOnce(), E: Effects>(
+    run: &mut Configured<P>,
+    actions: &mut Actions<E>,
+    outgoing: Outgoing,
+    spending: &mut Spending,
+    (notices, console): (&mut Notices, bool),
+    session: &mut Opened,
+) -> Result<Printed, TurnError> {
+    let recorder = &mut session.recorder;
+    let record = &mut |message: &Message| recorder.message(message);
+    run.send(
+        outgoing,
+        spending,
+        actions,
+        record,
+        &mut |event| {
+            if let (true, Event::Retry(retrying)) = (console, event) {
+                if let Some(notice) = notices.notice(&retrying, Instant::now()) {
+                    cli::report(notice);
+                }
+            }
+        },
+        &mut |_| {},
+    )
 }
 
 /// Whether `error` is a failure before response content that ends the Turn with the comparator's
@@ -907,8 +997,61 @@ fn result(
         index: 0,
         started,
         denials: &turn.denials,
+        origin: None,
     };
     object(&result.result(Ok(reply), turn.end))
+}
+
+/// The result of a Turn a background command's notification started after `earlier` Turns of
+/// the run, their count and usage: its index among them, the run's whole usage by model priced
+/// as `spending` prices it, and its origin (fixtures/authorization/bash-process-control-print.json,
+/// the long sleeps).
+fn notification_result(
+    turn: &Printed,
+    provider: &str,
+    spending: &Spending,
+    started: Instant,
+    session: &str,
+    (index, earlier): (usize, &Usage),
+) -> String {
+    let reply = &turn.reply;
+    let total = earlier.clone() + reply.usage.clone();
+    let cost = spending.cost(provider, &reply.model, &total);
+    let result = Turn {
+        session,
+        usage: &reply.usage,
+        model_usage: model_usage(&reply.model, provider, &total, cost),
+        total: cost.unwrap_or_default(),
+        index,
+        started,
+        denials: &turn.denials,
+        origin: Some(notification_origin()),
+    };
+    object(&result.result(Ok(reply), turn.end))
+}
+
+/// The origin of a Turn a background command's notification started: its kind, its producer and
+/// a random run ID, base-36 milliseconds and 8 hex digits as the comparator writes it.
+fn notification_origin() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    let mut base36 = String::new();
+    let mut rest = millis;
+    loop {
+        let digit = (rest % 36) as u32;
+        base36.insert(0, char::from_digit(digit, 36).unwrap_or('0'));
+        rest /= 36;
+        if rest == 0 {
+            break;
+        }
+    }
+    let random = RandomState::new().hash_one(Instant::now()) as u32;
+    object(&[
+        ("kind", string("task-notification")),
+        ("producer", string("session-task")),
+        ("runId", string(&format!("{base36}-{random:08x}"))),
+    ])
 }
 
 /// A result reports this Turn's usage and the run's totals by Model so far.
@@ -920,6 +1063,8 @@ struct Turn<'a> {
     index: usize,
     started: Instant,
     denials: &'a [ToolUse],
+    /// What started a Turn other than a prompt: a background command's notification.
+    origin: Option<String>,
 }
 
 /// The diagnostic the comparator's result carries after a tool call was interrupted
@@ -990,11 +1135,14 @@ impl Turn<'_> {
             ("terminal_reason", string(terminal)),
             ("fast_mode_state", string("off")),
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+        ];
+        members.extend(self.origin.clone().map(|origin| ("origin", origin)));
+        members.extend([
             ("subagent_stats", subagent_stats()),
             ("safety_stops", zero()),
             ("is_error", (reply.is_err() || error.is_some()).to_string()),
             ("num_turns", turns.to_string()),
-        ];
+        ]);
         if let Some((subtype, message)) = error {
             members.extend([
                 ("subtype", string(subtype)),

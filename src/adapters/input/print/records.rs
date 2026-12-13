@@ -168,6 +168,7 @@ impl Records {
             session: &self.session,
             usage,
             index: self.results,
+            origin: None,
             started,
             denials: denied,
         };
@@ -237,8 +238,12 @@ impl Records {
             Report::Ran { grant, shell, .. } => {
                 let used = match shell {
                     Some(run) => object(&[
-                        ("stdout", string(run.stdout.trim_end_matches(['\n', '\r']))),
-                        ("stderr", string(run.stderr.trim_end_matches(['\n', '\r']))),
+                        // Standard output and standard error are one stream, which the
+                        // comparator reports as stdout (evidence
+                        // c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0: they interleave in the
+                        // order written; no fixture records it yet).
+                        ("stdout", string(run.output.trim_end_matches(['\n', '\r']))),
+                        ("stderr", string("")),
                         ("interrupted", run.interrupted.to_string()),
                         ("isImage", "false".to_owned()),
                         ("noOutputExpected", "false".to_owned()),

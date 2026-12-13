@@ -102,6 +102,16 @@ pub fn path(data: &Path, workspace: &Path, session: &str) -> PathBuf {
         .join(format!("{session}.jsonl"))
 }
 
+/// The folder a command's long output is saved in for Session `session` of the workspace
+/// `workspace` (fixtures/authorization/bash-failures-print.json:
+/// `projects/{projectKey}/{sessionId}/tool-results/`).
+pub fn tool_results(data: &Path, workspace: &Path, session: &str) -> PathBuf {
+    data.join("projects")
+        .join(project_key(workspace))
+        .join(session)
+        .join("tool-results")
+}
+
 /// The journal of Session `session` in any project of the profile at `data`.
 pub fn find(data: &Path, session: &str) -> Option<PathBuf> {
     let name = format!("{session}.jsonl");

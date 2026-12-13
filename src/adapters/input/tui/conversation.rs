@@ -6,7 +6,7 @@
 //! Ryuzi's own.
 
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,8 +23,8 @@ use crate::application::chat::{
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::Recorder;
 use crate::application::tools::{
-    self, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step, INTERRUPTED,
-    REJECTED,
+    self, bash, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step,
+    INTERRUPTED, REJECTED,
 };
 use crate::domain::action::{Content, Outcome, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
@@ -33,6 +33,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Mode, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
+pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
@@ -135,8 +136,9 @@ struct Running {
     events: Receiver<Event>,
     /// Ends the Turn's thread: its wait before a retry, or the connection it reads.
     interrupt: Interrupt,
-    /// The submitted prompt, which a withdrawn Turn gives back to the composer.
-    prompt: String,
+    /// The submitted prompt, which a withdrawn Turn gives back to the composer; none for a Turn a
+    /// background command's end started, which is not withdrawn.
+    prompt: Option<String>,
     /// The wait before the request is sent again, while it lasts (ADR 0040).
     wait: Option<Wait>,
     /// Ends a running tool call (Esc).
@@ -329,6 +331,8 @@ impl Running {
             declined: None,
             change: None,
             hunks: Vec::new(),
+            failed: false,
+            content: String::new(),
         });
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
@@ -337,8 +341,8 @@ impl Running {
         shown.phase = phase;
     }
 
-    /// The call ended as `report`, with the result `content`: one that ran stays until the reply
-    /// after it ends; one the user refused leaves 'Did not run 1 call', one interrupted while
+    /// The call ended as `report`, with the result text its [`Event::Result`] kept: one that ran
+    /// stays until the reply after it ends; one the user refused leaves 'Did not run 1 call', one interrupted while
     /// running 'No result recorded for 1 call', each with its target and the interruption
     /// (fixtures/authorization/bash-prompt-deny-120x40.json,
     /// fixtures/terminal/esc-during-tool-call-120x40.json). A file change leaves its own rows at
@@ -346,10 +350,11 @@ impl Running {
     /// write-over-and-edit-failures-120x40.json): its call, and what it changed, what the user
     /// rejected or that it could not change the file. A tool Ryuzi does not have leaves its error
     /// under the rows before it, with no blank row between.
-    fn answered(&mut self, report: &Report, content: &str, transcript: &mut Vec<Entry>) {
+    fn answered(&mut self, report: &Report, transcript: &mut Vec<Entry>) {
         let Some(call) = &mut self.call else {
             return;
         };
+        let content: &str = &std::mem::take(&mut call.content);
         let header = call.header();
         match (report, header) {
             (Report::Ran { change, .. }, Some(header)) => {
@@ -515,6 +520,10 @@ struct Call {
     /// it out ([`preview_hunks`]).
     change: Option<tools::Change>,
     hunks: Vec<Hunk>,
+    /// Whether it ran with an error result.
+    failed: bool,
+    /// The text of its refusal's result, empty otherwise.
+    content: String,
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -723,12 +732,18 @@ impl Call {
         })
     }
 
-    /// The one row a call that ran collapses to.
+    /// The one row a call that ran collapses to, which counts it as failed when its result is an
+    /// error (fixtures/authorization/bash-failures-120x40.json: 'Ran 1 shell command · 1
+    /// failed').
     fn ran(&self) -> String {
-        match self.tool.as_str() {
+        let row = match self.tool.as_str() {
             "Bash" => "  Ran 1 shell command".to_owned(),
             "Read" => "  Read 1 file".to_owned(),
             _ => format!("  Ran 1 {}", noun(&self.tool)),
+        };
+        match self.failed {
+            true => format!("{row} · 1 failed"),
+            false => row,
         }
     }
 }
@@ -758,9 +773,12 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
         match record {
             Record::Message(Message::User(prompt)) => {
                 unrecorded(&mut calls, &mut entries);
-                entries.push(Entry::Submitted {
-                    line: prompt.clone(),
-                    result: Vec::new(),
+                entries.push(match bash::summary_of(prompt) {
+                    Some(summary) => Entry::Row(format!("● {summary}")),
+                    None => Entry::Submitted {
+                        line: prompt.clone(),
+                        result: Vec::new(),
+                    },
                 });
             }
             Record::Message(Message::Assistant(text)) if !is_blank(text) => {
@@ -785,6 +803,8 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 declined: None,
                                 change: None,
                                 hunks: Vec::new(),
+                                failed: false,
+                                content: String::new(),
                             },
                         )),
                         _ => {}
@@ -802,7 +822,13 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                     };
                     let (_, call) = calls.remove(at);
                     entries.push(match result.outcome {
-                        Outcome::Ran(_) => Entry::Row(call.ran()),
+                        Outcome::Ran(failed) => Entry::Row(
+                            Call {
+                                failed: failed == Some(true),
+                                ..call
+                            }
+                            .ran(),
+                        ),
                         Outcome::Unknown => {
                             Entry::Rows(call.stopped("No result recorded for 1 call"))
                         }
@@ -872,8 +898,11 @@ enum Event {
     Ask(ToolUse, Question, Sender<Answer>),
     /// The call is about to run.
     Running,
-    /// The call ran or was refused: how, and the text of a refusal's result (empty otherwise).
-    Answered(Report, String),
+    /// The result of the call about to be answered: the text of a refusal's result (empty
+    /// otherwise), and whether it is an error from a call that ran.
+    Result(String, bool),
+    /// The call ran or was refused.
+    Answered(Report),
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(Vec<String>),
     /// The journal could not record the prompt, which was not sent; why.
@@ -2266,10 +2295,17 @@ impl Conversation {
     }
 
     /// The running Turn's prompt could not be recorded, so it was not sent: the Session drops
-    /// it, and the row under it says why.
+    /// it, and the row under it says why; a background command's notification leaves only its
+    /// row ([`Conversation::notify`]).
     fn unrecorded(&mut self, why: &str, transcript: &mut [Entry]) {
-        self.running = None;
+        let notified = self
+            .running
+            .take()
+            .is_some_and(|running| running.prompt.is_none());
         self.chat.fail();
+        if notified {
+            return;
+        }
         let prompt = transcript
             .iter_mut()
             .rev()
@@ -2279,13 +2315,63 @@ impl Conversation {
         }
     }
 
+    /// With no Turn running and no panel open, the end of a background command the Actions
+    /// started draws its summary as a row of its own and sends its notification as the next
+    /// prompt, on its own (fixtures/authorization/bash-failures-120x40.json and
+    /// bash-process-control-120x40.json, the wait for the command's end): '● Background command
+    /// "{description}" completed (exit code 0)', then the reply and the completion row. The
+    /// journal records the notification as the prompt, which a reopened transcript shows as that
+    /// row. Without a Model, or with a journal that cannot record it, only the row is drawn.
+    /// Reports whether it drew a row.
+    fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+        if self.panel.is_some() {
+            return false;
+        }
+        let Some((actions, _)) = &self.actions else {
+            return false;
+        };
+        let ended = match actions.try_lock() {
+            Ok(mut actions) => actions.notification(None),
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().notification(None),
+            Err(TryLockError::WouldBlock) => None,
+        };
+        let Some(ended) = ended else {
+            return false;
+        };
+        transcript.push(Entry::Row(format!("● {}", ended.summary)));
+        self.placeholder = None;
+        let Ok(outgoing) = self.chat.submit(&ended.prompt) else {
+            return true;
+        };
+        let actions = Some(actions.clone());
+        let journal = self.journal.clone();
+        let mut running = start(outgoing, ended.prompt, Vec::new(), actions, journal, now);
+        // The notification is not the composer's to get back: its Turn is not withdrawn.
+        running.prompt = None;
+        self.running = Some(running);
+        true
+    }
+
+    /// Whether a background command the Actions started may still run: while a Turn's thread
+    /// holds the Actions it is not known, and the shell looks again.
+    fn background_running(&self) -> bool {
+        let Some((actions, _)) = &self.actions else {
+            return false;
+        };
+        match actions.try_lock() {
+            Ok(actions) => actions.running(),
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().running(),
+            Err(TryLockError::WouldBlock) => true,
+        }
+    }
+
     /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or
     /// during a wait before a retry: the Turn is withdrawn. Its thread stops, sending nothing
     /// more; its prompt leaves the transcript and the Session, and is returned to go back to the
     /// composer; no interruption row is drawn (fixtures/terminal/esc-before-first-event-120x40.json,
     /// esc-during-retry-wait-120x40.json, esc-during-401-retry-120x40.json and
     /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
-    /// arrived, or with no Turn running.
+    /// arrived, for a Turn a background command's end started, or with no Turn running.
     pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<String> {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
@@ -2293,6 +2379,17 @@ impl Conversation {
                 line: op.line,
                 result: vec!["Operation cancelled.".into()],
             });
+            return None;
+        }
+        // A Turn a background command's end started is not withdrawn: until reply content
+        // arrives, Esc leaves it running.
+        let notified = self.running.as_ref().is_some_and(|running| {
+            running.prompt.is_none()
+                && running.received == 0
+                && running.block.is_empty()
+                && running.reply.is_empty()
+        });
+        if notified {
             return None;
         }
         let mut running = self.running.take()?;
@@ -2321,7 +2418,7 @@ impl Conversation {
         {
             transcript.remove(at);
         }
-        Some(running.prompt)
+        running.prompt
     }
 
     /// The composer's placeholder after a Turn that failed: what to do before sending again.
@@ -2333,10 +2430,14 @@ impl Conversation {
     /// it holds only whitespace, and the Turn's end adds the completion row. A reply with no
     /// visible output draws nothing while its follow-up runs (ADR 0039,
     /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
-    /// panel opens once no panel is open.
+    /// panel opens once no panel is open. With no Turn running, a background command that ended
+    /// starts one ([`Conversation::notify`]).
     pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         self.poll_operation(transcript);
         let Some(running) = &mut self.running else {
+            if self.notify(now, transcript) {
+                return true;
+            }
             return false;
         };
         if self.panel.is_none() {
@@ -2412,6 +2513,8 @@ impl Conversation {
                         declined,
                         change: None,
                         hunks: Vec::new(),
+                        failed: false,
+                        content: String::new(),
                     });
                 }
                 Event::Delta(Delta::ToolInput(text)) => {
@@ -2456,9 +2559,13 @@ impl Conversation {
                         call.phase = Phase::Running;
                     }
                 }
-                Event::Answered(report, content) => {
-                    running.answered(&report, &content, transcript)
+                Event::Result(content, failed) => {
+                    if let Some(call) = &mut running.call {
+                        call.content = content;
+                        call.failed = failed;
+                    }
                 }
+                Event::Answered(report) => running.answered(&report, transcript),
                 Event::Loaded(files) => {
                     if let Some(call) = &mut running.call {
                         call.loaded.extend(files);
@@ -2562,8 +2669,12 @@ impl Conversation {
         took
     }
 
-    /// When the shell next looks for a running Turn's events.
+    /// When the shell next looks for a running Turn's events, or for the end of a background
+    /// command that runs.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if self.background_running() {
+            return Some(now + POLL);
+        }
         self.busy().then_some(now + POLL)
     }
 
@@ -3425,39 +3536,6 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
     rows
 }
 
-/// A Turn's elapsed time as the spinner and completion rows write it, in the comparator's format:
-/// whole seconds under a minute; from a minute on, minutes and seconds rounded to the nearest
-/// second, with hours before them from an hour on, and days, hours and minutes from a day on
-/// (evidence 9ee8894d-0f40-4e93-ae0e-7eb65adb07fa, claude-b-stream-one-line run 1: '1m 1s' at
-/// 61,143 ms; hours and days by static reading of its bundle's duration format).
-pub fn duration(elapsed: Duration) -> String {
-    let ms = elapsed.as_millis();
-    if ms < 60_000 {
-        return format!("{}s", ms / 1000);
-    }
-    let mut days = ms / 86_400_000;
-    let mut hours = ms % 86_400_000 / 3_600_000;
-    let mut minutes = ms % 3_600_000 / 60_000;
-    let mut seconds = (ms % 60_000 + 500) / 1000;
-    if seconds == 60 {
-        seconds = 0;
-        minutes += 1;
-    }
-    if minutes == 60 {
-        minutes = 0;
-        hours += 1;
-    }
-    if hours == 24 {
-        hours = 0;
-        days += 1;
-    }
-    match (days, hours) {
-        (0, 0) => format!("{minutes}m {seconds}s"),
-        (0, _) => format!("{hours}h {minutes}m {seconds}s"),
-        _ => format!("{days}d {hours}h {minutes}m"),
-    }
-}
-
 /// Sends a submitted `prompt`'s request on its own thread, whose events the shell polls. The
 /// thread first records the prompt in `journal`, after the files its mentions `attached`, and
 /// sends nothing when it cannot, or when the Turn was withdrawn meanwhile. With the shell's `actions`, the thread runs the Turn's tool loop:
@@ -3530,16 +3608,18 @@ fn start(
                         }
                     },
                     &mut |step| {
+                        // Only a refusal's rows use its result's text.
+                        if let Step::Answered(_, result, report) = &step {
+                            let content = match report {
+                                Report::Refused => result.content.clone(),
+                                _ => String::new(),
+                            };
+                            let failed = result.outcome == Outcome::Ran(Some(true));
+                            let _ = steps.send(Event::Result(content, failed));
+                        }
                         let _ = steps.send(match step {
                             Step::Running => Event::Running,
-                            // Only a refusal's rows use its result's text.
-                            Step::Answered(_, result, report) => {
-                                let content = match report {
-                                    Report::Refused => result.content.clone(),
-                                    _ => String::new(),
-                                };
-                                Event::Answered(report.clone(), content)
-                            }
+                            Step::Answered(_, _, report) => Event::Answered(report.clone()),
                             Step::Loaded(files) => Event::Loaded(files.to_vec()),
                         });
                     },
@@ -3554,7 +3634,7 @@ fn start(
     Running {
         events,
         interrupt,
-        prompt,
+        prompt: Some(prompt),
         wait: None,
         cancel,
         call: None,

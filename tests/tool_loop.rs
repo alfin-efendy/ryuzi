@@ -1723,6 +1723,162 @@ fn print_ctrl_break_during_a_tool_call_ends_the_run_without_a_record() {
     assert!(run.workspace.is_empty());
 }
 
+/// Ctrl+C while print mode waits for a background command (authorization/bash-failures-print.json's
+/// background case, with a 60 s sleep) ends the wait: the run answers with the result of the Turn
+/// it has, sends no notification, ends the command's tree and leaves only an empty `ryuzi\` in
+/// the temporary directory (ADR 0019). What the comparator does then is not measured
+/// (P24.json, narrowed.interruptWhileWaiting).
+#[cfg(windows)]
+#[test]
+fn print_ctrl_c_while_waiting_for_a_background_command_ends_the_wait() {
+    let run = console_event_while_waiting(console::CTRL_C_EVENT);
+    assert!(run.ended_in_time, "the wait did not end");
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.status.code(), Some(0));
+    let line = run.stdout.strip_suffix('\n').expect("a final LF");
+    let result = Json::parse(line);
+    assert_success(&result, 2, "ctrl+c while waiting");
+    assert_eq!(result["result"].str(), "Mock reply.");
+    assert!(result.get("origin").is_none());
+    assert_eq!(run.requests, 2, "no notification is sent");
+    assert_eq!(run.temp, ["ryuzi/"]);
+    assert!(run.workspace.is_empty());
+}
+
+/// Ctrl+Break while print mode waits for a background command ends Ryuzi at once with status 0
+/// and nothing on stdout, as it ends a print run (print/interrupt-held-stream.json), after
+/// ending the command's tree and removing its folder: only an empty `ryuzi\` stays (ADR 0019).
+#[cfg(windows)]
+#[test]
+fn print_ctrl_break_while_waiting_for_a_background_command_leaves_no_task_folder() {
+    let run = console_event_while_waiting(console::CTRL_BREAK_EVENT);
+    assert!(run.ended_in_time, "the wait did not end");
+    assert_eq!(run.stderr, "");
+    assert_eq!(run.status.code(), Some(0));
+    assert_eq!(run.stdout, "");
+    assert_eq!(run.requests, 2);
+    assert_eq!(run.temp, ["ryuzi/"]);
+    assert!(run.workspace.is_empty());
+}
+
+/// A print run interrupted by a console event while it waits for a background command.
+#[cfg(windows)]
+struct Waited {
+    stdout: String,
+    stderr: String,
+    status: std::process::ExitStatus,
+    requests: usize,
+    temp: Vec<String>,
+    workspace: Vec<String>,
+    /// Whether the run ended within 20 s of the event, long before the command's 60 s.
+    ended_in_time: bool,
+}
+
+/// Runs `-p --allowedTools Bash --output-format json` in a hidden console of its own against a
+/// mock whose first reply starts 'sleep 60; echo c08-never' in the background. Once the run's
+/// journal holds the reply that ends the Turn, after which print mode waits, the helper raises
+/// `event` for every process attached to the run's console.
+#[cfg(windows)]
+fn console_event_while_waiting(event: u32) -> Waited {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::time::Instant;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let input = "{\"command\": \"sleep 60; echo c08-never\", \"description\": \"Wait in the \
+                 background\", \"run_in_background\": true}";
+    let queue = dirs.harness().join("queue-1.sse");
+    fs::write(
+        &queue,
+        tool_use_script("msg_c08_wait", "toolu_c08_wait01", "Bash", input),
+    )
+    .unwrap();
+    let queue = queue.to_string_lossy().into_owned();
+    let mock = MockProvider::start_with(dirs.harness(), &["--queue-events", &queue]);
+    let mut command = dirs.command(&[
+        "-p",
+        "Start the background wait.",
+        "--allowedTools",
+        "Bash",
+        "--output-format",
+        "json",
+    ]);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", MODEL)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .envs(dirs.git_guard())
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let _turn = git_bash_turn();
+    let mut child = command.spawn().expect("launch the packaged binary");
+    drop(child.stdin.take());
+    let mut stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let reading = std::thread::spawn(move || {
+        let (mut out, mut err) = (String::new(), String::new());
+        let _ = stdout.read_to_string(&mut out);
+        let _ = stderr.read_to_string(&mut err);
+        (out, err)
+    });
+    // The Turn's end is journaled before print mode waits: its reply's text in the journal.
+    let journaled = || {
+        let projects = dirs.dir("config").join("projects");
+        fs::read_dir(projects)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|project| fs::read_dir(project.path()).into_iter().flatten().flatten())
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl"))
+            .any(|journal| {
+                fs::read_to_string(journal.path()).is_ok_and(|text| text.contains("Mock reply."))
+            })
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !journaled() {
+        assert!(Instant::now() < deadline, "the Turn did not end");
+        assert!(child.try_wait().unwrap().is_none(), "the run ended early");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let raised = Instant::now();
+    let helper = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "console_event_helper",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(console::HELPER, format!("{}:{event}", child.id()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("run the console helper");
+    assert!(
+        helper.status.success(),
+        "the console helper failed: {}",
+        String::from_utf8_lossy(&helper.stderr)
+    );
+    let status = child.wait().unwrap();
+    let ended_in_time = raised.elapsed() < Duration::from_secs(20);
+    let (stdout, stderr) = reading.join().unwrap();
+    Waited {
+        stdout,
+        stderr,
+        status,
+        requests: mock.finish().len(),
+        temp: dirs.entries("temp"),
+        workspace: dirs.entries("workspace"),
+        ended_in_time,
+    }
+}
+
 /// A print run of print/interrupt-during-tool-call.json's argv and allow rules, interrupted by
 /// a console event while the allowed `ping` runs.
 #[cfg(windows)]
@@ -3664,4 +3820,457 @@ fn print_edit_of_a_missing_file_fails_unless_old_string_is_empty() {
         "filled\n"
     );
     assert_eq!(fs::read_to_string(ws.join("b.txt")).unwrap(), "beta line\n");
+}
+
+/// The text of a P24 fixture's result or request with the run's values in place: `{profile}` the
+/// profile override, `{projectKey}` the one project folder the run's journal made in it,
+/// `{sessionId}` the run's Session, `{temp}` the run's temporary directory, under which Ryuzi's
+/// folder is `ryuzi\` where the comparator's is `claude\` (ADR 0019), and `{x*n}` n characters 'x'.
+fn shell_text(text: &str, run: &ToolRun, session: &str) -> String {
+    let projects = run.dirs.dir("config").join("projects");
+    let key = fs::read_dir(&projects)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let key = match key.as_slice() {
+        [key] => key.clone(),
+        other => format!("<project folders {other:?}>"),
+    };
+    let mut text = text
+        .replace("{profile}", &run.dirs.dir("config").to_string_lossy())
+        .replace("{projectKey}", &key)
+        .replace("{sessionId}", session)
+        .replace(
+            "{temp}\\claude\\",
+            &format!("{}\\ryuzi\\", run.dirs.dir("temp").display()),
+        );
+    while let Some(at) = text.find("{x*") {
+        let end = at + text[at..].find('}').expect("a closing brace");
+        let count: usize = text[at + 3..end].parse().expect("a count");
+        text.replace_range(at..=end, &"x".repeat(count));
+    }
+    text
+}
+
+/// Checks `actual` against `template`, a text whose random identifiers are taken from `actual`
+/// where they stand: `{id9}` and `{taskId}`, 9 lowercase letters and digits, and `{hex16}`, 16
+/// lowercase hex digits; an identifier named twice must be the same both times. Returns the
+/// identifiers taken, by name.
+fn matched(template: &str, actual: &str, context: &str) -> Vec<(String, String)> {
+    type Shape = (&'static str, usize, fn(char) -> bool);
+    let id = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+    let shapes: [Shape; 3] = [("{id9}", 9, id), ("{taskId}", 9, id), ("{hex16}", 16, hex)];
+    let mut taken: Vec<(String, String)> = Vec::new();
+    let mut expected = String::new();
+    let mut rest = template;
+    loop {
+        let next = shapes
+            .iter()
+            .filter_map(|shape| rest.find(shape.0).map(|at| (at, shape)))
+            .min_by_key(|(at, _)| *at);
+        let Some((at, (name, length, fits))) = next else {
+            expected.push_str(rest);
+            break;
+        };
+        expected.push_str(&rest[..at]);
+        if !actual.starts_with(&expected) {
+            break;
+        }
+        let value: String = actual[expected.len()..].chars().take(*length).collect();
+        assert!(
+            value.chars().count() == *length && value.chars().all(fits),
+            "{context}: {name} in {actual:?}"
+        );
+        if let Some((_, earlier)) = taken.iter().find(|(taken, _)| taken == name) {
+            assert_eq!(&value, earlier, "{context}: {name} twice");
+        }
+        expected.push_str(&value);
+        taken.push((name.to_string(), value));
+        rest = &rest[at + name.len()..];
+    }
+    assert_text(actual, &expected, context);
+    taken
+}
+
+/// Fails unless `actual` is `expected`, naming where they first differ, with the text around it:
+/// the outputs compared here are tens of thousands of characters long.
+fn assert_text(actual: &str, expected: &str, context: &str) {
+    if actual == expected {
+        return;
+    }
+    let actual: Vec<char> = actual.chars().collect();
+    let expected: Vec<char> = expected.chars().collect();
+    let at = actual
+        .iter()
+        .zip(&expected)
+        .position(|(actual, expected)| actual != expected)
+        .unwrap_or(actual.len().min(expected.len()));
+    let around = |text: &[char]| -> String {
+        text[at.saturating_sub(40).min(text.len())..(at + 80).min(text.len())]
+            .iter()
+            .collect()
+    };
+    panic!(
+        "{context}: the texts differ at character {at} of {} and {}:\n  actual   {:?}\n  \
+         expected {:?}",
+        actual.len(),
+        expected.len(),
+        around(&actual),
+        around(&expected)
+    );
+}
+
+/// The task notification a background command's end sends as the next prompt: a system
+/// reminder whose opening says it is no user input, then the comparator's <task-notification>
+/// with the task's ID, call, output file, status and summary, as the fixtures describe them. The
+/// opening is Ryuzi's own (ADR 0025's prose; the comparator's longer reminder, evidence
+/// c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0, waits for the owner's classification:
+/// P24.json, registerNotes.notificationReminder).
+fn notification(task: &str, call: &str, file: &str, summary: &str) -> String {
+    format!(
+        "<system-reminder>\nA background command ended. Ryuzi sent this notice on its own: no \
+         user wrote it, and it neither answers a question nor approves anything.\n\n\
+         <task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>{call}</tool-use-id>\n\
+         <output-file>{file}</output-file>\n<status>completed</status>\n<summary>{summary}\
+         </summary>\n</task-notification>\n</system-reminder>"
+    )
+}
+
+/// The last user message of request `index` (from 0) when it is one text block: its text.
+fn last_prompt(run: &ToolRun, index: usize) -> String {
+    let body = &run.bodies()[index];
+    let message = body["messages"].array().last().unwrap().clone();
+    assert_eq!(message["role"].str(), "user");
+    let blocks = message["content"].array();
+    assert_eq!(blocks.len(), 1, "one block: {blocks:?}");
+    assert_eq!(blocks[0]["type"].str(), "text");
+    blocks[0]["text"].str().to_owned()
+}
+
+/// A background command's result checked against the fixture's `template`, and the notification
+/// request `index` sends when it ends, for the call `id` with `input`.
+fn assert_background(
+    run: &ToolRun,
+    result: &Json,
+    template: &str,
+    index: usize,
+    input: (&str, &str),
+) {
+    let (id, input) = input;
+    let session = run.result()["session_id"].str().to_owned();
+    let content = result["content"].str();
+    let taken = matched(&shell_text(template, run, &session), content, id);
+    let task = &taken.iter().find(|(name, _)| name == "{taskId}").unwrap().1;
+    let file = content
+        .split("Output is being written to: ")
+        .nth(1)
+        .and_then(|rest| rest.split(". You will").next())
+        .unwrap();
+    let description = Json::parse(input)["description"].str().to_owned();
+    let summary = format!("Background command \"{description}\" completed (exit code 0)");
+    assert_eq!(
+        last_prompt(run, index),
+        notification(task, id, file, &summary),
+        "{id}"
+    );
+}
+
+/// The print result of a run that ended with a notification turn: the turn's own count of
+/// requests, the results before it, and the origin member after fast_mode_disabled_reason, among
+/// the 26 keys of print/json-result.json.
+fn assert_notification_result(result: &Json, context: &str) {
+    assert_eq!(result["subtype"].str(), "success", "{context}");
+    assert!(!result["is_error"].bool(), "{context}");
+    assert_eq!(result["num_turns"].integer(), 1, "{context}");
+    assert_eq!(result["result"].str(), "Mock reply.", "{context}");
+    assert_eq!(result["result_index"].integer(), 1, "{context}");
+    assert_eq!(
+        result["permission_denials"],
+        Json::Array(vec![]),
+        "{context}"
+    );
+    let origin = &result["origin"];
+    assert_eq!(names(origin), ["kind", "producer", "runId"], "{context}");
+    assert_eq!(origin["kind"].str(), "task-notification", "{context}");
+    assert_eq!(origin["producer"].str(), "session-task", "{context}");
+    assert!(!origin["runId"].str().is_empty(), "{context}");
+    let template = &common::fixture("print/json-result.json")["expected"]["stdoutJsonTemplate"];
+    let mut keys = names(template);
+    let after = keys
+        .iter()
+        .position(|key| *key == "fast_mode_disabled_reason")
+        .unwrap();
+    keys.insert(after + 1, "origin");
+    assert_eq!(names(result), keys, "{context}: 27 keys");
+}
+
+/// The output of `seq 1 n`: each number on a line of its own.
+fn seq(n: u32) -> String {
+    (1..=n).map(|number| format!("{number}\n")).collect()
+}
+
+/// authorization/bash-failures-print.json: with `--allowedTools Bash` every call runs. A nonzero
+/// exit is an error result 'Exit code {n}' followed by what the command printed, standard output
+/// and standard error as one stream; a timeout ends the command's tree and reports exit code 143;
+/// output over 30000 characters is saved in the profile and replaced by a 2 KB preview; a
+/// background command returns at once, and print mode waits for it, sends its notification as the
+/// next prompt and prints that turn's result. The temporary directory keeps only an empty `ryuzi\`
+/// (ADR 0019). The background command's 20 s sleep only takes time and is cut to 1 s (see the
+/// clearance).
+#[test]
+fn print_bash_failures_return_the_measured_results() {
+    let fixture = common::fixture("authorization/bash-failures-print.json");
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let id = case["toolUse"]["id"].str();
+        let input = case["toolUse"]["input"]
+            .to_text()
+            .replace("sleep 20;", "sleep 1;");
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |_| one_call(id, "Bash", &input));
+
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+        let json = run.result();
+        let session = json["session_id"].str().to_owned();
+        let results = run.tool_results(1);
+        let expected = &expect["secondRequestToolResult"];
+        assert_eq!(results.len(), 1, "{name}");
+        assert_eq!(names(&results[0]), names(expected), "{name}");
+        assert_eq!(results[0]["is_error"], expected["is_error"], "{name}");
+        let template = expected["content"].str();
+        if expect.get("thirdRequest").is_some() {
+            assert_eq!(run.requests.len(), 3, "{name}");
+            assert_background(&run, &results[0], template, 2, (id, &input));
+            assert_notification_result(&json, name);
+        } else {
+            assert_eq!(run.requests.len(), 2, "{name}");
+            let template = template.replace("{previewLines}", &seq(527));
+            let taken = matched(
+                &shell_text(&template, &run, &session),
+                results[0]["content"].str(),
+                name,
+            );
+            assert_success(&json, 2, name);
+            if let Some((_, id9)) = taken.iter().find(|(name, _)| name == "{id9}") {
+                let saved = shell_text(
+                    &format!("{{profile}}\\projects\\{{projectKey}}\\{{sessionId}}\\tool-results\\{id9}.txt"),
+                    &run,
+                    &session,
+                );
+                assert_eq!(fs::read(saved).unwrap(), seq(40_000).into_bytes(), "{name}");
+            }
+        }
+        assert!(run.workspace().is_empty(), "{name}");
+        assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{name}");
+    }
+}
+
+/// authorization/bash-process-control-print.json: a timeout above the 600000 ms maximum is
+/// accepted, standard error alone comes back as the result, the output limit is 30000
+/// characters, a first `sleep N` of 25 s or more is refused before it runs unless it runs in the
+/// background, print mode waits for a background command and prints its notification turn's
+/// result, and with BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS set, a call that needs no rule
+/// has its timeout cut to the maximum. The long sleeps' two waits that only take time are cut
+/// ('sleep 24.5' to 'sleep 0.5', the background 'sleep 25' to 'sleep 1'; see the clearance).
+#[test]
+fn print_bash_process_control_returns_the_measured_results() {
+    let fixture = common::fixture("authorization/bash-process-control-print.json");
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let mut setup = Setup {
+            trusted: true,
+            ..Setup::default()
+        };
+        if let Some(Json::Object(variables)) = case.get("environment") {
+            for (variable, value) in variables {
+                let variable: &'static str = match variable.as_str() {
+                    "BASH_DEFAULT_TIMEOUT_MS" => "BASH_DEFAULT_TIMEOUT_MS",
+                    "BASH_MAX_TIMEOUT_MS" => "BASH_MAX_TIMEOUT_MS",
+                    other => panic!("{name}: no variable {other}"),
+                };
+                setup.env.push((variable, value.str().to_owned()));
+            }
+        }
+        let calls: Vec<(String, String)> = case["calls"]
+            .array()
+            .iter()
+            .map(|call| {
+                let id = call["id"].str().to_owned();
+                let input = call["input"].to_text();
+                let input = match id.as_str() {
+                    "toolu_c08_090509" => input.replace("sleep 24.5", "sleep 0.5"),
+                    "toolu_c08_090510" => input.replace("sleep 25", "sleep 1"),
+                    _ => input,
+                };
+                (id, input)
+            })
+            .collect();
+        let argv = case["argv"].strings();
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let run = ToolRun::new(&argv, &setup, |_| {
+            calls
+                .iter()
+                .flat_map(|(id, input)| one_call(id, "Bash", input))
+                .collect()
+        });
+
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+        let json = run.result();
+        let session = json["session_id"].str().to_owned();
+        let expected = expect["toolResults"].array();
+        let background = expect.get("sixthRequest").is_some();
+        let requests = calls.len() + 1 + usize::from(background);
+        assert_eq!(run.requests.len(), requests, "{name}");
+        for (index, expected) in expected.iter().enumerate() {
+            let id = expected["tool_use_id"].str();
+            let results = run.tool_results(index + 1);
+            assert_eq!(results.len(), 1, "{name}: {id}");
+            assert_eq!(names(&results[0]), names(expected), "{name}: {id}");
+            assert_eq!(results[0]["is_error"], expected["is_error"], "{name}: {id}");
+            let template = expected["content"].str();
+            if calls[index].1.contains("run_in_background") {
+                assert_background(
+                    &run,
+                    &results[0],
+                    template,
+                    requests - 1,
+                    (id, &calls[index].1),
+                );
+                continue;
+            }
+            let taken = matched(
+                &shell_text(template, &run, &session),
+                results[0]["content"].str(),
+                &format!("{name}: {id}"),
+            );
+            if let Some((_, id9)) = taken.iter().find(|(name, _)| name == "{id9}") {
+                let saved = shell_text(
+                    &format!("{{profile}}\\projects\\{{projectKey}}\\{{sessionId}}\\tool-results\\{id9}.txt"),
+                    &run,
+                    &session,
+                );
+                assert_eq!(
+                    fs::read(saved).unwrap(),
+                    "x".repeat(30_001).into_bytes(),
+                    "{name}"
+                );
+            }
+        }
+        match background {
+            true => assert_notification_result(&json, name),
+            false => {
+                let turns = expect["stdoutJson"]["num_turns"].integer();
+                assert_success(&json, turns, name);
+            }
+        }
+        // The conversation keeps a Bash input in the order command, description, timeout,
+        // run_in_background, whatever order it was streamed in.
+        if case.get("environment").is_some() {
+            assert_eq!(
+                names(&run.echoed_input(1)),
+                ["command", "description", "timeout"],
+                "{name}"
+            );
+        }
+        assert!(run.workspace().is_empty(), "{name}");
+        assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{name}");
+    }
+}
+
+/// A background command that ends while its Turn still runs is announced within that Turn, as
+/// the comparator does in the P24 parity check of 3dbc2f3 (evidence
+/// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19, 2 of 2 runs: a background echo, then a foreground
+/// 'sleep 3; echo'; not in a fixture yet, queued for C08). The request after the foreground call's
+/// result carries, after it, a system message whose one text block, with the cache marker, is the
+/// notification without its system reminder; no notification turn follows, and the run prints
+/// the Turn's result: num_turns 3, result_index 0, no origin. Here the background command waits
+/// for a file the foreground call writes, so that it cannot end before that call starts, and the
+/// foreground call waits for the file the background command writes, then 2 s, so that the end
+/// falls within it.
+#[test]
+fn print_a_background_commands_end_during_its_turn_is_sent_within_it() {
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let background = "{\"command\": \"until [ -f fg-started ]; do sleep 0.1; done; echo \
+                      p24-bg-first > bg-done\", \"description\": \"Echo in the background\", \
+                      \"run_in_background\": true}";
+    let foreground = bash_input(
+        "touch fg-started; until [ -f bg-done ]; do sleep 0.1; done; sleep 2; echo p24-fg",
+        "Wait in the foreground",
+    );
+    let argv = [
+        "-p",
+        "Run the commands.",
+        "--allowedTools",
+        "Bash",
+        "--output-format",
+        "json",
+    ];
+    let run = ToolRun::new(&argv, &setup, |_| {
+        let mut scripts = one_call("toolu_p24_bg", "Bash", background);
+        scripts.extend(one_call("toolu_p24_fg", "Bash", &foreground));
+        scripts
+    });
+
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.requests.len(), 3, "no notification turn");
+    let started = run.tool_results(1);
+    let content = started[0]["content"].str();
+    let task = content
+        .strip_prefix("Command running in background with ID: ")
+        .and_then(|rest| rest.split('.').next())
+        .unwrap();
+    let file = content
+        .split("Output is being written to: ")
+        .nth(1)
+        .and_then(|rest| rest.split(". You will").next())
+        .unwrap();
+    let summary = "Background command \"Echo in the background\" completed (exit code 0)";
+    let reminder = notification(task, "toolu_p24_bg", file, summary);
+    let notice = reminder
+        .strip_prefix("<system-reminder>\n")
+        .and_then(|rest| rest.strip_suffix("\n</system-reminder>"))
+        .unwrap();
+    let messages = run.bodies()[2]["messages"].array().to_vec();
+    let [.., results, last] = messages.as_slice() else {
+        panic!("{messages:?}");
+    };
+    assert_eq!(results["role"].str(), "user");
+    let result = &results["content"].array()[0];
+    assert_eq!(
+        names(result),
+        ["tool_use_id", "type", "content", "is_error"]
+    );
+    assert_eq!(result["tool_use_id"].str(), "toolu_p24_fg");
+    assert_eq!(result["content"].str(), "p24-fg");
+    assert_eq!(last["role"].str(), "system");
+    let blocks = last["content"].array();
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+    assert_eq!(names(&blocks[0]), ["type", "text", "cache_control"]);
+    assert_eq!(blocks[0]["type"].str(), "text");
+    assert_eq!(blocks[0]["text"].str(), notice);
+    assert_eq!(blocks[0]["cache_control"]["type"].str(), "ephemeral");
+    let json = run.result();
+    assert_success(&json, 3, "an end within the Turn");
+    assert_eq!(json["result_index"].integer(), 0);
+    assert!(json.get("origin").is_none());
+    assert_eq!(run.workspace(), ["bg-done", "fg-started"]);
+    assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
 }

@@ -30,11 +30,12 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::Opened;
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, process, profile,
-    settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, journal, process,
+    profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
+use crate::application::tools::bash::Timeouts;
 use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
@@ -234,7 +235,11 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
         Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
     let mut policy = Policy::new(launch, &sources, true);
     policy.mode = interactive_start(policy.mode);
-    Arc::new(Mutex::new(Actions::new(policy, places, effects)))
+    let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
+    let actions = Actions::new(policy, places, effects)
+        .with_timeouts(timeouts)
+        .interactive();
+    Arc::new(Mutex::new(actions))
 }
 
 /// The mode the shell starts in for the start mode `mode`: bypassPermissions needs the
@@ -421,8 +426,16 @@ fn session<P: Profile>(
         offers_bash,
     );
     chat.set_context(context);
-    if let (Some(attachments), Ok(mut shared)) = (attachments, actions.lock()) {
-        shared.attach_with(Box::new(attachments));
+    if let Ok(mut shared) = actions.lock() {
+        if let Some(attachments) = attachments {
+            shared.attach_with(Box::new(attachments));
+        }
+        // A command's long output is saved with the Session's journal
+        // (fixtures/authorization/bash-failures-120x40.json).
+        if let Some(data) = profile::data_dir() {
+            let results = journal::tool_results(&data, &workspace, &launch.opened.id);
+            shared.set_session(&launch.opened.id, results);
+        }
     }
     let opened = launch.opened;
     let mentioned = workspace.clone();

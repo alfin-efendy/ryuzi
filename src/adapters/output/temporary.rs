@@ -14,6 +14,12 @@ pub fn create_directory() {
     }
 }
 
+/// `ryuzi/` in the temporary directory, where files that live only during a launch are kept
+/// (ADR 0019); none without a temporary directory.
+pub fn directory() -> Option<PathBuf> {
+    root(|name| env::var_os(name)).map(|root| root.join("ryuzi"))
+}
+
 /// The temporary directory, each variable looked up with `var`: `RYUZI_TMPDIR` when it is set.
 /// Otherwise, on Windows, TEMP and then TMP, the order the comparator reads them
 /// (`fixtures/print/temporary-directory-order.json`), then `temp` in `SystemRoot`, else in

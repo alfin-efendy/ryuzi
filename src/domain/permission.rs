@@ -431,6 +431,10 @@ impl Policy {
                 grant.get_or_insert(Grant::Rule(source));
                 continue;
             }
+            if !hidden && read_free(part) {
+                grant.get_or_insert(Grant::Workspace);
+                continue;
+            }
             let Some((name, paths)) = file_command(part, places).filter(|_| !hidden) else {
                 return Decision::Ask(Ask::Command(part.clone()));
             };
@@ -774,6 +778,26 @@ fn wildcard(pattern: &str, text: &str) -> bool {
         }
     }
     pattern[p..].iter().all(|c| *c == '*')
+}
+
+/// Whether a command part that hides nothing only waits or prints its own words: `sleep N`, or
+/// `echo`. It needs no rule, as the comparator runs 'sleep 8; echo c08-late' in print mode without
+/// one (fixtures/authorization/bash-process-control-print.json, the clamped timeout). Other
+/// commands the comparator reads as read-only are not measured.
+fn read_free(part: &str) -> bool {
+    let mut words = part.split_whitespace();
+    match words.next() {
+        Some("echo") => true,
+        Some("sleep") => {
+            let number = |word: &str| {
+                word.starts_with(|c: char| c.is_ascii_digit())
+                    && word.chars().all(|c| c.is_ascii_digit() || c == '.')
+                    && word.matches('.').count() <= 1
+            };
+            words.next().is_some_and(number) && words.next().is_none()
+        }
+        _ => false,
+    }
 }
 
 /// The name of a file command and the paths it names, resolved, when `part` is one and names at
@@ -1171,6 +1195,47 @@ mod tests {
             open.decide(Call::Bash("ping -n 30 127.0.0.1"), &places),
             Decision::Ask(Ask::Command("ping -n 30 127.0.0.1".into()))
         );
+    }
+
+    /// fixtures/authorization/bash-process-control-print.json, the clamped timeout: a command
+    /// whose parts only sleep or echo runs without a rule in the default mode; one that hides
+    /// what it prints, or does more, still asks, and a deny rule still refuses it.
+    #[test]
+    fn a_read_free_command_needs_no_rule() {
+        let places = Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: None,
+        };
+        let open = Policy::new(&Launch::default(), &[], true);
+        for command in [
+            "sleep 8; echo c08-late",
+            "sleep 0.5 && echo c08-short",
+            "echo",
+        ] {
+            assert_eq!(
+                open.decide(Call::Bash(command), &places),
+                Decision::Allow(Grant::Workspace),
+                "{command}"
+            );
+        }
+        for command in ["echo $HOME", "echo x > out.txt", "sleep 1m", "sleep 8; ls"] {
+            assert!(
+                matches!(open.decide(Call::Bash(command), &places), Decision::Ask(_)),
+                "{command}"
+            );
+        }
+        let denied = Policy::new(
+            &Launch {
+                deny: vec![rule("Bash(sleep *)")],
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        assert!(matches!(
+            denied.decide(Call::Bash("sleep 8"), &places),
+            Decision::Deny(_)
+        ));
     }
 
     /// fixtures/settings/permission-ask-rules-print.json and the deny fixtures: deny outranks ask,
