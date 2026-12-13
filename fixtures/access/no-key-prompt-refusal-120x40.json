@@ -1,0 +1,144 @@
+{
+  "case": "no-key-prompt-refusal-120x40",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "20775cdc-ea52-4f4a-80b3-9c683e7231b1",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "conditions": [
+    "directories, environment, proxy guard, git egress guard, seeded profile, endpoint sampling and credential-name comparison as in no-key-configured-model-launch-120x40.json; ANTHROPIC_API_KEY is not set and customApiKeyResponses.approved is empty",
+    "ANTHROPIC_BASE_URL points at the loopback recording mock, which would answer any request with 'Mock reply.'",
+    "case '--model': argv --model claude-haiku-4-5; case 'default model': no model from --model, ANTHROPIC_MODEL or any settings file",
+    "steps: 'Reply with one line.' and Enter; 'x', then Backspace; 'Second prompt.' and Enter; 6 s idle; Ctrl+C twice"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-haiku-4-5"],
+  "stdinUtf8": null,
+  "summary": "Without a credential, a submitted prompt is echoed and answered locally with '⎿  Not logged in · Please run /login'; no request leaves the process. The empty composer then shows the placeholder 'Once fixed, resend your message', which typing replaces and erasing brings back. Row 35 carries the right-aligned 'Not logged in · run /login' whenever no other notice holds it. Each further prompt is refused the same way, and Ctrl+C twice exits 0 with a resume hint.",
+  "cases": [
+    {
+      "name": "--model",
+      "argv": ["--model", "claude-haiku-4-5"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "rows": {
+            "2": "{logo} Haiku 4.5 · {billingLabel}",
+            "35": "{padTo118}Not logged in · run /login",
+            "37": "❯ ",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "note": "the shell of no-key-configured-model-launch-120x40.json"
+        },
+        {
+          "input": { "text": "Reply with one line.", "then": ["Enter"] },
+          "rows": {
+            "6": "❯ Reply with one line.",
+            "7": "  ⎿  Not logged in · Please run /login",
+            "35": "{padTo118}Not logged in · run /login",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Once fixed, resend your message",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+          },
+          "blankRows": "4, 5, 8 to 34",
+          "drawnCursor": { "row": 37, "column": 2 },
+          "files": {
+            "profile": [
+              "modified .claude.json",
+              "added history.jsonl",
+              "added projects/{projectKey}/",
+              "added projects/{projectKey}/memory/",
+              "added projects/{projectKey}/{sessionId}.jsonl",
+              "modified sessions/{pid}.json"
+            ]
+          },
+          "note": "the refusal follows at once, with no spinner row in any snapshot. Row 6 echoes the prompt after '❯' and an ordinary space; row 7 is '⎿' after two spaces, then a space and a no-break space. The placeholder on row 37 follows '❯' and a no-break space, with the drawn cursor (an inverse cell) on its first letter. The session file records the prompt as a user record, the request the comparator built but did not send (api-request with model claude-haiku-4-5 and max_tokens 32000, api-request-route with provider 'customEndpoint' and credential 'none'), and a synthetic assistant record with isApiErrorMessage true, apiError 'no_credential', error 'authentication_failed' and the text 'Not logged in · Please run /login'. history.jsonl gains the prompt"
+        },
+        {
+          "input": { "text": "x" },
+          "rows": { "37": "❯ x", "39": "  ⏸ manual mode on" },
+          "drawnCursor": { "row": 37, "column": 3 },
+          "note": "typing replaces the placeholder; the footer drops its hints while the draft is not empty"
+        },
+        {
+          "input": { "keys": ["Backspace"] },
+          "rows": { "37": "❯ Once fixed, resend your message", "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents" },
+          "drawnCursor": { "row": 37, "column": 2 },
+          "note": "the empty draft shows the placeholder again; the footer suffix follows timedEffects"
+        },
+        {
+          "input": { "text": "Second prompt.", "then": ["Enter"] },
+          "rows": {
+            "6": "❯ Reply with one line.",
+            "7": "  ⎿  Not logged in · Please run /login",
+            "9": "❯ Second prompt.",
+            "10": "  ⎿  Not logged in · Please run /login",
+            "35": "{padTo118}Not logged in · run /login",
+            "37": "❯ Once fixed, resend your message"
+          },
+          "files": { "profile": ["modified .claude.json", "modified history.jsonl", "modified projects/{projectKey}/{sessionId}.jsonl", "modified sessions/{pid}.json"] },
+          "note": "the request blob the session file records for this prompt (nothing is sent) is one user message whose text blocks hold both prompts, so the synthetic refusal is not part of it. The placeholder and row 35 stay unchanged 6 s later"
+        },
+        {
+          "input": { "keys": ["Ctrl+C"] },
+          "rows": { "37": "❯ Once fixed, resend your message", "39": "  Press Ctrl-C again to exit" }
+        },
+        {
+          "input": { "keys": ["Ctrl+C"] },
+          "exitCode": 0,
+          "afterExit": "main screen rows 1 and 2: 'Resume this session with:' and '{command} --model claude-haiku-4-5 --resume {sessionId}', cursor shown at row 3 column 0",
+          "files": { "profile": ["modified .claude.json", "modified projects/{projectKey}/{sessionId}.jsonl", "removed sessions/{pid}.json", "removed sessions/{pid}.{hash}.key"] }
+        }
+      ]
+    },
+    {
+      "name": "default model",
+      "argv": [],
+      "differences": {
+        "composer": {
+          "2": "{logo} Opus 5.5 · {billingLabel}",
+          "5": "▎ Auto mode is now {productName}'s default permission mode.",
+          "6": "▎ Auto mode lets {assistantName} handle permission prompts automatically. {assistantName} checks each tool call for risky actions and",
+          "7": "▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.",
+          "8": "▎ {permissionModesDocsUrl}",
+          "35": "{padTo118}◐ medium · /effort",
+          "39": "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"
+        },
+        "refusal": { "10": "❯ Reply with one line.", "11": "  ⎿  Not logged in · Please run /login", "13": "❯ Second prompt.", "14": "  ⎿  Not logged in · Please run /login" },
+        "typing": { "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+        "row35": "the start-up effort notice '◐ medium · /effort' holds row 35 from the first frame; once it ends (about 10 s after the first frame, timedEffects) row 35 reads '{padTo118}Not logged in · run /login' for the rest of the launch. A refused prompt does not end the effort notice early",
+        "afterExit": "'Resume this session with:' and '{command} --resume {sessionId}'",
+        "requestBuilt": "the api-request record names claude-opus-5-5"
+      },
+      "same": "every other row, the placeholder and its behavior, the files and the exit status are as in case '--model'"
+    }
+  ],
+  "expected": {
+    "providerRequests": 0,
+    "proxyRequests": 0,
+    "nonLoopbackConnections": 0,
+    "credentialStore": "no Windows Credential Manager target added or removed",
+    "settings": "user settings.json keeps its seeded bytes",
+    "workspace": "unchanged",
+    "exitCode": 0
+  },
+  "negativePath": "With an approved key the same prompt is sent and answered (model-picker-populated-120x40.json); with a key that was declined the refusal adds a second row about the unused key (api-key-approval-relaunch-120x40.json).",
+  "staticOnly": "The placeholder comes from the bundle's table of follow-up hints by error class: 'Once fixed, resend your message' for setup errors (this one), a missing model and a full context; 'Resend your message to try again' for transient errors; none for blocked requests.",
+  "multiProvider": "ADR 0036: in the shell a prompt to a Model Ryuzi cannot use is refused locally and sends nothing, and the measured single-Provider case keeps the text 'Not logged in · Please run /login'. ADR 0010 part 2 keeps a first prompt rejected before transport in history as a failed Turn, with no request and no reroute. The comparator records the refused prompt and a synthetic error reply in its session file, and the next request blob it records carries the refused prompt with the new one.",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{logo}", "{assistantName}", "{command}"],
+    "undecided": {
+      "refusal": "'Not logged in · Please run /login' and 'Not logged in · run /login' name the comparator's single login command",
+      "placeholder": "'Once fixed, resend your message' is the comparator's wording",
+      "billingLabel": "'API Usage Billing' as in no-key-configured-model-launch-120x40.json"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in no-key-configured-model-launch-120x40.json and fixtures/access/login-menu-cancel-120x40.json; {projectKey}, {sessionId}, {pid} and {hash} vary per run.",
+    "Snapshots taken between Enter and the refusal are not compared: one run showed the draft still in the composer at that instant, the other already the refusal.",
+    "Timed effects (row 35's start-up effort notice, the footer suffix ' · ← for agents', the .claude.json write about 10 s after the first frame) follow fixtures/discovery/slash-menu-120x40.json; the logo's start-up animation frames are not compared.",
+    "Session-file records are named by type and the fields listed; the bundled system text and reminders in the recorded request are not part of this fixture."
+  ],
+  "coverage": "Case '--model': nokey-prompt-flag run-2 and run-3 agreed on every settled screen, drawn cursor, cursor visibility, file change, settings bytes, main-screen transcript and exit status after the normalizations; run-1 is a pilot with the same scenario and also agrees. Case 'default model': nokey-prompt-default run-1 and run-2 agreed the same way. No run sent a request to the mock or the guard, showed an endpoint beyond loopback, added or removed a credential target, or made the git stub log a line. Earlier evidence b3e62910-7893-4e11-94e4-2ef709f620f0 and cf36ea9b-91af-4e49-8525-f345a1740034 (x-no-key-prompt) showed the same rows 6 and 7; this fixture is the characterized record of them."
+}
