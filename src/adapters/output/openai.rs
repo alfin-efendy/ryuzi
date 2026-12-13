@@ -358,13 +358,20 @@ fn request_body(
         }
         match message {
             Message::Summary(text) => messages.push(json!({"role":"user","content":text})),
-            Message::User(prompt) => {
+            Message::User(prompt)
+            | Message::Command {
+                metadata: prompt, ..
+            } => {
                 let first = std::mem::take(&mut first_prompt);
-                let content = if first && !context.reminders.is_empty() {
+                let mut content = if first && !context.reminders.is_empty() {
                     format!("{}\n\n{prompt}", context.reminders.join("\n\n"))
                 } else {
                     prompt.clone()
                 };
+                if let Message::Command { body, .. } = message {
+                    content.push('\n');
+                    content.push_str(body);
+                }
                 messages.push(json!({"role": "user", "content": content}));
                 if let Some(environment) = context.environment.as_ref().filter(|_| first) {
                     messages.push(json!({"role": "system", "content": environment}));

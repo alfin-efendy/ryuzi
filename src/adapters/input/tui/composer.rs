@@ -95,6 +95,13 @@ pub enum Effect {
         line: String,
         filename: String,
     },
+    /// Submits a Markdown contribution after checking its source is still available.
+    SubmitCommand {
+        command: Command,
+        args: String,
+        line: String,
+    },
+    ReloadSkills(String),
     /// `/login <provider>`, typed as `line`.
     Login {
         provider: String,
@@ -251,6 +258,7 @@ pub struct Composer {
     /// while it is the draft's highest-numbered placeholder.
     last_paste: Option<(usize, String)>,
     catalog: Catalog,
+    classic: bool,
     /// The command menu's description column, from the names the renderer's catalog lists.
     column: usize,
     files: Option<Files>,
@@ -302,6 +310,37 @@ impl Composer {
         Composer { agents, ..self }
     }
 
+    /// Rebuilds the open menu when disk contributions change. Old rows index the old catalog,
+    /// so recover the highlighted name before replacing either.
+    pub fn set_catalog(&mut self, mut catalog: Catalog, now: Instant) {
+        catalog.set_classic(self.classic);
+        self.column = listed_column(&catalog);
+        let selected = match self.list.take() {
+            Some(List::Commands { found, selected }) => selected.map(|at| {
+                let command = self.catalog.get(found[at].index);
+                (command.name.clone(), command.origin)
+            }),
+            Some(List::NoMatch) => None,
+            list => {
+                self.list = list;
+                self.catalog = catalog;
+                return;
+            }
+        };
+        self.catalog = catalog;
+        self.refresh(true, now);
+        if let (Some((name, origin)), Some(List::Commands { found, selected })) =
+            (selected, &mut self.list)
+        {
+            if let Some(at) = found.iter().position(|row| {
+                let command = self.catalog.get(row.index);
+                command.name == name && command.origin == origin
+            }) {
+                *selected = Some(at);
+            }
+        }
+    }
+
     pub fn draft(&self) -> &Draft {
         &self.draft
     }
@@ -316,7 +355,8 @@ impl Composer {
 
     /// Offers the commands of `renderer`.
     pub fn set_renderer(&mut self, renderer: Renderer) {
-        self.catalog.set_classic(renderer == Renderer::Classic);
+        self.classic = renderer == Renderer::Classic;
+        self.catalog.set_classic(self.classic);
         self.column = listed_column(&self.catalog);
         self.list = None;
     }
@@ -878,6 +918,12 @@ impl Composer {
                 line: line.clone(),
                 args: args.to_owned(),
             },
+            _ if command.file.is_some() => Effect::SubmitCommand {
+                command: command.clone(),
+                args: args.to_owned(),
+                line: line.clone(),
+            },
+            ("reload-skills", _) => Effect::ReloadSkills(line.clone()),
             ("exit", _) => Effect::Exit,
             ("clear", "") => Effect::Clear(line.clone()),
             ("export", filename) => Effect::Export {
@@ -1721,6 +1767,7 @@ mod tests {
             hint: None,
             origin: Origin::Project,
             fullscreen_only: false,
+            file: None,
         };
         let catalog = Catalog::new(Vec::new(), vec![project], false);
         let mut composer = Composer::new(catalog, None);
@@ -1848,6 +1895,7 @@ mod tests {
             hint: None,
             origin: Origin::User,
             fullscreen_only: false,
+            file: None,
         };
         let catalog = Catalog::new(vec![deploy], Vec::new(), false);
         let mut composer = Composer::new(catalog, None);
@@ -1970,6 +2018,7 @@ mod tests {
             hint: None,
             origin: Origin::User,
             fullscreen_only: false,
+            file: None,
         };
         let catalog = Catalog::new(vec![new], Vec::new(), false);
         let mut composer = Composer::new(catalog, None);

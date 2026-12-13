@@ -17,8 +17,8 @@ use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR_STR};
 use serde_json::{json, Map, Value};
 
 use super::settings::{self, Unloadable};
-use super::{agents, commands, digest, front_matter, instructions, process, profile};
-use crate::domain::command::{Command, Origin};
+use super::{agents, commands, digest, instructions, process, profile};
+use crate::domain::command::Origin;
 use crate::domain::plugin::market::{self, EntrySource};
 use crate::domain::plugin::name::{self, Operand, Unbacked};
 use crate::domain::plugin::{self, json as engine, Failure, Inventory, Plugin, Scope, Source};
@@ -133,7 +133,14 @@ fn read(root: &Path, source: Source, id: String) -> Result<Plugin, Failure> {
         .into_iter()
         .map(|command| plugin::command(&name, command))
         .collect();
-    commands.extend(skills(&root.join("skills"), &name));
+    commands.extend(
+        commands::read_skills(&root.join("skills"), Origin::Plugin)
+            .into_iter()
+            .map(|mut skill| {
+                skill.aliases.push(skill.name.clone());
+                plugin::command(&name, skill)
+            }),
+    );
     let agents = agents::read_folder(&root.join("agents"))
         .into_iter()
         .map(|agent| plugin::agent(&name, agent))
@@ -157,37 +164,6 @@ fn read(root: &Path, source: Source, id: String) -> Result<Plugin, Failure> {
 fn decoded(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
     text.strip_prefix('\u{FEFF}').unwrap_or(&text).to_owned()
-}
-
-/// The skills in `folder`: each subfolder with a `SKILL.md`, named by its front matter's name or
-/// the subfolder's, described by its front matter.
-fn skills(folder: &Path, plugin: &str) -> Vec<Command> {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut found: Vec<(String, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().join("SKILL.md").is_file())
-        .map(|entry| {
-            (
-                entry.file_name().to_string_lossy().into_owned(),
-                entry.path(),
-            )
-        })
-        .collect();
-    found.sort();
-    found
-        .into_iter()
-        .filter_map(|(folder, path)| {
-            let text = fs::read_to_string(path.join("SKILL.md")).ok()?;
-            let text = text.replace("\r\n", "\n");
-            let front = front_matter::parse(&text);
-            let name = front.get("name").filter(|name| !name.is_empty());
-            let name = name.map_or(folder, str::to_owned);
-            let description = front.get("description").unwrap_or_default();
-            Some(plugin::skill(plugin, &name, description))
-        })
-        .collect()
 }
 
 /// The hook handlers of a hooks file: every entry of each matcher's `hooks` list, for every

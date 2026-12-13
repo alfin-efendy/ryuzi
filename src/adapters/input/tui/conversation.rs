@@ -539,7 +539,11 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
             Record::Message(Message::Summary(summary)) => {
                 entries.push(Entry::Summary(summary.clone()))
             }
-            Record::Message(Message::User(prompt)) | Record::Prompt { text: prompt, .. } => {
+            Record::Message(Message::User(prompt) | Message::Command { line: prompt, .. })
+            | Record::Prompt {
+                message: Message::User(prompt) | Message::Command { line: prompt, .. },
+                ..
+            } => {
                 unrecorded(&mut calls, &mut entries);
                 entries.push(Entry::Submitted {
                     line: prompt.clone(),
@@ -604,6 +608,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
             }
             Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
             | Record::NoResponse
+            | Record::Prompt { .. }
             | Record::Title(_) => {}
         }
     }
@@ -813,7 +818,8 @@ enum Panel {
         focus: usize,
     },
     Transfer {
-        prompt: String,
+        prompt: Message,
+        line: String,
         destination: String,
         confirm: bool,
     },
@@ -1479,12 +1485,12 @@ impl Conversation {
                 Key::Enter | Key::Esc => {
                     let accept = *confirm && key == Key::Enter;
                     self.chat.answer_combo(accept);
-                    if let Some(Panel::Transfer { prompt, .. }) = self.panel.take() {
+                    if let Some(Panel::Transfer { prompt, line, .. }) = self.panel.take() {
                         if accept {
-                            self.submit(prompt, Instant::now(), transcript);
+                            self.submit_message(prompt, line, Instant::now(), transcript);
                         } else {
                             transcript.push(Entry::Submitted {
-                                line: prompt,
+                                line,
                                 result: vec!["Transfer cancelled. No request sent.".into()],
                             });
                         }
@@ -2014,7 +2020,33 @@ impl Conversation {
     /// the journal has recorded it (and, in a reopened Session, what the Session owed it first),
     /// or refused: with no Model after a launch whose configured Model named none, in that
     /// error's words (ADR 0036). A prompt the journal cannot record is not sent.
-    pub fn submit(&mut self, prompt: String, now: Instant, transcript: &mut Vec<Entry>) {
+    pub fn submit(&mut self, line: String, now: Instant, transcript: &mut Vec<Entry>) {
+        self.submit_message(Message::User(line.clone()), line, now, transcript);
+    }
+
+    pub fn submit_command(
+        &mut self,
+        line: String,
+        metadata: String,
+        body: String,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let message = Message::Command {
+            line: line.clone(),
+            metadata,
+            body,
+        };
+        self.submit_message(message, line, now, transcript);
+    }
+
+    fn submit_message(
+        &mut self,
+        prompt: Message,
+        line: String,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
         for text in accounts::billing_warnings(&self.chat.billing_kinds(), self.chat.is_combo()) {
             if !self.warned_billing.contains(&text) {
                 self.warned_billing.push(text);
@@ -2022,19 +2054,19 @@ impl Conversation {
             }
         }
         self.placeholder = None;
-        let result = match (self.chat.submit(&prompt), &self.launch_error) {
+        let result = match (self.chat.submit_message(prompt.clone()), &self.launch_error) {
             (Ok(outgoing), _) => {
                 let recorded = self.journal.as_ref().map_or(Ok(()), |journal| {
                     let mut journal = journal
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    journal.prompt(&prompt, &outgoing.model())
+                    journal.prompt_message(&prompt, &outgoing.model())
                 });
                 match recorded {
                     Ok(()) => {
                         let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
                         let journal = self.journal.clone();
-                        self.running = Some(start(outgoing, prompt.clone(), actions, journal, now));
+                        self.running = Some(start(outgoing, line.clone(), actions, journal, now));
                         Vec::new()
                     }
                     Err(why) => {
@@ -2047,6 +2079,7 @@ impl Conversation {
             (Err(Denied::OtherProvider { .. }), _) if self.chat.pending_combo().is_some() => {
                 self.panel = Some(Panel::Transfer {
                     prompt,
+                    line,
                     destination: self.chat.pending_combo().unwrap(),
                     confirm: false,
                 });
@@ -2054,10 +2087,7 @@ impl Conversation {
             }
             (Err(denied), _) => vec![selection::denied(&denied)],
         };
-        transcript.push(Entry::Submitted {
-            line: prompt,
-            result,
-        });
+        transcript.push(Entry::Submitted { line, result });
     }
 
     /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or

@@ -822,6 +822,10 @@ impl Chat {
     /// The request for a submitted `prompt`, which starts its Turn: the history and the prompt,
     /// to the Active Model.
     pub fn submit(&mut self, prompt: &str) -> Result<Outgoing, Denied> {
+        self.submit_message(Message::User(prompt.to_owned()))
+    }
+
+    pub fn submit_message(&mut self, prompt: Message) -> Result<Outgoing, Denied> {
         let recipient = self.session.recipient()?;
         let attempts = self
             .combo
@@ -836,8 +840,8 @@ impl Chat {
             (p, c, None)
         };
         let mut messages = self.session.history().to_vec();
-        let model = self.session.submit(prompt, &recipient)?;
-        messages.push(Message::User(prompt.to_owned()));
+        let model = self.session.submit_message(prompt.clone(), &recipient)?;
+        messages.push(prompt);
         Ok(Outgoing {
             attempts,
             provider,

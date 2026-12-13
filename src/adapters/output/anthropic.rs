@@ -641,7 +641,7 @@ impl Outbound<'_> {
         // request_body inserts the environment after the first user prompt.
         self.messages.iter().any(|message| match message {
             Message::System(_) => true,
-            Message::User(_) => self.context.environment.is_some(),
+            Message::User(_) | Message::Command { .. } => self.context.environment.is_some(),
             _ => false,
         })
     }
@@ -779,25 +779,29 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     let last = messages.len().saturating_sub(1);
     let first_prompt = messages
         .iter()
-        .position(|message| matches!(message, Message::User(_)));
+        .position(|message| matches!(message, Message::User(_) | Message::Command { .. }));
     let text = |text: &str| json!({"type": "text", "text": text});
     let mut wire: Vec<(&str, Wire)> = Vec::new();
     let mut environment_after = None;
     for (at, message) in messages.iter().enumerate() {
+        let reminders = || {
+            if Some(at) == first_prompt {
+                context
+                    .reminders
+                    .iter()
+                    .map(|reminder| text(reminder))
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        };
         let parts: Vec<(&str, Wire)> = match message {
             Message::Summary(text) => vec![
                 ("user", Wire::Text(text.clone())),
                 ("system", Wire::Blocks(Vec::new())),
             ],
             Message::User(prompt) => {
-                let mut blocks: Vec<Value> = match Some(at) == first_prompt {
-                    true => context
-                        .reminders
-                        .iter()
-                        .map(|text| json!({"type": "text", "text": text}))
-                        .collect(),
-                    false => Vec::new(),
-                };
+                let mut blocks = reminders();
                 let content = match follow_up.filter(|_| at == last) {
                     Some(follow_up) => {
                         blocks.push(text(&format!("{prompt}\n")));
@@ -811,6 +815,17 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
                     }
                 };
                 vec![("user", content)]
+            }
+            Message::Command { metadata, body, .. } => {
+                let mut blocks = reminders();
+                blocks.push(text(metadata));
+                if !body.is_empty() {
+                    blocks.push(text(body));
+                }
+                if let Some(follow_up) = follow_up.filter(|_| at == last) {
+                    blocks.push(text(&reminder(follow_up)));
+                }
+                vec![("user", Wire::Blocks(blocks))]
             }
             Message::Assistant(reply) => vec![("assistant", Wire::Blocks(vec![text(reply)]))],
             Message::AssistantBlocks(content) => {

@@ -53,6 +53,7 @@ impl Chat {
 
 fn text(message: &Message) -> String {
     match message {
+        Message::Command { metadata, body, .. } => format!("{metadata}\n{body}"),
         Message::Summary(s) | Message::User(s) | Message::Assistant(s) | Message::System(s) => {
             s.clone()
         }

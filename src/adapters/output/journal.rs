@@ -417,48 +417,65 @@ impl Writer {
         let mut object = Map::new();
         let message = |role: &str, content: Value| json!({"role": role, "content": content});
         let (kind, members): (&str, Vec<(&str, Value)>) = match record {
-            Record::Message(Message::Summary(summary)) => (
-                "system",
-                vec![
-                    ("subtype", json!("compact_boundary")),
-                    ("trigger", json!("manual")),
-                    ("summary", json!(summary)),
-                ],
-            ),
-            Record::Message(Message::User(prompt)) => {
-                ("user", vec![("message", message("user", json!(prompt)))])
-            }
-            Record::Prompt { text, model } => (
-                "user",
-                vec![
-                    ("model", json!(model)),
-                    ("message", message("user", json!(text))),
-                ],
-            ),
             Record::Title(title) => ("title", vec![("title", json!(title))]),
-            Record::Message(Message::UserBlocks(blocks)) => (
-                "user",
-                vec![("message", message("user", blocks_json(blocks)))],
-            ),
-            Record::Message(Message::Assistant(text)) => {
-                let text = blocks_json(&[Content::Text(text.clone())]);
-                ("assistant", vec![("message", message("assistant", text))])
-            }
-            Record::Message(Message::AssistantBlocks(blocks)) => (
-                "assistant",
-                vec![("message", message("assistant", blocks_json(blocks)))],
-            ),
-            Record::Message(Message::System(text)) => (
-                "system",
-                vec![("subtype", json!("message")), ("content", json!(text))],
-            ),
-            // The files a prompt's mentions attached, each with its path and numbered text.
-            Record::Message(Message::Attached(files)) => {
-                let files = files
-                    .iter()
-                    .map(|file| json!({"path": file.path, "numbered": file.numbered}))
-                    .collect();
-                ("attachment", vec![("files", Value::Array(files))])
+            Record::Message(value) | Record::Prompt { message: value, .. } => {
+                if let Record::Prompt { model, .. } = record {
+                    object.insert("model".into(), json!(model));
+                }
+                match value {
+                    Message::Summary(summary) => (
+                        "system",
+                        vec![
+                            ("subtype", json!("compact_boundary")),
+                            ("trigger", json!("manual")),
+                            ("summary", json!(summary)),
+                        ],
+                    ),
+                    Message::User(prompt) => {
+                        ("user", vec![("message", message("user", json!(prompt)))])
+                    }
+                    Message::Command {
+                        line,
+                        metadata,
+                        body,
+                    } => (
+                        "user",
+                        vec![
+                            ("commandLine", json!(line)),
+                            (
+                                "message",
+                                message(
+                                    "user",
+                                    json!([{"type": "text", "text": metadata}, {"type": "text", "text": body}]),
+                                ),
+                            ),
+                        ],
+                    ),
+                    Message::UserBlocks(blocks) => (
+                        "user",
+                        vec![("message", message("user", blocks_json(blocks)))],
+                    ),
+                    Message::Assistant(text) => {
+                        let text = blocks_json(&[Content::Text(text.clone())]);
+                        ("assistant", vec![("message", message("assistant", text))])
+                    }
+                    Message::AssistantBlocks(blocks) => (
+                        "assistant",
+                        vec![("message", message("assistant", blocks_json(blocks)))],
+                    ),
+                    Message::System(text) => (
+                        "system",
+                        vec![("subtype", json!("message")), ("content", json!(text))],
+                    ),
+                    // The files a prompt's mentions attached, each with its path and numbered text.
+                    Message::Attached(files) => {
+                        let files = files
+                            .iter()
+                            .map(|file| json!({"path": file.path, "numbered": file.numbered}))
+                            .collect();
+                        ("attachment", vec![("files", Value::Array(files))])
+                    }
+                }
             }
             Record::Command { line, result } => (
                 "system",
@@ -687,15 +704,28 @@ fn checked_object(line: &[u8]) -> Option<Map<String, Value>> {
 fn record_from(record: &Map<String, Value>) -> Option<Record> {
     let message = record.get("message");
     let content = || message?.get("content");
+    let prompt = |message: Message| match record.get("model").and_then(Value::as_str) {
+        Some(model) => Record::Prompt {
+            message,
+            model: model.to_owned(),
+        },
+        None => Record::Message(message),
+    };
     let decoded = match record.get("type")?.as_str()? {
+        "user" if record.contains_key("commandLine") => {
+            let line = record.get("commandLine")?.as_str()?.to_owned();
+            let blocks = content()?.as_array()?;
+            let [metadata, body] = blocks.as_slice() else {
+                return None;
+            };
+            prompt(Message::Command {
+                line,
+                metadata: metadata.get("text")?.as_str()?.to_owned(),
+                body: body.get("text")?.as_str()?.to_owned(),
+            })
+        }
         "user" => match content()? {
-            Value::String(text) => match record.get("model").and_then(Value::as_str) {
-                Some(model) => Record::Prompt {
-                    text: text.clone(),
-                    model: model.to_owned(),
-                },
-                None => Record::Message(Message::User(text.clone())),
-            },
+            Value::String(text) => prompt(Message::User(text.clone())),
             Value::Array(blocks) => Record::Message(Message::UserBlocks(blocks_from(blocks)?)),
             _ => return None,
         },
@@ -907,7 +937,7 @@ mod tests {
             Record::Message(Message::System("Directories added.".into())),
             Record::Title("Alpha title".into()),
             Record::Prompt {
-                text: "Second prompt.".into(),
+                message: Message::User("Second prompt.".into()),
                 model: "anthropic::claude-opus-5-5".into(),
             },
             Record::NoResponse,

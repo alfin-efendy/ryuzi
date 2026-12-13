@@ -26,7 +26,7 @@ pub enum Record {
     /// A Turn's prompt with the Provider-qualified Model it was sent to, `provider::id` as
     /// [`ModelRef::qualified`](super::model::ModelRef::qualified) writes it (ADR 0008, ADR 0036);
     /// a prompt recorded without one is a [`Message::User`].
-    Prompt { text: String, model: String },
+    Prompt { message: Message, model: String },
     /// The title the user gave the Session (`--name`); the last one recorded names it.
     Title(String),
     /// A local command and its visible result. Neither enters Conversation History.
@@ -91,8 +91,7 @@ pub fn history(records: &[Record]) -> Vec<Message> {
                 compact(&mut history, summary.clone());
                 continue;
             }
-            Record::Message(message) => message.clone(),
-            Record::Prompt { text, .. } => Message::User(text.clone()),
+            Record::Message(message) | Record::Prompt { message, .. } => message.clone(),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
             Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
         };
@@ -158,7 +157,12 @@ fn repairs(history: &[Message]) -> Vec<Record> {
         Some(_) => true,
         None => matches!(
             history.last(),
-            Some(Message::User(_) | Message::UserBlocks(_) | Message::System(_))
+            Some(
+                Message::User(_)
+                    | Message::Command { .. }
+                    | Message::UserBlocks(_)
+                    | Message::System(_)
+            )
         ),
     };
     if user_side {

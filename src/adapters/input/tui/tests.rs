@@ -111,6 +111,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         export: None,
+        skills: None,
         housekeeping: None,
         queue: Default::default(),
         transcript: Vec::new(),
@@ -3517,7 +3518,7 @@ fn journal_shell<'a>(
 /// A prompt record, with the Provider-qualified Model the shell sent it to.
 fn routed(text: &str) -> Record {
     Record::Prompt {
-        text: text.into(),
+        message: Message::User(text.into()),
         model: "anthropic::anthropic-default".into(),
     }
 }

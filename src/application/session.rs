@@ -309,11 +309,14 @@ impl Recorder {
     /// A submitted prompt, before any request: what the Session owes, then the prompt with the
     /// Model it goes to, in its Provider-qualified form.
     pub fn prompt(&mut self, prompt: &str, model: &ModelRef) -> Result<(), String> {
+        self.prompt_message(&Message::User(prompt.to_owned()), model)
+    }
+    pub fn prompt_message(&mut self, prompt: &Message, model: &ModelRef) -> Result<(), String> {
         for record in std::mem::take(&mut self.owed) {
             self.append(&record)?;
         }
         self.append(&Record::Prompt {
-            text: prompt.to_owned(),
+            message: prompt.clone(),
             model: model.qualified(),
         })
     }
@@ -365,7 +368,7 @@ mod tests {
 
     fn prompt(text: &str) -> Record {
         Record::Prompt {
-            text: text.into(),
+            message: Message::User(text.into()),
             model: "anthropic::m".into(),
         }
     }
