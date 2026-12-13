@@ -303,3 +303,164 @@ fn the_classic_exit_hint_follows_the_footer_after_a_blank_row() {
     assert_eq!(requested(&mock), [MODEL]);
     probe.assert_no_provider_request();
 }
+
+/// C06 clear-and-export and export-dialog-and-paths: both export paths read the visible
+/// transcript, an explicit path refuses a duplicate, and /clear leaves the old Session and
+/// Workspace files while rerouting the next Turn to a fresh journal.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn exports_and_clear_act_on_the_selected_history() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws-a");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:Alpha reply.",
+            "--respond",
+            "reply:Bravo reply.",
+        ],
+    );
+    let token = format!("AKIA{}", "1".repeat(16));
+    let prompt = format!("Alpha topic. {token}");
+    let enter = |label, draft| [text(label, draft), keys("submit", &["Enter"])];
+    let mut steps = vec![wait_for("composer", MODEL)];
+    steps.extend(enter("first prompt", &prompt));
+    steps.push(wait_for("first reply", "Alpha reply."));
+    steps.extend(enter("export", "/export conv"));
+    steps.push(wait_for("export result", "Conversation exported to"));
+    steps.extend(enter("repeat export", "/export conv.txt"));
+    steps.push(wait_for("existing file", "the file already exists"));
+    steps.extend(enter("export dialog", "/export"));
+    steps.extend([
+        wait_for("destination", "Export conversation"),
+        keys("choose file", &["Down", "Enter"]),
+        wait_for("filename", "File name"),
+        keys("select filename", &["Home"]),
+        keys("remove default", &["Delete"; 65]),
+    ]);
+    steps.extend(enter("name existing file", "conv.txt"));
+    steps.extend([
+        wait_for("overwrite dialog", "Overwrite this file?"),
+        keys("confirm overwrite", &["Down", "Enter"]),
+        wait_for("overwritten", "Conversation exported to"),
+    ]);
+    steps.extend(enter("clear", "/clear"));
+    steps.push(wait_for("cleared", "❯ /clear"));
+    steps.extend(enter("second prompt", "Bravo topic."));
+    steps.push(wait_for("second reply", "Bravo reply."));
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &environment(&mock));
+    assert_eq!(capture.exit_code(), 0);
+
+    let exported = fs::read_to_string(workspace.join("conv.txt")).unwrap();
+    assert!(exported.contains("Alpha topic. <token>"), "{exported}");
+    assert!(exported.contains("Alpha reply."), "{exported}");
+    assert!(exported.contains("the file already exists"), "{exported}");
+    assert!(!exported.contains(&token), "{exported}");
+    assert!(!exported.contains("Bravo"), "{exported}");
+    assert!(!exported.ends_with('\n') && !exported.contains('\r'));
+    let kept = journals(&probe);
+    assert_eq!(kept.len(), 2);
+    let records: Vec<String> = kept
+        .iter()
+        .map(|entry| fs::read_to_string(probe.profile.join("projects").join(entry)).unwrap())
+        .collect();
+    assert!(records.iter().any(|journal| journal.contains(&prompt)
+        && journal.contains(r#""subtype":"local_command""#)
+        && journal.contains("/export conv")));
+    let (_, cleared) = kept
+        .iter()
+        .zip(&records)
+        .find(|(_, journal)| journal.contains("Bravo topic."))
+        .expect("cleared Session");
+    assert!(cleared
+        .lines()
+        .next()
+        .unwrap()
+        .contains(r#""line":"/clear""#));
+    assert!(!cleared.contains("Alpha"));
+    let sent: Vec<Json> = mock
+        .log()
+        .iter()
+        .filter(|entry| entry["type"].str() == "request")
+        .map(|entry| Json::parse(entry["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1]["model"].str(), MODEL);
+    let roles: Vec<&str> = sent[1]["messages"]
+        .array()
+        .iter()
+        .map(|message| message["role"].str())
+        .collect();
+    assert_eq!(roles, ["user", "system"]);
+    assert_eq!(
+        sent[1]["messages"][0]["content"].array().last().unwrap()["text"].str(),
+        "Bravo topic."
+    );
+    probe.assert_no_provider_request();
+}
+
+/// C06 interactive-forks-and-ids launches 2 and 3: continue and resume both restore the
+/// chosen parent, write their own journal with inherited ancestry, and leave the parent intact.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_shell_forks_history_without_changing_the_parent() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws-a");
+    probe.seed_profile(&[&workspace]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:Alpha reply.",
+            "--respond",
+            "reply:Bravo reply.",
+            "--respond",
+            "reply:Charlie reply.",
+        ],
+    );
+    let capture = probe.launch_with(
+        &["--session-id", U],
+        &workspace,
+        SIZE,
+        &prompt_steps("Alpha topic.", "Alpha reply."),
+        &environment(&mock),
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let projects = probe.profile.join("projects");
+    let original = journals(&probe);
+    assert_eq!(original.len(), 1);
+    let parent = projects.join(&original[0]);
+    let bytes = fs::read(&parent).unwrap();
+
+    for (args, topic, reply) in [
+        (
+            &["--continue", "--fork-session"][..],
+            "Bravo topic.",
+            "Bravo reply.",
+        ),
+        (
+            &["--resume", U, "--fork-session"][..],
+            "Charlie topic.",
+            "Charlie reply.",
+        ),
+    ] {
+        let previous = journals(&probe);
+        let mut steps = vec![wait_for("parent restored", "Alpha reply.")];
+        steps.extend(prompt_steps(topic, reply));
+        let capture = probe.launch_with(args, &workspace, SIZE, &steps, &environment(&mock));
+        assert_eq!(capture.exit_code(), 0, "{args:?}");
+        let kept = journals(&probe);
+        let child = kept.iter().find(|entry| !previous.contains(entry)).unwrap();
+        let journal = fs::read_to_string(projects.join(child)).unwrap();
+        assert!(journal.contains(&format!(r#""requestSessionId":"{U}""#)));
+        assert!(journal.contains("Alpha topic.") && journal.contains(topic));
+        assert_eq!(fs::read(&parent).unwrap(), bytes);
+        let id = Path::new(child).file_stem().unwrap().to_str().unwrap();
+        assert_screen(capture.screen("after-exit"), &hint_rows(id), "fork exit");
+    }
+    assert_eq!(requested(&mock), [MODEL, MODEL, MODEL]);
+    probe.assert_no_provider_request();
+}

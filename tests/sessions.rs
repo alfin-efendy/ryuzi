@@ -476,6 +476,14 @@ fn print_history_stays_with_the_saved_account_revision() {
         .success());
     refuse(&["-c", "-p", "Denied."]);
     refuse(&["-c", "--no-session-persistence", "-p", "Denied."]);
+    refuse(&["-c", "--fork-session", "-p", "Denied."]);
+    refuse(&[
+        "-c",
+        "--fork-session",
+        "--no-session-persistence",
+        "-p",
+        "Denied.",
+    ]);
     assert!(run(&["auth", "rename", "anthropic", "work", "office"], "")
         .output
         .status
@@ -1205,6 +1213,114 @@ fn assert_refused(step: &Step, stderr: &str) {
     assert_eq!(step.stdout(), "");
     assert_eq!(step.stderr(), stderr);
     assert!(step.requests.is_empty(), "a request was sent");
+}
+
+/// C06 print-fork and print-session-id: a chosen fork and a fork of that fork copy the
+/// message chain, retaining the request's original Session, and leave both parents intact.
+#[test]
+fn print_forks_keep_the_original_request_ancestry() {
+    let profile = Profile::new();
+    let parent = profile.create();
+    let parent_file = profile.journal(profile.ws_a(), &parent);
+    let before = fs::read(&parent_file).unwrap();
+    let child = "7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
+    let step = profile.answer(
+        profile.ws_a(),
+        &[
+            "--resume",
+            &parent,
+            "--fork-session",
+            "--session-id",
+            child,
+            "-p",
+            "Second prompt.",
+            "--output-format",
+            "json",
+        ],
+        "Reply two.",
+    );
+    step.assert_answered(child, "Reply two.");
+    let contents = step.messages();
+    assert_eq!(contents.last().unwrap(), "user: Second prompt.");
+    assert!(
+        contents
+            .iter()
+            .any(|message| message == "assistant: Reply one."),
+        "{contents:?}"
+    );
+
+    let child_file = profile.journal(profile.ws_a(), child);
+    let child_records = records(&child_file);
+    assert_chain(&child_records, child);
+    for (copy, original) in child_records.iter().zip(records(&parent_file)) {
+        for field in ["uuid", "parentUuid", "timestamp", "type"] {
+            assert_eq!(copy[field], original[field], "{field}");
+        }
+        match copy["type"].str() {
+            "user" => assert_eq!(copy["promptId"], child_records[2]["promptId"]),
+            "assistant" => assert_eq!(copy["requestSessionId"].str(), parent),
+            _ => assert!(copy.get("requestSessionId").is_none()),
+        }
+    }
+    let child_before = fs::read(&child_file).unwrap();
+    let step = profile.answer(
+        profile.ws_a(),
+        &[
+            "-c",
+            "--fork-session",
+            "-p",
+            "Third prompt.",
+            "--output-format",
+            "json",
+        ],
+        "Reply three.",
+    );
+    assert_eq!(step.code(), Some(0), "stderr: {}", step.stderr());
+    let grandchild = step.result()["session_id"].str().to_owned();
+    assert!(is_uuid_v4(&grandchild));
+    assert_ne!(grandchild, parent);
+    assert_ne!(grandchild, child);
+    let grandchild_records = records(&profile.journal(profile.ws_a(), &grandchild));
+    assert_chain(&grandchild_records, &grandchild);
+    let requests: Vec<_> = grandchild_records
+        .iter()
+        .filter(|record| record["type"].str() == "assistant")
+        .map(|record| record.get("requestSessionId").map(Json::str))
+        .collect();
+    assert_eq!(requests, [Some(parent.as_str()), Some(child), None]);
+    assert_eq!(fs::read(&parent_file).unwrap(), before);
+    assert_eq!(fs::read(&child_file).unwrap(), child_before);
+
+    let refusal = profile.answer(
+        profile.ws_a(),
+        &[
+            "--resume",
+            &parent,
+            "--fork-session",
+            "--session-id",
+            child,
+            "-p",
+            "A prompt.",
+        ],
+        "Unused.",
+    );
+    assert_refused(
+        &refusal,
+        &format!("Error: Session ID {child} is already in use.\n"),
+    );
+    assert_eq!(fs::read(&child_file).unwrap(), child_before);
+
+    let refusal = profile.answer(
+        &profile.ws_b,
+        &["--resume", &parent, "--fork-session", "-p", "A prompt."],
+        "Unused.",
+    );
+    assert_refused(
+        &refusal,
+        &format!("Error: Session {parent} is in another workspace. Run the fork there.\n"),
+    );
+    assert!(!profile.project(&profile.ws_b).exists());
+    assert_eq!(fs::read(&parent_file).unwrap(), before);
 }
 
 /// fixtures/sessions/print-session-id.json steps 1-4, 6 and 7, and its fresh-profile negatives:

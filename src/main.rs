@@ -54,7 +54,7 @@ fn main() -> ExitCode {
             Some(opening) => {
                 // A `--resume` value that is not a UUID is a picker's search term in the shell,
                 // which is not measured.
-                if matches!(&reopen, Reopen::Resume(value) if !session::is_uuid(value)) {
+                if matches!(reopen.source(), Reopen::Resume(value) if !session::is_uuid(value)) {
                     return cli::unsupported();
                 }
                 // The Session is found, and its journal's lock taken, before the console opens:

@@ -1211,6 +1211,17 @@ impl Conversation {
         transcript(&reopened.records, self.places.as_ref())
     }
 
+    /// Switches to a fresh journal after /clear has been recorded there.
+    pub fn clear(&mut self, recorder: Recorder) {
+        self.chat.restore(Vec::new());
+        self.journal = Some(Arc::new(Mutex::new(recorder)));
+        self.placeholder = None;
+    }
+
+    pub fn command(&self, line: &str, result: &[String]) {
+        self.record(|journal| journal.command(line, result));
+    }
+
     /// Whether the Session's journal keeps a record of it, which a later launch can resume.
     pub fn session_kept(&self) -> bool {
         self.journal.as_ref().is_some_and(|journal| {

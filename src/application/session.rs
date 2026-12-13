@@ -55,6 +55,8 @@ pub trait Store {
     fn open(&self, saved: &Saved) -> Result<(Box<dyn Journal>, Reopened), Unopened>;
     /// The valid records of `saved`, without opening it for writing.
     fn read(&self, saved: &Saved) -> Reopened;
+    /// Reads a parent and stages a new journal from the same snapshot without writing the parent.
+    fn fork(&self, saved: &Saved, id: &str, persist: bool) -> Result<Opened, Refusal>;
 }
 
 /// The Session a launch opens.
@@ -69,8 +71,22 @@ pub enum Reopen {
     Continue,
     /// `-r <value>`, `--resume <value>`: the Session the value names, by ID or by title.
     Resume(String),
+    /// `--fork-session` with a source and an optional explicit destination ID.
+    Fork {
+        source: Box<Reopen>,
+        id: Option<String>,
+    },
     /// `-r`, `--resume` without a value.
     Pick,
+}
+
+impl Reopen {
+    pub fn source(&self) -> &Reopen {
+        match self {
+            Self::Fork { source, .. } => source.source(),
+            reopen => reopen,
+        }
+    }
 }
 
 /// Who opens the Session, which decides what `--continue` finds and what happens when it finds
@@ -105,6 +121,8 @@ pub enum Refusal {
     NeedsValue,
     /// `--session-id` names a Session the project already keeps.
     IdInUse(String),
+    /// A fork's source is in another Workspace.
+    CrossWorkspaceFork(String),
     /// Another live process writes the Session.
     Busy { id: String, pid: u32 },
     /// The Session cannot be opened.
@@ -122,7 +140,7 @@ pub fn open(
     persist: bool,
     new_id: impl FnOnce() -> String,
 ) -> Result<Opened, Refusal> {
-    let found = match reopen {
+    let found = match reopen.source() {
         Reopen::New => None,
         Reopen::Named(id) => {
             if store.is_some_and(|store| store.holds(id)) {
@@ -143,7 +161,18 @@ pub fn open(
         },
         Reopen::Resume(value) => Some(titled(store, value)?),
         Reopen::Pick => return Err(Refusal::NeedsValue),
+        Reopen::Fork { .. } => unreachable!("the source is not a fork"),
     };
+    if let Reopen::Fork { id, .. } = reopen {
+        let id = id.clone().unwrap_or_else(new_id);
+        if store.is_some_and(|store| store.holds(&id)) {
+            return Err(Refusal::IdInUse(id));
+        }
+        return match (store, found) {
+            (Some(store), Some(saved)) => store.fork(&saved, &id, persist),
+            _ => Ok(fresh(store, id, persist)),
+        };
+    }
     let (Some(store), Some(saved)) = (store, found) else {
         return Ok(fresh(store, new_id(), persist));
     };
@@ -219,7 +248,7 @@ pub fn is_uuid(value: &str) -> bool {
 }
 
 /// A journal that keeps nothing: a profile without a location, or a run without persistence.
-struct Unsaved;
+pub struct Unsaved;
 
 impl Journal for Unsaved {
     fn append(&mut self, _: &Record) -> Result<(), String> {
@@ -266,6 +295,15 @@ impl Recorder {
     /// Whether the journal keeps a record of the Session.
     pub fn kept(&self) -> bool {
         self.kept
+    }
+
+    /// A fork owes the same repairs as its parent, but has not written any records yet.
+    pub fn forked(journal: Box<dyn Journal>, reopened: &Reopened) -> Recorder {
+        Recorder {
+            kept: false,
+            journal,
+            owed: reopened.repairs.clone(),
+        }
     }
 
     /// A submitted prompt, before any request: what the Session owes, then the prompt with the
@@ -437,6 +475,9 @@ mod tests {
         fn read(&self, saved: &Saved) -> Reopened {
             self.read.borrow_mut().push(saved.id.clone());
             journal::reopen(self.records(&saved.id))
+        }
+        fn fork(&self, _: &Saved, _: &str, _: bool) -> Result<Opened, Refusal> {
+            unreachable!("these tests do not fork a Session")
         }
     }
 

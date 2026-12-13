@@ -60,6 +60,9 @@ pub fn refused(refusal: &Refusal) -> String {
         }
         Refusal::NeedsValue => RESUME_USAGE.to_owned(),
         Refusal::IdInUse(id) => format!("Error: Session ID {id} is already in use."),
+        Refusal::CrossWorkspaceFork(id) => {
+            format!("Error: Session {id} is in another workspace. Run the fork there.")
+        }
         Refusal::Busy { id, pid } => format!(
             "Error: Session {id} is open in another Ryuzi process ({pid}). Wait for it to finish, \
              or continue in that process."

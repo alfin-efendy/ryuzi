@@ -7,6 +7,7 @@
 mod composer;
 mod conversation;
 mod draft;
+mod export;
 mod joined;
 mod keys;
 mod markdown;
@@ -28,7 +29,7 @@ use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
-use super::session::Opened;
+use super::session::{self as sessions, Opened, Opener};
 use super::{cli, selection};
 use crate::adapters::output::{
     agents, commands, credentials, files, git_ignore, history, instructions, plugins, process,
@@ -406,6 +407,7 @@ fn session<P: Profile>(
         shown,
         composer: Composer::new(catalog, Some(Box::new(paths))).with_agents(agents),
         conversation,
+        export: None,
         housekeeping: Some(housekeeping(&workspace)),
         queue: Default::default(),
         workspace,
@@ -772,6 +774,7 @@ struct Shell<'a> {
     session: String,
     composer: Composer,
     conversation: Conversation,
+    export: Option<export::Dialog>,
     /// Run at the first submitted prompt, then gone.
     housekeeping: Option<Housekeeping>,
     queue: std::collections::VecDeque<Effect>,
@@ -826,6 +829,24 @@ impl Shell<'_> {
     /// transcript take keys before the composer, and a paste does not reach the draft they hide:
     /// the key panel takes it. PageUp, PageDown and Ctrl+End move the transcript.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
+        if let Some(mut dialog) = self.export.take() {
+            match dialog.input(input, &self.workspace) {
+                None => self.export = Some(dialog),
+                Some(export::Choice::Result(result)) => self.export_result(dialog.line, result),
+                Some(export::Choice::Save { path, overwrite }) => {
+                    let result = self.export_to(&path, overwrite);
+                    if !overwrite
+                        && matches!(&result, Err(e) if e.kind() == io::ErrorKind::AlreadyExists)
+                    {
+                        dialog.overwrite(path);
+                        self.export = Some(dialog);
+                    } else {
+                        self.finish_export(dialog.line, &path, result);
+                    }
+                }
+            }
+            return Vec::new();
+        }
         match input {
             Input::Key(key) if self.conversation.key(key, &mut self.transcript) => {
                 return Vec::new()
@@ -858,6 +879,15 @@ impl Shell<'_> {
         {
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Clear(line) | Effect::Export { line, .. }
+                    if self.conversation.busy() || !self.queue.is_empty() =>
+                {
+                    self.transcript.push(Entry::Submitted {
+                        line,
+                        result: vec!["Wait for the current operation to finish.".into()],
+                    })
+                }
+                Effect::Export { line, filename } => self.export(line, &filename),
                 Effect::Model { selector, line }
                     if self.queue.is_empty() && !self.conversation.operation_pending() =>
                 {
@@ -922,6 +952,76 @@ impl Shell<'_> {
                 _ => unreachable!("only conversation commands enter the queue"),
             }
         }
+    }
+
+    fn clear(&mut self, line: String) -> bool {
+        let opened = sessions::open(
+            &cli::Reopen::New,
+            Opener::Shell,
+            true,
+            &self.workspace,
+            None,
+        )
+        .and_then(|mut opened| {
+            opened.recorder.command(&line, &[])?;
+            Ok(opened)
+        });
+        match opened {
+            Ok(opened) => {
+                self.session = opened.id;
+                self.conversation.clear(opened.recorder);
+                self.transcript.clear();
+                self.transcript.push(Entry::Submitted {
+                    line,
+                    result: Vec::new(),
+                });
+                self.scroll = 0;
+                true
+            }
+            Err(error) => {
+                self.transcript.push(Entry::Submitted {
+                    line,
+                    result: vec![format!("Couldn't clear conversation: {error}")],
+                });
+                false
+            }
+        }
+    }
+
+    fn export(&mut self, line: String, filename: &str) {
+        if filename.is_empty() {
+            self.export = Some(export::Dialog::new(line, &self.transcript));
+            return;
+        }
+        match export::path(&self.workspace, filename) {
+            Ok(path) => {
+                let result = self.export_to(&path, false);
+                self.finish_export(line, &path, result);
+            }
+            Err(error) => self.export_result(line, export::failed(&error)),
+        }
+    }
+
+    fn export_to(&self, path: &Path, overwrite: bool) -> io::Result<()> {
+        let model = self.conversation.model_label();
+        let content = view::export(&self.shown, model.as_deref(), &self.transcript);
+        export::save(path, &content, overwrite)
+    }
+
+    fn finish_export(&mut self, line: String, path: &Path, result: io::Result<()>) {
+        let result = match result {
+            Ok(()) => format!("Conversation exported to {}", path.display()),
+            Err(error) => export::failed(&error),
+        };
+        self.export_result(line, result);
+    }
+
+    fn export_result(&mut self, line: String, result: String) {
+        let line = view::export_text(&line);
+        let result = vec![view::export_text(&result)];
+        self.conversation.command(&line, &result);
+        self.transcript.push(Entry::Submitted { line, result });
+        self.scroll = 0;
     }
 
     /// PageUp and PageDown move the fullscreen transcript by half its rows, PageUp no further
@@ -995,6 +1095,17 @@ impl Shell<'_> {
                                 let _ = profile::record_backslash_return();
                             }
                             Effect::Exit => return Ok(self.exit()),
+                            Effect::Clear(line) => {
+                                if self.clear(line) {
+                                    drawing.shown = None;
+                                    if matches!(drawing.screen, Screen::Classic(_)) {
+                                        terminal::write("\x1b[2J\x1b[H")?;
+                                        drawing =
+                                            self.open(console, Renderer::Classic, drawing.message)?;
+                                        drawing.printed = 0;
+                                    }
+                                }
+                            }
                             Effect::Switch(target, command) => {
                                 self.composer.set_renderer(target);
                                 drawing = self.switch(console, drawing, target, &command)?;
@@ -1007,6 +1118,7 @@ impl Shell<'_> {
                             | Effect::Context { .. }
                             | Effect::Memory
                             | Effect::AccountCommand(_)
+                            | Effect::Export { .. }
                             | Effect::Login { .. }
                             | Effect::Logout { .. }
                             | Effect::Model { .. } => {}
@@ -1115,6 +1227,16 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> (Shown, Frame<'_>) {
+        let (panel, panel_cursor) = match &self.export {
+            Some(dialog) => {
+                let (rows, cursor) = dialog.rows(width);
+                (Some(rows), cursor)
+            }
+            None => (
+                self.conversation.panel(width),
+                self.conversation.panel_cursor(width),
+            ),
+        };
         let shown = Shown {
             size: (width, height),
             transcript: self.transcript.len(),
@@ -1128,8 +1250,8 @@ impl Shell<'_> {
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
-            panel: self.conversation.panel(width),
-            panel_cursor: self.conversation.panel_cursor(width),
+            panel,
+            panel_cursor,
             detailed: self.conversation.detailed(),
             scroll: self.scroll,
             group: self.conversation.group(Instant::now(), width),

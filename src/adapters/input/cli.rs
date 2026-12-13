@@ -308,6 +308,14 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         // reading); without `-p`, Ryuzi refuses it only where the shell would run.
         Some(["--session-id", id]) if !id.starts_with('-') => shell_refused(INVALID_SESSION_ID),
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
+        Some(["--continue" | "-c", "--fork-session"] | ["--fork-session", "--continue" | "-c"]) => {
+            shell(fork_session(Reopen::Continue, None))
+        }
+        Some(
+            ["--resume" | "-r", id, "--fork-session"] | ["--fork-session", "--resume" | "-r", id],
+        ) if !id.is_empty() && !id.starts_with('-') => {
+            shell(fork_session(Reopen::Resume(id.to_string()), None))
+        }
         // The shell starts in the default mode only. Plan mode's start is characterized
         // (fixtures/authorization/plan-mode-120x40.json, ADR 0041) but its two-choice prompt,
         // plan file and dialog are not delivered, so it is refused until they are; a start in
@@ -430,6 +438,13 @@ fn unknown_option(option: &str) -> UsageError {
 const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
 
+fn fork_session(source: Reopen, id: Option<&str>) -> Reopen {
+    Reopen::Fork {
+        source: Box::new(source),
+        id: id.map(str::to_owned),
+    }
+}
+
 /// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
 /// `--print` once, at most one prompt argument, `--model` with a value, `-c` or `--resume` with a
 /// value once (fixtures/sessions/print-continue.json, print-resume.json), and `--output-format`
@@ -461,6 +476,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
+    let mut fork = false;
     let (mut session_ids, mut names) = (vec![], vec![]);
     let mut persist = true;
     let mut plugin_dirs = vec![];
@@ -569,6 +585,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--no-session-persistence" => {
                 persist = false;
+                continue;
+            }
+            "--fork-session" if !fork => {
+                fork = true;
                 continue;
             }
             "--verbose" => {
@@ -688,12 +708,15 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     };
     // Both, or one twice, are not measured; `--session-id` with `-c` or `--resume` needs
     // `--fork-session` (fixtures/sessions/print-session-id.json).
-    let reopen = match (reopens.as_slice(), session_ids.as_slice()) {
-        ([], []) => Reopen::New,
-        ([one], []) => one.clone(),
-        (_, [id]) if !session::is_uuid(id) => return refused(INVALID_SESSION_ID),
-        ([], [id]) => Reopen::Named(id.to_string()),
-        ([_], [_]) => return refused(SESSION_ID_NEEDS_FORK),
+    let reopen = match (reopens.as_slice(), session_ids.as_slice(), fork) {
+        ([], [], false) => Reopen::New,
+        ([one], [], false) => one.clone(),
+        (_, [id], _) if !session::is_uuid(id) => return refused(INVALID_SESSION_ID),
+        ([one @ (Reopen::Continue | Reopen::Resume(_))], ids, true) if ids.len() <= 1 => {
+            fork_session(one.clone(), ids.first().copied())
+        }
+        ([], [id], false) => Reopen::Named(id.to_string()),
+        ([_], [_], false) => return refused(SESSION_ID_NEEDS_FORK),
         _ => return Ok(Invocation::Unsupported),
     };
     let name = match names.as_slice() {
