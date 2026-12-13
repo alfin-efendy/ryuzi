@@ -421,10 +421,11 @@ pub struct Actions<E: Effects> {
     tasks: Vec<Started>,
 }
 
-/// A background command's end: the prompt it sends, and the summary that names the command and
-/// how it ended.
+/// A background command's end: its notice, the prompt it sends when no Turn runs, and the
+/// summary that names the command and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
+    pub notice: String,
     pub prompt: String,
     pub summary: String,
 }
@@ -459,7 +460,8 @@ impl<E: Effects> Actions<E> {
         self
     }
 
-    /// Words a background command's result for the interactive shell.
+    /// Words a background command's result for the interactive shell, and leaves the end of one
+    /// during a Turn to the shell ([`Actions::notification`]) instead of the Turn.
     pub fn interactive(mut self) -> Actions<E> {
         self.interactive = true;
         self
@@ -502,15 +504,33 @@ impl<E: Effects> Actions<E> {
                 return None;
             }
             let summary = bash::summary(&started.description, code);
-            let prompt = bash::notification(
+            let notice = bash::notice(
                 &started.task.id,
                 &started.call,
                 &started.task.file,
                 &summary,
                 code,
             );
-            return Some(Notification { prompt, summary });
+            let prompt = bash::notification(&notice);
+            return Some(Notification {
+                notice,
+                prompt,
+                summary,
+            });
         }
+    }
+
+    /// The notices of the background commands that ended while a Turn runs, in the order they
+    /// ended, which the Turn's next request carries (evidence
+    /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive shell gets none: it notifies
+    /// once the Turn has ended (P24-interactive.json, narrowed.interactiveNotificationTurn).
+    fn ended_within_turn(&mut self) -> Vec<String> {
+        if self.interactive {
+            return Vec::new();
+        }
+        std::iter::from_fn(|| self.notification(None))
+            .map(|notification| notification.notice)
+            .collect()
     }
 
     /// Attaches what `attachments` finds after each read that runs.
@@ -1291,11 +1311,13 @@ pub struct Turn {
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
 /// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
 /// runs or refuses it, reports it to `observe`, and sends the results with the next request,
-/// followed by a system message naming any working directory an answer added. The history keeps
-/// each call as the reply gives it ([`kept`]). A call that needs approval is put to `ask`. A call
-/// the user refuses, or one interrupted by `cancel`, gets the rejection, each later call of the
-/// same reply gets the cancellation without running, and the Turn stops there without another
-/// request.
+/// followed by a system message naming any working directory an answer added, then, outside the
+/// interactive shell, one with the notice of each background command that ended meanwhile,
+/// which is then not notified again (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The
+/// history keeps each call as the reply gives it ([`kept`]). A call that needs approval is put to
+/// `ask`. A call the user refuses, or one interrupted by `cancel`, gets the rejection, each later
+/// call of the same reply gets the cancellation without running, and the Turn stops there without
+/// another request.
 /// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
 /// stopped for another reason ends the Turn with [`MISSING`] for each.
 ///
@@ -1425,6 +1447,13 @@ pub fn run_turn<E: Effects>(
             record(&update)?;
             messages.push(update);
         }
+        if !stopped {
+            for notice in actions.ended_within_turn() {
+                let notice = Message::System(notice);
+                record(&notice)?;
+                messages.push(notice);
+            }
+        }
         added.extend(messages.iter().cloned());
         if stopped {
             return Ok(Turn {
@@ -1447,14 +1476,17 @@ mod tests {
     use std::collections::HashMap;
     use std::time::Instant;
 
-    /// Effects in memory: files, folders, links (a path and where it leads), and a shell whose
-    /// commands print nothing.
+    /// Effects in memory: files, folders, links (a path and where it leads), a shell whose
+    /// commands print nothing, and background commands, each of which ends, with exit code 0,
+    /// while the next command runs.
     #[derive(Default)]
     struct Memory {
         files: HashMap<PathBuf, Vec<u8>>,
         folders: Vec<PathBuf>,
         commands: Vec<String>,
         links: Vec<(PathBuf, PathBuf)>,
+        running: Vec<String>,
+        ended: std::collections::VecDeque<String>,
     }
 
     impl Effects for &mut Memory {
@@ -1468,11 +1500,24 @@ mod tests {
             cancel: &Cancel,
         ) -> Result<ShellRun, String> {
             self.commands.push(command.command.to_owned());
+            self.ended.extend(self.running.drain(..));
             Ok(ShellRun {
                 code: Some(0),
                 interrupted: cancel.is_cancelled(),
                 ..ShellRun::default()
             })
+        }
+
+        /// A task `b{n}`, the `n`th started, whose output goes to `D:\t\b{n}.output`.
+        fn start_task(&mut self, _: &ShellCommand<'_>, _: &str) -> Result<Task, String> {
+            let id = format!("b{}", self.running.len() + self.ended.len() + 1);
+            self.running.push(id.clone());
+            let file = PathBuf::from(format!(r"D:\t\{id}.output"));
+            Ok(Task { id, file })
+        }
+
+        fn ended_task(&mut self, _: Option<Duration>) -> Option<(String, i32)> {
+            self.ended.pop_front().map(|id| (id, 0))
         }
 
         /// The file at `path`, its name's case ignored as on Windows.
@@ -1646,6 +1691,98 @@ mod tests {
         );
         assert_eq!(sent, 1);
         assert!(memory.commands.is_empty(), "the call did not run");
+    }
+
+    /// A background command that ends while its Turn runs, as in the P24 parity check's o19
+    /// (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa: a background echo, then a foreground
+    /// 'sleep 3; echo'): outside the interactive shell, the request after the foreground call's
+    /// result carries the command's notice, as it is, in a system message after that result, the
+    /// journal records it, and the Turn goes on to its third request with nothing left to notify.
+    /// The interactive shell's Actions leave the end to the shell, which notifies once the Turn
+    /// has ended.
+    #[test]
+    fn a_background_commands_end_during_its_turn_is_sent_within_the_turn() {
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash").unwrap()],
+            ..Launch::default()
+        };
+        let background = call(
+            "t1",
+            "Bash",
+            r#"{"command": "echo bg", "description": "Echo in the background",
+                "run_in_background": true}"#,
+        );
+        let foreground = call("t2", "Bash", r#"{"command": "sleep 3; echo fg"}"#);
+        let summary = "Background command \"Echo in the background\" completed (exit code 0)";
+        let notice = bash::notice("b1", "t1", Path::new(r"D:\t\b1.output"), summary, 0);
+        for interactive in [false, true] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+            if interactive {
+                actions = actions.interactive();
+            }
+            let mut replies = vec![
+                reply(vec![Content::Text("Done.".into())], "end_turn"),
+                reply(vec![Content::ToolUse(foreground.clone())], "tool_use"),
+                reply(vec![Content::ToolUse(background.clone())], "tool_use"),
+            ];
+            let mut sent: Vec<Vec<Message>> = Vec::new();
+            let mut recorded = Vec::new();
+            let turn = run_turn(
+                &mut actions,
+                &[Message::User("Run the commands.".into())],
+                &mut |messages| {
+                    sent.push(messages.to_vec());
+                    Ok(replies.pop().unwrap())
+                },
+                &mut |_, _| panic!("nothing is asked"),
+                &mut |_| {},
+                &Cancel::default(),
+                &mut |message| {
+                    recorded.push(message.clone());
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(sent.len(), 3, "interactive: {interactive}");
+            assert_eq!(turn.reply.requests, 3);
+            let result_of = |message: &Message| match message {
+                Message::UserBlocks(blocks) => match blocks.as_slice() {
+                    [Content::ToolResult(result)] => result.tool_use_id.clone(),
+                    other => panic!("{other:?}"),
+                },
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(result_of(sent[1].last().unwrap()), "t1");
+            let within = Message::System(notice.clone());
+            match interactive {
+                false => {
+                    let [.., results, last] = sent[2].as_slice() else {
+                        panic!("{:?}", sent[2]);
+                    };
+                    assert_eq!(result_of(results), "t2");
+                    assert_eq!(last, &within);
+                    assert_eq!(
+                        turn.messages.last(),
+                        Some(&Message::AssistantBlocks(vec![Content::Text(
+                            "Done.".into()
+                        )]))
+                    );
+                    assert!(turn.messages.contains(&within));
+                    assert!(recorded.contains(&within));
+                    assert!(!actions.running());
+                    assert_eq!(actions.notification(None), None);
+                }
+                true => {
+                    assert_eq!(result_of(sent[2].last().unwrap()), "t2");
+                    assert!(!recorded.contains(&within));
+                    assert!(actions.running());
+                    let later = actions.notification(None).unwrap();
+                    assert_eq!(later.notice, notice);
+                    assert_eq!(later.prompt, bash::notification(&notice));
+                }
+            }
+        }
     }
 
     /// A Bash call that needs approval in print mode: denied with the needs-approval text, the

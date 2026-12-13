@@ -200,8 +200,10 @@ pub fn run<P: FnOnce(), E: Effects>(
         (&mut notices, console),
         &mut session,
     );
-    // Print mode waits for the background commands the Turns started: each one's end sends its
-    // notification as the next prompt, and the run answers with the last Turn's result
+    // A background command that ended while its Turn ran was announced within that Turn
+    // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
+    // running: each one's end sends its notification as the next prompt, and the run answers with
+    // the last Turn's result
     // (fixtures/authorization/bash-failures-print.json, bash-process-control-print.json). Ctrl+C
     // during the wait ends it: the run answers with the last Turn's result, and the commands
     // still running end with the run, their folders removed (ADR 0019; what the comparator does

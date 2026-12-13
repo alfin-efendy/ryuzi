@@ -297,21 +297,28 @@ pub fn summary(description: &str, code: i32) -> String {
 const NOTICE: &str = "A background command ended. Ryuzi sent this notice on its own: no user \
                       wrote it, and it neither answers a question nor approves anything.";
 
-/// The prompt a background command's end sends, a system reminder: [`NOTICE`], then the
-/// comparator's <task-notification> with the task, the call that started it, its output file,
-/// its status and its `summary` (fixtures/authorization/bash-failures-print.json, the third
-/// request; bash-failures-120x40.json, expected.notification).
-pub fn notification(task: &str, call: &str, file: &Path, summary: &str, code: i32) -> String {
+/// What a background command's end tells the model: [`NOTICE`], then the comparator's
+/// <task-notification> with the task, the call that started it, its output file, its status and
+/// its `summary` (fixtures/authorization/bash-failures-print.json, the third request;
+/// bash-failures-120x40.json, expected.notification). A Turn still running carries it as it is,
+/// a system message (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19); otherwise it is the
+/// prompt of a Turn of its own, as a system reminder ([`notification`]).
+pub fn notice(task: &str, call: &str, file: &Path, summary: &str, code: i32) -> String {
     let status = match code {
         0 => "completed",
         _ => "failed",
     };
-    reminder(&format!(
+    format!(
         "{NOTICE}\n\n<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>{call}\
          </tool-use-id>\n<output-file>{}</output-file>\n<status>{status}</status>\n<summary>\
          {summary}</summary>\n</task-notification>",
         file.display()
-    ))
+    )
+}
+
+/// The prompt a background command's [`notice`] sends when no Turn runs: a system reminder.
+pub fn notification(notice: &str) -> String {
+    reminder(notice)
 }
 
 /// The summary of a background command's notification `prompt`, which a reopened transcript
@@ -538,20 +545,26 @@ mod tests {
             completed,
             "Background command \"Wait\" completed (exit code 0)"
         );
-        let done = notification("b1", "toolu_1", &file, &completed, 0);
+        let within = notice("b1", "toolu_1", &file, &completed, 0);
         assert_eq!(
-            done,
+            within,
             format!(
-                "<system-reminder>\n{NOTICE}\n\n<task-notification>\n<task-id>b1</task-id>\n\
-                 <tool-use-id>toolu_1</tool-use-id>\n<output-file>{}</output-file>\n<status>\
-                 completed</status>\n<summary>Background command \"Wait\" completed (exit code \
-                 0)</summary>\n</task-notification>\n</system-reminder>",
+                "{NOTICE}\n\n<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1\
+                 </tool-use-id>\n<output-file>{}</output-file>\n<status>completed</status>\n\
+                 <summary>Background command \"Wait\" completed (exit code 0)</summary>\n\
+                 </task-notification>",
                 file.display()
             )
         );
+        let done = notification(&within);
+        assert_eq!(
+            done,
+            format!("<system-reminder>\n{within}\n</system-reminder>")
+        );
         assert_eq!(summary_of(&done), Some(completed.as_str()));
+        assert_eq!(summary_of(&within), None);
         let failed_summary = summary("Fail in the background", 3);
-        let failed = notification("b1", "toolu_1", &file, &failed_summary, 3);
+        let failed = notification(&notice("b1", "toolu_1", &file, &failed_summary, 3));
         assert!(failed.contains(
             "<status>failed</status>\n<summary>Background command \"Fail in the background\" \
              failed with exit code 3</summary>\n</task-notification>\n</system-reminder>"

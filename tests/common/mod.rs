@@ -243,6 +243,12 @@ pub fn test_root() -> PathBuf {
 /// output while any runtime process still lives. A bash started before any run, with `root` as
 /// TEMP, holds the table for the life of the test process: it waits on a pipe whose writing end
 /// only this process holds, and ends when this process ends and the pipe closes.
+///
+/// This is best effort, as the table is the account's, not this process's. When another Git
+/// Bash process of the account already holds it, the keeper only joins it, and the runs get that
+/// process's /tmp. While the keeper holds it, every Git Bash process the account starts, in this
+/// test process or any other, resolves /tmp inside `root`. The lookup tries only the two default
+/// Git for Windows folders, not the product's bash lookup, and does nothing when neither exists.
 #[cfg(windows)]
 fn keep_bash_tmp(root: &Path) {
     use std::io::{BufRead, BufReader};

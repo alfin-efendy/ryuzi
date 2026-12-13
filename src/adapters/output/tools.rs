@@ -110,19 +110,17 @@ fn remove_folder(folder: &Path, deadline: Instant) {
 /// Ends the background commands this process started and removes their folders, for a console
 /// event that ends Ryuzi at once (Ctrl+Break in print mode), which no destructor survives: the
 /// launch still leaves at most an empty `ryuzi/` in the temporary directory (ADR 0019).
+#[cfg(windows)]
 pub fn end_background() {
     background::end_all();
 }
 
 /// The background commands of this process, by their jobs' handles, and the folders their
-/// output goes to, which [`end_background`] ends and removes. A job is forgotten before its
-/// handle is closed, so the handles listed are open.
+/// output goes to, which `end_background` ends and removes on Windows. A job is forgotten before
+/// its handle is closed, so the handles listed are open.
 mod background {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
-    use std::time::Instant;
-
-    use super::{job, remove_folder, REMOVAL_GRACE};
 
     struct Started {
         jobs: Vec<usize>,
@@ -158,7 +156,11 @@ mod background {
 
     /// Ends every job kept, holding the list so that none is closed meanwhile, then removes
     /// every folder kept.
+    #[cfg(windows)]
     pub fn end_all() {
+        use super::{job, remove_folder, REMOVAL_GRACE};
+        use std::time::Instant;
+
         let started = started();
         for job in &started.jobs {
             job::end(*job);

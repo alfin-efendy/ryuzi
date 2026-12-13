@@ -1483,7 +1483,8 @@ fn a_background_commands_end_starts_a_turn_with_allowed_tools_given_at_launch() 
         keys("send", &["Enter"]),
         wait_for("started", "Started."),
         wait_for_within("notified", "Notified.", 30_000),
-        sleep("replied", 500),
+        // Ctrl+C arms the exit only once the notification turn has ended: its completion row.
+        wait_for("replied", "● Notified.\n\n✻ Worked for "),
         keys("ctrl-c-1", &["Ctrl+C"]),
         keys("ctrl-c-2", &["Ctrl+C"]),
         wait_exit("exit"),

@@ -571,7 +571,9 @@ fn directories<'a>(
 /// (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and cases[2]) and the rules
 /// that allow calls without a prompt (fixtures/authorization/bash-failures-120x40.json and
 /// bash-process-control-120x40.json: `--permission-mode default --allowedTools Bash`). Each
-/// option takes its values as print mode's parser takes them.
+/// option takes its values as print mode's parser takes them. Arguments with any other word, such
+/// as `-p` after them, are not this launch, whatever its options say: its refusals (a missing
+/// value, another mode) stand only once every word is read.
 fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let launch_option =
         |arg: &&str| matches!(*arg, "--add-dir" | "--allowedTools" | "--allowed-tools");
@@ -579,12 +581,16 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
         return None;
     }
     let mut permissions = Launch::default();
+    let mut refusal = None;
+    let mut refuse = |outcome: Result<Invocation, UsageError>| {
+        refusal.get_or_insert(outcome);
+    };
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         match word {
             "--add-dir" => match directories(&mut words) {
                 Ok(values) => permissions.directories.extend(values),
-                Err(error) => return Some(Err(error)),
+                Err(error) => refuse(Err(error)),
             },
             "--allowedTools" | "--allowed-tools" => {
                 let mut values = vec![];
@@ -592,31 +598,27 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
                     values.push(value);
                 }
                 if values.is_empty() {
-                    return Some(Err(UsageError::MissingValue(ALLOWED_TOOLS)));
+                    refuse(Err(UsageError::MissingValue(ALLOWED_TOOLS)));
                 }
                 permissions
                     .allow
                     .extend(values.iter().flat_map(|value| Rule::list(value)));
             }
-            "--permission-mode" => {
-                let Some(value) = words.next() else {
-                    return Some(Err(UsageError::MissingValue(PERMISSION_MODE)));
-                };
-                match permission_mode(value) {
-                    Ok(Mode::Default) => permissions.mode = Some(Mode::Default),
-                    Ok(_) => return Some(Ok(Invocation::Unsupported)),
-                    Err(error) => return Some(Err(error)),
-                }
-            }
+            "--permission-mode" => match words.next().map(permission_mode) {
+                Some(Ok(Mode::Default)) => permissions.mode = Some(Mode::Default),
+                Some(Ok(_)) => refuse(Ok(Invocation::Unsupported)),
+                Some(Err(error)) => refuse(Err(error)),
+                None => refuse(Err(UsageError::MissingValue(PERMISSION_MODE))),
+            },
             _ => return None,
         }
     }
-    Some(Ok(Invocation::Interactive {
+    Some(refusal.unwrap_or(Ok(Invocation::Interactive {
         slash_commands: true,
         model: None,
         permissions,
         reopen: Reopen::New,
-    }))
+    })))
 }
 
 /// Rejects an option value outside the option's choices. A valid one, or one that looks like an
@@ -980,6 +982,37 @@ mod tests {
             parsed(&["--allowedTools", "Bash", "-p", "x"]),
             Ok(Invocation::Print(_))
         ));
+        // A print option after them makes it a print launch, whatever mode comes first (the P24
+        // parity check of 3dbc2f3, evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, x1: the
+        // comparator answers this argv).
+        let print = |args: &[&str]| match parsed(args) {
+            Ok(Invocation::Print(options)) => options,
+            _ => panic!("{args:?}: a print launch"),
+        };
+        let plan = print(&[
+            "--permission-mode",
+            "plan",
+            "--allowedTools",
+            "Bash",
+            "-p",
+            "Say ok.",
+            "--output-format",
+            "json",
+        ]);
+        assert_eq!(plan.permissions.mode, Some(Mode::Plan));
+        assert_eq!(plan.permissions.allow, [Rule::parse("Bash").unwrap()]);
+        assert_eq!(plan.prompt.as_deref(), Some("Say ok."));
+        assert_eq!(plan.output, OutputFormat::Json);
+        let with_dir = print(&[
+            "--permission-mode",
+            "plan",
+            "--add-dir",
+            r"D:\p\outside",
+            "-p",
+            "x",
+        ]);
+        assert_eq!(with_dir.permissions.mode, Some(Mode::Plan));
+        assert_eq!(with_dir.permissions.directories, [r"D:\p\outside"]);
     }
 
     fn reopen_of(args: &[&str]) -> Option<Reopen> {

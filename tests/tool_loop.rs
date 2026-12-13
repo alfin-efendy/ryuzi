@@ -3234,3 +3234,87 @@ fn print_bash_process_control_returns_the_measured_results() {
         assert_eq!(run.dirs.entries("temp"), ["ryuzi/"], "{name}");
     }
 }
+
+/// A background command that ends while its Turn still runs is announced within that Turn, as
+/// the comparator does in the P24 parity check of 3dbc2f3 (evidence
+/// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19, 2 of 2 runs: a background echo, then a foreground
+/// 'sleep 3; echo'; not in a fixture yet, queued for C08). The request after the foreground call's
+/// result carries, after it, a system message whose one text block, with the cache marker, is the
+/// notification without its system reminder; no notification turn follows, and the run prints
+/// the Turn's result: num_turns 3, result_index 0, no origin. Here the background command waits
+/// for a file the foreground call writes, so that it cannot end before that call starts, and the
+/// foreground call waits for the file the background command writes, then 2 s, so that the end
+/// falls within it.
+#[test]
+fn print_a_background_commands_end_during_its_turn_is_sent_within_it() {
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let background = "{\"command\": \"until [ -f fg-started ]; do sleep 0.1; done; echo \
+                      p24-bg-first > bg-done\", \"description\": \"Echo in the background\", \
+                      \"run_in_background\": true}";
+    let foreground = bash_input(
+        "touch fg-started; until [ -f bg-done ]; do sleep 0.1; done; sleep 2; echo p24-fg",
+        "Wait in the foreground",
+    );
+    let argv = [
+        "-p",
+        "Run the commands.",
+        "--allowedTools",
+        "Bash",
+        "--output-format",
+        "json",
+    ];
+    let run = ToolRun::new(&argv, &setup, |_| {
+        let mut scripts = one_call("toolu_p24_bg", "Bash", background);
+        scripts.extend(one_call("toolu_p24_fg", "Bash", &foreground));
+        scripts
+    });
+
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.stderr(), "");
+    assert_eq!(run.requests.len(), 3, "no notification turn");
+    let started = run.tool_results(1);
+    let content = started[0]["content"].str();
+    let task = content
+        .strip_prefix("Command running in background with ID: ")
+        .and_then(|rest| rest.split('.').next())
+        .unwrap();
+    let file = content
+        .split("Output is being written to: ")
+        .nth(1)
+        .and_then(|rest| rest.split(". You will").next())
+        .unwrap();
+    let summary = "Background command \"Echo in the background\" completed (exit code 0)";
+    let reminder = notification(task, "toolu_p24_bg", file, summary);
+    let notice = reminder
+        .strip_prefix("<system-reminder>\n")
+        .and_then(|rest| rest.strip_suffix("\n</system-reminder>"))
+        .unwrap();
+    let messages = run.bodies()[2]["messages"].array().to_vec();
+    let [.., results, last] = messages.as_slice() else {
+        panic!("{messages:?}");
+    };
+    assert_eq!(results["role"].str(), "user");
+    let result = &results["content"].array()[0];
+    assert_eq!(
+        names(result),
+        ["tool_use_id", "type", "content", "is_error"]
+    );
+    assert_eq!(result["tool_use_id"].str(), "toolu_p24_fg");
+    assert_eq!(result["content"].str(), "p24-fg");
+    assert_eq!(last["role"].str(), "system");
+    let blocks = last["content"].array();
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+    assert_eq!(names(&blocks[0]), ["type", "text", "cache_control"]);
+    assert_eq!(blocks[0]["type"].str(), "text");
+    assert_eq!(blocks[0]["text"].str(), notice);
+    assert_eq!(blocks[0]["cache_control"]["type"].str(), "ephemeral");
+    let json = run.result();
+    assert_success(&json, 3, "an end within the Turn");
+    assert_eq!(json["result_index"].integer(), 0);
+    assert!(json.get("origin").is_none());
+    assert_eq!(run.workspace(), ["bg-done", "fg-started"]);
+    assert_eq!(run.dirs.entries("temp"), ["ryuzi/"]);
+}
