@@ -81,4 +81,12 @@ Managed settings and signed-in comparator states stay blocked until the orchestr
 - D59: `AI_AGENT` and `MCP_OAUTH_CALLBACK_PORT`, which are outside ADR 0004's prefixes, for one ruling that covers the hook, server and helper environments together ([ADR 0050](../docs/adr/0050-speak-mcp-over-http-under-ryuzis-identity-and-protect-its-sign-in-state.md)'s Consequences; the fixtures of tickets 10 and 11; wave 10 report).
 - Without numbers, raised in wave 10 (wave 10 report): P16's external-imports dialog security link row (ticket 30); P20's plan-mode ask (the default prompts or ADR 0041's two choices), the cycle's row-35 notice and ADR 0048's sentence on granting a folder that is already a working directory (ticket 34); P27's `localCommandRecords`, an ADR 0013 extension (ticket 41); P31's `clientInfo` values, the local-scope `list`/`get` rule and the `mcp` commands' profile housekeeping (ticket 45, on P31's branch, not on `main`); P14's damaged-tail report and the refused-prompt journal (ticket 28, on the owner's rewrite branch).
 
+**Owner ruling of 2026-12-14.** The owner ruled in person on the open behavior decisions: where a decision is about how Ryuzi behaves, Ryuzi does what the comparator (2.1.337) does, because the first stage of the rewrite is 1:1. D45, D46, D49, D50, D51, D59 and the items without numbers above are therefore no longer choices. Each is answered by measuring the comparator and is delivered with its ticket; until the measurement is recorded, the entry stays unverified and names it. What the ruling leaves as it is:
+
+- D9 and D52 stay open: they are about captures and the wording of records, not about behavior.
+- A deliberate difference the owner already settled stays settled, for example [ADR 0052](../docs/adr/0052-do-not-run-untrusted-hooks-or-project-servers-in-print-mode.md).
+- Names and identity stay Ryuzi's own ([ADR 0004](../docs/adr/0004-own-profile-and-environment-namespace.md), ADR 0050). For D59 the orchestrator reads the ruling as: the two variables are set where the comparator sets them, and a value that names the client names Ryuzi. The owner has not confirmed that reading.
+
+The first measurements under the ruling are in the comments dated 2026-12-14 of tickets 18, 30, 34 and 39.
+
 An entry that depends on an open decision stays blocked or unverified and names it.
