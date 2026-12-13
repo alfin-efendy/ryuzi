@@ -36,6 +36,7 @@
   ],
   "differential": ".scratch/full-product/evidence/P29.md",
   "unverified": [
-    "Precise watch timing, comparator-only bundled contributions and Windows Terminal."
+    "Precise watch timing, comparator-only bundled contributions and Windows Terminal.",
+    "Standalone skills panel, invocation in print, plugin watching and Model-driven skill selection."
   ]
 }

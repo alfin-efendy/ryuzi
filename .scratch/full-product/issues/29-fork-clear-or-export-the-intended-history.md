@@ -78,3 +78,7 @@ The [shell regression](../../../src/adapters/input/tui/tests.rs) checks both opa
 The owner accepted the scope recorded in [P15](../clearances/P15.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.
 
 The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records both review axes and the final executable checks.
+
+### 2026-12-13 independent review follow-up
+
+Known values require 16 bytes for free-text matches. Explicit credential fields also protect shorter values. Environment recipients now use a profile secret and a Session-specific tag. The shell resets Session-only state on clear. See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P15-review.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.

@@ -8,6 +8,7 @@
   "evidence": {
     "F08": [
       "docs/adr/0042-fetch-without-the-hosted-domain-check.md",
+      "docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md",
       "fixtures/authorization/web-tools-print.json",
       "fixtures/authorization/web-tools-120x40.json",
       "fixtures/authorization/webfetch-limits-print.json",
@@ -21,6 +22,7 @@
   },
   "clearedBy": "ADR 0042, D40, owner ruling under delegation, 2026-12-09, for the WebFetch contract named there",
   "conditions": {
+    "redirects": "Keep the same origin even for a change to or from a www host. The exception found by static reading was not exercised.",
     "scope": "The owner ruling is limited to the measured print contract. Interactive approval and transcript behavior on the working branch need separate review and clearance.",
     "controlledEndpoint": "The executable tests issue a fresh loopback TLS certificate and use an isolated CA file, mock Provider, workspace and profile.",
     "domainCheck": "ADR 0042 omits the hosted check. The fixture cases with skipWebFetchPreflight enabled give the relevant comparison.",

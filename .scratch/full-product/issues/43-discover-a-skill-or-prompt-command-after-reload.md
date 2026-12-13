@@ -48,3 +48,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 The owner accepted the scope recorded in [P29](../clearances/P29.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.
 
 The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records both review axes and the final executable checks.
+
+### 2026-12-13 independent review follow-up
+
+User contributions default to the profile directory. A pending selection retains its origin through live refresh, a transfer or Esc. Skill metadata cannot grant permission. The scope includes interactive selection and reload. The standalone skills panel and print invocation remain outside this entry. See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P29-review.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.

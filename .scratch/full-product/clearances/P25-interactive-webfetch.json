@@ -17,6 +17,7 @@
   "evidence": {
     "F08": [
       "docs/adr/0042-fetch-without-the-hosted-domain-check.md",
+      "docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md",
       "fixtures/authorization/web-tools-120x40.json"
     ],
     "F09": [
@@ -26,6 +27,7 @@
   },
   "clearedBy": "Owner acceptance of the scoped branch work on 2026-12-13.",
   "conditions": {
+    "redirects": "Keep the same origin even for a change to or from a www host. The exception found by static reading was not exercised.",
     "scope": "Controlled TLS receiver without hosted checks. Respect redirects, permissions and time limits."
   },
   "checks": [

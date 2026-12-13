@@ -46,3 +46,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 The [paired comparison](../evidence/P17.md) covers plain and instructed compaction, malformed output, empty history, restart and context inspection. The shell now keeps empty compaction local and reuses counts for unchanged sections, files and tools. The owner accepted the scope recorded in [P17](../clearances/P17.json). This supersedes the earlier pending clearance for those entries. Integration into main remains pending.
 
 The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records both review axes and the final executable checks.
+
+### 2026-12-13 independent review follow-up
+
+The read-only viewer now scrolls. The report uses real sections and a measured reference scale. The journal writes outstanding repairs before a manual summary and retains cancelled and stopped command rows. The paired repeat and the classic restart check supersede the earlier layout and restart notes. See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P17.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.
