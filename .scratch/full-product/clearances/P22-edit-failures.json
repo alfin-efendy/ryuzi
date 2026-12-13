@@ -33,7 +33,8 @@
   ],
   "tests": [
     "tests/tool_loop.rs",
-    "src/adapters/input/tui/tests.rs"
+    "src/adapters/input/tui/tests.rs",
+    "src/application/tools.rs"
   ],
   "source": [
     "src/application/tools.rs",
@@ -48,7 +49,7 @@
   "unverified": {
     "interactiveAcceptEdits": "the Edit failures in acceptEdits interactively, and Esc or No on the replace_all prompt (not covered by the fixture).",
     "unreadWriteInteractive": "the 120x40 fixture has no Write over an unread file; the default mode's Overwrite prompt for one and Yes on it are measured outside any fixture (P22-interactive-previews.json); acceptEdits interactively is unmeasured (Ryuzi writes it without asking, as in print).",
-    "createRows": "'Wrote {n} line(s) to {file}' and the content rows after a new file is written interactively: the summary row is add-dir-120x40-and-print's; Ryuzi draws every line of the file, and how the comparator shortens a long file is unmeasured.",
+    "createRows": "'Wrote {n} line(s) to {file}' and the content rows after a new file is written interactively: the summary row is add-dir-120x40-and-print's; the content rows are the file's first ten lines and '… +{n} lines' for the rest, measured for a 60-line file outside any fixture (P22-interactive-previews.json, evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e); other lengths and wrapped lines are unmeasured (its unverified.longPreview).",
     "rowZero": "row 0 of step 2 (narrowed.rowZero)."
   },
   "differential": "evidence ff0687ae-07e4-4d0a-95fc-ca48abef8fc2: print runs failures-default, failures-acceptedits and failures-bypass (the fixture's calls without the unread Write) at e76d852 matched as P22.json's; terminal case failures (ConPTY 120x40, run-2 of each binary, Ryuzi at e76d852 plus fca5329's change) matched every tool_result and the files. Its screens were compared from the prompt's first row down only: there they matched but for the narrowed hints and footer, the blinking dot and the turn summary's verb and duration. The parity check d9f504d6-edd5-4b44-b7e2-e21ae4159e55 at 602ca8a compared whole screens, two runs, and found row 0 of step 2 different (narrowed.rowZero), every other row as above, and the print runs equal. Those print runs left the unread Write out; with it, the fixture's default and acceptEdits runs are compared by print_edit_input_checks_come_before_the_permission_check, and evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc ran all seven calls in bypassPermissions, two runs per side with Ryuzi at a26ce73: every tool_result, the result object and the files matched, the unread Write running as in acceptEdits.",

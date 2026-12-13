@@ -97,11 +97,17 @@ Raised by [P22](36-preview-and-apply-a-file-change.md) (wave 10), open:
 - [ ] Print and interactive: an Edit or a Write of a file that changed on disk after the Session's Read and before the call (static reading: the comparator's changed-since-read check). P22 proposes the change against the file as it is.
 - [ ] Print and interactive: an Edit of a file outside the working directories that the Session read, in each mode (its prompt, its denial text, choice 2). The unread one is the item above.
 - [ ] Interactive 120x40: Yes on the outside Write's choice 2 ('…; Yes, and always allow access to {folder} for this session'): the mode after it, the next request's environment update and the decisions that follow. Also Yes on the folder grant alone, which acceptEdits offers (add-dir-120x40-and-print's writeOutsideAddedDir), and plain Yes (choice 1) on the outside Write and on an unread Edit. Plain Yes on an unread Write in the workspace is measured (`8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc`, unread-overwrite).
-- [ ] Interactive 120x40, a preview or a result's diff that is not one short hunk:
-  - a preview taller than the screen
-  - a line wider than the row (P22 wraps at the width less the gutter, by static reading)
-  - two hunks (P22 parts them with a '...' row, by static reading)
-  - a written or rejected new file of more than ten lines (P22 draws every line)
+- [ ] Interactive 120x40, a preview or a result's diff that is not one short hunk. P22 clears part of it on a comparator observation outside any fixture: evidence `a703ae8a-1015-41a4-8a0f-2d7f964fc76e`, two runs per side, cases long-yes and long-no (a 60-line Create, a 40-line Edit of a 60-line file and a 60-line Overwrite, each answered Yes, then the Create and the Edit answered Esc).
+  - A prompt taller than the screen shows its end: the preview's last rows, the dashed rule, a blank row, the question, the choices, ' ↑ {n} more lines' in place of the blank row above the hint, and ' Esc to cancel'. n counts the prompt's rows above the screen without the blank row above its rule: 33, 59 and 93 for the three prompts.
+  - A new file written or rejected draws its first ten lines, numbered, then '     … +50 lines'. An Edit or an Overwrite, answered either way, draws every row of its hunks.
+  - Record these as a fixture. Also measure:
+    - a line wider than the row (P22 wraps at the width less the gutter, by static reading);
+    - two hunks (P22 parts them with a '...' row, by static reading);
+    - a new file of eleven lines ('… +1 line'), one without a final line end, and one whose first ten lines wrap (static reading of `chunk-bf09em2v.js`: the comparator counts its ten by rows; P22 counts lines);
+    - the same prompts at 80x24;
+    - a prompt taller than the screen with no blank row on it (static reading of `chunk-7efwbsvy.js`: a row is added for the count);
+    - a Bash, Read or other permission prompt taller than the screen (P22 draws it by the same rule);
+    - Ctrl+O while a file prompt is open. In `a703ae8a-1015-41a4-8a0f-2d7f964fc76e`, case long-explore (one exploratory run), the comparator showed the detailed transcript with the footer '  dialog waiting · Showing detailed transcript · ctrl+o to toggle · ? for shortcuts'; a second Ctrl+O went back to the prompt. Ryuzi ignores Ctrl+O while a prompt is open.
 
 ### Probe conditions
 

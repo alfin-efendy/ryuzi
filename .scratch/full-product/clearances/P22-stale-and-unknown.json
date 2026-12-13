@@ -26,7 +26,8 @@
   ],
   "builtOn": "main at 83ec7f1, which holds P20, P21 and P13 integrated at 0337d40c77f0315127c6b93f08745a56d4a18186 (each ticket's Integrated line). ADR 0029 rules out the M2 gate's Status as a prerequisite, as for P21.",
   "clearedBy": "workflow under owner delegation (2026-12-12; restated on 2026-12-13 after the parity, standards and spec checks of 602ca8a, and again after the spec review of 5fa430a)",
-  "testName": "a_stale_preview_is_applied_only_where_it_still_applies; a_reopened_edit_with_its_outcome_unknown_is_not_applied_again; print_edit_and_write_remaining_cases_decide_as_measured; print_edit_input_checks_come_before_the_permission_check; print_change_deny_rules_come_before_the_file_is_read; a_changed_file_holding_old_string_twice_is_not_edited; a_file_made_while_its_create_prompt_was_open_is_written_over",
+  "regressionGuard": "a_reopened_edit_with_its_outcome_unknown_is_not_applied_again pins the unknown outcome of this entry, which P13's journal delivers: it passed at the test-only commit 42a65e2, before any P22 code (standards review of bcbc4a8), so it guards P13's behavior and is not evidence of what P22 changed.",
+  "testName": "a_stale_preview_is_applied_only_where_it_still_applies; print_edit_and_write_remaining_cases_decide_as_measured; print_edit_input_checks_come_before_the_permission_check; print_change_deny_rules_come_before_the_file_is_read; a_changed_file_holding_old_string_twice_is_not_edited; a_file_made_while_its_create_prompt_was_open_is_written_over",
   "read": [
     "fixtures/sessions/killed-action-continue-120x40.json"
   ],

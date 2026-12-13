@@ -182,3 +182,45 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
   - Outside this branch: the main checkout holds an untracked, empty src/domain/patch.rs and uncommitted edits to src/adapters/input/tui/conversation.rs and src/application/tools.rs. None of this was written by this node, and none of it is touched here; the Integrate phase must resolve them before it merges this branch.
   - Checks at `b51c2ba`, with `RYUZI_TEST_ROOT`, `TEMP` and `TMP` under the probe folder: `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean; `cargo test --locked` passes (679 passed, 111 ignored, 0 failed; 520 in the binary and 30 in tool_loop). The ignored terminal lanes were not run.
     - One earlier full run, at `a26ce73`'s tree, had five Bash-running tests of tool_loop fail with Git Bash's 'could not find /tmp' warning. Its tool_loop binary passed alone right after.
+- 2026-12-13, wave 10 fix round 3 (workflow under owner delegation), on p22/w10-p22-edit-write-remainder.
+  - Independent checks so far: the spec review of `bcbc4a8` approved it with minor findings; the standards review of `bcbc4a8` asked for changes. Neither ran the comparator, so neither has an evidence ID. `2e947d6` has had no independent check: evidence `a703ae8a-1015-41a4-8a0f-2d7f964fc76e` below is the implementer's own run.
+  - The standards review's findings:
+    - Blocking: a file prompt taller than the screen hid its question, choices and hint. The panel was placed at row 0 and its rows below the screen dropped. On `main` the prompt had no preview, so this was new on the branch, for any Write of more than about 28 lines at 120x40 and any long diff.
+    - Minor:
+      - by static reading of `chunk-bf09em2v.js`, the comparator's rows for a written file stop at ten lines, then '… +N lines', where Ryuzi drew every line;
+      - an unreachable `Applying::Unreadable` arm in the Write branch of `Actions::run`;
+      - a file change's diff worked out up to three times on the UI thread;
+      - `a_reopened_edit_with_its_outcome_unknown_is_not_applied_again` passes without P22's code: it guards P13's journal and is not evidence of P22's work.
+  - The comparator, measured first (evidence `a703ae8a-1015-41a4-8a0f-2d7f964fc76e`, cases long-yes and long-no, 120x40, default mode, two runs). Static reading of `chunk-7efwbsvy.js` explains the result:
+    - A prompt taller than the screen shows its end: the preview's last rows, the dashed rule, a blank row, the question, the choices, ' ↑ {n} more lines' in place of the blank row above the hint, and ' Esc to cancel'. n counts the prompt's rows above the screen without the blank row above its rule: 33 for a 60-line Create, 59 for a 40-line Edit, 93 for a 60-line Overwrite.
+    - A new file written or rejected draws its first ten lines and '     … +50 lines'. An Edit or an Overwrite, either way, draws every row of its hunks.
+  - Code, `2e947d6`:
+    - A panel taller than the screen shows its end and the count (`fitted` in view.rs). Its cursor moves with it.
+    - A Write's rows after Yes on a new file, and after a rejection, are its first ten lines and '… +{n} lines'.
+    - The call keeps the prompt's hunks, and its rows after the answer reuse them.
+    - `Applying::Unreadable` is gone: `change_for` gives the read error itself, so neither branch has an unreachable arm.
+    - Tests first: `a_long_prompt_shows_its_end_and_yes_draws_the_comparators_rows` and `a_rejected_long_write_draws_its_first_ten_lines_and_an_edit_every_row` failed on the code before the change. The unit test `a_panel_taller_than_the_screen_shows_its_end_and_counts_the_rows_above` pins the count and the added row.
+  - Differential, evidence `a703ae8a-1015-41a4-8a0f-2d7f964fc76e`, Ryuzi at `2e947d6` built from a clean tree. Conditions:
+    - the comparator's sha256 checked before the first run and after the last
+    - two runs per side
+    - a refusing logger on the node's assigned port, which logged no connection
+    - the git egress guard, with no stub line
+    - no credential added or removed, and no non-loopback connection
+    - every process ended; the probe folder removed
+  - Results: every tool_result, every workspace file and every row of every snapshot matched, except the header's identity rows, the effort notice and mode footer, ' (shift+tab)', ' · Tab to amend' (all narrowed) and the turn summary's verb and duration (ticket 34).
+  - Observed once, not compared (case long-explore): Ctrl+O while a file prompt is open shows the comparator's detailed transcript with '  dialog waiting · …' in the footer; Ryuzi ignores it.
+  - Records, in this commit:
+    - [P22-interactive-previews.json](../clearances/P22-interactive-previews.json):
+      - the long prompt and the Write's ten lines are conditions now;
+      - `unverified.longPreview` narrowed to what is unmeasured: wrapped lines, two hunks, other lengths, 80x24, a panel with no blank row, other prompts and Ctrl+O;
+      - the three new tests named.
+    - [P22-stale-and-unknown.json](../clearances/P22-stale-and-unknown.json): the reopened-Edit test moved out of `testName` into `regressionGuard`, as P13's guard.
+    - [P22-edit-failures.json](../clearances/P22-edit-failures.json):
+      - `unverified.createRows` restated;
+      - src/application/tools.rs added to its tests, a nit of the spec review.
+    - [P22.json](../clearances/P22.json): the spec review's other minor finding. Condition (4)'s Read allow rule, and its ask rule outside acceptEdits, are static reading, listed in `unverified.readRules`.
+  - Routed: [C08](08-characterize-action-authorization.md), Measurement. The long-preview item is restated with what `a703ae8a-1015-41a4-8a0f-2d7f964fc76e` measured, to record as a fixture, and with what is still to measure, Ctrl+O during a prompt included.
+  - For the Integrate phase:
+    - `main` has moved to `5491bb9`. A read-only `git merge-tree` of this branch with it conflicts in src/adapters/input/tui/conversation.rs only, at two arms of the Turn's event match: `main` dropped the `Ok(…)` around each event, and this branch added the call's collapse and `Answered`'s content.
+    - The spec review's scope overlap with P20's branch stands: keep P22's read-first rule.
+  - Checks at `2e947d6`, with `RYUZI_TEST_ROOT`, `TEMP` and `TMP` under the probe folder: `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` are clean; `cargo test --locked` passes (682 passed, 111 ignored, 0 failed; 523 in the binary and 30 in tool_loop). The ignored terminal lanes were not run.
