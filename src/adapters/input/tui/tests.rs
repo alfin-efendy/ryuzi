@@ -2868,7 +2868,12 @@ fn yes_with_words_runs_the_call_and_sends_them_after_its_result() {
     assert_eq!(shell.screen()[26..], mkdir_prompt(0));
     assert_eq!(shell.inverse(), []);
     shell.key(Key::Tab);
-    type_text(&mut shell, "Then report the path.");
+    // The cursor cell follows a typed space too: after 'Then ' it is the cell after the space
+    // (P20 parity check, evidence c4a9bb08-d078-443d-b1be-6eef96efc524, amend-yes).
+    type_text(&mut shell, "Then ");
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then");
+    assert_eq!(shell.inverse(), [(35, 16)]);
+    type_text(&mut shell, "report the path.");
     assert_eq!(shell.screen()[35], " ❯ 1. Yes, Then report the path.");
     assert_eq!(shell.inverse(), [(35, 32)]);
     shell.key(Key::Enter);
@@ -2988,6 +2993,91 @@ fn the_shell_does_not_start_in_bypass_permissions_without_its_consent() {
     for mode in [Mode::Default, Mode::AcceptEdits, Mode::Plan, Mode::DontAsk] {
         assert_eq!(interactive_start(mode), mode);
     }
+}
+
+/// fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask: with auto mode
+/// disabled, which is always Ryuzi's case, the comparator asks for a Write in plan mode with the
+/// default mode's prompt, and Esc refuses it before it runs (also the P20 parity check, evidence
+/// c4a9bb08-d078-443d-b1be-6eef96efc524, plan-start-write). The shell's plan mode, from its
+/// settings or from the cycle, decides calls as the default mode does, and its footer stays.
+#[test]
+fn the_shell_asks_for_a_write_in_plan_mode() {
+    for start in [Mode::Plan, Mode::Default] {
+        let mut boot = Boot::default();
+        let input = serde_json::json!({"file_path": r"D:\p\ws\note.txt", "content": "p20 note\n"});
+        let serde_json::Value::Object(input) = input else {
+            unreachable!()
+        };
+        let write = Content::ToolUse(ToolUse {
+            id: "toolu_p20_000301".into(),
+            name: "Write".into(),
+            input,
+        });
+        let turns = vec![vec![write], text("Second answer.")];
+        let mut policy = Policy::default();
+        policy.mode = start;
+        let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+        if start == Mode::Default {
+            shell.key(Key::BackTab);
+            shell.key(Key::BackTab);
+        }
+        assert_eq!(shell.screen()[39], PLAN_FOOTER, "{start:?}");
+        shell.enter("Write the note.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+        let screen = shell.screen();
+        assert!(
+            shell.conversation.panel(WIDTH).is_some(),
+            "{start:?}: {screen:#?}"
+        );
+        assert!(
+            screen.iter().any(|row| row == " Create file"),
+            "{screen:#?}"
+        );
+        assert!(screen.iter().any(|row| row == " ❯ 1. Yes"), "{screen:#?}");
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert_eq!(shell.screen()[39], PLAN_FOOTER, "{start:?}");
+        assert_eq!(record.provider.requests().len(), 1, "{start:?}");
+    }
+}
+
+/// fixtures/authorization/grant-outside-and-repeat-120x40.json, w10-e2-outside: a command whose
+/// target lies outside the working directories offers the folder that holds it, written in full;
+/// choice 2 runs the command and the next request announces that folder after the result.
+#[test]
+fn choice_two_for_a_path_outside_offers_its_folder() {
+    let mut boot = Boot::default();
+    let call = bash_call(
+        "toolu_c08_100201",
+        "mkdir -p ../x",
+        "Create the x directory beside the workspace",
+    );
+    let turns = vec![vec![call], text("Done 1.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("First.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some() || !shell.conversation.busy());
+    let screen = shell.screen();
+    assert_eq!(screen[31], " mkdir -p ../x");
+    assert_eq!(
+        screen[35..],
+        [
+            " ❯ 1. Yes",
+            r"   2. Yes, and always allow access to D:\p from this project",
+            "   3. No",
+            "",
+            " Esc to cancel · Tab to amend",
+        ]
+    );
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), ["mkdir -p ../x"]);
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let update = "# Environment update\n - Additional working directories added:\n  - D:\\p";
+    assert_eq!(
+        requests[1].messages.last(),
+        Some(&Message::System(update.into()))
+    );
 }
 
 const REJECTION: &str = "The user doesn't want to proceed with this tool use. The tool use was \

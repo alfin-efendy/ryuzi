@@ -1400,11 +1400,13 @@ fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
         .unwrap_or_else(|| panic!("no prompt: {rows:#?}"));
     assert_eq!(rows[question - 3], " mkdir marker");
     assert_eq!(rows[question + 1], " ❯ 1. Yes");
-    assert_eq!(rows[SIZE.1 - 1], " Esc to cancel");
+    // Tab to amend is offered while Yes has focus
+    // (fixtures/authorization/bash-prompt-amend-120x40.json).
+    assert_eq!(rows[SIZE.1 - 1], " Esc to cancel · Tab to amend");
     let replied = capture.screen("replied");
     let rows: Vec<String> = (0..SIZE.1).map(|index| row(replied, index)).collect();
     assert!(
-        !rows.iter().any(|text| text == " Esc to cancel"),
+        !rows.iter().any(|text| text.starts_with(" Esc to cancel")),
         "{rows:#?}"
     );
     assert!(
