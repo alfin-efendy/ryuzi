@@ -316,6 +316,16 @@ enum End {
     Budget(Usd),
 }
 
+const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.";
+
+/// Whether `prompt` is the /add-dir command, with or without a path.
+fn is_add_dir(prompt: &str) -> bool {
+    prompt
+        .trim()
+        .strip_prefix("/add-dir")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
 /// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
 /// chat's use cases with the `configured` Model and the Session's `context`, after writing
 /// `notices` to stderr, running the tool calls of its replies with `actions`. The files the
@@ -361,6 +371,15 @@ pub fn run<P: FnOnce(), E: Effects>(
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
     };
+    // /add-dir is the shell's: print mode answers it on stdout and sends nothing
+    // (fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg), after
+    // creating the temporary directory as the comparator does (evidence
+    // 2536c73b-9e09-4414-b880-6b397057026d). A reader that has gone ends it quietly, as a root
+    // query's does.
+    if options.output == OutputFormat::Text && is_add_dir(&prompt) {
+        temporary::create_directory();
+        return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
+    }
     let mut session = match open(&options.reopen, configured.as_ref().ok()) {
         Ok(session) => session,
         Err(refusal) => {

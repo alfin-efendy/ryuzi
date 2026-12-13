@@ -343,8 +343,9 @@ pub fn settings_dialog(
     rows
 }
 
-/// The Workspace as the composer header shows it: relative to the home directory when it lies
-/// inside it. The home directory itself is shown whole.
+/// The Workspace as the composer header shows it, or a settings file as the panel's warning names
+/// it: relative to the home directory when it lies inside it. The home directory itself is shown
+/// whole.
 pub fn shown_workspace(workspace: &Path, home: Option<&Path>) -> String {
     match home.and_then(|home| workspace.strip_prefix(home).ok()) {
         Some(inside) if inside.as_os_str().is_empty() => workspace.display().to_string(),
@@ -636,6 +637,9 @@ pub struct Frame<'a> {
     pub panel: Option<Vec<String>>,
     /// The cursor cell the panel draws, as its row from the panel's first and its column.
     pub panel_cursor: Option<(usize, usize)>,
+    /// The cells the panel draws in inverse video, as their row from the panel's first, their
+    /// first column and their number.
+    pub panel_inverse: Option<(usize, usize, usize)>,
     pub detailed: bool,
     /// How many rows the transcript is scrolled up from its bottom.
     pub scroll: usize,
@@ -701,6 +705,19 @@ impl Widget for &Frame<'_> {
             }
             for (index, text) in bottom.iter().enumerate() {
                 put(top + index, text);
+            }
+            let inverse = self
+                .panel_inverse
+                .and_then(|(row, column, cells)| Some((row.checked_sub(hidden)?, column, cells)));
+            if let (Some(_), Some((row, column, cells))) = (&self.panel, inverse) {
+                for x in column..column + cells {
+                    let at = (u16::try_from(x), u16::try_from(top + row));
+                    if let (Ok(x), Ok(y)) = at {
+                        if let Some(cell) = buf.cell_mut((area.x + x, area.y + y)) {
+                            cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                        }
+                    }
+                }
             }
             let cursor = self.panel_cursor.and_then(|(row, column)| {
                 let row = row.checked_sub(hidden)?;

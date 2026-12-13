@@ -24,6 +24,8 @@ use crate::domain::journal::{self, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
+mod panel;
+
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
 const ANTHROPIC_KEY: &str = "test-anthropic-key-p06";
@@ -2932,13 +2934,21 @@ impl Effects for MemoryEffects {
         self.is_dir(path) || file(&self.files, path).is_some()
     }
 
-    /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`.
+    /// A folder a command made: `mkdir -p {name}` makes `D:\p\ws\{name}`; and the folder of a
+    /// file a Read finds.
     fn is_dir(&self, path: &Path) -> bool {
-        self.ran.lock().unwrap().iter().any(|command| {
-            command
-                .strip_prefix("mkdir -p ")
-                .is_some_and(|name| path == Path::new(r"D:\p\ws").join(name))
-        })
+        let holds_file = self
+            .files
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(file, _)| file.parent() == Some(path));
+        holds_file
+            || self.ran.lock().unwrap().iter().any(|command| {
+                command
+                    .strip_prefix("mkdir -p ")
+                    .is_some_and(|name| path == Path::new(r"D:\p\ws").join(name))
+            })
     }
 
     fn resolved(&self, _path: &Path) -> Option<PathBuf> {
@@ -5051,13 +5061,13 @@ fn file_prompt(
 #[test]
 fn the_read_prompt_follows_the_long_root_offset_and_short_screen_layouts() {
     #[derive(Clone, Copy)]
-    enum Kind {
+    enum Case {
         Outside,
         OffsetLimit,
         Offset,
         AskRule,
     }
-    use Kind::{AskRule, Offset, OffsetLimit, Outside};
+    use Case::{AskRule, Offset, OffsetLimit, Outside};
     let cases = [
         (Outside, 93, 120),
         (Outside, 94, 120),

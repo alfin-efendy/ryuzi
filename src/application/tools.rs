@@ -11,7 +11,7 @@ pub mod search;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -488,7 +488,7 @@ fn lasting_rule(part: &str) -> Option<Rule> {
 /// The text of the system message that announces working directories added to the Session, as
 /// the comparator's next request carries it after the tool_result
 /// (fixtures/authorization/bash-repeat-approval-120x40.json, the path case).
-fn directories_added(dirs: &[PathBuf]) -> String {
+pub fn directories_added(dirs: &[PathBuf]) -> String {
     let mut text = "# Environment update\n - Additional working directories added:".to_owned();
     for dir in dirs {
         text.push_str(&format!("\n  - {}", dir.display()));
@@ -496,15 +496,107 @@ fn directories_added(dirs: &[PathBuf]) -> String {
     text
 }
 
-/// The Actions of a Session: the policy and places calls are judged against, the effects they
-/// may have, the files read or written so far, the change the last checked Write or Edit
-/// proposed, with its call's ID, what a read attaches, whether an answer granted the primary
-/// working directory, how long a command may run, whether the shell is interactive, the
-/// Session's ID and the folder long outputs are saved in, and the background commands still
-/// running.
+/// The folder a `/add-dir` path names, and what stops it being added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Folder {
+    Missing(PathBuf),
+    /// A file, not a folder.
+    File(PathBuf),
+    /// A working directory already: the project root (`root`) or one added to it.
+    Working {
+        path: PathBuf,
+        root: bool,
+    },
+    /// A folder inside the working directory `working`: the project root (`root`) or one added
+    /// to it.
+    Within {
+        path: PathBuf,
+        working: PathBuf,
+        root: bool,
+    },
+    /// A folder that can be added.
+    New(PathBuf),
+}
+
+/// What a Session's calls are judged against: its policy and the places its paths resolve in.
+/// The shell shows and changes it while a Turn runs (the /permissions panel and /add-dir), so the
+/// Actions share it behind its own lock, which they hold only while they judge a call or resolve
+/// a path, never while a Turn waits for a reply, an answer or an effect.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Judgement {
+    pub policy: Policy,
+    pub places: Places,
+}
+
+/// A Session's [`Judgement`], shared by its Actions and the shell.
+pub type SharedJudgement = Arc<Mutex<Judgement>>;
+
+/// The judgement behind `shared`, locked. Each change to it is a single call, so a thread that
+/// panicked while it held the lock left it whole.
+pub fn judged(shared: &SharedJudgement) -> MutexGuard<'_, Judgement> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Judgement {
+    /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
+    /// `shell`; none without a workspace to judge calls against.
+    pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
+        if self.places.root().is_none() {
+            return Vec::new();
+        }
+        TOOLS
+            .into_iter()
+            .filter(|tool| !self.policy.disables(tool.name))
+            .filter(|tool| tool.name != "Bash" || shell)
+            .collect()
+    }
+}
+
+/// What `/add-dir` makes of `entry` in `places`: the folder it names, from the project root, or
+/// `~` from the home directory, and whether it can be added, `exists` and `is_dir` telling what is
+/// on disk (fixtures/settings/add-dir-120x40-and-print.json, errors; a folder already added, or
+/// inside a working directory, by static reading of the comparator's bundle, chunk-3q0hzbrw.js).
+pub fn folder(
+    places: &Places,
+    entry: &str,
+    exists: impl Fn(&Path) -> bool,
+    is_dir: impl Fn(&Path) -> bool,
+) -> Folder {
+    let path = places.directory(entry);
+    let root = |dir: &Path| places.root() == Some(dir);
+    if let Some(working) = places
+        .working
+        .iter()
+        .find(|dir| permission::same_path(dir, &path))
+    {
+        return Folder::Working {
+            root: root(working),
+            path,
+        };
+    }
+    if !exists(&path) {
+        return Folder::Missing(path);
+    }
+    if !is_dir(&path) {
+        return Folder::File(path);
+    }
+    match places.holding(&path) {
+        Some(working) => Folder::Within {
+            root: root(working),
+            working: working.to_path_buf(),
+            path,
+        },
+        None => Folder::New(path),
+    }
+}
+
+/// The Actions of a Session: the judgement calls are judged against, the effects they may have,
+/// the files read or written so far, the change the last checked Write or Edit proposed, with
+/// its call's ID, what a read attaches, whether an answer granted the primary working
+/// directory, how long a command may run, whether the shell is interactive, the Session's ID
+/// and the folder long outputs are saved in, and the background commands still running.
 pub struct Actions<E: Effects> {
-    policy: Policy,
-    places: Places,
+    judgement: SharedJudgement,
     effects: E,
     read: Vec<PathBuf>,
     proposed: Option<(String, Change)>,
@@ -541,8 +633,7 @@ const FOLDER_CHOICE_CAP: usize = 160;
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         Actions {
-            policy,
-            places,
+            judgement: Arc::new(Mutex::new(Judgement { policy, places })),
             effects,
             read: Vec::new(),
             proposed: None,
@@ -634,6 +725,16 @@ impl<E: Effects> Actions<E> {
             .collect()
     }
 
+    /// The policy and places calls are judged against, shared with whoever shows or changes them
+    /// while a Turn runs.
+    pub fn judgement(&self) -> SharedJudgement {
+        self.judgement.clone()
+    }
+
+    fn judged(&self) -> MutexGuard<'_, Judgement> {
+        judged(&self.judgement)
+    }
+
     /// Attaches what `attachments` finds after each read that runs.
     pub fn attach_with(&mut self, attachments: Box<dyn Attachments + Send>) {
         self.attachments = Some(attachments);
@@ -641,17 +742,22 @@ impl<E: Effects> Actions<E> {
 
     /// The files the read `call` that ran attaches, each with its text.
     fn after_read(&mut self, call: &ToolUse) -> Vec<(PathBuf, String)> {
-        let (Some(attachments), Some(path)) = (&mut self.attachments, call.text("file_path"))
-        else {
+        let Some(path) = call.text("file_path") else {
             return Vec::new();
         };
-        attachments.after_read(&self.places.resolve(Path::new(path)))
+        let path = self.judged().places.resolve(Path::new(path));
+        match &mut self.attachments {
+            Some(attachments) => attachments.after_read(&path),
+            None => Vec::new(),
+        }
     }
 
     /// `path` as the transcript names it: relative to the working directory when it is inside
     /// it.
     fn shown(&self, path: &Path) -> String {
-        self.places
+        let judged = self.judged();
+        judged
+            .places
             .root()
             .and_then(|root| path.strip_prefix(root).ok())
             .unwrap_or(path)
@@ -854,12 +960,14 @@ impl<E: Effects> Actions<E> {
             (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
             // In acceptEdits, a read an ask rule matches asks with Yes and No only
             // (webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.afterAcceptEdits).
-            (Ask::Rule, _) if reading && self.policy.mode == Mode::AcceptEdits => Offer::Nothing,
+            (Ask::Rule, _) if reading && self.mode() == Mode::AcceptEdits => Offer::Nothing,
             (Ask::Rule, _) if reading => Offer::AcceptEdits,
             // In acceptEdits only the folder is offered (fixtures/settings/
             // add-dir-120x40-and-print.json, writeOutsideAddedDir).
-            (Ask::Edit(path), "Write" | "Edit") if self.places.holding(path).is_none() => {
-                match self.policy.mode {
+            (Ask::Edit(path), "Write" | "Edit")
+                if self.judged().places.holding(path).is_none() =>
+            {
+                match self.mode() {
                     Mode::AcceptEdits => Offer::SessionFolder(folder(path)),
                     _ => Offer::AcceptEditsIn(folder(path)),
                 }
@@ -876,35 +984,37 @@ impl<E: Effects> Actions<E> {
     /// working directory the first time it is granted, without adding it twice
     /// (fixtures/authorization/grant-update-request-120x40.json, ADR 0048).
     fn accept(&mut self, offer: &Offer) -> (Grant, Option<PathBuf>) {
+        let mut judged = judged(&self.judgement);
         match offer {
             Offer::Rule(rule) => {
-                self.policy.allow(rule.clone(), Source::Local);
+                judged.policy.allow(rule.clone(), Source::Local);
                 (Grant::Rule(Source::Local), None)
             }
             Offer::Directory(dir) | Offer::SessionFolder(dir) => {
-                let primary = self
+                let primary = judged
                     .places
                     .root()
                     .is_some_and(|root| permission::same_path(root, dir));
                 let added = match primary {
                     true => !std::mem::replace(&mut self.root_granted, true),
-                    false => self.places.add(dir.clone()),
+                    false => judged.places.add(dir.clone()),
                 };
                 (Grant::Rule(Source::Session), added.then(|| dir.clone()))
             }
             Offer::AcceptEdits => {
-                self.set_mode(Mode::AcceptEdits);
+                judged.policy.mode = Mode::AcceptEdits;
                 (Grant::Mode, None)
             }
             Offer::AcceptEditsIn(dir) => {
-                self.set_mode(Mode::AcceptEdits);
+                judged.policy.mode = Mode::AcceptEdits;
                 (
                     Grant::Mode,
-                    self.places.add(dir.clone()).then(|| dir.clone()),
+                    judged.places.add(dir.clone()).then(|| dir.clone()),
                 )
             }
             Offer::ReadFolder(dir) => {
-                self.policy
+                judged
+                    .policy
                     .allow(permission::read_folder_rule(dir), Source::Session);
                 (Grant::Rule(Source::Session), None)
             }
@@ -913,29 +1023,34 @@ impl<E: Effects> Actions<E> {
     }
 
     pub fn mode(&self) -> Mode {
-        self.policy.mode
-    }
-
-    /// The places calls are judged against.
-    pub fn places(&self) -> &Places {
-        &self.places
+        self.judged().policy.mode
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
-        self.policy.mode = mode;
+        self.judged().policy.mode = mode;
+    }
+
+    /// The deny rule's refusal of a change to `path` by `tool`, if one refuses it.
+    fn denies_change(&self, tool: &str, path: &Path) -> Option<Denial> {
+        let judged = self.judged();
+        judged.policy.denies_change(tool, path, &judged.places)
+    }
+
+    /// The places calls are judged against now.
+    pub fn places(&self) -> Places {
+        self.judged().places.clone()
+    }
+
+    /// Whether the effects have a shell to run Bash in.
+    pub fn has_shell(&self) -> bool {
+        self.effects.has_shell()
     }
 
     /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
     /// shell; none without a workspace to judge calls against.
     pub fn offered(&self) -> Vec<ToolSpec> {
-        if self.places.root().is_none() {
-            return Vec::new();
-        }
-        TOOLS
-            .into_iter()
-            .filter(|tool| !self.policy.disables(tool.name))
-            .filter(|tool| tool.name != "Bash" || self.effects.has_shell())
-            .collect()
+        let shell = self.effects.has_shell();
+        self.judged().offered(shell)
     }
 
     /// The decision for `call` before any effect. A Write or an Edit reads its file to propose
@@ -996,7 +1111,7 @@ impl<E: Effects> Actions<E> {
         }
         let path = call
             .text("file_path")
-            .map(|path| self.places.resolve(Path::new(path)));
+            .map(|path| self.judged().places.resolve(Path::new(path)));
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
             Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
@@ -1012,7 +1127,7 @@ impl<E: Effects> Actions<E> {
                 if name == "Edit" && unchanged(call) {
                     return refused(NO_CHANGE.into());
                 }
-                if let Some(denial) = self.policy.denies_change(name, path, &self.places) {
+                if let Some(denial) = self.denies_change(name, path) {
                     return denied(denial);
                 }
                 match self.propose(call, path) {
@@ -1023,11 +1138,13 @@ impl<E: Effects> Actions<E> {
             _ => None,
         };
         self.proposed = change.clone().map(|change| (call.id.clone(), change));
+        let decide = |call: Call| {
+            let judged = self.judged();
+            judged.policy.decide(call, &judged.places)
+        };
         let decision = match (name, call.text("command"), path.as_deref()) {
-            ("Bash", Some(command), _) => self.policy.decide(Call::Bash(command), &self.places),
-            ("Write" | "Edit", _, Some(path)) => self
-                .policy
-                .decide(Call::Edit { tool: name, path }, &self.places),
+            ("Bash", Some(command), _) => decide(Call::Bash(command)),
+            ("Write" | "Edit", _, Some(path)) => decide(Call::Edit { tool: name, path }),
             ("Read", _, Some(path)) => self.read_decision(path),
             ("Glob", ..) if call.text("pattern").is_some() => {
                 self.read_decision(&self.glob_target(call).0)
@@ -1066,13 +1183,17 @@ impl<E: Effects> Actions<E> {
         };
         // A file change that no longer applies fails with its text as it is.
         let stale = |text: &str| (ToolResult::not_run(&call.id, text), Report::Refused);
-        let path = call
-            .text("file_path")
-            .map(|path| self.places.resolve(Path::new(path)));
+        let (path, root) = {
+            let judged = self.judged();
+            let path = call
+                .text("file_path")
+                .map(|path| judged.places.resolve(Path::new(path)));
+            (path, judged.places.root().map(Path::to_path_buf))
+        };
         match (call.name.as_str(), path) {
             ("Bash", _) => {
                 let command = call.text("command").unwrap_or_default();
-                let Some(cwd) = self.places.root().map(Path::to_path_buf) else {
+                let Some(cwd) = root else {
                     return failed("No working directory to run the command in".into());
                 };
                 let shell = ShellCommand {
@@ -1250,7 +1371,8 @@ impl<E: Effects> Actions<E> {
     /// The working directory: the project root, which relative paths start from and results are
     /// shown from.
     fn cwd(&self) -> PathBuf {
-        self.places
+        self.judged()
+            .places
             .root()
             .map(Path::to_path_buf)
             .unwrap_or_default()
@@ -1261,7 +1383,9 @@ impl<E: Effects> Actions<E> {
     /// against the working directories' own places, so that it widens nothing; the question still
     /// names the path asked for.
     fn read_decision(&self, path: &Path) -> Decision {
-        let decision = self.policy.decide(Call::Read(path), &self.places);
+        // A copy, so that no lock is held while the effects resolve the paths.
+        let judged = self.judged().clone();
+        let decision = judged.policy.decide(Call::Read(path), &judged.places);
         if decision != Decision::Allow(Grant::Workspace) {
             return decision;
         }
@@ -1269,15 +1393,15 @@ impl<E: Effects> Actions<E> {
             return decision;
         };
         let places = Places {
-            working: self
+            working: judged
                 .places
                 .working
                 .iter()
                 .map(|dir| self.effects.resolved(dir).unwrap_or_else(|| dir.clone()))
                 .collect(),
-            home: self.places.home.clone(),
+            home: judged.places.home.clone(),
         };
-        match self.policy.decide(Call::Read(&resolved), &places) {
+        match judged.policy.decide(Call::Read(&resolved), &places) {
             Decision::Ask(Ask::Read(_)) => Decision::Ask(Ask::Read(path.to_path_buf())),
             decision => decision,
         }
@@ -1300,11 +1424,8 @@ impl<E: Effects> Actions<E> {
                     folder => folder.to_owned(),
                 };
                 let rest = &pattern[at + 1..];
-                return (
-                    self.places.resolve(Path::new(&folder)),
-                    rest.to_owned(),
-                    false,
-                );
+                let folder = self.judged().places.resolve(Path::new(&folder));
+                return (folder, rest.to_owned(), false);
             }
         }
         let target = self.search_target(call);
@@ -1326,7 +1447,7 @@ impl<E: Effects> Actions<E> {
     /// against the working directory, or the working directory.
     fn search_target(&self, call: &ToolUse) -> PathBuf {
         match call.text("path").filter(|path| !path.is_empty()) {
-            Some(path) => self.places.resolve(Path::new(path)),
+            Some(path) => self.judged().places.resolve(Path::new(path)),
             None => self.cwd(),
         }
     }
@@ -1343,8 +1464,9 @@ impl<E: Effects> Actions<E> {
 
     /// Whether a Read deny rule refuses `path`, which a search then leaves out of its results.
     fn read_denied(&self, path: &Path) -> bool {
+        let judged = self.judged();
         matches!(
-            self.policy.decide(Call::Read(path), &self.places),
+            judged.policy.decide(Call::Read(path), &judged.places),
             Decision::Deny(Denial::Path)
         )
     }
@@ -1616,36 +1738,38 @@ fn denial_text(tool: &str, denial: &Denial) -> String {
 /// (fixtures/authorization/bash-default-deny-print.json, write-default-and-accept-edits-print.json
 /// and settings/permission-ask-rules-print.json).
 pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
+    // Each working directory quoted, comma-separated (P20 probe evidence
+    // e55720c8-0424-42ce-83e0-e30a2cce3910 with one; fixtures/settings/
+    // add-dir-120x40-and-print.json, print-default-mode, with two).
+    let listed = |working: &[PathBuf]| {
+        let working: Vec<String> = working
+            .iter()
+            .map(|dir| format!("'{}'", dir.display()))
+            .collect();
+        working.join(", ")
+    };
     match ask {
         Ask::ShellPath {
             command,
-            path,
+            shown,
             working,
+            ..
         } => format!(
-            "{command} in '{}' needs approval. The path is inside the working directories for \
-             this session ('{}'), and Ryuzi asks before a shell command creates, changes or \
+            "{command} in '{shown}' needs approval. The path is inside the working directories \
+             for this session ({}), and Ryuzi asks before a shell command creates, changes or \
              removes files there.",
-            path.display(),
-            working.display()
+            listed(working)
         ),
-        // P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910, with one working directory;
-        // several are quoted and comma-separated by a static reading of the comparator's bundle.
         Ask::ShellOutside {
             command,
-            path,
+            shown,
             working,
-        } => {
-            let working: Vec<String> = working
-                .iter()
-                .map(|dir| format!("'{}'", dir.display()))
-                .collect();
-            format!(
-                "{command} in '{}' needs approval. The path is outside the working directories \
-                 for this session ({}). Allowing runs the command as written.",
-                path.display(),
-                working.join(", ")
-            )
-        }
+            ..
+        } => format!(
+            "{command} in '{shown}' needs approval. The path is outside the working directories \
+             for this session ({}). Allowing runs the command as written.",
+            listed(working)
+        ),
         Ask::Edit(path) => format!(
             "Ryuzi requested permissions to write to {}, but you haven't granted it yet.",
             path.display()
@@ -1899,7 +2023,7 @@ pub fn run_turn<E: Effects>(
 mod tests {
     use super::*;
     use crate::domain::action::Outcome;
-    use crate::domain::permission::Launch;
+    use crate::domain::permission::{Launch, SourceSettings};
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
@@ -2277,9 +2401,24 @@ mod tests {
         let two = Ask::ShellOutside {
             command: "mkdir".into(),
             path: PathBuf::from(r"D:\q\made"),
+            shown: "/d/q/made".into(),
             working: vec![PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\ws\m")],
         };
-        assert!(unanswered_text("Bash", &two).contains(r"session ('D:\p\ws', 'D:\p\ws\m')."));
+        assert_eq!(
+            unanswered_text("Bash", &two),
+            r"mkdir in '/d/q/made' needs approval. The path is outside the working directories for this session ('D:\p\ws', 'D:\p\ws\m'). Allowing runs the command as written."
+        );
+        // fixtures/settings/add-dir-120x40-and-print.json, print-default-mode.
+        let inside = Ask::ShellPath {
+            command: "mkdir".into(),
+            path: PathBuf::from(r"D:\p\extraA\c09-sub"),
+            shown: "/d/p/extraA/c09-sub".into(),
+            working: vec![PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\extraA")],
+        };
+        assert_eq!(
+            unanswered_text("Bash", &inside),
+            r"mkdir in '/d/p/extraA/c09-sub' needs approval. The path is inside the working directories for this session ('D:\p\ws', 'D:\p\extraA'), and Ryuzi asks before a shell command creates, changes or removes files there."
+        );
     }
 
     /// An allowed call runs, a disabled tool is refused without a denial, and an interrupted call
@@ -2894,6 +3033,85 @@ mod tests {
         assert_eq!(memory.files[&made], b"made meanwhile\n");
     }
 
+    /// An Edit of a file the Session has not read, or a Write over one, where a Read of the file
+    /// would itself need approval, is refused as unread before the permission check and is not a
+    /// denial (fixtures/settings/add-dir-120x40-and-print.json, print-accept-edits-not-added). A
+    /// deny rule still refuses first, as the comparator checks it before the read; a new file, a
+    /// file a Read reaches and a file the Session read go on to the permission check.
+    #[test]
+    fn a_change_to_an_unread_file_a_read_cannot_reach_waits_for_a_read() {
+        let mut memory = Memory::default();
+        memory
+            .files
+            .insert(PathBuf::from(r"D:\p\extraA\a.txt"), "alpha\n".into());
+        memory
+            .files
+            .insert(PathBuf::from(r"D:\p\ws\b.txt"), "beta\n".into());
+        let launch = Launch {
+            mode: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let read_first = |id: &str| {
+            Check::Refuse(
+                ToolResult::not_run(
+                    id,
+                    "<tool_use_error>File has not been read yet. Read it first before writing \
+                     to it.</tool_use_error>",
+                ),
+                Report::Refused,
+            )
+        };
+        let edit = call(
+            "t1",
+            "Edit",
+            r#"{"file_path": "D:\\p\\extraA\\a.txt", "old_string": "alpha", "new_string": "beta"}"#,
+        );
+        assert_eq!(actions.check(&edit), read_first("t1"));
+        let write = call(
+            "t2",
+            "Write",
+            r#"{"file_path": "D:\\p\\extraA\\a.txt", "content": "x"}"#,
+        );
+        assert_eq!(actions.check(&write), read_first("t2"));
+        let new = call(
+            "t3",
+            "Write",
+            r#"{"file_path": "D:\\p\\extraA\\new.txt", "content": "x"}"#,
+        );
+        assert!(matches!(actions.check(&new), Check::Ask(_)));
+        let inside = call(
+            "t4",
+            "Edit",
+            r#"{"file_path": "D:\\p\\ws\\b.txt", "old_string": "beta", "new_string": "gamma"}"#,
+        );
+        assert_eq!(actions.check(&inside), Check::Run(Grant::Mode));
+        actions.read.push(PathBuf::from(r"D:\p\extraA\a.txt"));
+        assert!(matches!(actions.check(&edit), Check::Ask(_)));
+
+        let mut memory = Memory::default();
+        memory
+            .files
+            .insert(PathBuf::from(r"D:\p\extraA\a.txt"), "alpha\n".into());
+        let source = SourceSettings {
+            deny: vec![Rule::parse("Edit(//d/p/extraA/**)").unwrap()],
+            ..SourceSettings::default()
+        };
+        let policy = Policy::new(&launch, &[(Source::User, &source)], true);
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        assert_eq!(
+            actions.check(&edit),
+            Check::Refuse(
+                ToolResult::not_run(
+                    "t1",
+                    "<tool_use_error>File is in a directory that is denied by your permission \
+                     settings.</tool_use_error>",
+                ),
+                Report::Denied,
+            )
+        );
+    }
+
     /// A Write of a new file says it created it; a Write over a file that was read says it updated
     /// it, as the comparator's does
     /// (fixtures/authorization/write-default-and-accept-edits-print.json;
@@ -3091,10 +3309,27 @@ mod tests {
   - D:\p\ws\marker";
         assert_eq!(sent[1].last(), Some(&Message::System(update.into())));
         assert!(matches!(sent[1][sent[1].len() - 2], Message::UserBlocks(_)));
-        assert_eq!(actions.places.working.len(), 2);
+        assert_eq!(actions.places().working.len(), 2);
         assert_eq!(
             actions.accept(&Offer::Directory(marker)),
             (Grant::Rule(Source::Session), None)
+        );
+
+        // A Git Bash path in an added folder is in a working directory too, so its choice 2
+        // offers the folder that holds it (P27 differential evidence
+        // 2adb76b0-bfb7-4a88-8dd0-b9692f18c668, ad-session-w).
+        let mut memory = Memory::default();
+        let mut places = places();
+        places.add(PathBuf::from(r"D:\p\extraA"));
+        memory.folders.push(PathBuf::from(r"D:\p\extraA"));
+        let mut actions = Actions::new(Policy::default(), places, &mut memory);
+        let mkdir = call("t2", "Bash", r#"{"command": "mkdir /d/p/extraA/c09-sub"}"#);
+        let Check::Ask(question) = actions.check(&mkdir) else {
+            panic!("mkdir needs approval")
+        };
+        assert_eq!(
+            question.offer,
+            Offer::Directory(PathBuf::from(r"D:\p\extraA"))
         );
     }
 
@@ -3114,7 +3349,7 @@ mod tests {
             actions.accept(&Offer::Directory(root.clone())),
             (Grant::Rule(Source::Session), None)
         );
-        assert_eq!(actions.places.working, std::slice::from_ref(&root));
+        assert_eq!(actions.places().working, std::slice::from_ref(&root));
         let added = PathBuf::from(r"D:\p\extra");
         let places = Places {
             working: vec![root, added.clone()],
@@ -3194,7 +3429,7 @@ mod tests {
         drop(actions);
         memory.folders.push(PathBuf::from(r"D:\p\x"));
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
-        actions.places.add(PathBuf::from(r"D:\p"));
+        actions.judged().places.add(PathBuf::from(r"D:\p"));
         assert_eq!(
             offer(&mut actions, "mkdir -p ../x"),
             Offer::Directory(PathBuf::from(r"D:\p\x"))
@@ -3225,7 +3460,7 @@ mod tests {
             "{sent:?}"
         );
         assert_eq!(
-            actions.places.working,
+            actions.places().working,
             [PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\x")]
         );
     }

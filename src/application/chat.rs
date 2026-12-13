@@ -6,12 +6,13 @@
 mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
+use std::path::Path;
 use std::sync::Arc;
 
 use super::retry::{Interrupt, Retrying};
-use super::tools::ToolSpec;
+use super::tools::{self, ToolSpec};
 use crate::domain::action::ToolUse;
-use crate::domain::context::{Context, Mentioned};
+use crate::domain::context::{self, Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, Reply, TurnError};
@@ -406,6 +407,39 @@ impl Chat {
 
     /// Sends `context` with every submitted prompt from now on.
     pub fn set_context(&mut self, context: Context) {
+        self.context = Arc::new(context);
+    }
+
+    /// `dir` became a working directory of the Session (/add-dir). Before the Session's first
+    /// request the environment message lists it; after one, that message stays as it was sent
+    /// and the next prompt's request carries the comparator's environment update after the
+    /// prompt, which the history keeps there (ADR 0048; evidence
+    /// 1584c57c-c06a-4cd3-a62a-4ed1bdb9b278).
+    pub fn add_directory(&mut self, dir: &Path) {
+        if !self.session.is_empty() {
+            let update = tools::directories_added(&[dir.to_path_buf()]);
+            self.session.note(Message::System(update));
+            return;
+        }
+        let mut context = (*self.context).clone();
+        if let Some(environment) = &mut context.environment {
+            *environment = context::with_directory(environment, dir);
+        }
+        self.context = Arc::new(context);
+    }
+
+    /// `dir` is no longer a working directory of the Session (the /permissions panel's Workspace
+    /// tab): what [`Chat::add_directory`] would have told the Model and has not sent yet is taken
+    /// back. What the comparator tells the Model of a folder removed is not measured.
+    pub fn remove_directory(&mut self, dir: &Path) {
+        let update = tools::directories_added(&[dir.to_path_buf()]);
+        if self.session.withdraw(&Message::System(update)) || !self.session.is_empty() {
+            return;
+        }
+        let mut context = (*self.context).clone();
+        if let Some(environment) = &mut context.environment {
+            *environment = context::without_directory(environment, dir);
+        }
         self.context = Arc::new(context);
     }
 
@@ -831,6 +865,7 @@ impl Chat {
             messages.push(Message::Attached(attached));
         }
         messages.push(Message::User(prompt.to_owned()));
+        messages.extend(self.session.carried().iter().cloned());
         let context = match mentioned.notices.as_slice() {
             [] => self.context.clone(),
             notices => Arc::new(self.context.as_ref().clone().with_notices(notices)),

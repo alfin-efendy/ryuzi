@@ -42,6 +42,14 @@ Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts f
 
   P22 does not edit P20's clearance.
 - [ ] Open (raised by P22 in wave 10, 2026-12-13): restate [P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json)'s `narrowed.ownLayouts`, which still describes the Write prompt before P22. For a Write or an Edit, [P22-interactive-previews.json](../clearances/P22-interactive-previews.json) holds the measured layout (its `supersedes`).
+- [ ] Queued by [P27](41-inspect-and-change-the-effective-action-policy.md) on 2026-12-13 (wave 10 fix round; parity evidence `aee0dd99-94c1-454d-9b45-46b9230430c2`, which checked `c281ae5`, cases ad-default2 and ad-session). The Write and Edit prompts' layout in the default mode. The comparator reproduces [add-dir-120x40-and-print](../../../fixtures/settings/add-dir-120x40-and-print.json)'s manualModeWritePrompt exactly, and Ryuzi differs in four ways:
+  - Ryuzi draws '● Running 1 call…' over the prompt, where the comparator draws the call's 'Write(~\extraA\note.txt)' row.
+  - It names the file ' note.txt', where the comparator names it by its path from the workspace, ' ..\extraA\note.txt'.
+  - It asks ' Do you want to make this edit to note.txt?', where the comparator asks ' Do you want to create note.txt?' for a new file.
+  - It has no ' (shift+tab)' after choice 2 and no ' · Tab to amend' in the footer.
+
+  The Edit prompt in ad-session has the same row, path and footer differences. This item contradicts [P20-interactive-prompts.json](../clearances/P20-interactive-prompts.json)'s note that the Write prompt was never measured interactively. [P27-add-dir.json](../clearances/P27-add-dir.json) records it as `unverified.writePrompt`.
+- [ ] Queued by [P27](41-inspect-and-change-the-effective-action-policy.md) on 2026-12-13 (wave 10 records, from its spec review of `717acb9`). P27's `270c194` moved the prompt's 'don't ask again' save (`settings::add_local_allow_rule`, src/adapters/output/settings.rs) onto the change the panel uses, so a local settings file whose 'permissions' or 'allow' is not a JSON object or array is now refused with InvalidData and nothing is written, where the save reported success and wrote nothing before; the git ignore entry is then not added. No case measured what the comparator does with such a file or with a prompt-rewritten file's key order ([P27-settings-key-order-and-detailed-view.json](../clearances/P27-settings-key-order-and-detailed-view.json) `unverified.promptWriter`, `otherShape`). Re-run bash-repeat-approval-120x40.json on this code, and decide the two writers' key order.
 
 Contract tracks: [C05](05-characterize-turn-streaming-and-interruption.md), [C08](08-characterize-action-authorization.md), [C09](09-characterize-settings-and-policy.md). A track being open or partially measured is not clearance for this slice.
 

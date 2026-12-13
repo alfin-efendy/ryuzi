@@ -94,6 +94,15 @@ pub enum Effect {
         selector: String,
         line: String,
     },
+    /// `/permissions`, typed as `line`.
+    Permissions {
+        line: String,
+    },
+    /// `/add-dir <path>`, or bare `/add-dir` with `path` empty, typed as `line`.
+    AddDirectory {
+        path: String,
+        line: String,
+    },
 }
 
 /// The open list and what it was made from. Nothing is selected until Down or Up when the list
@@ -875,6 +884,11 @@ impl Composer {
             },
             ("model", selector) if !selector.is_empty() => Effect::Model {
                 selector: selector.to_owned(),
+                line: line.clone(),
+            },
+            ("permissions", _) => Effect::Permissions { line: line.clone() },
+            ("add-dir", path) => Effect::AddDirectory {
+                path: path.to_owned(),
                 line: line.clone(),
             },
             _ => return None,

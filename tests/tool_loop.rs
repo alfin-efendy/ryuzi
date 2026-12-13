@@ -2779,6 +2779,152 @@ fn print_additional_directories_add_up_as_measured() {
     }
 }
 
+/// `path` in Git Bash's form, as the fixtures' `{homePosix}` writes the probe root: `/d/…` for
+/// `D:\…`.
+fn git_bash_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    format!("/{}{}", text[..1].to_lowercase(), &text[2..])
+}
+
+/// settings/add-dir-120x40-and-print.json, its four print tool cases: `--add-dir` or the local
+/// file's `additionalDirectories` make extraA a working directory, so in acceptEdits a Write, a
+/// Read, an Edit and a `mkdir` on extraA's Git Bash path all run there, and in the default mode
+/// the Write, the Edit and the `mkdir` are denied, the last with the inside text, which names the
+/// path as written and both working directories. Without the folder, acceptEdits denies the Write,
+/// the Read and the `mkdir` (outside), and refuses the Edit of the file it could not read as
+/// unread, which is not a denial.
+#[test]
+fn print_add_dir_tool_cases_decide_as_measured() {
+    let fixture = common::fixture("settings/add-dir-120x40-and-print.json");
+    let cases = fixture["cases"].array();
+    let case = |name: &str| {
+        cases
+            .iter()
+            .find(|case| case["name"].str() == name)
+            .unwrap()
+    };
+    for name in [
+        "print-accept-edits",
+        "print-default-mode",
+        "print-accept-edits-not-added",
+        "print-settings-accept-edits",
+    ] {
+        let this = case(name);
+        let measured = match this.get("toolResults") {
+            Some(_) => this,
+            None => {
+                assert!(this["result"].str().starts_with("as print-accept-edits"));
+                case("print-accept-edits")
+            }
+        };
+        let seed = this.get("seed").map(|seed| seed["local"].str().to_owned());
+        let setup = Setup {
+            trusted: true,
+            files: vec![("root/extraA/a.txt", "alpha\n")],
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let argv = |root: &Path| -> Vec<String> {
+            this["argv"]
+                .strings()
+                .iter()
+                .map(|arg| arg.replace("{home}", &root.to_string_lossy()))
+                .collect()
+        };
+        let run = ToolRun::new_with_argv(argv, &setup, |ws| {
+            let root = ws.parent().unwrap();
+            if let Some(seed) = &seed {
+                let file = ws.join(r".ryuzi\settings.local.json");
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                let fwd = root.to_string_lossy().replace('\\', "/");
+                fs::write(file, seed.replace("{homeFwd}", &fwd)).unwrap();
+            }
+            let file = |name: &str| quote(&root.join("extraA").join(name).to_string_lossy());
+            // The folder is quoted so that a probe root with a space stays one word.
+            let mkdir = format!("mkdir '{}/extraA/c09-sub'", git_bash_path(root));
+            vec![
+                tool_use_script(
+                    "msg_q1",
+                    "toolu_q1",
+                    "Write",
+                    &format!(
+                        "{{\"file_path\": {}, \"content\": \"c09 note\\n\"}}",
+                        file("note.txt")
+                    ),
+                ),
+                tool_use_script(
+                    "msg_q2",
+                    "toolu_q2",
+                    "Read",
+                    &format!("{{\"file_path\": {}}}", file("a.txt")),
+                ),
+                tool_use_script(
+                    "msg_q3",
+                    "toolu_q3",
+                    "Edit",
+                    &format!(
+                        "{{\"file_path\": {}, \"old_string\": \"alpha\", \"new_string\": \"beta\"}}",
+                        file("a.txt")
+                    ),
+                ),
+                tool_use_script(
+                    "msg_q4",
+                    "toolu_q4",
+                    "Bash",
+                    &bash_input(&mkdir, "Make the folder"),
+                ),
+            ]
+        });
+        let root = run.dirs.harness().to_path_buf();
+        let posix = git_bash_path(&root);
+
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.stderr(), "", "{name}");
+        assert_eq!(run.requests.len(), 5, "{name}");
+        for (index, text) in measured["toolResults"].strings().iter().enumerate() {
+            let (text, is_error) = match text.strip_prefix("error: ") {
+                Some(text) => (text, true),
+                None => (text.as_str(), false),
+            };
+            // The fixture's workspace is the home's folder ws.
+            let text = text
+                .replace("{homePosix}", &posix)
+                .replace(r"'{home}\ws'", "'{ws}'");
+            let text = rooted_text(&text, &run);
+            let result = run.tool_results(index + 1).remove(0);
+            assert_eq!(result["content"].str(), text, "{name}: call {}", index + 1);
+            assert_eq!(
+                result.get("is_error").is_some_and(Json::bool),
+                is_error,
+                "{name}: call {}",
+                index + 1
+            );
+        }
+        let json = run.result();
+        assert_success(&json, 5, name);
+        let denied: Vec<&str> = json["permission_denials"]
+            .array()
+            .iter()
+            .map(|denial| denial["tool_name"].str())
+            .collect();
+        let measured_denials = measured["permissionDenials"].strings();
+        assert_eq!(denied, measured_denials, "{name}");
+        let extra = root.join("extraA");
+        let changed = measured_denials.is_empty();
+        assert_eq!(
+            fs::read_to_string(extra.join("a.txt")).unwrap(),
+            if changed { "beta\n" } else { "alpha\n" },
+            "{name}"
+        );
+        assert_eq!(
+            fs::read_to_string(extra.join("note.txt")).ok().as_deref(),
+            changed.then_some("c09 note\n"),
+            "{name}"
+        );
+        assert_eq!(extra.join("c09-sub").is_dir(), changed, "{name}");
+    }
+}
+
 /// settings/permission-rule-forms-print.json, its Read groups: outside the workspace a Read is not
 /// granted without a rule; a Read rule's absolute path matches in its POSIX form '//d/…' and as a
 /// plain drive path but not as '//D:/…', '~/' is the home directory and an extension glob that

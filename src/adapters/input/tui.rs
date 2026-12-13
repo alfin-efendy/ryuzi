@@ -12,6 +12,7 @@ mod keys;
 mod markdown;
 mod mentions;
 mod menu;
+mod permissions;
 mod terminal;
 mod view;
 mod wrap;
@@ -35,6 +36,7 @@ use crate::adapters::output::{
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
+use crate::application::policy::{self, NotSaved};
 use crate::application::tools::bash::Timeouts;
 use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
@@ -42,7 +44,7 @@ use crate::domain::agent;
 use crate::domain::command::Catalog;
 use crate::domain::context::SystemOptions;
 use crate::domain::mention;
-use crate::domain::permission::{self, Mode, Places, Policy, Rule};
+use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
 use composer::{Composer, Effect, Paths, EXIT_WINDOW};
@@ -283,10 +285,63 @@ fn requested_folders(
 fn rule_saver(workspace: &Path) -> SaveRule {
     let workspace = workspace.to_path_buf();
     Box::new(move |rule: &Rule| {
-        if settings::add_local_allow_rule(&workspace, &rule.text()).is_ok() {
+        if settings::add_local_allow_rule(&workspace, rule).is_ok() {
             let _ = git_ignore::ignore_local_settings();
         }
     })
+}
+
+/// The /permissions panel's settings files: the user file and `workspace`'s project and local
+/// files (ADR 0004, ADR 0005), and the disk a typed folder is looked up on. A change to the local
+/// file lists it in the global git ignore file, as a prompt's lasting rule does.
+struct SettingsFiles(PathBuf);
+
+impl SettingsFiles {
+    /// Saves a change of `source` with `change`, or says why it was not saved.
+    fn save(
+        &self,
+        source: Source,
+        change: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<(), NotSaved> {
+        let Some(file) = settings::source_file(&self.0, source) else {
+            return Err(NotSaved {
+                source,
+                file: None,
+                reason: "no settings file".to_owned(),
+            });
+        };
+        change(&file).map_err(|error| NotSaved {
+            source,
+            reason: error.to_string(),
+            file: Some(file),
+        })?;
+        if source == Source::Local {
+            let _ = git_ignore::ignore_local_settings();
+        }
+        Ok(())
+    }
+}
+
+impl policy::Files for SettingsFiles {
+    fn add_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), NotSaved> {
+        self.save(source, |file| settings::add_rule(file, kind, rule))
+    }
+
+    fn delete_rule(&mut self, source: Source, kind: Kind, rule: &Rule) -> Result<(), NotSaved> {
+        self.save(source, |file| settings::delete_rule(file, kind, rule))
+    }
+
+    fn remember_directory(&mut self, folder: &Path) -> Result<(), NotSaved> {
+        self.save(Source::Local, |file| settings::add_directory(file, folder))
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
 }
 
 /// What the shell does once, when the first prompt is submitted.
@@ -443,7 +498,8 @@ fn session<P: Profile>(
         .with_actions(actions, rule_saver(&workspace))
         .with_attach(Box::new(move |prompt| {
             files::attachments(prompt, &mentioned)
-        }));
+        }))
+        .with_files(Box::new(SettingsFiles(workspace.clone())));
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
     transcript.extend(
         failures
@@ -861,6 +917,7 @@ struct Shown {
     spinner: Option<String>,
     panel: Option<Vec<String>>,
     panel_cursor: Option<(usize, usize)>,
+    panel_inverse: Option<(usize, usize, usize)>,
     detailed: bool,
     scroll: usize,
     group: Option<Vec<String>>,
@@ -917,6 +974,17 @@ impl Shell<'_> {
                 | Effect::Login { .. }
                 | Effect::Logout { .. }
                 | Effect::Model { .. } => self.queue.push_back(effect),
+                // The housekeeping runs at the first submitted line, a command's included
+                // (fixtures/settings/permissions-panel-flows-120x40.json, delete-project-ask).
+                Effect::Permissions { line } => {
+                    self.housekeep();
+                    self.conversation.permissions(line)
+                }
+                Effect::AddDirectory { path, line } => {
+                    self.housekeep();
+                    self.conversation
+                        .add_directory(&path, line, &mut self.transcript)
+                }
                 effect => effects.push(effect),
             }
         }
@@ -932,9 +1000,7 @@ impl Shell<'_> {
             match effect {
                 Effect::Submit(prompt) => {
                     self.scroll = 0;
-                    if let Some(housekeeping) = self.housekeeping.take() {
-                        housekeeping();
-                    }
+                    self.housekeep();
                     self.conversation.submit(prompt, now, &mut self.transcript)
                 }
                 Effect::Effort { level, line } => {
@@ -957,6 +1023,13 @@ impl Shell<'_> {
                 }
                 _ => unreachable!("only conversation commands enter the queue"),
             }
+        }
+    }
+
+    /// Runs the housekeeping of the first submitted line, once.
+    fn housekeep(&mut self) {
+        if let Some(housekeeping) = self.housekeeping.take() {
+            housekeeping();
         }
     }
 
@@ -1030,7 +1103,9 @@ impl Shell<'_> {
                             | Effect::AccountCommand(_)
                             | Effect::Login { .. }
                             | Effect::Logout { .. }
-                            | Effect::Model { .. } => {}
+                            | Effect::Model { .. }
+                            | Effect::Permissions { .. }
+                            | Effect::AddDirectory { .. } => {}
                         }
                     }
                 }
@@ -1155,6 +1230,7 @@ impl Shell<'_> {
             spinner: self.conversation.spinner(Instant::now()),
             panel: self.conversation.panel_at(width, height),
             panel_cursor: self.conversation.panel_cursor(width, height),
+            panel_inverse: self.conversation.panel_inverse(),
             detailed: self.conversation.detailed(),
             scroll: self.scroll,
             group: self.conversation.group(Instant::now(), width),
@@ -1173,6 +1249,7 @@ impl Shell<'_> {
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
             panel_cursor: shown.panel_cursor,
+            panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
             scroll: shown.scroll,
             group: shown.group.clone(),
