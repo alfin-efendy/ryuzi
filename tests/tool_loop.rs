@@ -962,6 +962,99 @@ fn print_a_first_word_allow_rule_does_not_cover_a_path_outside() {
     }
 }
 
+/// What an option with a value, an option of cp, and a home-directory word do to a file command
+/// its rule allows, as the comparator decided them in print mode on 2026-12-14 (ticket 34's
+/// second comment of that date; two runs of each): with `Bash(mkdir *)`, `mkdir --mode=755` is
+/// denied with the outside text for a path outside and runs for one in the workspace; with
+/// `Bash(cp *)`, `cp --target-directory=.. a.txt` is denied with the text for a cp with an
+/// option and copies nothing, while `cp a.txt b.txt` runs; and with the exact rule
+/// `Bash(mkdir -p ~/x)`, `mkdir -p ~/x` is denied with the outside text, which shows the home
+/// directory and then `/x`.
+#[test]
+#[cfg(windows)]
+fn print_an_option_or_a_home_word_does_not_hide_a_file_commands_path() {
+    const OUTSIDE: &str = "mkdir in '{path}' needs approval. The path is outside the working \
+                           directories for this session ('{ws}'). Allowing runs the command as \
+                           written.";
+    const FLAGS: &str = "cp with flags requires manual approval to ensure path safety. For \
+                         security, Ryuzi cannot automatically validate cp commands that use \
+                         flags, as some flags like --target-directory=PATH can bypass path \
+                         validation.";
+    // The allow rule, the command, the denial text and the path it shows if it is denied, and
+    // what the workspace holds afterwards besides its settings and `a.txt`.
+    let cases = [
+        (
+            "Bash(mkdir *)",
+            "mkdir --mode=755 ../home/x",
+            Some((OUTSIDE, "{home}\\x")),
+            None,
+        ),
+        ("Bash(mkdir *)", "mkdir --mode=755 in", None, Some("in")),
+        (
+            "Bash(cp *)",
+            "cp --target-directory=.. a.txt",
+            Some((FLAGS, "")),
+            None,
+        ),
+        ("Bash(cp *)", "cp a.txt b.txt", None, Some("b.txt")),
+        (
+            "Bash(mkdir -p ~/x)",
+            "mkdir -p ~/x",
+            Some((OUTSIDE, "{home}/x")),
+            None,
+        ),
+    ];
+    for (rule, command, denied, made) in cases {
+        let setup = Setup {
+            trusted: true,
+            settings: vec![(
+                "local",
+                format!("{{\"permissions\": {{\"allow\": [\"{rule}\"]}}}}\n"),
+            )],
+            files: vec![("ws/a.txt", "probe\n")],
+            ..Setup::default()
+        };
+        let input = bash_input(command, "Run the check");
+        let script = |_: &Path| vec![tool_use_script("msg_q", "toolu_q", "Bash", &input)];
+        let argv = ["-p", "Run the command.", "--output-format", "json"];
+        let run = ToolRun::new(&argv, &setup, script);
+        let ws = run.dirs.workspace.to_string_lossy().into_owned();
+        let home = run.dirs.dir("home").to_string_lossy().into_owned();
+        let context = format!("{rule} {command}");
+        assert_eq!(run.code(), Some(0), "{context}");
+        assert_eq!(run.stderr(), "", "{context}");
+        let results = run.tool_results(1);
+        let denials = run.result()["permission_denials"].array().len();
+        match denied {
+            Some((text, path)) => {
+                let path = path.replace("{home}", &home);
+                let text = text.replace("{ws}", &ws).replace("{path}", &path);
+                assert_eq!(results[0]["content"].str(), text, "{context}");
+                assert!(results[0]["is_error"].bool(), "{context}");
+                assert_eq!(denials, 1, "{context}");
+            }
+            None => {
+                let content = results[0]["content"].str();
+                assert_eq!(content, "(Bash completed with no output)", "{context}");
+                assert!(!results[0]["is_error"].bool(), "{context}");
+                assert_eq!(denials, 0, "{context}");
+            }
+        }
+        for name in ["in", "b.txt"] {
+            let exists = run.dirs.workspace.join(name).exists();
+            assert_eq!(exists, made == Some(name), "{context}: {name}");
+        }
+        assert!(
+            run.dirs.entries("home").is_empty(),
+            "{context}: nothing changes outside"
+        );
+        assert!(
+            !run.dirs.harness().join("a.txt").exists(),
+            "{context}: nothing is copied beside the workspace"
+        );
+    }
+}
+
 /// One rule-precedence case of C09's settings fixtures: the rules placed in each source, whether
 /// the workspace is trusted, and the outcome named by the fixture.
 struct RuleCase {

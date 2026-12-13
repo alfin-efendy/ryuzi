@@ -349,6 +349,9 @@ pub enum Ask {
         shown: String,
         working: Vec<PathBuf>,
     },
+    /// A `cp` or `mv` (the name is given) with an option: an option may name a path the path
+    /// check does not see, so the command is asked about whatever its paths are.
+    ShellFlags(String),
     /// A command no rule allows, with the part that needs approval.
     Command(String),
     /// A change to this file.
@@ -496,12 +499,15 @@ impl Policy {
     /// A command: denied when a deny rule matches any of its parts, asked when an ask rule
     /// does, run in bypassPermissions, and otherwise run only when every part is allowed, by a
     /// rule or, for a file command in a working directory, by acceptEdits
-    /// (fixtures/settings/permission-rule-forms-print.json, the compound group). A file command's
-    /// path outside the working directories is asked about ahead of the allow rules: of those,
-    /// only a rule for the whole tool lets the command run there. A rule with a wildcard, and
-    /// acceptEdits, allow only a part whose meaning its text shows: one with an expansion, a
-    /// substitution, a redirection to a file or a home-directory word is asked about (see
-    /// [`hidden`]), as the comparator's parser asks about commands it cannot check.
+    /// (fixtures/settings/permission-rule-forms-print.json, the compound group). A `cp` or `mv`
+    /// with an option, and a file command's path outside the working directories, are asked
+    /// about ahead of the allow rules that have content; a rule for the whole tool is read
+    /// first. That holds for the paths [`file_command`] reads: one behind another expansion, in
+    /// braces or after a redirection is not judged, and an exact rule still runs such a part.
+    /// A rule with a wildcard, and acceptEdits, allow only a part whose meaning its text shows:
+    /// one with an expansion, a substitution, a redirection to a file or a home-directory word
+    /// that is not a file command's path is asked about (see [`hidden`]), as the comparator's
+    /// parser asks about commands it cannot check.
     fn decide_bash(&self, command: &str, places: &Places) -> Decision {
         let parts = split_command(command);
         let matching = |list: &[(Rule, Source)], part: &str| {
@@ -525,12 +531,17 @@ impl Policy {
             .any(|(rule, _)| rule.tool == "Bash" && rule.content.is_none());
         let mut grant = None;
         for part in &parts {
-            let hidden = hidden(part);
-            let target = file_command(part, places).filter(|_| !hidden);
+            // A cp or mv with an option is asked about before its paths and its rules are read
+            // (comparator runs of 2026-12-14, ticket 34's second comment of that date).
+            if let Some(name) = flagged(part).filter(|_| !whole_tool) {
+                return Decision::Ask(Ask::ShellFlags(name));
+            }
+            let target = file_command(part, places);
+            let hidden = target.is_none() && hidden(part);
             // The first path outside is named, whatever the mode (P20 probe evidence
             // e55720c8-0424-42ce-83e0-e30a2cce3910, q06 and q16 to q20), and before any allow
-            // rule with content is read: only a rule for the whole tool runs the command there
-            // (comparator runs of 2026-12-14, ticket 34's comment of that date).
+            // rule with content is read (comparator runs of 2026-12-14, ticket 34's comments of
+            // that date).
             if let Some((name, paths)) = target.as_ref().filter(|_| !whole_tool) {
                 let outside = paths
                     .iter()
@@ -1001,36 +1012,120 @@ fn read_free(part: &str) -> bool {
     }
 }
 
-/// The name of a file command and the paths it names, when `part` is one and names at least one
-/// path: each as judged (see [`shell_path`]) and as an approval shows it, as written when it is
-/// absolute and otherwise resolved (P20 probe evidence e55720c8-0424-42ce-83e0-e30a2cce3910, q16;
-/// fixtures/settings/add-dir-120x40-and-print.json, print-default-mode).
+/// The name of a `cp` or `mv` that has an option, any argument that starts with `-`: an option
+/// such as `--target-directory=…` names a path the path check does not read, so the comparator
+/// asks about every such command (static reading, chunk-apeq4vjx.js: "with flags requires manual
+/// approval to ensure path safety"; comparator runs of 2026-12-14).
+fn flagged(part: &str) -> Option<String> {
+    let words = shell_words(part);
+    let (name, arguments) = words.split_first()?;
+    let option = arguments.iter().any(|argument| argument.starts_with('-'));
+    (matches!(name.as_str(), "cp" | "mv") && option).then(|| name.clone())
+}
+
+/// Stands for the home directory at the start of a word (see [`mark_home`]).
+const HOME_MARK: char = '\u{e000}';
+
+/// `part` with [`HOME_MARK`] in place of the home directory a word starts with: a bare `~`, or
+/// `$HOME` bare or in double quotes, alone or before a `/`. None when no word starts so, or when
+/// the part already holds the mark.
+fn mark_home(part: &str) -> Option<String> {
+    if part.contains(HOME_MARK) {
+        return None;
+    }
+    let (read, _) = lex(part);
+    let mut marked = String::new();
+    let mut found = false;
+    let mut at = 0;
+    while at < read.len() {
+        let (c, kind) = read[at];
+        let previous = at.checked_sub(1).map(|before| read[before]);
+        let quoted = previous == Some(('"', Read::Mark));
+        let before = at
+            .checked_sub(1 + usize::from(quoted))
+            .map(|before| read[before]);
+        let starts = before.is_none_or(|(c, kind)| kind == Read::Bare && c.is_whitespace());
+        // What follows the home directory: the word's end, a `/`, or the quote that closes it.
+        let ends = |next: Option<&(char, Read)>| match next {
+            None => true,
+            Some(&(c, Read::Bare)) => c.is_whitespace() || c == '/',
+            Some(&(c, Read::Double)) => c == '/',
+            Some(&(c, Read::Mark)) => quoted && c == '"',
+            Some(_) => false,
+        };
+        let variable = "$HOME".chars().count();
+        let named = read.get(at..at + variable).is_some_and(|run| {
+            run.iter().map(|(c, _)| *c).eq("$HOME".chars())
+                && run.iter().all(|(_, kind)| match quoted {
+                    true => *kind == Read::Double,
+                    false => *kind == Read::Bare,
+                })
+        });
+        let width = match (c, kind) {
+            ('~', Read::Bare) if starts && !quoted && ends(read.get(at + 1)) => 1,
+            ('$', _) if starts && named && ends(read.get(at + variable)) => variable,
+            _ => 0,
+        };
+        match width {
+            0 => {
+                marked.push(c);
+                at += 1;
+            }
+            width => {
+                marked.push(HOME_MARK);
+                found = true;
+                at += width;
+            }
+        }
+    }
+    found.then_some(marked)
+}
+
+/// The name of a file command and the paths it names, when `part` is one, names at least one
+/// path and hides none of them (see [`hidden`]): each as judged (see [`shell_path`]) and as an
+/// approval shows it, as written when it is absolute and otherwise resolved (P20 probe evidence
+/// e55720c8-0424-42ce-83e0-e30a2cce3910, q16; fixtures/settings/add-dir-120x40-and-print.json,
+/// print-default-mode). An option, with a value or without, is passed over. A word that starts
+/// with the home directory (see [`mark_home`]) names the path under it and is shown as that
+/// directory and the rest as written (comparator runs of 2026-12-14, ticket 34's second comment
+/// of that date). An `rm` or `rmdir` of the home directory itself is left as a part that hides
+/// what it does: the comparator refuses it with a text of its own.
 fn file_command(part: &str, places: &Places) -> Option<(String, Vec<(PathBuf, String)>)> {
+    let home = places.home.as_deref();
+    let marked = home.and_then(|_| mark_home(part));
+    let home = home.filter(|_| marked.is_some());
+    let part = marked.as_deref().unwrap_or(part);
+    if hidden(part) {
+        return None;
+    }
     let words = shell_words(part);
     let (name, arguments) = words.split_first()?;
     if !FILE_COMMANDS.contains(&name.as_str()) {
         return None;
     }
-    // An option that carries its own value, such as `--target-directory=…`, may name a path the
-    // words below do not see.
-    if arguments
-        .iter()
-        .any(|argument| argument.starts_with('-') && argument.contains('='))
-    {
-        return None;
-    }
-    let paths: Vec<(PathBuf, String)> = arguments
-        .iter()
-        .filter(|argument| !argument.starts_with('-'))
-        .map(|argument| {
+    let removes = matches!(name.as_str(), "rm" | "rmdir");
+    let mut paths = Vec::new();
+    for argument in arguments.iter().filter(|word| !word.starts_with('-')) {
+        let under_home = home.and_then(|home| Some((home, argument.strip_prefix(HOME_MARK)?)));
+        let Some((home, rest)) = under_home else {
             let path = shell_path(argument, places);
             let shown = match written_absolute(argument) {
                 true => argument.clone(),
                 false => path.display().to_string(),
             };
-            (path, shown)
-        })
-        .collect();
+            paths.push((path, shown));
+            continue;
+        };
+        // `"$HOME"x` names another folder, beside the home directory.
+        if !rest.is_empty() && !rest.starts_with('/') {
+            return None;
+        }
+        let path = normalize(&home.join(rest.trim_start_matches('/')));
+        if removes && same_path(&path, home) {
+            return None;
+        }
+        paths.push((path, format!("{}{rest}", home.display())));
+    }
     (!paths.is_empty()).then(|| (name.clone(), paths))
 }
 
@@ -2184,9 +2279,303 @@ mod tests {
         assert_eq!(bypass.decide(mkdir, &places), Decision::Allow(Grant::Mode));
     }
 
+    /// An option of mkdir, touch, rm or rmdir, with a value or without, is passed over and the
+    /// paths are judged as without it. Comparator runs of 2026-12-14 (ticket 34's second comment
+    /// of that date), print mode, two runs each unless noted: `mkdir --mode=755 ../x` is refused
+    /// with the outside text, with `Bash(mkdir *)` and without a rule; `mkdir --mode=755 in` runs
+    /// with the rule and in acceptEdits, and without either gets the inside text; with their
+    /// rules `touch --date=2020-01-01 ../t.txt` and `rm --interactive=never ../note.txt` get the
+    /// outside text and `touch --date=2020-01-01 t.txt` runs (one run each).
+    #[test]
+    #[cfg(windows)]
+    fn an_option_with_a_value_does_not_hide_a_file_commands_path() {
+        let places = places();
+        let working = vec![PathBuf::from(r"D:\p\ws")];
+        let outside = |command: &str, path: &str| {
+            Decision::Ask(Ask::ShellOutside {
+                command: command.into(),
+                path: PathBuf::from(path),
+                shown: path.into(),
+                working: working.clone(),
+            })
+        };
+        let allowed = policy(
+            Launch::default(),
+            &[(
+                Source::User,
+                allow(&["Bash(mkdir *)", "Bash(touch *)", "Bash(rm *)"]),
+            )],
+            true,
+        );
+        let accept = policy(
+            Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        let open = Policy::default();
+        for policy in [&allowed, &accept, &open] {
+            assert_eq!(
+                policy.decide(Call::Bash("mkdir --mode=755 ../x"), &places),
+                outside("mkdir", r"D:\p\x"),
+                "{policy:?}"
+            );
+        }
+        let inside = Call::Bash("mkdir --mode=755 in");
+        assert_eq!(
+            allowed.decide(inside, &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        assert_eq!(accept.decide(inside, &places), Decision::Allow(Grant::Mode));
+        assert_eq!(
+            open.decide(inside, &places),
+            Decision::Ask(Ask::ShellPath {
+                command: "mkdir".into(),
+                path: PathBuf::from(r"D:\p\ws\in"),
+                shown: r"D:\p\ws\in".into(),
+                working: working.clone(),
+            })
+        );
+        assert_eq!(
+            allowed.decide(Call::Bash("touch --date=2020-01-01 ../t.txt"), &places),
+            outside("touch", r"D:\p\t.txt")
+        );
+        assert_eq!(
+            allowed.decide(Call::Bash("touch --date=2020-01-01 t.txt"), &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        assert_eq!(
+            allowed.decide(Call::Bash("rm --interactive=never ../note.txt"), &places),
+            outside("rm", r"D:\p\note.txt")
+        );
+    }
+
+    /// A cp or mv with any option is asked about, whatever its paths, its first-word rule or
+    /// acceptEdits; only a rule for the whole tool and bypassPermissions run it. Comparator runs
+    /// of 2026-12-14 (ticket 34's second comment of that date), print mode, two runs each unless
+    /// noted: "cp with flags requires manual approval to ensure path safety. …" for
+    /// `cp --target-directory=.. a.txt` with `Bash(cp *)` and without a rule, for
+    /// `cp --target-directory=sub a.txt` with the rule, in acceptEdits and (one run) without
+    /// either, for `cp -p a.txt b.txt` with the rule and in acceptEdits, and for `cp -t.. a.txt`,
+    /// `cp -p a.txt ../b.txt`, `cp -- a.txt b.txt` and `cp a.txt b.txt && cp -p a.txt c.txt`
+    /// with the rule (one run each); the same for mv, with `Bash(mv *)`, for
+    /// `mv --target-directory=.. a.txt` and `mv -f a.txt b.txt` (the latter in acceptEdits too,
+    /// one run). The other pairs of command and policy below were not run. With a `Bash` rule,
+    /// and in bypassPermissions (one run), `cp --target-directory=.. a.txt` copies the file
+    /// out; `cp a.txt b.txt` runs with `Bash(cp *)`.
+    #[test]
+    #[cfg(windows)]
+    fn cp_and_mv_with_an_option_ask_whatever_the_rule_or_mode() {
+        let places = places();
+        let allowed = policy(
+            Launch::default(),
+            &[(Source::User, allow(&["Bash(cp *)", "Bash(mv *)"]))],
+            true,
+        );
+        let accept = policy(
+            Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        let open = Policy::default();
+        for command in [
+            "cp --target-directory=.. a.txt",
+            "cp --target-directory=sub a.txt",
+            "cp -p a.txt b.txt",
+            "cp -t.. a.txt",
+            "cp -p a.txt ../b.txt",
+            "cp -- a.txt b.txt",
+            "mv --target-directory=.. a.txt",
+            "mv -f a.txt b.txt",
+        ] {
+            let name = command.split(' ').next().unwrap();
+            for policy in [&allowed, &accept, &open] {
+                assert_eq!(
+                    policy.decide(Call::Bash(command), &places),
+                    Decision::Ask(Ask::ShellFlags(name.into())),
+                    "{command} {policy:?}"
+                );
+            }
+        }
+        let out = Call::Bash("cp --target-directory=.. a.txt");
+        let whole = policy(Launch::default(), &[(Source::User, allow(&["Bash"]))], true);
+        assert_eq!(
+            whole.decide(out, &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        let bypass = policy(
+            Launch {
+                mode: Some(Mode::BypassPermissions),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        assert_eq!(bypass.decide(out, &places), Decision::Allow(Grant::Mode));
+        assert_eq!(
+            allowed.decide(Call::Bash("cp a.txt b.txt"), &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        assert_eq!(
+            allowed.decide(Call::Bash("cp a.txt b.txt && cp -p a.txt c.txt"), &places),
+            Decision::Ask(Ask::ShellFlags("cp".into()))
+        );
+    }
+
+    /// A file command's word that starts with the home directory is judged as the path it names,
+    /// whatever rule allows the command. Comparator runs of 2026-12-14 (ticket 34's second
+    /// comment of that date), print mode, two runs each unless noted: `mkdir -p ~/x` is refused
+    /// with the outside text, which shows the home directory and then `/x`, with the exact rule
+    /// `Bash(mkdir -p ~/x)`, with `Bash(mkdir *)`, in acceptEdits and without a rule (the last two
+    /// one run each); so is `mkdir -p "$HOME/x"` with its exact rule, and with `Bash(mkdir *)`
+    /// `mkdir -p $HOME/x` and `mkdir -p "$HOME"/x` (one run each); `mkdir -p ~` names the home
+    /// directory itself, with its exact rule and without one (one run each). In the workspace,
+    /// `mkdir -p ~/ws/in` runs with its exact rule and with `Bash(mkdir *)`, and without a rule
+    /// gets the inside text; one run each: it runs in acceptEdits, as `rm -rf ~/ws/sub` does,
+    /// `mkdir -p "$HOME/ws/in"` and `touch ~/ws/t.txt` run with their first-word rules, and
+    /// `mkdir -p $HOME/ws/in` without a rule gets the inside text. With a `Bash` rule
+    /// `mkdir -p ~/x` runs, and so does `mkdir -p ~/added/z` with `Bash(mkdir *)` and `--add-dir`
+    /// for that folder (one run each).
+    #[test]
+    #[cfg(windows)]
+    fn a_home_word_of_a_file_command_is_judged_as_the_path_it_names() {
+        let mut places = places();
+        let working = vec![PathBuf::from(r"D:\p\ws")];
+        let outside = |path: &str, shown: &str| {
+            Decision::Ask(Ask::ShellOutside {
+                command: "mkdir".into(),
+                path: PathBuf::from(path),
+                shown: shown.into(),
+                working: working.clone(),
+            })
+        };
+        let inside = Decision::Ask(Ask::ShellPath {
+            command: "mkdir".into(),
+            path: PathBuf::from(r"D:\p\ws\in"),
+            shown: r"D:\p/ws/in".into(),
+            working: working.clone(),
+        });
+        let user =
+            |rules: &[&str]| policy(Launch::default(), &[(Source::User, allow(rules))], true);
+        let exact = user(&[
+            "Bash(mkdir -p ~/x)",
+            "Bash(mkdir -p \"$HOME/x\")",
+            "Bash(mkdir -p ~)",
+            "Bash(mkdir -p ~/ws/in)",
+        ]);
+        let wildcard = user(&["Bash(mkdir *)", "Bash(touch *)"]);
+        let accept = policy(
+            Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            },
+            &[],
+            true,
+        );
+        let open = Policy::default();
+        for policy in [&exact, &wildcard, &accept, &open] {
+            assert_eq!(
+                policy.decide(Call::Bash("mkdir -p ~/x"), &places),
+                outside(r"D:\p\x", r"D:\p/x"),
+                "{policy:?}"
+            );
+        }
+        assert_eq!(
+            exact.decide(Call::Bash("mkdir -p \"$HOME/x\""), &places),
+            outside(r"D:\p\x", r"D:\p/x")
+        );
+        for command in ["mkdir -p $HOME/x", "mkdir -p \"$HOME\"/x"] {
+            assert_eq!(
+                wildcard.decide(Call::Bash(command), &places),
+                outside(r"D:\p\x", r"D:\p/x"),
+                "{command}"
+            );
+        }
+        for policy in [&exact, &open] {
+            assert_eq!(
+                policy.decide(Call::Bash("mkdir -p ~"), &places),
+                outside(r"D:\p", r"D:\p"),
+                "{policy:?}"
+            );
+        }
+        let within = Call::Bash("mkdir -p ~/ws/in");
+        for policy in [&exact, &wildcard] {
+            assert_eq!(
+                policy.decide(within, &places),
+                Decision::Allow(Grant::Rule(Source::User)),
+                "{policy:?}"
+            );
+        }
+        assert_eq!(accept.decide(within, &places), Decision::Allow(Grant::Mode));
+        assert_eq!(open.decide(within, &places), inside);
+        assert_eq!(
+            open.decide(Call::Bash("mkdir -p $HOME/ws/in"), &places),
+            inside
+        );
+        assert_eq!(
+            accept.decide(Call::Bash("rm -rf ~/ws/sub"), &places),
+            Decision::Allow(Grant::Mode)
+        );
+        for command in ["mkdir -p \"$HOME/ws/in\"", "touch ~/ws/t.txt"] {
+            assert_eq!(
+                wildcard.decide(Call::Bash(command), &places),
+                Decision::Allow(Grant::Rule(Source::User)),
+                "{command}"
+            );
+        }
+        assert_eq!(
+            user(&["Bash"]).decide(Call::Bash("mkdir -p ~/x"), &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        places.add(PathBuf::from(r"D:\p\added"));
+        assert_eq!(
+            wildcard.decide(Call::Bash("mkdir -p ~/added/z"), &places),
+            Decision::Allow(Grant::Rule(Source::User))
+        );
+        // Without a known home directory the word stays one no wildcard rule covers.
+        let homeless = Places {
+            home: None,
+            ..places.clone()
+        };
+        assert!(matches!(
+            wildcard.decide(Call::Bash("mkdir -p ~/x"), &homeless),
+            Decision::Ask(Ask::Command(_))
+        ));
+        // Nor is a word that only resembles one read as a path under the home directory. The
+        // comparator asks about the first two with texts of its own ("Tilde expansion variants
+        // (~user, ~+, ~-) in paths require manual approval", "A variable in braces in this
+        // command can't be checked before it runs"; one run each); the others were not run.
+        for command in [
+            "mkdir -p ~nobody/x",
+            "mkdir -p ${HOME}/ws/in",
+            "mkdir -p $HOMER/ws/in",
+            "mkdir -p \"$HOME\"ws/in",
+            "mkdir -p ~\"/ws/in\"",
+            "mkdir -p x:~/ws/in",
+        ] {
+            assert!(
+                matches!(
+                    wildcard.decide(Call::Bash(command), &places),
+                    Decision::Ask(Ask::Command(_))
+                ),
+                "{command}"
+            );
+        }
+    }
+
     /// The bypasses a review found: neither a wildcard rule nor acceptEdits allows a part that
-    /// hides what it does, and a home-directory word is asked about as a command, not as a path in
-    /// the workspace. An exact rule, or one for the whole tool, still allows what it spells out.
+    /// hides what it does. An exact rule, or one for the whole tool, still allows what it spells
+    /// out, a file command's path outside the working directories apart (the tests above). An
+    /// rm of the home directory itself is asked about as a command: the comparator refuses it
+    /// with a text of its own this build does not have ("Dangerous rm operation detected: …",
+    /// comparator runs of 2026-12-14 for `rm -rf ~` in acceptEdits and without a rule and for
+    /// `rm -rf $HOME` in acceptEdits, one run each). A mv with an option is asked about as one
+    /// (see `cp_and_mv_with_an_option_ask_whatever_the_rule_or_mode`).
     #[test]
     fn wildcard_rules_and_accept_edits_ask_about_hidden_parts() {
         let places = places();
@@ -2203,7 +2592,6 @@ mod tests {
             "rm -rf $HOME",
             "mkdir x & python evil.py",
             "touch $(curl example.invalid)",
-            "mv --target-directory=D:/elsewhere x",
             "rm -rf {.,..}/x",
         ] {
             assert!(
@@ -2214,6 +2602,13 @@ mod tests {
                 "{command}"
             );
         }
+        // Was `Ask::Command`: the comparator answers "mv with flags requires manual approval to
+        // ensure path safety. …" for `mv --target-directory=.. a.txt` with `Bash(mv *)` (two
+        // runs) and for `mv -f a.txt b.txt` in acceptEdits (one run), 2026-12-14.
+        assert_eq!(
+            accept.decide(Call::Bash("mv --target-directory=D:/elsewhere x"), &places),
+            Decision::Ask(Ask::ShellFlags("mv".into()))
+        );
         assert_eq!(
             accept.decide(Call::Bash("mkdir x && touch y"), &places),
             Decision::Allow(Grant::Mode)

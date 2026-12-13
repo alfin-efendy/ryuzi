@@ -1031,7 +1031,10 @@ impl<E: Effects> Actions<E> {
     /// that holds it (fixtures/authorization/bash-repeat-approval-120x40.json,
     /// grant-outside-and-repeat-120x40.json); a folder longer than [`FOLDER_CHOICE_CAP`]
     /// characters gives the rule for the command's first word instead, which allows the command
-    /// in the working directories only. A file change outside them
+    /// in the working directories only. A `cp` or `mv` with an option gets that rule too, which
+    /// does not stop the next one from asking (comparator run of 2026-12-14, ticket 34's second
+    /// comment of that date: "2. Yes, and don’t ask again for: cp *" for
+    /// `cp --target-directory=.. a.txt`, saved and asked again). A file change outside them
     /// is offered acceptEdits with its folder, or in acceptEdits its folder alone.
     fn question(&self, call: &ToolUse, ask: Ask, change: Option<Change>) -> Question {
         let folder = |path: &PathBuf| match self.effects.is_dir(path) {
@@ -1049,7 +1052,9 @@ impl<E: Effects> Actions<E> {
                     false => Offer::Directory(folder),
                 }
             }
-            (Ask::Command(part), _) => lasting_rule(part).map_or(Offer::Nothing, Offer::Rule),
+            (Ask::Command(part) | Ask::ShellFlags(part), _) => {
+                lasting_rule(part).map_or(Offer::Nothing, Offer::Rule)
+            }
             (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
             (Ask::WebSearch(_), _) => Offer::Rule(Rule {
                 tool: call.name.clone(),
@@ -1973,6 +1978,11 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
              for this session ({}). Allowing runs the command as written.",
             listed(working)
         ),
+        Ask::ShellFlags(command) => format!(
+            "{command} with flags requires manual approval to ensure path safety. For security, \
+             Ryuzi cannot automatically validate {command} commands that use flags, as some \
+             flags like --target-directory=PATH can bypass path validation."
+        ),
         Ask::Edit(path) => format!(
             "Ryuzi requested permissions to write to {}, but you haven't granted it yet.",
             path.display()
@@ -2767,6 +2777,43 @@ mod tests {
             unanswered_text("Bash", &inside),
             r"mkdir in '/d/p/extraA/c09-sub' needs approval. The path is inside the working directories for this session ('D:\p\ws', 'D:\p\extraA'), and Ryuzi asks before a shell command creates, changes or removes files there."
         );
+    }
+
+    /// A cp with an option is denied in print mode with the comparator's text for it, and its
+    /// prompt offers the rule for the command's first word, which does not keep the next one
+    /// from asking (comparator runs of 2026-12-14, ticket 34's second comment of that date: the
+    /// text in print mode with `Bash(cp *)` and without a rule; in the prompt, the second choice
+    /// "Yes, and don’t ask again for: cp *" saves `Bash(cp *)` to the local settings and the
+    /// same command is asked about again).
+    #[test]
+    #[cfg(windows)]
+    fn a_cp_with_an_option_gets_the_flags_text_and_the_first_word_rule() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let cp = call(
+            "t1",
+            "Bash",
+            r#"{"command": "cp --target-directory=.. a.txt"}"#,
+        );
+        let Check::Ask(question) = actions.check(&cp) else {
+            panic!("cp with an option needs approval")
+        };
+        assert_eq!(question.ask, Ask::ShellFlags("cp".into()));
+        assert_eq!(
+            question.offer,
+            Offer::Rule(Rule::parse("Bash(cp *)").unwrap())
+        );
+        assert_eq!(
+            unanswered_text("Bash", &question.ask),
+            "cp with flags requires manual approval to ensure path safety. For security, Ryuzi cannot automatically validate cp commands that use flags, as some flags like --target-directory=PATH can bypass path validation."
+        );
+        let launch = Launch {
+            allow: vec![Rule::parse("Bash(cp *)").unwrap()],
+            ..Launch::default()
+        };
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        assert!(matches!(actions.check(&cp), Check::Ask(_)));
     }
 
     /// An allowed call runs, a disabled tool is refused without a denial, and an interrupted call
