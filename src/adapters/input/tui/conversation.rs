@@ -715,6 +715,10 @@ impl Prompt {
                 dir.display()
             )),
             Offer::Rule(rule) => Some(match &self.question.ask {
+                Ask::WebSearch(workspace) => format!(
+                    "Yes, and don't ask again for Web Search commands in {}",
+                    workspace.display()
+                ),
                 Ask::WebFetch { host, .. } => format!("Yes, and don't ask again for {host}"),
                 _ => format!(
                     "Yes, and don\u{2019}t ask again for: {}",
@@ -753,7 +757,9 @@ impl Prompt {
 
     /// Whether choice `index`, from 0, is the rule's input.
     fn is_rule(&self, index: usize) -> bool {
-        index == 1 && self.call.name != "WebFetch" && matches!(self.question.offer, Offer::Rule(_))
+        index == 1
+            && !matches!(self.call.name.as_str(), "WebFetch" | "WebSearch")
+            && matches!(self.question.offer, Offer::Rule(_))
     }
 }
 
@@ -907,9 +913,14 @@ impl Conversation {
             .iter()
             .map(|file| file.text.clone())
             .collect::<Vec<_>>();
+        let deferred = self
+            .actions
+            .as_ref()
+            .and_then(|(actions, _)| actions.lock().ok().map(|a| a.deferred()))
+            .unwrap_or_default();
         self.start_operation(line, "Counting tokens…".into(), move |stop| {
             inspection
-                .count(&files, &stop)
+                .count(files, deferred, &stop)
                 .map(|counts| OperationResult::Context { counts, all })
                 .map_err(|error| failure::reason(&error).into_owned())
         });
@@ -925,6 +936,13 @@ impl Conversation {
     /// Only Enter on a complete command initiates the summary. The helper sees
     /// the active route and tools, but its response cannot execute a tool.
     pub fn compact(&mut self, line: String, args: &str, id: &str, transcript: &mut Vec<Entry>) {
+        if self.chat.history().is_empty() {
+            transcript.push(Entry::Submitted {
+                line,
+                result: vec!["Error: No messages to compact".into()],
+            });
+            return;
+        }
         let outgoing = match self.chat.compaction(args) {
             Ok(request) => request,
             Err(denied) => {
@@ -2696,6 +2714,19 @@ fn permission_rows(prompt: &Prompt, width: usize) -> Vec<String> {
     };
     let mut margin = true;
     let question = match call.name.as_str() {
+        "WebSearch" => {
+            margin = false;
+            let query = text("query");
+            rows.push(" Tool use".to_owned());
+            rows.extend(wrap::hard(
+                &format!(" │ Ryuzi wants to search the web for: {query}"),
+                width,
+            ));
+            rows.push("╌".repeat(width));
+            rows.extend(wrap::hard(&format!(" Web Search(\"{query}\")"), width));
+            rows.push("╌".repeat(width));
+            "Do you want to proceed?".to_owned()
+        }
         "WebFetch" => {
             let Ask::WebFetch { host, .. } = &prompt.question.ask else {
                 unreachable!("a WebFetch approval needs a host");
@@ -2941,14 +2972,12 @@ fn start(
                         TurnRequest::Conversation(wire) => {
                             outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended)
                         }
-                        TurnRequest::WebFetch(prompt) => outgoing
-                            .helper()
+                        TurnRequest::Helper(request) => outgoing
+                            .helper(request)
                             .ok_or_else(|| {
-                                TurnError::Invalid(
-                                    "No active Model for the WebFetch summary.".into(),
-                                )
+                                TurnError::Invalid("No active Model for the web tool.".into())
                             })?
-                            .summarize(prompt, &ended),
+                            .send(&ended),
                     },
                     &mut |call, question| {
                         let (reply, answer) = mpsc::channel();

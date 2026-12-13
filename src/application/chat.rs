@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::retry::{Interrupt, Retrying};
-use super::tools::ToolSpec;
+use super::tools::{web_search::Search, HelperRequest, ToolSpec};
 use crate::domain::action::ToolUse;
 use crate::domain::context::Context;
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
@@ -20,6 +20,19 @@ use crate::domain::turn::{Event, Reply, TurnError};
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
 pub trait Provider: Send + Sync {
+    /// Only the Anthropic adapter implements this operation (ADR 0053).
+    fn web_search(
+        &self,
+        _model: &str,
+        _search: Search<'_>,
+        _credential: &Credential,
+        _stop: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        Err(TurnError::Invalid(
+            "WebSearch is available only through Anthropic.".into(),
+        ))
+    }
+
     /// An explicit count request. Providers without an endpoint use the local estimate.
     fn count_tokens(
         &self,
@@ -315,7 +328,7 @@ pub struct Outgoing {
 
 impl Outgoing {
     /// An approved helper request stays with the Provider already handling the Turn.
-    pub fn helper(&self) -> Option<Helper<'_>> {
+    pub fn helper<'a>(&'a self, request: HelperRequest<'a>) -> Option<Helper<'a>> {
         let (provider, credential, model) = match &self.attempts {
             Some(attempts) => attempts.responder()?,
             None => (
@@ -324,7 +337,8 @@ impl Outgoing {
                 self.request.model.as_str(),
             ),
         };
-        let model = if provider.id() == "anthropic" {
+        let model = if matches!(request, HelperRequest::WebFetch(_)) && provider.id() == "anthropic"
+        {
             [
                 "ANTHROPIC_SMALL_FAST_MODEL",
                 "ANTHROPIC_DEFAULT_HAIKU_MODEL",
@@ -349,6 +363,7 @@ impl Outgoing {
             model.to_owned()
         };
         Some(Helper {
+            request,
             provider,
             credential,
             model,
@@ -406,6 +421,7 @@ impl Outgoing {
 }
 
 pub struct Helper<'a> {
+    request: HelperRequest<'a>,
     provider: &'a dyn Provider,
     credential: &'a Credential,
     pub model: String,
@@ -416,7 +432,15 @@ impl Helper<'_> {
         self.provider.id()
     }
 
-    pub fn summarize(&self, prompt: &str, interrupt: &Interrupt) -> Result<Reply, TurnError> {
+    pub fn send(&self, interrupt: &Interrupt) -> Result<Reply, TurnError> {
+        let prompt = match self.request {
+            HelperRequest::WebSearch(search) => {
+                return self
+                    .provider
+                    .web_search(&self.model, search, self.credential, interrupt)
+            }
+            HelperRequest::WebFetch(prompt) => prompt,
+        };
         self.provider.stream(
             &Request {
                 model: self.model.clone(),
@@ -444,6 +468,7 @@ impl fmt::Debug for Outgoing {
 /// The chat's Providers, its credentials, the Providers the user has access to with their
 /// catalogs, and the Session.
 pub struct Chat {
+    inspection_cache: inspection::Cache,
     subscriptions: Vec<(String, Billing)>,
     selected_accounts: Vec<(String, String, Credential)>,
     /// A change to the default in another terminal applies to a future Session.
@@ -465,6 +490,7 @@ pub struct Chat {
 impl Chat {
     pub fn new(providers: Vec<Arc<dyn Provider>>, store: Box<dyn CredentialStore>) -> Chat {
         Chat {
+            inspection_cache: Default::default(),
             subscriptions: Vec::new(),
             selected_accounts: Vec::new(),
             defaults: Vec::new(),

@@ -7,6 +7,7 @@
 mod read;
 pub mod search;
 pub mod web_fetch;
+pub mod web_search;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,7 +37,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs, in the comparator's order (fixtures/authorization/bash-default-deny-print.json).
-pub const TOOLS: [ToolSpec; 7] = [
+pub const TOOLS: [ToolSpec; 8] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -73,6 +74,11 @@ pub const TOOLS: [ToolSpec; 7] = [
         name: "WebFetch",
         description: "Fetches a web page and asks a helper model to answer a prompt about it. Supply a URL and say what to extract. Use offset to read on when the result names an offset.",
         schema: r#"{"type":"object","properties":{"url":{"type":"string","format":"uri","description":"The URL to fetch"},"prompt":{"type":"string","description":"What to extract from the page"},"offset":{"type":"integer","minimum":0,"description":"The character offset to read from"}},"required":["url","prompt"],"additionalProperties":false}"#,
+    },
+    ToolSpec {
+        name: "WebSearch",
+        description: "Searches the web through Anthropic. Provide a query and optionally one domain filter.",
+        schema: r#"{"type":"object","properties":{"query":{"type":"string","minLength":1},"allowed_domains":{"type":"array","items":{"type":"string"}},"blocked_domains":{"type":"array","items":{"type":"string"}}},"required":["query"],"additionalProperties":false}"#,
     },
     ToolSpec {
         name: "Write",
@@ -466,6 +472,10 @@ impl<E: Effects> Actions<E> {
             (Ask::ShellPath { path, .. }, _) => Offer::Directory(folder(path)),
             (Ask::Command(part), _) => lasting_rule(part).map_or(Offer::Nothing, Offer::Rule),
             (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
+            (Ask::WebSearch(_), _) => Offer::Rule(Rule {
+                tool: call.name.clone(),
+                content: None,
+            }),
             (Ask::WebFetch { host, .. }, _) => Offer::Rule(Rule {
                 tool: call.name.clone(),
                 content: Some(format!("domain:{host}")),
@@ -524,8 +534,20 @@ impl<E: Effects> Actions<E> {
     pub fn offered(&self) -> Vec<ToolSpec> {
         TOOLS
             .into_iter()
-            // WebFetch accepts direct calls. Its schema is deferred in the measured requests.
-            .filter(|tool| tool.name != "WebFetch" && self.available(tool.name))
+            // Both web tools accept direct calls. Their schemas are deferred in the measured requests.
+            .filter(|tool| {
+                !matches!(tool.name, "WebFetch" | "WebSearch") && self.available(tool.name)
+            })
+            .collect()
+    }
+
+    /// Available tools whose schemas are counted separately from the main request.
+    pub fn deferred(&self) -> Vec<ToolSpec> {
+        TOOLS
+            .into_iter()
+            .filter(|tool| {
+                matches!(tool.name, "WebFetch" | "WebSearch") && self.available(tool.name)
+            })
             .collect()
     }
 
@@ -579,6 +601,9 @@ impl<E: Effects> Actions<E> {
                 .policy
                 .decide(Call::Edit { tool: name, path }, &self.places),
             ("Read", _, Some(path)) => self.read_decision(path),
+            ("WebSearch", ..) if web_search::Search::parse(call).is_some() => {
+                self.policy.decide(Call::WebSearch, &self.places)
+            }
             ("WebFetch", ..) => {
                 let Some(fetch) = web_fetch::Fetch::parse(call) else {
                     return invalid();
@@ -1103,7 +1128,7 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             "Ryuzi requested permissions to read from {}, but you haven't granted it yet.",
             path.display()
         ),
-        Ask::Rule | Ask::WebFetch { .. } | Ask::Command(_) => {
+        Ask::Rule | Ask::WebSearch(_) | Ask::WebFetch { .. } | Ask::Command(_) => {
             format!("Ryuzi requested permissions to use {tool}, but you haven't granted it yet.")
         }
     }
@@ -1215,7 +1240,13 @@ pub struct Turn {
 /// any further call or request.
 pub enum TurnRequest<'a> {
     Conversation(&'a [Message]),
+    Helper(HelperRequest<'a>),
+}
+
+#[derive(Clone, Copy)]
+pub enum HelperRequest<'a> {
     WebFetch(&'a str),
+    WebSearch(web_search::Search<'a>),
 }
 
 pub fn run_turn<E: Effects>(
@@ -1289,9 +1320,13 @@ pub fn run_turn<E: Effects>(
             }
             let mut run = |actions: &mut Actions<E>, grant| {
                 observe(Step::Running);
-                if call.name == "WebFetch" {
+                if call.name == "WebSearch" {
+                    web_search::run(call, grant, cancel, |request| {
+                        send(TurnRequest::Helper(request))
+                    })
+                } else if call.name == "WebFetch" {
                     actions.run_web_fetch(call, grant, cancel, |prompt| {
-                        send(TurnRequest::WebFetch(prompt))
+                        send(TurnRequest::Helper(HelperRequest::WebFetch(prompt)))
                     })
                 } else {
                     actions.run(call, grant, cancel)
@@ -1377,7 +1412,7 @@ mod tests {
             messages,
             &mut |request| match request {
                 TurnRequest::Conversation(messages) => send(messages),
-                TurnRequest::WebFetch(_) => unreachable!("no WebFetch in these tests"),
+                TurnRequest::Helper(_) => unreachable!("no helper requests in these tests"),
             },
             ask,
             observe,

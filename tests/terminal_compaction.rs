@@ -229,7 +229,10 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
         wait_for("panel", "Project instructions"),
         keys("esc", &["Esc"]),
         wait_for("closed", "Closed memory"),
-        text("context", "/context all"),
+        text("context", "/context"),
+        keys("count-total", &["Enter"]),
+        wait_for("collapsed", "/context all to expand"),
+        text("context-all", "/context all"),
         keys("count", &["Enter"]),
         wait_for("counts", "AGENTS.md: 12 tokens"),
     ];
@@ -260,6 +263,22 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
             .count(),
         1
     );
+    let counted = bodies
+        .iter()
+        .filter_map(|body| {
+            let request: serde_json::Value = serde_json::from_str(body).unwrap();
+            let tools = request["tools"].as_array()?;
+            (tools.len() == 1).then(|| tools[0]["name"].as_str().unwrap().to_owned())
+        })
+        .collect::<Vec<_>>();
+    assert!(bodies.iter().any(|body| body.contains("\"Read\"")));
+    for tool in ["WebFetch", "WebSearch"] {
+        assert_eq!(
+            counted.iter().filter(|name| *name == tool).count(),
+            1,
+            "{counted:?}"
+        );
+    }
     for excluded in ["Child only.", "Closed memory", "/memory", "/context all"] {
         assert!(!bodies.iter().any(|b| b.contains(excluded)), "{excluded}");
     }
@@ -311,4 +330,39 @@ fn an_incomplete_summary_leaves_the_original_history_intact() {
     let next = requests[2]["bodyUtf8"].str();
     assert!(next.contains("Original prompt.") && next.contains("Original reply."));
     assert!(!next.contains("Internal fragment.") && !next.contains("unfinished"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn empty_compaction_is_local_and_does_not_create_a_summary() {
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\empty");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Only reply.");
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("empty", "/compact"),
+        keys("send", &["Enter"]),
+        wait_for("empty-notice", "No messages to compact"),
+        text("first", "First prompt."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "Only reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    let body = requests[0]["bodyUtf8"].str();
+    assert!(body.contains("First prompt."));
+    assert!(!body.contains("/compact"));
 }

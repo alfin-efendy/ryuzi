@@ -17,7 +17,7 @@ use super::http::{self, Endpoint};
 use super::sse::read_events;
 use crate::application::chat::{Catalog, Credential, Delta, Provider, Request};
 use crate::application::retry::{self, Interrupt, Streaming};
-use crate::application::tools::{kept, ToolSpec};
+use crate::application::tools::{kept, web_search::Search, ToolSpec};
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::Context;
 use crate::domain::session::Message;
@@ -143,6 +143,9 @@ impl Anthropic {
             streaming: Streaming::On,
         };
         let reply = self.attempts(&exchange, delta, event, interrupt)?;
+        if request.search.is_some() {
+            return Ok(reply);
+        }
         let Some(follow_up) = reply.follow_up() else {
             return Ok(reply);
         };
@@ -333,6 +336,7 @@ impl Anthropic {
                 match streaming {
                     Streaming::On => {
                         let mut stream = Stream::new(sent, model, request_id);
+                        stream.search = request.search.map(|_| SearchResults::default());
                         stream.tools = request.tools.to_vec();
                         stream.tool_names = tool_names.clone();
                         let result = read_events(response.body(), |data| {
@@ -350,9 +354,15 @@ impl Anthropic {
                         result?;
                         stream.finish(model)
                     }
-                    Streaming::Off => {
-                        unstreamed(response.body(), sent, model, request_id, delta, event)
-                    }
+                    Streaming::Off => unstreamed(
+                        response.body(),
+                        sent,
+                        model,
+                        request_id,
+                        request.search.is_some(),
+                        delta,
+                        event,
+                    ),
                 }
             });
         interrupt.clear_close();
@@ -472,6 +482,7 @@ fn unstreamed(
     sent: Instant,
     model: &str,
     request_id: Option<String>,
+    search: bool,
     delta: &mut dyn FnMut(Delta),
     event: &mut dyn FnMut(Event),
 ) -> Result<Reply, TurnError> {
@@ -496,6 +507,13 @@ fn unstreamed(
     }
     stream.count(&message["usage"]);
     let blocks = message["content"].as_array().cloned().unwrap_or_default();
+    if search {
+        let mut results = SearchResults::default();
+        for block in &blocks {
+            results.observe(block);
+        }
+        stream.search = Some(results);
+    }
     for block in blocks.iter().filter(|block| block["type"] == "text") {
         let text = block["text"].as_str().unwrap_or_default();
         delta(Delta::BlockStart { thinking: false });
@@ -602,11 +620,42 @@ impl Provider for Anthropic {
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let outbound = Outbound {
+            search: None,
             model: &request.model,
             messages: &request.messages,
             tools: &request.tools,
             context: &request.context,
         };
+        self.authorized(&outbound, credential, delta, event, interrupt)
+    }
+
+    fn web_search(
+        &self,
+        model: &str,
+        search: Search<'_>,
+        credential: &Credential,
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let outbound = Outbound {
+            model,
+            messages: &[],
+            tools: &[],
+            context: &Context::default(),
+            search: Some(search),
+        };
+        self.authorized(&outbound, credential, &mut |_| {}, &mut |_| {}, interrupt)
+    }
+}
+
+impl Anthropic {
+    fn authorized(
+        &self,
+        outbound: &Outbound<'_>,
+        credential: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
         let store = super::credentials::Protected::open();
         if credential.is_plan() {
             if interrupt.is_set() {
@@ -617,12 +666,12 @@ impl Provider for Anthropic {
                 .map_err(TurnError::Invalid)?;
             return self
                 .subscription()
-                .send(&outbound, &key, delta, event, interrupt);
+                .send(outbound, &key, delta, event, interrupt);
         }
         store
             .validate(Self::PROVIDER, credential)
             .map_err(|error| TurnError::Invalid(error.0))?;
-        self.send(&outbound, credential, delta, event, interrupt)
+        self.send(outbound, credential, delta, event, interrupt)
     }
 }
 
@@ -630,6 +679,7 @@ impl Provider for Anthropic {
 /// context around the messages.
 #[derive(Clone, Copy)]
 struct Outbound<'a> {
+    search: Option<Search<'a>>,
     model: &'a str,
     messages: &'a [Message],
     tools: &'a [ToolSpec],
@@ -774,6 +824,18 @@ fn tool_definitions(tools: &[ToolSpec]) -> Vec<Value> {
 /// Without an environment message, which takes the marker after the first prompt, a request of
 /// one message carries none on its blocks.
 fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Streaming) -> String {
+    if let Some(search) = request.search {
+        let mut tool = json!({"type":"web_search_20250305","name":"web_search","max_uses":8});
+        if let Some(domains) = search.domains {
+            tool[domains.field] = json!(domains.names);
+        }
+        return json!({
+            "model":request.model,
+            "system":"Use web search to answer the query. Cite the pages you rely on.",
+            "messages":[{"role":"user","content":[{"type":"text","text":format!("Perform a web search for the query: {}",search.query)}]}],
+            "tools":[tool],"tool_choice":{"type":"auto"},"max_tokens":MAX_OUTPUT_TOKENS,"stream":streaming==Streaming::On
+        }).to_string();
+    }
     let messages = request.messages;
     let context = request.context;
     let last = messages.len().saturating_sub(1);
@@ -1605,8 +1667,37 @@ fn request_id<'a>(header: impl Fn(&str) -> Option<&'a str>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The search response can contain encrypted page data. Only public link fields
+/// belong in the client tool result sent back to the conversation.
+#[derive(Default)]
+struct SearchResults {
+    links: Vec<Value>,
+    failed: bool,
+}
+
+impl SearchResults {
+    fn observe(&mut self, block: &Value) {
+        if block["type"] != "web_search_tool_result" {
+            return;
+        }
+        let Some(results) = block["content"].as_array() else {
+            self.failed = true;
+            return;
+        };
+        for result in results {
+            if result["type"] != "web_search_result" {
+                continue;
+            }
+            if let (Some(title), Some(url)) = (result["title"].as_str(), result["url"].as_str()) {
+                self.links.push(json!({"title":title,"url":url}));
+            }
+        }
+    }
+}
+
 /// A reply being assembled from its stream events.
 struct Stream {
+    search: Option<SearchResults>,
     sent: Instant,
     first_event: Option<Instant>,
     first_text: Option<Instant>,
@@ -1678,6 +1769,7 @@ impl Stream {
 
     fn new(sent: Instant, model: &str, request_id: Option<String>) -> Stream {
         Stream {
+            search: None,
             sent,
             first_event: None,
             first_text: None,
@@ -1737,6 +1829,9 @@ impl Stream {
                 self.in_block = true;
                 report(Event::BlockStart);
                 let block = &event["content_block"];
+                if let Some(results) = &mut self.search {
+                    results.observe(block);
+                }
                 let kind = match block["type"].as_str() {
                     Some("text") => Kind::Text,
                     Some("thinking") => Kind::Thinking,
@@ -1971,7 +2066,7 @@ impl Stream {
     /// open and no content event after it. A stream that ended before message_start was cut
     /// before any response content (P08-dropped-stream.json's boundary); one that ended after it
     /// and before the message was complete dropped the Turn, with the usage reported until then.
-    fn finish(self, model: &str) -> Result<Reply, TurnError> {
+    fn finish(mut self, model: &str) -> Result<Reply, TurnError> {
         let complete = self.complete || (self.stop_reason_last && !self.in_block);
         let (true, Some(first_event)) = (complete, self.first_event) else {
             return Err(match self.started {
@@ -1979,6 +2074,14 @@ impl Stream {
                 true => dropped(self.usage),
             });
         };
+        if let Some(results) = self.search {
+            if results.failed {
+                self.text.clear();
+            } else if !results.links.is_empty() {
+                self.text.push_str("\n\nLinks: ");
+                self.text.push_str(&Value::Array(results.links).to_string());
+            }
+        }
         Ok(Reply {
             model: model.to_owned(),
             text: self.text,
@@ -2012,6 +2115,7 @@ mod tests {
 
     fn outbound<'a>(model: &'a str, messages: &'a [Message]) -> Outbound<'a> {
         Outbound {
+            search: None,
             model,
             messages,
             tools: &[],
@@ -2225,6 +2329,7 @@ mod tests {
         ];
         let tools = &crate::application::tools::TOOLS[..1];
         let request = Outbound {
+            search: None,
             model: "m",
             messages: &messages,
             tools,
@@ -2361,6 +2466,7 @@ mod tests {
         ];
         let contents = |messages: &[Message]| -> Vec<String> {
             let request = Outbound {
+                search: None,
                 model: "m",
                 messages,
                 tools: &[],
@@ -2690,6 +2796,7 @@ mod tests {
             Message::User("Three.".into()),
         ];
         let request = Outbound {
+            search: None,
             model: "m",
             messages: &messages,
             tools: &[],
@@ -3363,6 +3470,7 @@ mod tests {
             Instant::now(),
             "m",
             Some("req_1".into()),
+            false,
             &mut |delta| parts.push(delta),
             &mut |event| {
                 if let Event::Block(part) = event {

@@ -3136,3 +3136,119 @@ fn print_webfetch_rejects_an_oversized_page_before_summarizing() {
         "maxContentLength size of 10485760 exceeded"
     );
 }
+
+fn websearch(input: &str) -> String {
+    tool_use_script("msg_search", "toolu_search", "WebSearch", input)
+}
+
+#[test]
+fn print_websearch_needs_explicit_consent_even_in_bypass_mode() {
+    for flags in [
+        &[][..],
+        &["--permission-mode", "bypassPermissions"],
+        &["--allowedTools", "WebFetch"],
+    ] {
+        let mut argv = vec!["-p", "Search.", "--output-format", "json"];
+        argv.extend_from_slice(flags);
+        let run = ToolRun::new(&argv, &Setup::default(), |_| {
+            vec![websearch(r#"{"query":"garden birds"}"#)]
+        });
+        assert_eq!(run.bodies().len(), 2);
+        assert_eq!(run.result()["permission_denials"].array().len(), 1);
+        let result = &run.tool_results(1)[0];
+        assert_eq!(result["is_error"], Json::Bool(true));
+        assert_eq!(
+            result["content"].str(),
+            "Ryuzi requested permissions to use WebSearch, but you haven't granted it yet."
+        );
+    }
+}
+
+#[test]
+fn print_websearch_is_an_isolated_anthropic_request_and_returns_sources() {
+    let reply: String = [
+        r#"{"type":"message_start","message":{"id":"msg_search_answer","role":"assistant","content":[],"usage":{"input_tokens":12}}}"#,
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search","input":{}}}"#,
+        r#"{"type":"content_block_stop","index":0}"#,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[{"type":"web_search_result","url":"https://example.org/birds","title":"Heron","encrypted_content":"opaque-page"}]}}"#,
+        r#"{"type":"content_block_stop","index":1}"#,
+        r#"{"type":"content_block_start","index":2,"content_block":{"type":"text","text":"A garden visitor."}}"#,
+        r#"{"type":"content_block_stop","index":2}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":6,"server_tool_use":{"web_search_requests":1}}}"#,
+        r#"{"type":"message_stop"}"#,
+    ].iter().map(|data|format!("event: {}\ndata: {data}\n\n",Json::parse(data)["type"].str())).collect();
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Private conversation.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "WebSearch",
+        ],
+        &Setup {
+            env: vec![("ANTHROPIC_SMALL_FAST_MODEL", "fixture-helper".into())],
+            ..Setup::default()
+        },
+        |_| {
+            vec![
+                websearch(r#"{"query":"garden birds","allowed_domains":["example.org"]}"#),
+                reply.clone(),
+            ]
+        },
+    );
+    let bodies = run.bodies();
+    assert_eq!(bodies.len(), 3);
+    let search = &bodies[1];
+    assert_eq!(search["model"].str(), MODEL);
+    assert_eq!(search["tools"].array().len(), 1);
+    let tool = &search["tools"].array()[0];
+    assert_eq!(tool["name"].str(), "web_search");
+    assert_eq!(tool["type"].str(), "web_search_20250305");
+    assert_eq!(tool["max_uses"], Json::parse("8"));
+    assert_eq!(tool["allowed_domains"], Json::parse(r#"["example.org"]"#));
+    assert_eq!(search["tool_choice"]["type"].str(), "auto");
+    assert_eq!(search["messages"].array().len(), 1);
+    assert_eq!(
+        search["messages"].array()[0]["content"].array()[0]["text"].str(),
+        "Perform a web search for the query: garden birds"
+    );
+    assert!(!format!("{search:?}").contains("Private conversation."));
+    let results = run.tool_results(2);
+    assert_eq!(results[0]["tool_use_id"].str(), "toolu_search");
+    let answer = results[0]["content"].str();
+    assert!(
+        answer.contains("A garden visitor.")
+            && answer.contains("Heron")
+            && answer.contains("https://example.org/birds"),
+        "{answer}"
+    );
+    assert!(!answer.contains("opaque-page"));
+    assert!(run.result()["permission_denials"].array().is_empty());
+}
+
+#[test]
+fn print_websearch_refuses_ambiguous_or_malformed_filters_before_dispatch() {
+    for input in [
+        r#"{"query":" "}"#,
+        r#"{"query":"birds","allowed_domains":["example.org"],"blocked_domains":["example.net"]}"#,
+        r#"{"query":"birds","blocked_domains":[true]}"#,
+    ] {
+        let run = ToolRun::new(
+            &[
+                "-p",
+                "Search.",
+                "--output-format",
+                "json",
+                "--allowedTools",
+                "WebSearch",
+            ],
+            &Setup::default(),
+            |_| vec![websearch(input)],
+        );
+        assert_eq!(run.bodies().len(), 2);
+        assert!(run.tool_results(1)[0]["content"]
+            .str()
+            .contains("InputValidationError"));
+    }
+}

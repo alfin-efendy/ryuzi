@@ -62,6 +62,15 @@ impl Memory {
             format!("Messages: {} tokens", counts.messages),
         ];
         if all {
+            if !counts.deferred.is_empty() {
+                rows.push("Deferred tools".into());
+                rows.extend(
+                    counts
+                        .deferred
+                        .iter()
+                        .map(|(name, n)| format!("{name}: {n} tokens")),
+                );
+            }
             rows.push("Memory files · /memory".into());
             for (file, tokens) in self.files.iter().zip(counts.files) {
                 rows.push(format!(

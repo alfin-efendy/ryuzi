@@ -146,9 +146,9 @@ impl<P: FnOnce()> Configured<P> {
             &mut |request| {
                 let wire = match request {
                     TurnRequest::Conversation(wire) => wire,
-                    TurnRequest::WebFetch(prompt) => {
-                        let helper = outgoing.helper().ok_or_else(|| {
-                            TurnError::Invalid("No active Model for the WebFetch summary.".into())
+                    TurnRequest::Helper(request) => {
+                        let helper = outgoing.helper(request).ok_or_else(|| {
+                            TurnError::Invalid("No active Model for the web tool.".into())
                         })?;
                         if let Some(error) = &helper_error {
                             return Err(TurnError::Invalid(error.to_owned()));
@@ -162,7 +162,7 @@ impl<P: FnOnce()> Configured<P> {
                                 "Cannot enforce --max-budget-usd without verified helper Model pricing.".into(),
                             ));
                         }
-                        let reply = helper.summarize(prompt, &self.interrupt)?;
+                        let reply = helper.send(&self.interrupt)?;
                         match spending.charge(helper.recipient(), &reply.model, &reply.usage) {
                             Ok(Some(limit)) => {
                                 helper_error = Some(format!("Error: Exceeded USD budget ({limit})"))

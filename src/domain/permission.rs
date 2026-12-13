@@ -243,11 +243,15 @@ pub enum Call<'a> {
     /// A shell command.
     Bash(&'a str),
     /// A change to a file by the tool named, Write or Edit, at a resolved path.
-    Edit { tool: &'a str, path: &'a Path },
+    Edit {
+        tool: &'a str,
+        path: &'a Path,
+    },
     /// A read of a file at a resolved path.
     Read(&'a Path),
     /// A fetch of the named host.
     WebFetch(&'a str),
+    WebSearch,
 }
 
 /// The decision for one call.
@@ -309,6 +313,8 @@ pub enum Ask {
     Edit(PathBuf),
     /// A read of this file outside the working directories.
     Read(PathBuf),
+    /// Only explicit permission can release the query (ADR 0053).
+    WebSearch(PathBuf),
     /// A fetch of this host, optionally matched by an ask rule.
     WebFetch {
         host: String,
@@ -392,6 +398,22 @@ impl Policy {
             Call::Edit { tool, path } => self.decide_edit(tool, path, places),
             Call::Read(path) => self.decide_read(path, places),
             Call::WebFetch(host) => self.decide_web_fetch(host),
+            Call::WebSearch => {
+                let matches =
+                    |(rule, _): &(Rule, Source)| rule.tool == "WebSearch" && rule.content.is_none();
+                if !self.ask.iter().any(matches) {
+                    if let Some((_, source)) = self
+                        .allow
+                        .iter()
+                        .find(|entry| matches(entry) && entry.1 != Source::Project)
+                    {
+                        return Decision::Allow(Grant::Rule(*source));
+                    }
+                }
+                Decision::Ask(Ask::WebSearch(
+                    places.root().map(Path::to_owned).unwrap_or_default(),
+                ))
+            }
         };
         match decision {
             Decision::Ask(_) if self.mode == Mode::DontAsk => Decision::Deny(Denial::DontAsk),

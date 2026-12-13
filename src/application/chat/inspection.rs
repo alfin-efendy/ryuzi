@@ -2,7 +2,7 @@
 //! counted here. Local command records never enter a request (ADR 0026).
 use super::{Chat, Credential, Denied, Interrupt, Message, Provider, ToolSpec, TurnError};
 use crate::domain::action::Content;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub struct Inspection {
     provider: Option<(Arc<dyn Provider>, Credential)>,
@@ -10,14 +10,31 @@ pub struct Inspection {
     messages: String,
     system: Vec<String>,
     tools: Vec<ToolSpec>,
+    cache: Cache,
 }
 
+/// Only the last set of fixed inputs is cached. History is counted afresh after
+/// checking the Session's transfer gate, even when expanding the previous view.
+pub(super) type Cache = Arc<Mutex<Option<(Inputs, Counts)>>>;
+
+#[derive(PartialEq, Eq)]
+pub(super) struct Inputs {
+    model: String,
+    route: Option<(String, &'static str)>,
+    system: Vec<String>,
+    files: Vec<String>,
+    tools: Vec<ToolSpec>,
+    deferred: Vec<ToolSpec>,
+}
+
+#[derive(Clone)]
 pub struct Counts {
     pub estimated: bool,
     pub system: u64,
     pub messages: u64,
     pub tools: u64,
     pub files: Vec<u64>,
+    pub deferred: Vec<(&'static str, u64)>,
 }
 
 impl Chat {
@@ -46,6 +63,7 @@ impl Chat {
                 .map(|block| block.text.clone())
                 .collect(),
             tools: self.tools.clone(),
+            cache: self.inspection_cache.clone(),
         })
     }
 }
@@ -79,14 +97,36 @@ fn text(message: &Message) -> String {
 }
 
 impl Inspection {
-    pub fn count(&self, files: &[String], stop: &Interrupt) -> Result<Counts, TurnError> {
+    pub fn count(
+        self,
+        files: Vec<String>,
+        mut deferred: Vec<ToolSpec>,
+        stop: &Interrupt,
+    ) -> Result<Counts, TurnError> {
+        let route = self
+            .provider
+            .as_ref()
+            .map(|(p, key)| (p.id().to_owned(), key.method()));
+        if !route.as_ref().is_some_and(|(id, _)| id == "anthropic") {
+            deferred.retain(|tool| tool.name != "WebSearch");
+        }
+        let inputs = Inputs {
+            model: self.model,
+            route,
+            system: self.system,
+            files,
+            tools: self.tools,
+            deferred,
+        };
         let mut estimated = false;
         let mut count = |text: &str, tools: &[ToolSpec]| -> Result<u64, TurnError> {
             if stop.is_set() {
                 return Err(TurnError::Interrupted);
             }
             if let Some((provider, key)) = &self.provider {
-                if let Some(tokens) = provider.count_tokens(&self.model, text, tools, key, stop)? {
+                if let Some(tokens) =
+                    provider.count_tokens(&inputs.model, text, tools, key, stop)?
+                {
                     return Ok(tokens);
                 }
             }
@@ -102,26 +142,48 @@ impl Inspection {
         } else {
             count(&self.messages, &[])?
         };
+        if let Some((_, cached)) = self
+            .cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|(key, _)| key == &inputs)
+        {
+            return Ok(Counts {
+                messages,
+                ..cached.clone()
+            });
+        }
         let mut system = 0u64;
-        for section in &self.system {
+        for section in &inputs.system {
             system = system.saturating_add(count(section, &[])?);
         }
-        let files = files
+        let files = inputs
+            .files
             .iter()
             .map(|file| count(file, &[]))
             .collect::<Result<Vec<_>, _>>()?;
-        let tools = if self.tools.is_empty() {
-            0
-        } else {
+        let mut deferred = Vec::new();
+        let mut tools = 0;
+        if !inputs.tools.is_empty() || !inputs.deferred.is_empty() {
             let baseline = count("foo", &[])?;
-            count("foo", &self.tools)?.saturating_sub(baseline)
-        };
-        Ok(Counts {
+            if !inputs.tools.is_empty() {
+                tools = count("foo", &inputs.tools)?.saturating_sub(baseline);
+            }
+            for tool in &inputs.deferred {
+                let tokens = count("foo", std::slice::from_ref(tool))?.saturating_sub(baseline);
+                deferred.push((tool.name, tokens));
+            }
+        }
+        let counts = Counts {
+            deferred,
             estimated,
             system,
             messages,
             tools,
             files,
-        })
+        };
+        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((inputs, counts.clone()));
+        Ok(counts)
     }
 }
