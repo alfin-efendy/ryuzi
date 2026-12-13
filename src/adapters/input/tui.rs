@@ -10,6 +10,7 @@ mod draft;
 mod joined;
 mod keys;
 mod markdown;
+mod memory;
 mod mentions;
 mod menu;
 mod terminal;
@@ -379,7 +380,7 @@ fn session<P: Profile>(
             (shared.places().working[1..].to_vec(), shell)
         })
         .unwrap_or_default();
-    let (context, attachments) = instructions::session(
+    let (context, attachments, sources) = instructions::session(
         "interactive",
         &workspace,
         &SystemOptions::default(),
@@ -394,6 +395,7 @@ fn session<P: Profile>(
     let opened = launch.opened;
     let mut conversation = conversation(chat, launch.models, &workspace, save)
         .with_actions(actions, rule_saver(&workspace));
+    conversation.memory = memory::Memory::new(&workspace, sources);
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
     transcript.extend(
         failures
@@ -856,11 +858,17 @@ impl Shell<'_> {
         {
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
-                Effect::Model { selector, line } if self.queue.is_empty() => self
-                    .conversation
-                    .model(&selector, line, &mut self.transcript),
+                Effect::Model { selector, line }
+                    if self.queue.is_empty() && !self.conversation.operation_pending() =>
+                {
+                    self.conversation
+                        .model(&selector, line, &mut self.transcript)
+                }
                 Effect::Submit(_)
                 | Effect::Effort { .. }
+                | Effect::Compact { .. }
+                | Effect::Context { .. }
+                | Effect::Memory
                 | Effect::AccountCommand(_)
                 | Effect::Login { .. }
                 | Effect::Logout { .. }
@@ -888,6 +896,14 @@ impl Shell<'_> {
                 Effect::Effort { level, line } => {
                     self.conversation.effort(&level, line, &mut self.transcript)
                 }
+                Effect::Compact { line, args } => {
+                    self.conversation
+                        .compact(line, &args, &self.session, &mut self.transcript)
+                }
+                Effect::Context { line, all } => {
+                    self.conversation.context(line, all, &mut self.transcript)
+                }
+                Effect::Memory => self.conversation.show_memory(),
                 Effect::AccountCommand(line) => self
                     .conversation
                     .account_command(line, &mut self.transcript),
@@ -987,6 +1003,9 @@ impl Shell<'_> {
                             Effect::Transcript(_)
                             | Effect::Submit(_)
                             | Effect::Effort { .. }
+                            | Effect::Compact { .. }
+                            | Effect::Context { .. }
+                            | Effect::Memory
                             | Effect::AccountCommand(_)
                             | Effect::Login { .. }
                             | Effect::Logout { .. }
@@ -1166,6 +1185,7 @@ impl Shell<'_> {
                 // New transcript entries are printed above the frame, a blank row after each.
                 let printed: Vec<String> = self.transcript[drawing.printed..]
                     .iter()
+                    .filter(|entry| !matches!(entry, Entry::Summary(_)))
                     .flat_map(|entry| {
                         let mut rows = entry.rows(width);
                         rows.push(String::new());

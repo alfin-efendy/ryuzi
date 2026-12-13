@@ -13,6 +13,8 @@ use super::model::{ModelRef, SelectedModel, Unconnected};
 /// One message of the Conversation History.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
+    /// Context retained at a manual compaction boundary. It is not a submitted prompt.
+    Summary(String),
     User(String),
     Assistant(String),
     /// A reply's content blocks as streamed: thinking, text and tool uses.
@@ -374,6 +376,14 @@ impl Session {
         if self.running.take().is_some() {
             self.revision += 1;
         }
+    }
+
+    /// Compaction changes the context covered by any pending consent. It never
+    /// changes the destination or releases the wait for a submitted prompt.
+    pub fn compact(&mut self, summary: String) {
+        super::journal::compact(&mut self.history, summary);
+        self.pending = None;
+        self.revision += 1;
     }
 
     /// The Session is reopened with `history`, read back from its journal: no Turn runs, and the

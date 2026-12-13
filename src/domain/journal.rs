@@ -29,6 +29,8 @@ pub enum Record {
     Prompt { text: String, model: String },
     /// The title the user gave the Session (`--name`); the last one recorded names it.
     Title(String),
+    /// A local command and its visible result. Neither enters Conversation History.
+    Command { line: String, result: Vec<String> },
     /// The reply a reopened Session gives a Turn the journal left unanswered.
     NoResponse,
     /// A Turn finished after `elapsed_ms` at the local time `clock`, as its completion row says.
@@ -85,10 +87,14 @@ pub fn history(records: &[Record]) -> Vec<Message> {
     let mut history: Vec<Message> = Vec::new();
     for record in records {
         let message = match record {
+            Record::Message(Message::Summary(summary)) => {
+                compact(&mut history, summary.clone());
+                continue;
+            }
             Record::Message(message) => message.clone(),
             Record::Prompt { text, .. } => Message::User(text.clone()),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
-            Record::TurnEnded { .. } | Record::Title(_) => continue,
+            Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
         };
         match (history.last_mut(), message) {
             (Some(Message::UserBlocks(joined)), Message::UserBlocks(blocks)) => {
@@ -98,6 +104,21 @@ pub fn history(records: &[Record]) -> Vec<Message> {
         }
     }
     history
+}
+
+/// A manual summary replaces the earlier context, never the transcript. Keep the final
+/// answer verbatim, but never retain an unpaired tool use across the boundary.
+pub fn compact(history: &mut Vec<Message>, summary: String) {
+    let last = history.pop().filter(|message| match message {
+        Message::Assistant(_) => true,
+        Message::AssistantBlocks(blocks) => !blocks
+            .iter()
+            .any(|block| matches!(block, Content::ToolUse(_))),
+        _ => false,
+    });
+    history.clear();
+    history.push(Message::Summary(summary));
+    history.extend(last);
 }
 
 /// What a reopened `history` owes its journal: a result with the unknown outcome for each tool

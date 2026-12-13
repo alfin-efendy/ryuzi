@@ -76,8 +76,9 @@ pub type Save = Box<dyn FnMut(&str) -> Result<(), String>>;
 
 pub struct Conversation {
     chat: Chat,
+    pub(super) memory: super::memory::Memory,
     effort: Effort,
-    operation: Option<AccountOperation>,
+    operation: Option<Operation>,
     warned_billing: Vec<&'static str>,
     running: Option<Running>,
     panel: Option<Panel>,
@@ -104,14 +105,19 @@ pub struct Conversation {
 }
 
 /// Background provider work that can be dismissed without saving a late result.
-struct AccountOperation {
+struct Operation {
     line: String,
     status: String,
     interrupt: Interrupt,
-    result: Receiver<Result<AccountResult, String>>,
+    result: Receiver<Result<OperationResult, String>>,
 }
 
-enum AccountResult {
+enum OperationResult {
+    Compacted(String),
+    Context {
+        counts: crate::application::chat::Counts,
+        all: bool,
+    },
     Report(String),
     Models {
         provider: String,
@@ -530,6 +536,9 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
     };
     for record in records {
         match record {
+            Record::Message(Message::Summary(summary)) => {
+                entries.push(Entry::Summary(summary.clone()))
+            }
             Record::Message(Message::User(prompt)) | Record::Prompt { text: prompt, .. } => {
                 unrecorded(&mut calls, &mut entries);
                 entries.push(Entry::Submitted {
@@ -584,6 +593,10 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                     });
                 }
             }
+            Record::Command { line, result } => entries.push(Entry::Submitted {
+                line: line.clone(),
+                result: result.clone(),
+            }),
             Record::TurnEnded { elapsed_ms, clock } => {
                 unrecorded(&mut calls, &mut entries);
                 let elapsed = Duration::from_millis(*elapsed_ms);
@@ -747,13 +760,13 @@ fn antigravity_listing_updates_bare_model_resolution() {
     assert!(chat.resolve("listed").is_err());
     let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
     let (tx, result) = mpsc::channel();
-    tx.send(Ok(AccountResult::Models {
+    tx.send(Ok(OperationResult::Models {
         provider: "antigravity".into(),
         options: vec!["antigravity::listed".into()],
         effort: Default::default(),
     }))
     .unwrap();
-    conversation.operation = Some(AccountOperation {
+    conversation.operation = Some(Operation {
         line: "/models antigravity".into(),
         status: String::new(),
         interrupt: Interrupt::default(),
@@ -782,6 +795,10 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
 
 /// What stands in the composer's place.
 enum Panel {
+    Memory {
+        focus: usize,
+        reading: bool,
+    },
     Effort {
         choices: Vec<String>,
         focus: usize,
@@ -835,11 +852,77 @@ struct Switch {
 }
 
 impl Conversation {
+    pub fn operation_pending(&self) -> bool {
+        self.operation.is_some()
+    }
+
+    pub fn context(&mut self, line: String, all: bool, transcript: &mut Vec<Entry>) {
+        let inspection = match self.chat.inspection() {
+            Ok(inspection) => inspection,
+            Err(denied) => {
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: vec![selection::denied(&denied)],
+                });
+                return;
+            }
+        };
+        let files = self
+            .memory
+            .files
+            .iter()
+            .map(|file| file.text.clone())
+            .collect::<Vec<_>>();
+        self.start_operation(line, "Counting tokens…".into(), move |stop| {
+            inspection
+                .count(&files, &stop)
+                .map(|counts| OperationResult::Context { counts, all })
+                .map_err(|error| failure::reason(&error).into_owned())
+        });
+    }
+
+    pub fn show_memory(&mut self) {
+        self.panel = Some(Panel::Memory {
+            focus: 0,
+            reading: false,
+        });
+    }
+
+    /// Only Enter on a complete command initiates the summary. The helper sees
+    /// the active route and tools, but its response cannot execute a tool.
+    pub fn compact(&mut self, line: String, args: &str, id: &str, transcript: &mut Vec<Entry>) {
+        let outgoing = match self.chat.compaction(args) {
+            Ok(request) => request,
+            Err(denied) => {
+                let reason = if denied == Denied::AwaitingPrompt {
+                    "Submit a prompt before compacting this Session.".into()
+                } else {
+                    selection::denied(&denied)
+                };
+                transcript.push(Entry::Submitted {
+                    line,
+                    result: vec![reason],
+                });
+                return;
+            }
+        };
+        let path = crate::adapters::output::profile::data_dir()
+            .and_then(|dir| crate::adapters::output::journal::find(&dir, id));
+        self.start_operation(line, "Compacting conversation…".into(), move |stop| {
+            let reply = outgoing
+                .run(&mut |_| {}, &stop)
+                .map_err(|error| failure::reason(&error).into_owned())?;
+            crate::domain::context::summary_message(&reply.text, path.as_deref())
+                .map(OperationResult::Compacted)
+                .ok_or_else(|| "No usable summary returned. The conversation is unchanged.".into())
+        });
+    }
+
     fn start_operation(
         &mut self,
         line: String,
         status: String,
-        work: impl FnOnce(Interrupt) -> Result<AccountResult, String> + Send + 'static,
+        work: impl FnOnce(Interrupt) -> Result<OperationResult, String> + Send + 'static,
     ) {
         let (tx, result) = mpsc::channel();
         let interrupt = Interrupt::default();
@@ -847,7 +930,7 @@ impl Conversation {
         thread::spawn(move || {
             let _ = tx.send(work(cancel));
         });
-        self.operation = Some(AccountOperation {
+        self.operation = Some(Operation {
             line,
             status,
             interrupt,
@@ -861,10 +944,36 @@ impl Conversation {
         };
         let result = match op.result.try_recv() {
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => "Account operation stopped.".into(),
+            Err(TryRecvError::Disconnected) => "Operation stopped.".into(),
             Ok(Err(error)) => error,
-            Ok(Ok(AccountResult::Report(text))) => text,
-            Ok(Ok(AccountResult::Models {
+            Ok(Ok(OperationResult::Context { counts, all })) => {
+                let result = self.memory.usage(counts, all);
+                self.record(|recorder| recorder.command(&op.line, &result));
+                result.join("\n")
+            }
+            Ok(Ok(OperationResult::Compacted(summary))) => {
+                let result = "Compacted (ctrl+o to see full summary)".to_owned();
+                if let Some(journal) = &self.journal {
+                    let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Err(why) = recorder.message(&Message::Summary(summary.clone())) {
+                        let line = self.operation.take().unwrap().line;
+                        transcript.push(Entry::Submitted {
+                            line,
+                            result: vec![format!("Could not save the summary: {why}")],
+                        });
+                        return;
+                    }
+                    if let Err(why) = recorder.command(&op.line, std::slice::from_ref(&result)) {
+                        transcript
+                            .push(Entry::Notice(format!("Could not save the command: {why}")));
+                    }
+                }
+                self.chat.compact(summary.clone());
+                transcript.push(Entry::Summary(summary));
+                result
+            }
+            Ok(Ok(OperationResult::Report(text))) => text,
+            Ok(Ok(OperationResult::Models {
                 provider,
                 options,
                 effort,
@@ -888,7 +997,7 @@ impl Conversation {
                     return;
                 }
             }
-            Ok(Ok(AccountResult::Login(provider, label, key))) => {
+            Ok(Ok(OperationResult::Login(provider, label, key))) => {
                 match Protected::open().change(&provider, Change::Add(&label, &key, false)) {
                     Ok(_) => format!(
                         "Saved {provider} account {label}. Use /account {provider} {label} to select it."
@@ -1000,7 +1109,7 @@ impl Conversation {
                     if stop.is_set() {
                         return Err("Cancelled.".into());
                     }
-                    accounts::run_until(&command, &stop).map(AccountResult::Report)
+                    accounts::run_until(&command, &stop).map(OperationResult::Report)
                 });
                 return;
             }
@@ -1030,7 +1139,7 @@ impl Conversation {
                     .map(|text| {
                         if args.is_empty() || args == ["--refresh"] {
                             let prefix = format!("{provider}::");
-                            AccountResult::Models {
+                            OperationResult::Models {
                                 provider,
                                 effort,
                                 options: text
@@ -1041,7 +1150,7 @@ impl Conversation {
                                     .collect(),
                             }
                         } else {
-                            AccountResult::Report(text)
+                            OperationResult::Report(text)
                         }
                     })
                 });
@@ -1067,6 +1176,7 @@ impl Conversation {
     pub fn new(chat: Chat, pin: Option<Pin>, save: Save) -> Conversation {
         Conversation {
             chat,
+            memory: Default::default(),
             effort: Effort::default(),
             operation: None,
             warned_billing: Vec::new(),
@@ -1189,6 +1299,24 @@ impl Conversation {
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
     pub fn key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
         match &mut self.panel {
+            Some(Panel::Memory { focus, reading }) => match key {
+                Key::Esc if *reading => *reading = false,
+                Key::Esc | Key::CtrlC => {
+                    self.panel = None;
+                    let result = vec!["Closed memory".to_owned()];
+                    self.record(|recorder| recorder.command("/memory", &result));
+                    transcript.push(Entry::Submitted {
+                        line: "/memory".into(),
+                        result,
+                    });
+                }
+                Key::Up if !*reading => *focus = focus.saturating_sub(1),
+                Key::Down if !*reading => {
+                    *focus = (*focus + 1).min(self.memory.files.len().saturating_sub(1))
+                }
+                Key::Enter if !self.memory.files.is_empty() => *reading = true,
+                _ => {}
+            },
             Some(Panel::Setup {
                 focus,
                 label,
@@ -1631,7 +1759,7 @@ impl Conversation {
                     );
                 }
                 let data = crate::adapters::output::enrollment::login(&p, false, &stop)?;
-                Ok(AccountResult::Login(
+                Ok(OperationResult::Login(
                     p,
                     label,
                     Credential::oauth(data, None).map_err(|e| e.0)?,
@@ -2282,6 +2410,7 @@ impl Conversation {
     /// The open panel's rows on a screen `width` columns wide, from the overline down.
     pub fn panel(&self, width: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
+            Panel::Memory { focus, reading } => Some(self.memory.rows(width, *focus, *reading)),
             Panel::Setup {
                 focus,
                 label,

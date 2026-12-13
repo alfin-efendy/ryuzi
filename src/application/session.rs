@@ -280,6 +280,14 @@ impl Recorder {
         })
     }
 
+    /// A local command's transcript entry, independent of Turns and their repairs.
+    pub fn command(&mut self, line: &str, result: &[String]) -> Result<(), String> {
+        self.append(&Record::Command {
+            line: line.to_owned(),
+            result: result.to_vec(),
+        })
+    }
+
     /// A message the running Turn added.
     pub fn message(&mut self, message: &Message) -> Result<(), String> {
         self.append(&Record::Message(message.clone()))

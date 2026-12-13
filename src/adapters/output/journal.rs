@@ -302,6 +302,14 @@ impl Writer {
         let mut object = Map::new();
         let message = |role: &str, content: Value| json!({"role": role, "content": content});
         let (kind, members): (&str, Vec<(&str, Value)>) = match record {
+            Record::Message(Message::Summary(summary)) => (
+                "system",
+                vec![
+                    ("subtype", json!("compact_boundary")),
+                    ("trigger", json!("manual")),
+                    ("summary", json!(summary)),
+                ],
+            ),
             Record::Message(Message::User(prompt)) => {
                 ("user", vec![("message", message("user", json!(prompt)))])
             }
@@ -337,6 +345,14 @@ impl Writer {
                     .collect();
                 ("attachment", vec![("files", Value::Array(files))])
             }
+            Record::Command { line, result } => (
+                "system",
+                vec![
+                    ("subtype", json!("local_command")),
+                    ("line", json!(line)),
+                    ("result", json!(result)),
+                ],
+            ),
             Record::NoResponse => (
                 "assistant",
                 vec![(
@@ -571,6 +587,13 @@ fn decode(line: &[u8]) -> Option<(Record, String, Option<String>)> {
             "message" => {
                 Record::Message(Message::System(record.get("content")?.as_str()?.to_owned()))
             }
+            "compact_boundary" => Record::Message(Message::Summary(
+                record.get("summary")?.as_str()?.to_owned(),
+            )),
+            "local_command" => Record::Command {
+                line: record.get("line")?.as_str()?.to_owned(),
+                result: serde_json::from_value(record.get("result")?.clone()).ok()?,
+            },
             "turn_duration" => Record::TurnEnded {
                 elapsed_ms: record.get("durationMs")?.as_u64()?,
                 clock: record.get("clock")?.as_str()?.to_owned(),

@@ -1251,3 +1251,31 @@ fn a_cancelled_switch_or_unrelated_logout_keeps_the_combo_recipient() {
         assert_eq!(f.openai.keys(), ["work", "work", "work"]);
     }
 }
+
+#[test]
+fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
+    use crate::application::combo::parse_combos;
+    let mut f = fixture();
+    f.chat.login_all();
+    let settings = serde_json::json!({"combos":{"private":{"strategy":"priority","targets":[
+        {"provider":"openai","model":"org/model","account":"work"}
+    ]}}});
+    let combo = parse_combos(&settings).unwrap().remove("private").unwrap();
+    f.chat
+        .select_combo(combo, vec![Credential::api_key("work")])
+        .unwrap();
+    exchange(&mut f.chat, "Private prompt.").unwrap();
+    run(&f.chat.compaction("").unwrap());
+    assert_eq!(f.openai.keys(), ["work", "work"]);
+    assert!(matches!(
+        f.chat.choose("anthropic::org/model"),
+        Ok(Choice::Confirm(_))
+    ));
+    f.chat.confirm().unwrap();
+    assert_eq!(f.chat.compaction("").unwrap_err(), Denied::AwaitingPrompt);
+    assert_eq!(
+        f.chat.helper("anthropic").unwrap_err(),
+        Denied::AwaitingPrompt
+    );
+    assert!(f.anthropic.requests().is_empty());
+}

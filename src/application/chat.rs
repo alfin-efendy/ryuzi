@@ -3,6 +3,8 @@
 //! print mode and tests drive the same use cases; only the Provider adapters and the credential
 //! store differ.
 
+mod inspection;
+pub use inspection::Counts;
 mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
@@ -18,6 +20,17 @@ use crate::domain::turn::{Event, Reply, TurnError};
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
 pub trait Provider: Send + Sync {
+    /// An explicit count request. Providers without an endpoint use the local estimate.
+    fn count_tokens(
+        &self,
+        _model: &str,
+        _text: &str,
+        _tools: &[ToolSpec],
+        _key: &Credential,
+        _stop: &Interrupt,
+    ) -> Result<Option<u64>, TurnError> {
+        Ok(None)
+    }
     /// The ID that `<provider-id>::<model-id>` names.
     fn id(&self) -> &str;
     /// The name the shell shows.
@@ -840,16 +853,12 @@ impl Chat {
 
     /// The request of a helper (compaction, a suggestion, a fallback, a delegated task) to
     /// `recipient`, carrying the history. Every helper passes the same check.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the helpers that send history are later tickets'; each adds its request here"
-        )
-    )]
     pub fn helper(&self, recipient: &str) -> Result<Outgoing, Denied> {
-        let (provider, credential) = self.route(recipient)?;
         let model = self.session.dispatch(recipient)?;
+        let (provider, credential) = match &self.combo {
+            Some(combo) => combo.responder(recipient).ok_or(Denied::AwaitingPrompt)?,
+            None => self.route(recipient)?,
+        };
         Ok(Outgoing {
             attempts: None,
             provider,
@@ -861,6 +870,32 @@ impl Chat {
                 context: Arc::default(),
             },
         })
+    }
+
+    /// An explicit /compact runs on the current route without starting a Turn or
+    /// releasing a pending first-transfer restriction (ADR 0026).
+    pub fn compaction(&self, instructions: &str) -> Result<Outgoing, Denied> {
+        let mut outgoing = self.helper(&self.session.recipient()?)?;
+        let request = &mut outgoing.request;
+        request.tools.clone_from(&self.tools);
+        request.context = self.context.clone();
+        Arc::make_mut(&mut request.context).compacting = true;
+        let mut prompt = String::from(
+            "Condense the conversation for the next turn. Preserve decisions, constraints, \
+             completed work and open requests. Do not call tools.",
+        );
+        if !instructions.is_empty() {
+            prompt.push_str("\nAdditional instructions:\n");
+            prompt.push_str(instructions);
+        }
+        prompt.push_str("\nReturn a concise <summary>...</summary> section.");
+        request.messages.push(Message::User(prompt));
+        Ok(outgoing)
+    }
+
+    /// Apply the same boundary live as a restart reads from the journal.
+    pub fn compact(&mut self, summary: String) {
+        self.session.compact(summary);
     }
 
     /// The adapter and the credential for a request to `recipient`, which needs access to it.

@@ -30,3 +30,11 @@ Contract tracks: [C06](06-characterize-session-lifecycle.md), [C07](07-character
 Additional prerequisites: [P14](28-continue-a-named-session-or-keep-it-transient.md), [P16](30-build-context-from-the-permitted-workspace.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+### 2026-12-13 implementation branch
+
+- Built on P14 at `2acdbfc` and P16 at `0337d40`, with provider changes through `5491bb9`. The comparison uses [memory and context](../../../fixtures/context/memory-and-context-120x40.json), [manual compaction](../../../fixtures/context/compact-120x40.json), [ADR 0026](../../../docs/adr/0026-read-agents-md-where-the-comparator-reads-claude-md.md) and the [journal rules](../../../docs/adr/0010-credentials-rejected-prompts-headless-consent-and-journal.md).
+- [S3 and S4 checks](../../../tests/terminal_compaction.rs) on conhost with isolated workspaces and a recording Provider cover loaded sources and dismissal without dispatch, explicit token counting, two Turns followed by a custom summary request, the next request, restart and a malformed reply. Only the summary and last answer replace earlier messages on the wire. The original transcript stays on disk. The [routing check](../../../src/application/chat/tests.rs) verifies the responding Combo account and refusal after transfer confirmation until the next submitted prompt.
+- The memory panel inspects the sources loaded at launch. It does not edit files, toggle automatic memory or launch a folder. The context report uses Ryuzi's own sections and tools. Anthropic API-key access uses count_tokens. Other routes show local estimates. Exact grid layout, tool-by-tool counts, count caching, automatic compaction, editor actions, subscription endpoints, Windows Terminal and a fresh comparator run remain unverified. Owner clearance and integration remain pending.

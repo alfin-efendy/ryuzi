@@ -531,6 +531,68 @@ impl Provider for Anthropic {
         Ok(Catalog::default())
     }
 
+    fn count_tokens(
+        &self,
+        model: &str,
+        text: &str,
+        tools: &[ToolSpec],
+        key: &Credential,
+        stop: &Interrupt,
+    ) -> Result<Option<u64>, TurnError> {
+        // Subscription access is not an API key for the configured Messages endpoint.
+        if key.is_plan() {
+            return Ok(None);
+        }
+        super::credentials::Protected::open()
+            .validate(Self::PROVIDER, key)
+            .map_err(|error| TurnError::Invalid(error.0))?;
+        let endpoint = self.endpoint.as_ref().map_err(|why| failed(why.clone()))?;
+        let custom = self
+            .custom_headers
+            .as_ref()
+            .map_err(|why| TurnError::Invalid(why.clone()))?;
+        let mut headers = vec![
+            ("Content-Type", "application/json"),
+            ("anthropic-version", API_VERSION),
+            ("User-Agent", USER_AGENT),
+            ("x-api-key", key.secret()),
+        ];
+        headers.extend(
+            custom
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
+        let body = json!({"model":model,"messages":[{"role":"user","content":text}],"tools":tool_definitions(tools)});
+        let target = endpoint.target("/v1/messages/count_tokens");
+        let result = http::post(
+            endpoint,
+            &target,
+            &headers,
+            body.to_string().as_bytes(),
+            &mut |stream| {
+                if let Ok(stream) = stream.try_clone() {
+                    stop.on_set(Box::new(move || {
+                        let _ = stream.shutdown(Shutdown::Both);
+                    }));
+                }
+            },
+        )
+        .map_err(http::unreached)
+        .and_then(|response| {
+            if response.status != 200 {
+                return Err(self.answer(response, None));
+            }
+            let value: Value = serde_json::from_reader(response.body().take(65536))
+                .map_err(|_| failed("Invalid token count response.".into()))?;
+            value["input_tokens"]
+                .as_u64()
+                .map(Some)
+                .ok_or_else(|| failed("Missing token count.".into()))
+        });
+        stop.clear_close();
+        result
+    }
+
     fn stream(
         &self,
         request: &Request,
@@ -681,6 +743,16 @@ impl Wire {
     }
 }
 
+fn tool_definitions(tools: &[ToolSpec]) -> Vec<Value> {
+    tools
+        .iter()
+        .map(|tool| {
+            let schema: Value = serde_json::from_str(tool.schema).unwrap_or(Value::Null);
+            json!({"name": tool.name, "description": tool.description, "input_schema": schema})
+        })
+        .collect()
+}
+
 /// The request: the Model ID unchanged, the messages, the system field, the tools offered with
 /// their input schemas when there are any, thinking off and a streamed reply, or with
 /// `Streaming::Off` the same request with `stream` false. A text message is its one text block,
@@ -713,6 +785,10 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     let mut environment_after = None;
     for (at, message) in messages.iter().enumerate() {
         let parts: Vec<(&str, Wire)> = match message {
+            Message::Summary(text) => vec![
+                ("user", Wire::Text(text.clone())),
+                ("system", Wire::Blocks(Vec::new())),
+            ],
             Message::User(prompt) => {
                 let mut blocks: Vec<Value> = match Some(at) == first_prompt {
                     true => context
@@ -786,11 +862,12 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     let breakpoint = || json!({"type": "ephemeral"});
     let count = wire.len();
     let marked = count > 1;
+    let cache_end = count.saturating_sub(usize::from(context.compacting));
     let messages: Vec<Value> = wire
         .into_iter()
         .enumerate()
         .map(|(at, (role, content))| {
-            let content = match (content, marked && at + 1 == count) {
+            let content = match (content, marked && at + 1 == cache_end) {
                 // A prompt alone in the request stays one text block, with no marker.
                 (Wire::Prompt(text), false) if !marked => json!([{"type": "text", "text": text}]),
                 (Wire::Text(text) | Wire::Prompt(text), false) => Value::from(text),
@@ -826,13 +903,7 @@ fn request_body(request: &Outbound<'_>, follow_up: Option<&str>, streaming: Stre
     let tools = match request.tools {
         [] => String::new(),
         tools => {
-            let tools: Vec<Value> = tools
-                .iter()
-                .map(|tool| {
-                    let schema: Value = serde_json::from_str(tool.schema).unwrap_or(Value::Null);
-                    json!({"name": tool.name, "description": tool.description, "input_schema": schema})
-                })
-                .collect();
+            let tools = tool_definitions(tools);
             format!(r#","tools":{}"#, Value::from(tools))
         }
     };
@@ -1918,6 +1989,7 @@ mod tests {
 
     /// No context, as a request without a workspace has.
     static NONE: Context = Context {
+        compacting: false,
         system: Vec::new(),
         reminders: Vec::new(),
         environment: None,
@@ -2254,6 +2326,7 @@ mod tests {
     #[test]
     fn an_earlier_typed_prompt_is_sent_as_a_string() {
         let context = Context {
+            compacting: false,
             system: Vec::new(),
             reminders: vec!["<system-reminder>\nr\n</system-reminder>".into()],
             environment: Some("env".into()),
@@ -2577,6 +2650,7 @@ mod tests {
     fn the_context_goes_where_the_comparator_puts_it() {
         use crate::domain::context::{Attachment, SystemBlock};
         let context = Context {
+            compacting: false,
             system: vec![
                 SystemBlock {
                     text: "client".into(),
@@ -2667,6 +2741,7 @@ mod tests {
         assert!(!outbound("fixture", &messages).has_system_turn());
         assert!(outbound("fixture", &[Message::System("update".into())]).has_system_turn());
         let context = Context {
+            compacting: false,
             environment: Some("workspace".into()),
             system: Vec::new(),
             reminders: Vec::new(),

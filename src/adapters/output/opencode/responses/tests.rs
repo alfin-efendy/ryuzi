@@ -61,6 +61,7 @@ fn request() -> Request {
             schema: r#"{"type":"object","properties":{"file_path":{"type":"string"}},"required":["file_path"]}"#,
         }],
         context: Context {
+            compacting: false,
             system: vec![SystemBlock {
                 text: "Local instructions.".into(),
                 cached: false,

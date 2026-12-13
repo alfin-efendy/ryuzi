@@ -129,6 +129,12 @@ impl Chat {
 }
 
 impl ComboRun {
+    /// Helpers may only use the account that received the last Turn.
+    pub(super) fn responder(&self, provider: &str) -> Option<(Arc<dyn Provider>, Credential)> {
+        let d = self.destinations.get(self.last.load(Ordering::Acquire))?;
+        (d.provider.id() == provider).then(|| (d.provider.clone(), d.key.clone()))
+    }
+
     pub(super) fn includes(&self, provider: &str, id: &str) -> bool {
         self.combo
             .targets

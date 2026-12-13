@@ -26,6 +26,7 @@ pub(super) fn body(
     let mut first_prompt = true;
     for message in &request.messages {
         match message {
+            Message::Summary(text) => input.push(text_item("user", text)),
             Message::User(prompt) => {
                 let first = std::mem::take(&mut first_prompt);
                 let text = if first && !context.reminders.is_empty() {

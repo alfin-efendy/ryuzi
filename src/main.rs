@@ -183,7 +183,7 @@ fn main() -> ExitCode {
             let additional = actions.places().working[1..].to_vec();
             let offered = actions.offered();
             let shell = offered.iter().any(|tool| tool.name == "Bash");
-            let (context, attachments) =
+            let (context, attachments, _) =
                 instructions::session("print", &workspace, &system, &added, &additional, shell);
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));

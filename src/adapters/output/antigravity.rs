@@ -672,6 +672,7 @@ fn build_body(request: &Request, follow_up: Option<&str>, project: &str, seed: &
     };
     for message in &request.messages {
         match message {
+            Message::Summary(text) => push_turn(&mut contents, "user", vec![text_part(text)]),
             Message::User(prompt) => {
                 let first = std::mem::take(&mut first_prompt);
                 let text = if first && !context.reminders.is_empty() {
@@ -1681,6 +1682,7 @@ mod tests {
             messages,
             tools,
             context: Arc::new(Context {
+                compacting: false,
                 system: Vec::new(),
                 reminders: Vec::new(),
                 environment: None,

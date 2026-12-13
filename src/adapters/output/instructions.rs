@@ -88,7 +88,7 @@ pub fn session(
     added: &[PathBuf],
     additional: &[PathBuf],
     shell: bool,
-) -> (Context, Option<ReadAttachments>) {
+) -> (Context, Option<ReadAttachments>, Vec<Instruction>) {
     let home = profile::home_dir();
     let loaded = match truthy("RYUZI_DISABLE_AGENTS_MDS") {
         true => None,
@@ -130,8 +130,10 @@ pub fn session(
         &environment,
         shell,
     );
-    let attachments = loaded.map(|loaded| ReadAttachments::new(working, &loaded));
-    (context, attachments)
+    let attachments = loaded
+        .as_ref()
+        .map(|loaded| ReadAttachments::new(working, loaded));
+    (context, attachments, loaded.unwrap_or_default().sources)
 }
 
 /// Whether the environment variable `name` is set to a true value: 1, true, yes or on.

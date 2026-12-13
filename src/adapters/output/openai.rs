@@ -357,6 +357,7 @@ fn request_body(
             push_user_parts(&mut messages, &mut user_parts);
         }
         match message {
+            Message::Summary(text) => messages.push(json!({"role":"user","content":text})),
             Message::User(prompt) => {
                 let first = std::mem::take(&mut first_prompt);
                 let content = if first && !context.reminders.is_empty() {

@@ -78,6 +78,15 @@ pub enum Effect {
         level: String,
         line: String,
     },
+    Memory,
+    Context {
+        line: String,
+        all: bool,
+    },
+    Compact {
+        line: String,
+        args: String,
+    },
     AccountCommand(String),
     /// `/login <provider>`, typed as `line`.
     Login {
@@ -853,6 +862,15 @@ impl Composer {
             return Some(effects);
         }
         let effect = match (command.name.as_str(), args) {
+            ("memory", _) => Effect::Memory,
+            ("context", args) => Effect::Context {
+                line: line.clone(),
+                all: args == "all",
+            },
+            ("compact", args) => Effect::Compact {
+                line: line.clone(),
+                args: args.to_owned(),
+            },
             ("exit", _) => Effect::Exit,
             ("tui", "classic") => Effect::Switch(Renderer::Classic, line.clone()),
             ("tui", "fullscreen") => Effect::Switch(Renderer::Fullscreen, line.clone()),

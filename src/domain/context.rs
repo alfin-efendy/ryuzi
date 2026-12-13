@@ -271,6 +271,8 @@ pub fn system_blocks(mode: &str, options: &SystemOptions) -> Vec<SystemBlock> {
 /// The default carries nothing, as a request without a workspace does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Context {
+    /// The final instruction asks for a summary and is outside the reusable conversation.
+    pub compacting: bool,
     pub system: Vec<SystemBlock>,
     pub reminders: Vec<String>,
     pub environment: Option<String>,
@@ -295,6 +297,7 @@ impl Context {
             reminders.push(attribution_reminder());
         }
         Context {
+            compacting: false,
             system,
             reminders,
             environment: Some(environment_text(environment)),
@@ -388,6 +391,36 @@ pub fn mentions(prompt: &str) -> Vec<String> {
 /// `text` without the whitespace the comparator's trim removes at either end.
 fn trim(text: &str) -> &str {
     text.trim_matches(super::turn::is_whitespace)
+}
+
+/// Only the summary is retained. A truncated or malformed response cannot replace history.
+pub fn summary_message(reply: &str, transcript: Option<&Path>) -> Option<String> {
+    let body = reply.trim();
+    let body = if let Some(analysis) = body.strip_prefix("<analysis>") {
+        analysis.split_once("</analysis>")?.1.trim()
+    } else {
+        body
+    };
+    let summary = body
+        .strip_prefix("<summary>")?
+        .strip_suffix("</summary>")?
+        .trim();
+    if summary.is_empty()
+        || ["<analysis", "</analysis", "<summary", "</summary"]
+            .iter()
+            .any(|tag| summary.contains(tag))
+    {
+        return None;
+    }
+    let location = transcript.map_or_else(String::new, |path| {
+        format!("\n\nFull transcript: {}", path.display())
+    });
+    Some(format!(
+        "Earlier turns were condensed to make room for the rest of this Session.\n\n\
+         <system-reminder><tools-used-before-summary></tools-used-before-summary></system-reminder>\n\n\
+         Summary:\n{summary}{location}\n\n\
+         Continue the work without recapping. The most recent messages follow verbatim."
+    ))
 }
 
 #[cfg(test)]

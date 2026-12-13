@@ -401,6 +401,8 @@ const NOTICE: &str = "∷ ";
 /// An entry of the transcript above the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
+    /// The manually compacted context is visible in the detailed transcript only.
+    Summary(String),
     /// A notice, drawn after [`NOTICE`] (fixtures/discovery/unknown-command.json).
     Notice(String),
     /// A row drawn as it is.
@@ -430,6 +432,10 @@ impl Entry {
     /// 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
+            Entry::Summary(summary) => summary
+                .lines()
+                .flat_map(|line| wrap::hard(line, width))
+                .collect(),
             Entry::Notice(text) => wrap::hard(text, width.saturating_sub(NOTICE_MARGIN))
                 .into_iter()
                 .enumerate()
@@ -695,6 +701,9 @@ impl Frame<'_> {
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
         for entry in self.transcript {
+            if matches!(entry, Entry::Summary(_)) && !self.detailed {
+                continue;
+            }
             above.push(String::new());
             if let Entry::Submitted { .. } = entry {
                 prompts.push(above.len());
