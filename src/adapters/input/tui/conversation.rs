@@ -530,7 +530,7 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
     };
     for record in records {
         match record {
-            Record::Message(Message::User(prompt)) => {
+            Record::Message(Message::User(prompt)) | Record::Prompt { text: prompt, .. } => {
                 unrecorded(&mut calls, &mut entries);
                 entries.push(Entry::Submitted {
                     line: prompt.clone(),
@@ -590,7 +590,8 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
             Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
-            | Record::NoResponse => {}
+            | Record::NoResponse
+            | Record::Title(_) => {}
         }
     }
     unrecorded(&mut calls, &mut entries);
@@ -1098,6 +1099,16 @@ impl Conversation {
         }
         self.journal = Some(Arc::new(Mutex::new(recorder)));
         transcript(&reopened.records, self.places.as_ref())
+    }
+
+    /// Whether the Session's journal keeps a record of it, which a later launch can resume.
+    pub fn session_kept(&self) -> bool {
+        self.journal.as_ref().is_some_and(|journal| {
+            let journal = journal
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            journal.kept()
+        })
     }
 
     /// Writes to the journal what `record` writes once the Turn's thread has ended; a failure
@@ -1878,7 +1889,7 @@ impl Conversation {
                     let mut journal = journal
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    journal.prompt(&prompt)
+                    journal.prompt(&prompt, &outgoing.model())
                 });
                 match recorded {
                     Ok(()) => {

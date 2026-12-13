@@ -8,7 +8,7 @@
 
 use super::action::Content;
 use super::context::Attachment;
-use super::model::{ModelRef, Unconnected};
+use super::model::{ModelRef, SelectedModel, Unconnected};
 
 /// One message of the Conversation History.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -377,14 +377,36 @@ impl Session {
     }
 
     /// The Session is reopened with `history`, read back from its journal: no Turn runs, and the
-    /// wait for a submitted prompt stays. The Active Model is the launch's; every Session this
-    /// build reopens was answered by the same Provider, the only one it reaches (ADR 0008), and
-    /// keeping a reopened Session's route is P14's.
+    /// wait for a submitted prompt stays. The Active Model is the launch's. The shell's launch
+    /// keeps its own selection whatever route the journal recorded, as choosing the Model at
+    /// launch is the owner's (ADR 0036); a run that cannot ask for consent reopens with
+    /// [`Session::reopen`].
     pub fn restore(&mut self, history: Vec<Message>) {
         self.history = history;
         self.running = None;
         self.pending = None;
         self.revision += 1;
+    }
+
+    /// The Session is reopened with `history`, as [`Session::restore`] does, for a run that cannot
+    /// ask for consent. The journal last sent the history to `route`, a Provider-qualified Model
+    /// (ADR 0008, ADR 0036): sending it to an Active Model of another Provider is a transfer that
+    /// needs consent (ADR 0010, part 3), which is returned, and nothing changes. Without an Active
+    /// Model there is no destination to judge: the history is restored, and the dispatch check
+    /// refuses each prompt as it does without one.
+    pub fn reopen(&mut self, history: Vec<Message>, route: Option<&str>) -> Result<(), Consent> {
+        let route = route.map(SelectedModel::parse);
+        let recorded = route.as_ref().and_then(SelectedModel::provider);
+        if let (Some(active), Some(recorded)) = (&self.active, recorded) {
+            if !history.is_empty() && active.provider != recorded {
+                return Err(Consent {
+                    target: active.clone(),
+                    messages: history.len(),
+                });
+            }
+        }
+        self.restore(history);
+        Ok(())
     }
 }
 

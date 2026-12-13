@@ -322,8 +322,10 @@ enum End {
 /// too large open the environment message (fixtures/context/file-mentions-print.json). The input
 /// errors, then the stream-json output check, then a missing or refused Model, are reported before
 /// anything is sent and leave nothing behind; the Session's refusals (an unknown `--resume` value,
-/// a Session another process writes) come before the Model's. A prompt the dispatch check refuses
-/// sends nothing. With stream-json input the prompts are the user records on stdin instead.
+/// a Session another process writes) come before the Model's. A reopened history its journal last
+/// sent to another Provider than the Active Model's is refused, as it needs consent (ADR 0010, part
+/// 3). A prompt the dispatch check refuses sends nothing. With stream-json input the prompts are
+/// the user records on stdin instead.
 ///
 /// The Session's journal records the prompt before the request and the Turn as it runs; a
 /// reopened Session first writes what it owes, and its history comes before the prompt (ADR 0010,
@@ -360,18 +362,31 @@ pub fn run<P: FnOnce(), E: Effects>(
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
     };
-    let mut session = match open(&options.reopen, configured.as_ref().ok()) {
+    let mut session = match open(&options.reopen, options.persist, configured.as_ref().ok()) {
         Ok(session) => session,
         Err(refusal) => {
             temporary::create_directory();
             return cli::refuse(&refusal, 1);
         }
     };
+    if let Some(name) = &options.name {
+        session.recorder.name(name);
+    }
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
-    if !session.reopened.history.is_empty() {
-        run.chat.restore(session.reopened.history.clone());
+    let reopened = &session.reopened;
+    let route = reopened.route.as_deref();
+    if let Err(refusal) = run.chat.reopen_headless(reopened.history.clone(), route) {
+        cli::report(format_args!("Error: {}", selection::refused(&refusal)));
+        return ExitCode::FAILURE;
+    }
+    // Provider identity alone does not bind a restored history to its original account and endpoint.
+    if !reopened.history.is_empty()
+        && run.chat.active().is_some()
+        && (run.recipient.is_none() || run.recipient != reopened.recipient)
+    {
+        return cli::refuse(&format!("Error: Sending this conversation to {} requires confirmation. Start a new Session. Nothing was sent.",run.model.provider),1);
     }
     let (attached, oversized) = attach(&prompt);
     run.chat.set_context(context.with_notices(&oversized));
@@ -379,7 +394,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
     };
-    if let Err(code) = record_prompt(&mut session, &prompt) {
+    if let Err(code) = record_prompt(&mut session, &prompt, &outgoing) {
         return code;
     }
     let recorder = &mut session.recorder;
@@ -667,7 +682,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
     };
-    let mut session = match open(&Reopen::New, configured.as_ref().ok()) {
+    let mut session = match open(&Reopen::New, true, configured.as_ref().ok()) {
         Ok(session) => session,
         Err(refusal) => {
             temporary::create_directory();
@@ -685,7 +700,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             Ok(outgoing) => outgoing,
             Err(denied) => return refused(&denied, OutputFormat::StreamJson),
         };
-        if let Err(code) = record_prompt(&mut session, &prompt) {
+        if let Err(code) = record_prompt(&mut session, &prompt, &outgoing) {
             return code;
         }
         records.init(&actions, run.key_source);
@@ -738,19 +753,21 @@ pub fn recipient(
 }
 
 /// Opens the Session `reopen` names in the current directory, or the line that refuses it.
-fn open<P>(reopen: &Reopen, configured: Option<&Configured<P>>) -> Result<Opened, String> {
+fn open<P>(
+    reopen: &Reopen,
+    persist: bool,
+    configured: Option<&Configured<P>>,
+) -> Result<Opened, String> {
     let cwd = env::current_dir().unwrap_or_default();
-    let opener = Opener::Print {
-        provider: configured.map_or("the selected provider", |run| &run.model.provider),
-        recipient: configured.and_then(|run| run.recipient.as_deref()),
-    };
-    session::open(reopen, opener, &cwd)
+    let recipient = configured.and_then(|run| run.recipient.clone());
+    session::open(reopen, Opener::Print, persist, &cwd, recipient)
 }
 
-/// Records a submitted prompt before its request; a Session that cannot record it fails the run
-/// before anything is sent.
-fn record_prompt(session: &mut Opened, prompt: &str) -> Result<(), ExitCode> {
-    session.recorder.prompt(prompt).map_err(|why| {
+/// Records a submitted prompt, with the Model its checked request `outgoing` goes to, before that
+/// request; a Session that cannot record it fails the run before anything is sent.
+fn record_prompt(session: &mut Opened, prompt: &str, outgoing: &Outgoing) -> Result<(), ExitCode> {
+    let recorded = session.recorder.prompt(prompt, &outgoing.model());
+    recorded.map_err(|why| {
         fail(&TurnError::Failed(format!(
             "the Session could not be recorded: {why}"
         )))

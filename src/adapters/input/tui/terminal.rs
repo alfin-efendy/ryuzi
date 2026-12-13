@@ -210,6 +210,16 @@ pub fn write(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
+/// Names the console after Ryuzi's command, as the comparator names its own before it checks an
+/// accepted command line; a launch refused before the shell opens leaves the name
+/// (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8). For stdout on a
+/// terminal only.
+pub fn name_console() {
+    #[cfg(windows)]
+    crossterm::ansi_support::supports_ansi();
+    let _ = write(&format!("\x1b]0;{COMMAND}\x07"));
+}
+
 /// The console input mode.
 #[cfg(windows)]
 mod mode {

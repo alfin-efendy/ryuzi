@@ -305,6 +305,14 @@ impl Outgoing {
         self.provider.id()
     }
 
+    /// The Model the request names, on the Provider it goes to.
+    pub fn model(&self) -> ModelRef {
+        ModelRef {
+            provider: self.recipient().to_owned(),
+            id: self.request.model.clone(),
+        }
+    }
+
     /// The messages the request carries: the history and the prompt.
     pub fn messages(&self) -> &[Message] {
         &self.request.messages
@@ -902,6 +910,24 @@ impl Chat {
     /// carries before it.
     pub fn restore(&mut self, history: Vec<Message>) {
         self.session.restore(history);
+    }
+
+    /// The Session reopened from its journal holds `history`, as [`Chat::restore`] gives it, for
+    /// a run that cannot ask for consent: a history the journal last sent to another Provider than
+    /// the Active Model's, `route`, is refused, as a headless selection that needs consent is
+    /// (ADR 0010, part 3), and nothing changes.
+    pub fn reopen_headless(
+        &mut self,
+        history: Vec<Message>,
+        route: Option<&str>,
+    ) -> Result<(), Refused> {
+        self.session.reopen(history, route).map_err(|consent| {
+            let name = self.name(&consent.target.provider).unwrap_or_default();
+            Refused::Consent {
+                name: name.to_owned(),
+                model: consent.target,
+            }
+        })
     }
 
     pub fn active(&self) -> Option<&ModelRef> {

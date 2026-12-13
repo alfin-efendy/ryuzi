@@ -1,9 +1,13 @@
-//! Recording a Session's Turns in its journal (ADR 0010, part 4): the port a journal adapter
-//! implements, and the order records reach it. A reopened Session first writes what it owes, a
-//! result for an Action whose outcome is unknown and a reply for a Turn left unanswered, and does
-//! so once, right before its next prompt (fixtures/sessions/print-killed-action.json, step 2).
+//! Opening and recording a Session (ADR 0010, part 4): the store that keeps Sessions and the
+//! journal a Session's Turns are written to, both behind ports; which Session a launch opens; and
+//! the order records reach the journal. A reopened Session first writes what it owes, a result for
+//! an Action whose outcome is unknown and a reply for a Turn left unanswered, and does so once,
+//! right before its next prompt (fixtures/sessions/print-killed-action.json, step 2).
 
-use crate::domain::journal::{Record, Reopened};
+use std::path::PathBuf;
+
+use crate::domain::journal::{self, Record, Reopened};
+use crate::domain::model::ModelRef;
 use crate::domain::session::Message;
 
 /// A Session's journal, behind a port: only its current owner appends.
@@ -11,12 +15,228 @@ pub trait Journal: Send {
     /// Appends `record` durably, or says why it cannot: a write failed, or this process no
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
+
+    /// Whether what is appended is kept.
+    fn keeps(&self) -> bool {
+        true
+    }
 }
 
-/// A Session's journal and the records a reopened Session still owes it.
+/// A Session a [`Store`] keeps: its ID, where the store keeps it, and when it was last modified,
+/// in milliseconds since the Unix epoch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub id: String,
+    pub location: PathBuf,
+    pub modified_ms: u64,
+}
+
+/// Why a saved Session cannot be opened for writing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unopened {
+    /// A live process writes it; holds that process's id.
+    InUse(u32),
+    Io(String),
+}
+
+/// Where a profile keeps its Sessions, for one working directory's project.
+pub trait Store {
+    /// The journal of a new Session `id` in the project; nothing is kept until its first record.
+    fn create(&self, id: &str) -> Box<dyn Journal>;
+    /// Whether the project keeps a Session `id`.
+    fn holds(&self, id: &str) -> bool;
+    /// The Session `id` in any project of the profile.
+    fn find(&self, id: &str) -> Option<Saved>;
+    /// The project's newest Session, among those the shell wrote when `shell`.
+    fn latest(&self, shell: bool) -> Option<Saved>;
+    /// The project's Sessions, newest first.
+    fn list(&self) -> Vec<Saved>;
+    /// Opens `saved` for writing, with its valid records.
+    fn open(&self, saved: &Saved) -> Result<(Box<dyn Journal>, Reopened), Unopened>;
+    /// The valid records of `saved`, without opening it for writing.
+    fn read(&self, saved: &Saved) -> Reopened;
+}
+
+/// The Session a launch opens.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Reopen {
+    /// A new Session.
+    #[default]
+    New,
+    /// `--session-id <id>`: a new Session with this ID.
+    Named(String),
+    /// `-c`, `--continue`: the working directory's newest Session.
+    Continue,
+    /// `-r <value>`, `--resume <value>`: the Session the value names, by ID or by title.
+    Resume(String),
+    /// `-r`, `--resume` without a value.
+    Pick,
+}
+
+/// Who opens the Session, which decides what `--continue` finds and what happens when it finds
+/// none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opener {
+    /// Print mode: `-c` takes the project's newest Session of either kind, or starts a new one.
+    Print,
+    /// The shell: `--continue` takes the project's newest shell Session, or is refused.
+    Shell,
+}
+
+/// An open Session: its ID, what its journal kept, and the recorder its Turns write to.
+pub struct Opened {
+    pub id: String,
+    pub reopened: Reopened,
+    pub recorder: Recorder,
+}
+
+/// Why a launch's Session cannot be opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// The shell's `--continue` found no shell Session in the project.
+    NothingToContinue,
+    /// No project holds a Session with this ID.
+    NoSuchId(String),
+    /// The value is not a UUID and no Session of the project has it as its title.
+    NoSuchTitle(String),
+    /// Several Sessions of the project have the value as their title, newest first.
+    Ambiguous { value: String, matches: Vec<Saved> },
+    /// `--resume` without a value, where it needs one.
+    NeedsValue,
+    /// `--session-id` names a Session the project already keeps.
+    IdInUse(String),
+    /// Another live process writes the Session.
+    Busy { id: String, pid: u32 },
+    /// The Session cannot be opened.
+    Unreadable { id: String, error: String },
+}
+
+/// Opens the Session `reopen` names for `opener` in `store`, the profile's Sessions of the working
+/// directory's project, if the profile has a location. A new Session is named by `new_id`. With
+/// `persist` false nothing is written: a reopened Session is only read, and a new one is not kept
+/// (fixtures/sessions/print-no-persistence.json).
+pub fn open(
+    store: Option<&dyn Store>,
+    reopen: &Reopen,
+    opener: Opener,
+    persist: bool,
+    new_id: impl FnOnce() -> String,
+) -> Result<Opened, Refusal> {
+    let found = match reopen {
+        Reopen::New => None,
+        Reopen::Named(id) => {
+            if store.is_some_and(|store| store.holds(id)) {
+                return Err(Refusal::IdInUse(id.clone()));
+            }
+            return Ok(fresh(store, id.clone(), persist));
+        }
+        Reopen::Continue => {
+            let found = store.and_then(|store| store.latest(opener == Opener::Shell));
+            if found.is_none() && opener == Opener::Shell {
+                return Err(Refusal::NothingToContinue);
+            }
+            found
+        }
+        Reopen::Resume(id) if is_uuid(id) => match store.and_then(|store| store.find(id)) {
+            Some(found) => Some(found),
+            None => return Err(Refusal::NoSuchId(id.clone())),
+        },
+        Reopen::Resume(value) => Some(titled(store, value)?),
+        Reopen::Pick => return Err(Refusal::NeedsValue),
+    };
+    let (Some(store), Some(saved)) = (store, found) else {
+        return Ok(fresh(store, new_id(), persist));
+    };
+    if !persist {
+        return Ok(Opened {
+            reopened: store.read(&saved),
+            id: saved.id,
+            recorder: Recorder::new(Box::new(Unsaved)),
+        });
+    }
+    match store.open(&saved) {
+        Ok((journal, reopened)) => {
+            let recorder = Recorder::reopened(journal, &reopened);
+            Ok(Opened {
+                id: saved.id,
+                reopened,
+                recorder,
+            })
+        }
+        Err(Unopened::InUse(pid)) => Err(Refusal::Busy { id: saved.id, pid }),
+        Err(Unopened::Io(error)) => Err(Refusal::Unreadable {
+            id: saved.id,
+            error,
+        }),
+    }
+}
+
+/// A new Session `id`, kept in `store` when there is one and `persist` holds.
+fn fresh(store: Option<&dyn Store>, id: String, persist: bool) -> Opened {
+    let journal = match store {
+        Some(store) if persist => store.create(&id),
+        _ => Box::new(Unsaved),
+    };
+    Opened {
+        id,
+        reopened: Reopened::default(),
+        recorder: Recorder::new(journal),
+    }
+}
+
+/// The one Session of the project whose title is `value` as a whole, ignoring case and the
+/// spaces around either (fixtures/sessions/print-resume-by-title.json). Only this lookup reads
+/// each Session's records for its title.
+fn titled(store: Option<&dyn Store>, value: &str) -> Result<Saved, Refusal> {
+    let wanted = value.trim().to_lowercase();
+    let mut matches: Vec<Saved> = match store {
+        Some(store) => store
+            .list()
+            .into_iter()
+            .filter(|saved| {
+                let records = store.read(saved);
+                let title =
+                    journal::title(&records.records).map(|title| title.trim().to_lowercase());
+                title.is_some_and(|title| !title.is_empty() && title == wanted)
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    match matches.len() {
+        0 => Err(Refusal::NoSuchTitle(value.to_owned())),
+        1 => Ok(matches.remove(0)),
+        _ => Err(Refusal::Ambiguous {
+            value: value.to_owned(),
+            matches,
+        }),
+    }
+}
+
+/// Whether `value` is a UUID: 8, 4, 4, 4 and 12 hexadecimal digits joined by `-`.
+pub fn is_uuid(value: &str) -> bool {
+    let lengths: Vec<usize> = value.split('-').map(str::len).collect();
+    lengths == [8, 4, 4, 4, 12] && value.chars().all(|c| c == '-' || c.is_ascii_hexdigit())
+}
+
+/// A journal that keeps nothing: a profile without a location, or a run without persistence.
+struct Unsaved;
+
+impl Journal for Unsaved {
+    fn append(&mut self, _: &Record) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn keeps(&self) -> bool {
+        false
+    }
+}
+
+/// A Session's journal, the records a reopened Session still owes it, and whether the journal
+/// keeps any record of the Session yet.
 pub struct Recorder {
     journal: Box<dyn Journal>,
     owed: Vec<Record>,
+    kept: bool,
 }
 
 impl Recorder {
@@ -25,43 +245,65 @@ impl Recorder {
         Recorder {
             journal,
             owed: Vec::new(),
+            kept: false,
         }
     }
 
     /// The journal of a reopened Session, which owes its repairs.
     pub fn reopened(journal: Box<dyn Journal>, reopened: &Reopened) -> Recorder {
         Recorder {
+            kept: journal.keeps(),
             journal,
             owed: reopened.repairs.clone(),
         }
     }
 
-    /// A submitted prompt, before any request: what the Session owes, then the prompt.
-    pub fn prompt(&mut self, prompt: &str) -> Result<(), String> {
+    /// Titles the Session `title`, recorded with its next prompt.
+    pub fn name(&mut self, title: &str) {
+        self.owed.push(Record::Title(title.to_owned()));
+    }
+
+    /// Whether the journal keeps a record of the Session.
+    pub fn kept(&self) -> bool {
+        self.kept
+    }
+
+    /// A submitted prompt, before any request: what the Session owes, then the prompt with the
+    /// Model it goes to, in its Provider-qualified form.
+    pub fn prompt(&mut self, prompt: &str, model: &ModelRef) -> Result<(), String> {
         for record in std::mem::take(&mut self.owed) {
-            self.journal.append(&record)?;
+            self.append(&record)?;
         }
-        self.message(&Message::User(prompt.to_owned()))
+        self.append(&Record::Prompt {
+            text: prompt.to_owned(),
+            model: model.qualified(),
+        })
     }
 
     /// A message the running Turn added.
     pub fn message(&mut self, message: &Message) -> Result<(), String> {
-        self.journal.append(&Record::Message(message.clone()))
+        self.append(&Record::Message(message.clone()))
     }
 
     /// The Turn finished after `elapsed_ms`, at the local time `clock`.
     pub fn ended(&mut self, elapsed_ms: u64, clock: &str) -> Result<(), String> {
-        self.journal.append(&Record::TurnEnded {
+        self.append(&Record::TurnEnded {
             elapsed_ms,
             clock: clock.to_owned(),
         })
+    }
+
+    fn append(&mut self, record: &Record) -> Result<(), String> {
+        self.journal.append(record)?;
+        self.kept |= self.journal.keeps();
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::journal;
+    use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
 
     /// A journal in memory, shared with the test.
@@ -72,6 +314,21 @@ mod tests {
         fn append(&mut self, record: &Record) -> Result<(), String> {
             self.0.lock().unwrap().push(record.clone());
             Ok(())
+        }
+    }
+
+    fn prompt(text: &str) -> Record {
+        Record::Prompt {
+            text: text.into(),
+            model: "anthropic::m".into(),
+        }
+    }
+
+    /// The Model the tests' prompts go to.
+    fn m() -> ModelRef {
+        ModelRef {
+            provider: "anthropic".into(),
+            id: "m".into(),
         }
     }
 
@@ -86,15 +343,211 @@ mod tests {
             memory.0.lock().unwrap().is_empty(),
             "nothing before a prompt"
         );
-        recorder.prompt("Second prompt.").unwrap();
-        recorder.prompt("Third prompt.").unwrap();
+        recorder.prompt("Second prompt.", &m()).unwrap();
+        recorder.prompt("Third prompt.", &m()).unwrap();
         assert_eq!(
             *memory.0.lock().unwrap(),
             [
                 Record::NoResponse,
-                Record::Message(Message::User("Second prompt.".into())),
-                Record::Message(Message::User("Third prompt.".into())),
+                prompt("Second prompt."),
+                prompt("Third prompt."),
             ]
         );
+    }
+
+    /// A title is recorded before the Session's next prompt, and the journal is kept from the
+    /// first record on.
+    #[test]
+    fn a_title_is_recorded_with_the_next_prompt() {
+        let memory = Memory::default();
+        let mut recorder = Recorder::new(Box::new(memory.clone()));
+        recorder.name("Alpha title");
+        assert!(!recorder.kept());
+        recorder.prompt("First prompt.", &m()).unwrap();
+        assert!(recorder.kept());
+        assert_eq!(
+            *memory.0.lock().unwrap(),
+            [Record::Title("Alpha title".into()), prompt("First prompt.")]
+        );
+    }
+
+    /// A store in memory: its Sessions newest first, each with whether the shell wrote it, and
+    /// the IDs it was asked to open for writing or to read.
+    #[derive(Default)]
+    struct Shelf {
+        saved: Vec<(Saved, bool, Vec<Record>)>,
+        opened: RefCell<Vec<String>>,
+        read: RefCell<Vec<String>>,
+    }
+
+    impl Shelf {
+        fn with(mut self, id: &str, shell: bool, records: Vec<Record>) -> Shelf {
+            let saved = Saved {
+                id: id.into(),
+                location: PathBuf::from(id),
+                modified_ms: 0,
+            };
+            self.saved.push((saved, shell, records));
+            self
+        }
+
+        fn records(&self, id: &str) -> Vec<Record> {
+            let found = self.saved.iter().find(|(saved, _, _)| saved.id == id);
+            found
+                .map(|(_, _, records)| records.clone())
+                .unwrap_or_default()
+        }
+    }
+
+    impl Store for Shelf {
+        fn create(&self, _: &str) -> Box<dyn Journal> {
+            Box::new(Memory::default())
+        }
+        fn holds(&self, id: &str) -> bool {
+            self.saved.iter().any(|(saved, _, _)| saved.id == id)
+        }
+        fn find(&self, id: &str) -> Option<Saved> {
+            let found = self.saved.iter().find(|(saved, _, _)| saved.id == id);
+            found.map(|(saved, _, _)| saved.clone())
+        }
+        fn latest(&self, shell: bool) -> Option<Saved> {
+            let mut kept = self.saved.iter();
+            let found = kept.find(|(_, by_shell, _)| !shell || *by_shell);
+            found.map(|(saved, _, _)| saved.clone())
+        }
+        fn list(&self) -> Vec<Saved> {
+            let listed = self.saved.iter().map(|(saved, _, _)| saved.clone());
+            listed.collect()
+        }
+        fn open(&self, saved: &Saved) -> Result<(Box<dyn Journal>, Reopened), Unopened> {
+            self.opened.borrow_mut().push(saved.id.clone());
+            Ok((
+                Box::new(Memory::default()),
+                journal::reopen(self.records(&saved.id)),
+            ))
+        }
+        fn read(&self, saved: &Saved) -> Reopened {
+            self.read.borrow_mut().push(saved.id.clone());
+            journal::reopen(self.records(&saved.id))
+        }
+    }
+
+    const A: &str = "0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+    const B: &str = "1f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+    const C: &str = "2f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+
+    fn shelf() -> Shelf {
+        Shelf::default()
+            .with(
+                C,
+                false,
+                vec![Record::Title("Shared".into()), prompt("Three.")],
+            )
+            .with(
+                B,
+                true,
+                vec![Record::Title(" shared ".into()), prompt("Two.")],
+            )
+            .with(
+                A,
+                false,
+                vec![Record::Title("Alpha".into()), prompt("One.")],
+            )
+    }
+
+    fn opened(store: &Shelf, reopen: Reopen, opener: Opener) -> Result<String, Refusal> {
+        open(Some(store), &reopen, opener, true, || "new".into()).map(|opened| opened.id)
+    }
+
+    /// fixtures/sessions/resume-picker-and-continue-120x40.json printSessionsOnly,
+    /// print-resume-by-title.json and print-session-id.json, through the port. Only a title
+    /// lookup reads the Sessions' records.
+    #[test]
+    fn a_launch_opens_the_session_its_options_name() {
+        let shelf = shelf();
+        assert_eq!(
+            opened(&shelf, Reopen::Continue, Opener::Print),
+            Ok(C.into())
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Continue, Opener::Shell),
+            Ok(B.into())
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Resume(A.into()), Opener::Print),
+            Ok(A.into())
+        );
+        assert!(shelf.read.borrow().is_empty(), "a record was read");
+        assert_eq!(
+            opened(&Shelf::default(), Reopen::Continue, Opener::Shell),
+            Err(Refusal::NothingToContinue)
+        );
+        assert_eq!(
+            opened(&Shelf::default(), Reopen::Continue, Opener::Print),
+            Ok("new".into())
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Resume(" ALPHA ".into()), Opener::Print),
+            Ok(A.into())
+        );
+        assert_eq!(*shelf.read.borrow(), [C, B, A]);
+        assert_eq!(
+            opened(&shelf, Reopen::Resume("Alp".into()), Opener::Print),
+            Err(Refusal::NoSuchTitle("Alp".into()))
+        );
+        let Err(Refusal::Ambiguous { matches, .. }) =
+            opened(&shelf, Reopen::Resume("Shared".into()), Opener::Print)
+        else {
+            panic!("not ambiguous");
+        };
+        let ids: Vec<&str> = matches.iter().map(|saved| saved.id.as_str()).collect();
+        assert_eq!(ids, [C, B]);
+        assert_eq!(
+            opened(&shelf, Reopen::Pick, Opener::Print),
+            Err(Refusal::NeedsValue)
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Named(A.into()), Opener::Print),
+            Err(Refusal::IdInUse(A.into()))
+        );
+        let unknown = "9f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+        assert_eq!(
+            opened(&shelf, Reopen::Named(unknown.into()), Opener::Print),
+            Ok(unknown.into())
+        );
+        assert_eq!(
+            opened(&shelf, Reopen::Resume(unknown.into()), Opener::Print),
+            Err(Refusal::NoSuchId(unknown.into()))
+        );
+    }
+
+    /// Without persistence a reopened Session is read and not opened for writing, and keeps
+    /// nothing; its route is the last prompt's Model.
+    #[test]
+    fn without_persistence_a_session_is_only_read() {
+        let shelf = shelf();
+        let mut opened = open(
+            Some(&shelf),
+            &Reopen::Continue,
+            Opener::Print,
+            false,
+            || "new".into(),
+        )
+        .unwrap();
+        assert_eq!(opened.id, C);
+        assert!(shelf.opened.borrow().is_empty());
+        assert_eq!(opened.reopened.route.as_deref(), Some("anthropic::m"));
+        opened.recorder.prompt("Four.", &m()).unwrap();
+        assert!(!opened.recorder.kept());
+    }
+
+    #[test]
+    fn a_uuid_is_five_groups_of_hexadecimal_digits() {
+        assert!(is_uuid("0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b"));
+        assert!(is_uuid("0F6E1B52-6D3A-4C1E-9B7A-2D4C8E6F1A3B"));
+        assert!(!is_uuid("not-a-session"));
+        assert!(!is_uuid("0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3"));
+        assert!(!is_uuid("0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3g"));
+        assert!(!is_uuid("0f6e1b526d3a4c1e9b7a2d4c8e6f1a3b"));
     }
 }
