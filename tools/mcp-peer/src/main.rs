@@ -23,7 +23,8 @@ use serde_json::{json, Value};
 const USAGE: &str = "usage: mcp-peer [--log FILE] [--name NAME] [--server-version V] \
 [--protocol-version V] [--tools echo,approve] [--decision allow|deny|invalid] [--fault N=KIND]... \
 [--faults-once FILE] [--declare-list-changed] [--listen 127.0.0.1:0 [--path /mcp] [--post-response json|sse] \
-[--no-session] [--no-get-stream] [--auth] [--list-changed-at N] [--tools-after-change LIST]]";
+[--no-session] [--no-get-stream] [--auth] [--list-changed-at N] [--tools-after-change LIST] \
+[--method-status METHOD=CODE]... [--status-header 'NAME: VALUE']...]";
 
 struct Args {
     options: Options,
@@ -215,9 +216,12 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 }
                 listen = Some(addr);
             }
-            "--path" | "--post-response" | "--list-changed-at" | "--tools-after-change" => {
-                http_args.push((arg.clone(), Some(value()?)))
-            }
+            "--path"
+            | "--post-response"
+            | "--list-changed-at"
+            | "--tools-after-change"
+            | "--method-status"
+            | "--status-header" => http_args.push((arg.clone(), Some(value()?))),
             "--no-session" | "--no-get-stream" | "--auth" => http_args.push((arg.clone(), None)),
             _ => return Err(format!("unknown argument '{arg}'")),
         }
@@ -250,6 +254,18 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                     })?)
             }
             "--tools-after-change" => http.tools_after_change = Some(parse_tools(&value)?),
+            "--method-status" => http.method_status.push(parse_method_status(&value)?),
+            "--status-header" => {
+                let (name, header) = value
+                    .split_once(':')
+                    .map(|(n, v)| (n.trim(), v.trim()))
+                    .filter(|(n, _)| !n.is_empty() && !n.contains(char::is_whitespace))
+                    .ok_or_else(|| {
+                        format!("--status-header expects 'NAME: VALUE', got '{value}'")
+                    })?;
+                http.status_headers
+                    .push((name.to_owned(), header.to_owned()));
+            }
             "--no-session" => http.sessions = false,
             "--no-get-stream" => http.get_stream = false,
             _ => http.auth = true,
@@ -261,6 +277,19 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         faults_once,
         http: Some(http),
     })
+}
+
+fn parse_method_status(spec: &str) -> Result<(String, u16), String> {
+    let (method, code) = spec
+        .split_once('=')
+        .filter(|(m, _)| !m.is_empty())
+        .ok_or_else(|| format!("--method-status expects METHOD=CODE, got '{spec}'"))?;
+    let code = code
+        .parse()
+        .ok()
+        .filter(|code| (100..=599).contains(code))
+        .ok_or_else(|| format!("--method-status needs an HTTP status, got '{code}'"))?;
+    Ok((method.to_owned(), code))
 }
 
 fn parse_tools(list: &str) -> Result<Vec<Tool>, String> {
@@ -337,6 +366,12 @@ mod tests {
             "echo,approve",
             "--fault",
             "1=status:500",
+            "--method-status",
+            "initialize=403",
+            "--method-status",
+            "server/discover=403",
+            "--status-header",
+            "WWW-Authenticate: Bearer error=\"insufficient_scope\"",
         ]))
         .unwrap();
         let http = http.unwrap();
@@ -350,6 +385,20 @@ mod tests {
             Some(vec![Tool::Echo, Tool::Approve])
         );
         assert_eq!(options.faults, [(1, Fault::Status(500))]);
+        assert_eq!(
+            http.method_status,
+            [
+                ("initialize".to_owned(), 403),
+                ("server/discover".to_owned(), 403)
+            ]
+        );
+        assert_eq!(
+            http.status_headers,
+            [(
+                "WWW-Authenticate".to_owned(),
+                "Bearer error=\"insufficient_scope\"".to_owned()
+            )]
+        );
         let defaults = parse_args(&args(&["--listen", "[::1]:0"]))
             .unwrap()
             .http
@@ -376,6 +425,16 @@ mod tests {
         assert!(parse_args(&args(&["--listen", "0.0.0.0:0"])).is_err());
         assert!(parse_args(&args(&["--listen", "localhost:0"])).is_err());
         assert!(parse_args(&args(&["--listen", "127.0.0.1:0", "--path", "mcp"])).is_err());
+        assert!(parse_args(&args(&["--method-status", "initialize=403"])).is_err());
+        assert!(parse_args(&args(&["--status-header", "X-A: b"])).is_err());
+        for bad in ["initialize", "=403", "initialize=99", "initialize=abc"] {
+            let list = ["--listen", "127.0.0.1:0", "--method-status", bad];
+            assert!(parse_args(&args(&list)).is_err(), "{bad}");
+        }
+        for bad in ["no colon", ": empty name", "two words: b"] {
+            let list = ["--listen", "127.0.0.1:0", "--status-header", bad];
+            assert!(parse_args(&args(&list)).is_err(), "{bad}");
+        }
         assert!(parse_args(&args(&[
             "--listen",
             "127.0.0.1:0",
