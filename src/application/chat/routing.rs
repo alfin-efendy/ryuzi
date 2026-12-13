@@ -94,7 +94,7 @@ impl Chat {
                     account: account(&t.provider, t.account.as_deref()),
                     provider,
                     model: t.model.clone(),
-                    key,
+                    key: key.track_rotation(&self.credential_mask),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;

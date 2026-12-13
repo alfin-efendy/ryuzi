@@ -5,6 +5,8 @@
 
 mod inspection;
 pub use inspection::Counts;
+mod mask;
+pub use mask::CredentialMask;
 mod routing;
 use routing::{Attempts, ComboRun};
 use std::fmt;
@@ -110,13 +112,25 @@ pub enum Delta {
 }
 
 /// A key or a Ryuzi-owned authorization. Neither appears in Debug output.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Credential {
     secret: String,
     pub authorization: Option<Arc<serde_json::Value>>,
     pub account_id: Option<String>,
     pub revision: Option<String>,
+    mask: Option<CredentialMask>,
 }
+
+impl PartialEq for Credential {
+    fn eq(&self, other: &Self) -> bool {
+        self.secret == other.secret
+            && self.authorization == other.authorization
+            && self.account_id == other.account_id
+            && self.revision == other.revision
+    }
+}
+
+impl Eq for Credential {}
 
 /// How the use of a credential is billed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,6 +151,7 @@ impl Credential {
             authorization: None,
             account_id: None,
             revision: None,
+            mask: None,
         }
     }
 
@@ -152,7 +167,22 @@ impl Credential {
             authorization: Some(Arc::new(data)),
             account_id: id,
             revision: None,
+            mask: None,
         })
+    }
+
+    fn track_rotation(mut self, mask: &CredentialMask) -> Self {
+        if self.is_plan() {
+            self.mask = Some(mask.clone());
+        }
+        self
+    }
+
+    /// Make a rotated subscription credential visible to the in-process mask before dispatch.
+    pub(crate) fn note_rotation(&self, provider: &str, fresh: &Self) {
+        if let Some(mask) = &self.mask {
+            mask.include(provider, fresh);
+        }
     }
 
     pub fn is_plan(&self) -> bool {
@@ -472,62 +502,6 @@ impl fmt::Debug for Outgoing {
     }
 }
 
-/// Session-local fingerprints let the journal and exports recognize previously connected accounts
-/// after a switch or logout without retaining the credentials themselves.
-#[derive(Default, Clone)]
-pub struct CredentialMask {
-    state: std::hash::RandomState,
-    fingerprints: Vec<(usize, u64)>,
-}
-
-impl CredentialMask {
-    fn include(&mut self, provider: &str, key: &Credential) {
-        use std::hash::BuildHasher;
-        if provider == "opencode-free" {
-            return;
-        }
-        let grant = key.authorization.as_deref();
-        for secret in [
-            Some(key.secret()),
-            grant.and_then(|v| v["access_token"].as_str()),
-            grant.and_then(|v| v["refresh_token"].as_str()),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|s| !s.is_empty())
-        {
-            let stamp = (secret.len(), self.state.hash_one(secret));
-            if !self.fingerprints.contains(&stamp) {
-                self.fingerprints.push(stamp);
-            }
-        }
-        self.fingerprints
-            .sort_unstable_by_key(|stamp| std::cmp::Reverse(stamp.0));
-    }
-
-    pub fn redact(&self, text: &str) -> String {
-        use std::hash::BuildHasher;
-        let mut out = String::with_capacity(text.len());
-        let mut end = 0;
-        for (at, c) in text.char_indices() {
-            if at < end {
-                continue;
-            }
-            let tail = &text[at..];
-            if let Some(&(len, _)) = self.fingerprints.iter().find(|&&(len, hash)| {
-                tail.get(..len)
-                    .is_some_and(|s| self.state.hash_one(s) == hash)
-            }) {
-                out.push_str("<token>");
-                end = at + len;
-            } else {
-                out.push(c);
-            }
-        }
-        out
-    }
-}
-
 /// The chat's Providers, its credentials, the Providers the user has access to with their
 /// catalogs, and the Session.
 pub struct Chat {
@@ -596,6 +570,7 @@ impl Chat {
     /// Uses `credential`, from the environment variable `variable`, for `provider` in this
     /// process: before a saved one, and never saved.
     pub fn use_environment(&mut self, provider: &str, variable: &str, credential: Credential) {
+        self.credential_mask.include(provider, &credential);
         self.environment.retain(|(id, _, _)| id != provider);
         self.environment
             .push((provider.to_owned(), variable.to_owned(), credential));
@@ -620,7 +595,10 @@ impl Chat {
 
     /// The credential `provider` uses and where it comes from: the environment's before a saved
     /// one (ADR 0010).
-    fn credential(&self, provider: &str) -> Result<Option<(Credential, Source)>, StoreError> {
+    pub(crate) fn credential(
+        &self,
+        provider: &str,
+    ) -> Result<Option<(Credential, Source)>, StoreError> {
         if let Some((_, _, key)) = self
             .selected_accounts
             .iter()
@@ -665,7 +643,9 @@ impl Chat {
 
     /// A catalog operation must observe the same account and environment approval as a Turn.
     pub fn catalog_credential(&self, provider: &str) -> Result<Option<Credential>, StoreError> {
-        Ok(self.credential(provider)?.map(|(key, _)| key))
+        Ok(self
+            .credential(provider)?
+            .map(|(key, _)| key.track_rotation(&self.credential_mask)))
     }
 
     /// Logs in to `provider` with its credential and reads its catalog; no Session content is
@@ -683,6 +663,7 @@ impl Chat {
                 reason: error.0,
             })?
             .ok_or_else(|| LoginError::NoCredential(name.clone()))?;
+        let credential = credential.track_rotation(&self.credential_mask);
         let catalog = found
             .connect(&credential)
             .map_err(|reason| LoginError::Failed {
@@ -1073,7 +1054,7 @@ impl Chat {
         let credential = self.credential(recipient).ok().flatten();
         match (provider, credential.map(|(credential, _)| credential)) {
             (Some(provider), Some(credential)) if self.has_access(recipient) => {
-                Ok((provider, credential))
+                Ok((provider, credential.track_rotation(&self.credential_mask)))
             }
             _ => Err(match self.session.active() {
                 None => match self.session.recipient() {

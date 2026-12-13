@@ -384,6 +384,10 @@ impl Policy {
         self.allow.push((rule, source));
     }
 
+    pub fn clear_session(&mut self) {
+        self.allow.retain(|(_, source)| *source != Source::Session);
+    }
+
     /// Whether a deny rule without content removes `tool` from the tools offered.
     pub fn disables(&self, tool: &str) -> bool {
         self.deny

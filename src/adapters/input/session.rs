@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::adapters::output::journal::{Entrypoint, Projects};
 use crate::adapters::output::{history, process, profile};
-use crate::application::chat::Chat;
+use crate::application::chat::{Chat, Source};
 use crate::application::session::{self, Store};
 pub use crate::application::session::{is_uuid, Opened, Opener, Refusal};
 
@@ -20,12 +20,13 @@ pub fn recipient(
     chat: &Chat,
     provider: &str,
     var: impl Fn(&str) -> Option<String>,
+    persist: bool,
 ) -> Option<String> {
     use crate::adapters::output::credentials::fingerprint;
     if chat.is_combo() {
         return None;
     }
-    let key = chat.catalog_credential(provider).ok()??;
+    let (key, source) = chat.credential(provider).ok()??;
     let var = |name| var(name).filter(|value| !value.is_empty());
     let endpoint = match provider {
         _ if key.is_plan() => "registered-subscription".into(),
@@ -39,7 +40,15 @@ pub fn recipient(
     let identity = match (&key.account_id, &key.revision) {
         (Some(id), Some(revision)) => serde_json::json!(["saved", id, revision]),
         (None, None) if provider == "opencode-free" => serde_json::json!("public"),
-        (None, None) => serde_json::json!(["environment", fingerprint(key.secret())?]),
+        (None, None) if matches!(source, Source::Environment(_)) => {
+            let profile_key = profile::session_binding_key(persist)?;
+            return Some(crate::adapters::output::journal::environment_recipient(
+                &profile_key,
+                provider,
+                &endpoint,
+                key.secret(),
+            ));
+        }
         _ => return None,
     };
     fingerprint(&serde_json::json!(["print-v1", provider, endpoint, identity]).to_string())

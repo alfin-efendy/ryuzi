@@ -19,8 +19,8 @@ pub trait Journal: Send {
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
 
-    /// Records which recipient the shell selected before writing its next prompt.
-    fn bind_shell(&mut self, _recipient: Option<String>) {}
+    /// Records which recipient was selected before writing the next prompt.
+    fn bind_recipient(&mut self, _recipient: Option<&str>) {}
 
     /// Where the full transcript will remain after a successful append.
     fn transcript_path(&self) -> Option<PathBuf> {
@@ -316,8 +316,8 @@ impl Recorder {
         self.owed.push(Record::Title(title.to_owned()));
     }
 
-    pub fn bind_shell(&mut self, recipient: Option<String>) {
-        self.journal.bind_shell(recipient);
+    pub fn bind_recipient(&mut self, recipient: Option<&str>) {
+        self.journal.bind_recipient(recipient);
     }
 
     pub fn transcript_path(&self) -> Option<PathBuf> {
@@ -448,8 +448,8 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
                     }
                     Content::ToolResult(result) => redact(&mut result.content),
                     Content::ToolUse(call) => {
-                        for value in call.input.values_mut() {
-                            protect_input(value, mask);
+                        for (field, value) in &mut call.input {
+                            protect_input(Some(field), value, mask);
                         }
                     }
                 }
@@ -459,12 +459,21 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
     }
 }
 
-fn protect_input(value: &mut serde_json::Value, mask: &CredentialMask) {
+fn protect_input(field: Option<&str>, value: &mut serde_json::Value, mask: &CredentialMask) {
     use serde_json::Value;
     match value {
-        Value::String(s) => *s = mask.redact(s),
-        Value::Array(items) => items.iter_mut().for_each(|x| protect_input(x, mask)),
-        Value::Object(fields) => fields.values_mut().for_each(|x| protect_input(x, mask)),
+        Value::String(s) => {
+            *s = match field {
+                Some(field) => mask.redact_field(field, s),
+                None => mask.redact(s),
+            };
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|value| protect_input(field, value, mask)),
+        Value::Object(fields) => fields
+            .iter_mut()
+            .for_each(|(field, value)| protect_input(Some(field), value, mask)),
         _ => {}
     }
 }

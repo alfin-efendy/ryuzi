@@ -882,11 +882,7 @@ impl Shell<'_> {
                 None => self.export = Some(dialog),
                 Some(export::Choice::Result(result)) => self.export_result(dialog.line, result),
                 Some(export::Choice::Clipboard) => {
-                    let result = match process::copy_to_clipboard(&self.export_content()) {
-                        Ok(()) => "Conversation copied to clipboard.".to_owned(),
-                        Err(error) => export::failed(&error),
-                    };
-                    self.export_result(dialog.line, result);
+                    self.export_clipboard(dialog.line, process::copy_to_clipboard);
                 }
                 Some(export::Choice::Save { path, overwrite }) => {
                     let result = self.export_to(&path, overwrite);
@@ -1074,7 +1070,9 @@ impl Shell<'_> {
         )
         .and_then(|mut opened| {
             opened.recorder.protect(self.conversation.credential_mask());
-            opened.recorder.bind_shell(self.conversation.recipient());
+            opened
+                .recorder
+                .bind_recipient(self.conversation.recipient(true).as_deref());
             opened.recorder.command(&line, &[])?;
             Ok(opened)
         });
@@ -1123,6 +1121,14 @@ impl Shell<'_> {
 
     fn export_to(&self, path: &Path, overwrite: bool) -> io::Result<()> {
         export::save(path, &self.export_content(), overwrite)
+    }
+
+    fn export_clipboard(&mut self, line: String, copy: impl FnOnce(&str) -> io::Result<()>) {
+        let result = match copy(&self.export_content()) {
+            Ok(()) => "Conversation copied to clipboard.".to_owned(),
+            Err(error) => export::failed(&error),
+        };
+        self.export_result(line, result);
     }
 
     fn finish_export(&mut self, line: String, path: &Path, result: io::Result<()>) {

@@ -423,9 +423,6 @@ pub fn run<P: FnOnce(), E: Effects>(
             return cli::refuse(&refusal, 1);
         }
     };
-    if let Some(name) = &options.name {
-        session.recorder.name(name);
-    }
     let Some(mut run) = set_up(configured, notices) else {
         return ExitCode::FAILURE;
     };
@@ -438,11 +435,22 @@ pub fn run<P: FnOnce(), E: Effects>(
     // Provider identity alone does not bind a restored history to its original account and endpoint.
     if !reopened.history.is_empty()
         && run.chat.active().is_some()
-        && (run.recipient.is_none() || run.recipient != reopened.recipient)
+        && !crate::adapters::output::journal::matches_recipient(
+            &reopened,
+            run.recipient.as_deref(),
+            false,
+        )
     {
         return cli::refuse(&format!("Error: Sending this conversation to {} requires confirmation. Start a new Session. Nothing was sent.",run.model.provider),1);
     }
     session.recorder.protect(run.chat.credential_mask());
+    if options.persist {
+        let recipient = writable_recipient(&run);
+        session.recorder.bind_recipient(recipient.as_deref());
+    }
+    if let Some(name) = &options.name {
+        session.recorder.name(name);
+    }
     actions.keep_tool_results_in(session.recorder.tool_results());
     let (attached, oversized) = attach(&prompt);
     run.chat.set_context(context.with_notices(&oversized));
@@ -756,6 +764,8 @@ fn answer_records<P: FnOnce(), E: Effects>(
     };
     run.chat.set_context(context.clone());
     session.recorder.protect(run.chat.credential_mask());
+    let recipient = writable_recipient(&run);
+    session.recorder.bind_recipient(recipient.as_deref());
     actions.keep_tool_results_in(session.recorder.tool_results());
     let mut records = Records::new(
         run.model.clone(),
@@ -798,6 +808,18 @@ fn open<P>(
     let cwd = env::current_dir().unwrap_or_default();
     let recipient = configured.and_then(|run| run.recipient.clone());
     session::open(reopen, Opener::Print, persist, &cwd, recipient)
+}
+
+/// Create the profile binding only after a persistent launch has opened its Session.
+fn writable_recipient<P>(run: &Configured<P>) -> Option<String> {
+    run.recipient.clone().or_else(|| {
+        session::recipient(
+            &run.chat,
+            &run.model.provider,
+            |name| env::var(name).ok(),
+            true,
+        )
+    })
 }
 
 /// Records a submitted prompt, with the Model its checked request `outgoing` goes to, before that

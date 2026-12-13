@@ -293,7 +293,7 @@ fn main() -> ExitCode {
                                     process::interrupt_on_console_events(console);
                                 };
                                 Ok(print::Configured {
-                                    recipient: session::recipient(&chat, &provider, var),
+                                    recipient: session::recipient(&chat, &provider, var, false),
                                     key_source,
                                     max_turns: options.limits.max_turns.filter(|&n| n > 0),
                                     fallback: match print::fallback(
@@ -549,30 +549,41 @@ fn headless_chat(
     account: Option<&str>,
 ) -> Result<Chat, String> {
     let saved = Protected::open();
-    let key = |provider: &str, env: Option<Credential>| -> Result<Option<Credential>, String> {
-        if requested != Some(provider) {
-            return Ok(env);
+    let environment = [
+        (
+            Anthropic::PROVIDER,
+            "ANTHROPIC_API_KEY",
+            anthropic.credential(),
+        ),
+        (OpenAi::PROVIDER, "OPENAI_API_KEY", openai.credential()),
+    ];
+    let environment: Vec<_> = environment
+        .into_iter()
+        .filter(|(provider, _, _)| requested != Some(*provider) || account.is_none())
+        .filter_map(|(provider, variable, key)| Some((provider, variable, key?)))
+        .collect();
+    let has_environment = |provider| environment.iter().any(|(id, _, _)| *id == provider);
+    let key = |provider| {
+        if requested != Some(provider) || has_environment(provider) {
+            return Ok(None);
         }
-        if let Some(label) = account {
-            return saved.named(provider, label).map(Some).map_err(|e| e.0);
+        match account {
+            Some(label) => saved.named(provider, label).map(Some).map_err(|e| e.0),
+            None => saved.load(provider).map_err(|e| e.0),
         }
-        if env.is_some() {
-            return Ok(env);
-        }
-        saved.load(provider).map_err(|e| e.0)
     };
     let mut store = Memory::default();
-    if let Some(credential) = key(Anthropic::PROVIDER, anthropic.credential())? {
+    if let Some(credential) = key(Anthropic::PROVIDER)? {
         store = store.with(Anthropic::PROVIDER, credential);
     }
     let mut providers: Vec<Arc<dyn Provider>> = vec![anthropic];
-    if let Some(credential) = key(OpenAi::PROVIDER, openai.credential())? {
+    if let Some(credential) = key(OpenAi::PROVIDER)? {
         store = store.with(OpenAi::PROVIDER, credential);
         providers.push(openai);
-    } else if requested == Some("combo") {
+    } else if requested == Some("combo") || has_environment(OpenAi::PROVIDER) {
         providers.push(openai);
     }
-    if let Some(credential) = key(Antigravity::ID, None)? {
+    if let Some(credential) = key(Antigravity::ID)? {
         store = store.with(Antigravity::ID, credential);
         providers.push(antigravity);
     } else if requested == Some("combo") {
@@ -588,6 +599,9 @@ fn headless_chat(
         }
     }
     let mut chat = Chat::new(providers, Box::new(store));
+    for (provider, variable, key) in environment {
+        chat.use_environment(provider, variable, key);
+    }
     let _ = chat.login_all();
     Ok(chat)
 }

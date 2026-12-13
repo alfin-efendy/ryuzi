@@ -21,6 +21,82 @@ impl Chat {
 }
 
 #[test]
+fn short_keys_are_masked_only_where_the_text_names_a_credential() {
+    let mask = CredentialMask::default();
+    mask.include("openai", &Credential::api_key("ollama"));
+    mask.include("anthropic", &Credential::api_key("x"));
+    assert_eq!(
+        mask.redact("Which ollama model is next?"),
+        "Which ollama model is next?"
+    );
+    assert_eq!(
+        mask.redact("OPENAI_API_KEY=ollama; Authorization: Bearer x; \"api_key\": \"ollama\""),
+        "OPENAI_API_KEY=<token>; Authorization: Bearer <token>; \"api_key\": \"<token>\""
+    );
+    assert_eq!(
+        mask.redact("OPENAI_API_KEY=ollama-test"),
+        "OPENAI_API_KEY=ollama-test"
+    );
+}
+
+#[test]
+fn a_configured_key_is_known_even_before_the_provider_connects() {
+    let mut f = fixture();
+    f.chat
+        .use_environment("openai", "OPENAI_API_KEY", Credential::api_key(OPENAI_KEY));
+    assert_eq!(f.chat.credential_mask().redact(OPENAI_KEY), "<token>");
+}
+
+#[test]
+fn masks_cover_long_multibyte_keys_and_do_not_need_a_reconnect() {
+    let mask = CredentialMask::default();
+    let key = format!("🔑{}", "a".repeat(1536));
+    let other = format!("α{key}");
+    let text = format!("{}\n{other}\n{key}\n", "あ".repeat(1_024));
+    let observer = mask.clone();
+    mask.include("anthropic", &Credential::api_key(&key));
+    mask.include("openai", &Credential::api_key(&other));
+    assert_eq!(
+        observer.redact(&text),
+        format!("{}\n<token>\n<token>\n", "あ".repeat(1_024))
+    );
+}
+
+#[test]
+fn the_connected_mask_observes_a_rotated_subscription_grant_before_recording() {
+    let provider = fixture().anthropic;
+    let plan = |access, refresh| {
+        Credential::oauth(
+            serde_json::json!({
+                "plan_provider": "anthropic",
+                "access_token": access,
+                "refresh_token": refresh,
+            }),
+            Some("plan".into()),
+        )
+        .unwrap()
+    };
+    let previous = plan(
+        "old-access-token-for-mask-test",
+        "old-refresh-token-for-mask-test",
+    );
+    let fresh = plan(
+        "new-access-token-for-mask-test",
+        "new-refresh-token-for-mask-test",
+    );
+    let store = Memory::default().with("anthropic", previous);
+    let mut chat = Chat::new(vec![provider], Box::new(store));
+    chat.login("anthropic").unwrap();
+    let mask = chat.credential_mask().clone();
+    let outgoing = chat.submit("One request.").unwrap();
+    outgoing.credential.note_rotation("anthropic", &fresh);
+    assert_eq!(
+        mask.redact("old-access-token-for-mask-test new-access-token-for-mask-test new-refresh-token-for-mask-test"),
+        "<token> <token> <token>"
+    );
+}
+
+#[test]
 fn changing_the_saved_default_cannot_move_an_open_conversation() {
     use credentials::Change;
     let scratch = Scratch::new("account-default");

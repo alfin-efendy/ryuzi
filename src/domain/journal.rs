@@ -40,8 +40,10 @@ pub enum Record {
 /// A Session read back from its journal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reopened {
-    /// Fingerprint shared by all records, absent for mixed or unbound histories.
+    /// Recipient binding shared by all records, absent for mixed or unbound histories.
     pub recipient: Option<String>,
+    /// The Session ID that scopes the recipient binding.
+    pub id: Option<String>,
     /// The records as they were kept, which the transcript is drawn from.
     pub records: Vec<Record>,
     /// The Conversation History to send: the kept messages, then the repairs'.
@@ -65,6 +67,7 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
     });
     Reopened {
         recipient: None,
+        id: None,
         history: history(&all),
         records,
         repairs,
@@ -91,6 +94,8 @@ pub fn history(records: &[Record]) -> Vec<Message> {
                 compact(&mut history, summary.clone());
                 continue;
             }
+            // The record can remain after credential masking dropped its only thinking block.
+            Record::Message(Message::AssistantBlocks(blocks)) if blocks.is_empty() => continue,
             Record::Message(message) | Record::Prompt { message, .. } => message.clone(),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
             Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
@@ -203,6 +208,21 @@ mod tests {
 
     fn text(text: &str) -> Content {
         Content::Text(text.into())
+    }
+
+    #[test]
+    fn an_assistant_record_emptied_by_masking_never_replays_an_empty_message() {
+        let kept = vec![prompt("What is next?"), reply(Vec::new())];
+        let reopened = reopen(kept.clone());
+        assert_eq!(reopened.records, kept);
+        assert_eq!(reopened.repairs, [Record::NoResponse]);
+        assert_eq!(
+            reopened.history,
+            [
+                Message::User("What is next?".into()),
+                Message::AssistantBlocks(vec![text(NO_RESPONSE)])
+            ]
+        );
     }
 
     /// fixtures/sessions/print-killed-action.json: the journal ends with the reply that asked for

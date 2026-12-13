@@ -1342,11 +1342,14 @@ impl Conversation {
         self
     }
 
-    pub(super) fn recipient(&self) -> Option<String> {
+    pub(super) fn recipient(&self, persist: bool) -> Option<String> {
         let active = self.chat.active()?;
-        super::sessions::recipient(&self.chat, &active.provider, |name| {
-            std::env::var(name).ok()
-        })
+        super::sessions::recipient(
+            &self.chat,
+            &active.provider,
+            |name| std::env::var(name).ok(),
+            persist,
+        )
     }
 
     pub(super) fn credential_mask(&self) -> &crate::application::chat::CredentialMask {
@@ -1366,9 +1369,11 @@ impl Conversation {
             .is_some_and(|(provider, _)| provider != active.provider);
         // Mixed or legacy history has no common binding. A matching Provider name
         // alone is insufficient to identify an account and endpoint.
-        let changed_account = reopened.recipient.as_deref().is_none_or(|saved| {
-            self.recipient().as_deref() != Some(saved.strip_prefix("shell:").unwrap_or(saved))
-        });
+        let changed_account = !crate::adapters::output::journal::matches_recipient(
+            reopened,
+            self.recipient(false).as_deref(),
+            true,
+        );
         (changed_provider || changed_account || self.chat.is_combo())
             .then_some(active.provider.as_str())
     }
@@ -1390,7 +1395,7 @@ impl Conversation {
 
     fn install_recorder(&mut self, mut recorder: Recorder) {
         recorder.protect(self.credential_mask());
-        recorder.bind_shell(self.recipient());
+        recorder.bind_recipient(self.recipient(true).as_deref());
         if let Some((actions, _)) = &self.actions {
             actions
                 .lock()
@@ -1403,6 +1408,12 @@ impl Conversation {
     /// Switches to a fresh journal after /clear has been recorded there.
     pub fn clear(&mut self, recorder: Recorder) {
         self.chat.restore(Vec::new());
+        if let Some((actions, _)) = &self.actions {
+            actions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear_session();
+        }
         self.install_recorder(recorder);
         self.placeholder = None;
     }
@@ -2236,7 +2247,7 @@ impl Conversation {
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     journal.protect(self.credential_mask());
-                    journal.bind_shell(self.recipient());
+                    journal.bind_recipient(self.recipient(true).as_deref());
                     journal.prompt_message(&prompt, &outgoing.model())
                 });
                 match recorded {

@@ -418,6 +418,83 @@ fn print_creates_one_session_named_by_its_id() {
 }
 
 #[test]
+fn environment_recipient_is_scoped_to_one_session_and_rebound_for_its_fork() {
+    let profile = Profile::new();
+    let parent = profile.answer(
+        profile.ws_a(),
+        &["-p", "First prompt.", "--output-format", "json"],
+        "Parent reply.",
+    );
+    let parent_id = parent.result()["session_id"].str().to_owned();
+    let parent_path = profile.journal(profile.ws_a(), &parent_id);
+    let before = fs::read(&parent_path).unwrap();
+    let parent_records = records(&parent_path);
+    let original = parent_records[0]["recipient"].str();
+    let child = profile.answer(
+        profile.ws_a(),
+        &[
+            "--resume",
+            &parent_id,
+            "--fork-session",
+            "-p",
+            "Child prompt.",
+            "--output-format",
+            "json",
+        ],
+        "Child reply.",
+    );
+    let child_id = child.result()["session_id"].str().to_owned();
+    let child_path = profile.journal(profile.ws_a(), &child_id);
+    let child_records = records(&child_path);
+    let rebound = child_records[0]["recipient"].str();
+    assert_ne!(
+        original, rebound,
+        "the recipient was linkable across Sessions"
+    );
+    assert!(original.starts_with("env-v2:") && rebound.starts_with("env-v2:"));
+    assert!(child_records
+        .iter()
+        .all(|record| record["recipient"].str() == rebound));
+    assert_eq!(fs::read(&parent_path).unwrap(), before);
+    let resume_id = if cfg!(windows) {
+        child_id.to_ascii_uppercase()
+    } else {
+        child_id.clone()
+    };
+    let continued = profile.answer(
+        profile.ws_a(),
+        &["--resume", &resume_id, "-p", "Continue child."],
+        "Continued.",
+    );
+    assert_eq!(continued.code(), Some(0), "{}", continued.stderr());
+    assert_eq!(
+        continued.messages(),
+        [
+            "user: First prompt.",
+            "assistant: Parent reply.",
+            "user: Child prompt.",
+            "assistant: Child reply.",
+            "user: Continue child."
+        ]
+    );
+    let child_contents = fs::read(&child_path).unwrap();
+    fs::write(
+        profile.config().join("session-binding.key"),
+        b"malformed key",
+    )
+    .unwrap();
+    let denied = profile.answer(
+        profile.ws_a(),
+        &["--resume", &child_id, "-p", "Denied."],
+        "Unused.",
+    );
+    assert_eq!(denied.code(), Some(1), "{}", denied.stderr());
+    assert!(denied.stderr().contains("requires confirmation"));
+    assert!(denied.requests.is_empty());
+    assert_eq!(fs::read(&child_path).unwrap(), child_contents);
+}
+
+#[test]
 fn print_history_stays_with_the_saved_account_revision() {
     let profile = Profile::new();
     let mock = profile.mock(&["--reply", "Reply."]);
@@ -1240,29 +1317,56 @@ fn print_forks_keep_the_original_request_ancestry() {
         "Reply two.",
     );
     step.assert_answered(child, "Reply two.");
-    let contents = step.messages();
-    assert_eq!(contents.last().unwrap(), "user: Second prompt.");
-    assert!(
-        contents
-            .iter()
-            .any(|message| message == "assistant: Reply one."),
-        "{contents:?}"
+    assert_eq!(
+        step.messages(),
+        [
+            "user: First prompt.",
+            "assistant: Reply one.",
+            "user: Second prompt."
+        ]
     );
 
     let child_file = profile.journal(profile.ws_a(), child);
     let child_records = records(&child_file);
     assert_chain(&child_records, child);
     for (copy, original) in child_records.iter().zip(records(&parent_file)) {
-        for field in ["uuid", "parentUuid", "timestamp", "type"] {
+        for field in ["uuid", "parentUuid", "timestamp", "type", "message"] {
             assert_eq!(copy[field], original[field], "{field}");
         }
         match copy["type"].str() {
-            "user" => assert_eq!(copy["promptId"], child_records[2]["promptId"]),
+            "user" => {
+                assert!(is_uuid_v4(copy["promptId"].str()));
+                assert_eq!(copy["promptId"], child_records[2]["promptId"]);
+            }
             "assistant" => assert_eq!(copy["requestSessionId"].str(), parent),
             _ => assert!(copy.get("requestSessionId").is_none()),
         }
     }
     let child_before = fs::read(&child_file).unwrap();
+    let continued = profile.answer(
+        profile.ws_a(),
+        &[
+            "-c",
+            "--no-session-persistence",
+            "-p",
+            "Continue newest.",
+            "--output-format",
+            "json",
+        ],
+        "Continued.",
+    );
+    continued.assert_answered(child, "Continued.");
+    assert_eq!(
+        continued.messages(),
+        [
+            "user: First prompt.",
+            "assistant: Reply one.",
+            "user: Second prompt.",
+            "assistant: Reply two.",
+            "user: Continue newest."
+        ]
+    );
+    assert_eq!(fs::read(&child_file).unwrap(), child_before);
     let step = profile.answer(
         profile.ws_a(),
         &[
