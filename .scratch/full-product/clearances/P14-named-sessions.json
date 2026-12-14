@@ -44,7 +44,7 @@
   },
   "unverified": {
     "renameAndInteractiveName": "/rename, an interactive --name, a title equal to another Session's ID and --resume by title with --fork-session are not measured.",
-    "localName": "not delivered: the name a Session without a title shows by its last prompt (ADR 0007's local title, the picker's entry name in resume-picker-and-continue-120x40.json) appears only in the picker, which is not built, and comes with it."
+    "localName": "delivered with the picker (2026-12-15): a Session without a title shows its last prompt as its picker entry name (ADR 0007's local title; fixtures/sessions/resume-picker-and-continue-120x40.json). A last prompt is still not taken for a --resume title in print mode."
   },
   "differential": "evidence 417c1930-2616-4887-a64c-a3b776dcc523 checked 112f27e (release build): one fresh profile per side, the comparator's pin checked before and after, refusing proxy 127.0.0.1:19230 with nothing listening, the git egress stub logged nothing, 41 Credential Manager targets unchanged, no redaction needed. Batch title (print-resume-by-title steps 1-8 and 10-12): every step matched, the ambiguity lines included (IDs newest first; times read as {iso}). The parity check, evidence 75eec986-e814-44ae-be36-861681b7f132, checked 6814fd7: print/title steps 1-12 (step 9 included) and steps 13-14 (-n) matched on exit, stderr, JSON result, session roles, request messages and journal changes, each listed time equal to that side's journal mtime to the millisecond; print/titlemore matched on all 10 steps (a last prompt is not a title, a later --name replaces the title, --name under --no-session-persistence keeps nothing).",
   "bootstrap": false,
