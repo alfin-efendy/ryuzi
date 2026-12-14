@@ -190,9 +190,10 @@ fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &s
         "macos" => "darwin",
         os => os,
     };
+    // fixtures/context/tool-search-select-print.json, same environment for every Provider.
     assert_eq!(
         messages[4]["content"].str(),
-        format!("# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: {platform}", workspace.display())
+        format!("# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: {platform}\n\n{}", workspace.display(),common::ANNOUNCEMENT)
     );
     let mut names = Vec::new();
     for tool in parsed["tools"].array() {

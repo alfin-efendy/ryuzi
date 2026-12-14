@@ -7,6 +7,8 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use super::action::Content;
+use super::session::Message;
 use super::turn::reminder;
 
 /// Ryuzi's identity line, without and with an append option (ADR 0044: a block of its own that
@@ -618,9 +620,59 @@ fn trim(text: &str) -> &str {
     text.trim_matches(super::turn::is_whitespace)
 }
 
+const SUMMARY_START: &str =
+    "Earlier turns were condensed to make room for the rest of this Session.\n\n\
+    <system-reminder><tools-used-before-summary>";
+const TOOLS_END: &str = "</tools-used-before-summary></system-reminder>";
+
+/// QU in chunk-1fxgzmkf.js limits the text a tool name can put in the tag.
+fn summary_tool(name: &str) -> &str {
+    if name.len() <= 256
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
+    {
+        name
+    } else {
+        "unreadable-tools-used-before-summary"
+    }
+}
+
+/// chunk-e8gwy9yq.js, sM: carry the previous summary's names and sort unique
+/// calls, regardless of their outcome.
+fn tools_used(history: &[Message]) -> String {
+    let mut names = std::collections::BTreeSet::new();
+    for message in history {
+        match message {
+            Message::AssistantBlocks(blocks) => {
+                for block in blocks {
+                    if let Content::ToolUse(call) = block {
+                        names.insert(summary_tool(trim(&call.name)));
+                    }
+                }
+            }
+            Message::Summary(text) => {
+                if let Some((list, _)) = text
+                    .strip_prefix(SUMMARY_START)
+                    .and_then(|text| text.split_once(TOOLS_END))
+                {
+                    names.extend(list.split(", ").map(summary_tool));
+                }
+            }
+            _ => {}
+        }
+    }
+    names.remove("");
+    names.into_iter().collect::<Vec<_>>().join(", ")
+}
+
 /// Retain the visible prose and one complete summary. Strip private analysis
 /// outside that summary. Malformed or ambiguous replies cannot replace history.
-pub fn summary_message(reply: &str, transcript: Option<&Path>) -> Option<String> {
+pub fn summary_message(
+    reply: &str,
+    transcript: Option<&Path>,
+    history: &[Message],
+) -> Option<String> {
     let (before, rest) = reply.split_once("<summary>")?;
     let (summary, after) = rest.split_once("</summary>")?;
     let summary = summary.trim();
@@ -652,9 +704,9 @@ pub fn summary_message(reply: &str, transcript: Option<&Path>) -> Option<String>
     let location = transcript.map_or_else(String::new, |path| {
         format!("\n\nFull transcript: {}", path.display())
     });
+    let tools = tools_used(history);
     Some(format!(
-        "Earlier turns were condensed to make room for the rest of this Session.\n\n\
-         <system-reminder><tools-used-before-summary></tools-used-before-summary></system-reminder>\n\n\
+        "{SUMMARY_START}{tools}{TOOLS_END}\n\n\
          {prose}{location}\n\n\
          Continue the work without recapping. The most recent messages follow verbatim."
     ))
@@ -695,6 +747,7 @@ mod tests {
         let text = summary_message(
             "Preamble <analysis>Private.</analysis> Here is the answer:\n<summary>Quote `<summary` here.</summary> Done.",
             None,
+            &[],
         ).unwrap();
         assert!(
             text.contains("Preamble  Here is the answer:\nSummary:\nQuote `<summary` here. Done.")
@@ -703,6 +756,7 @@ mod tests {
         let tail = summary_message(
             "<summary>Result</summary> A. <analysis>Hidden.</analysis> B.",
             None,
+            &[],
         )
         .unwrap();
         assert!(tail.contains("Summary:\nResult A.  B."));
@@ -720,7 +774,7 @@ mod tests {
             "<summary>Text</summary><analysis>Hidden",
             "Start <analysis>Private <summary>Example</summary></analysis> <summary>Real</summary>",
         ] {
-            assert!(summary_message(invalid, None).is_none(), "{invalid}");
+            assert!(summary_message(invalid, None, &[]).is_none(), "{invalid}");
         }
     }
 

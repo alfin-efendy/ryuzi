@@ -1,0 +1,417 @@
+{
+ "case": "tool-search-inputs-print",
+ "family": "F07",
+ "status": "characterized",
+ "evidenceId": "1a419d0c-4654-4f73-8182-4ca06ea3c5d5",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "conditions": [
+  "One fresh print launch per case with a loopback mock Provider. The mock scripts one ToolSearch call and a final reply. Each run made two requests, exited with code 0 and left stderr empty.",
+  "No MCP server is configured. The built-in pool includes the Cron and worktree tools."
+ ],
+ "summary": "ToolSearch selection, eager names, max_results validation and keyword ranking in print mode with JSON output.",
+ "expected": {
+  "launch": {
+   "argv": [
+    "-p",
+    "Search the tools.",
+    "--output-format",
+    "json"
+   ],
+   "mockTargetModel": "claude-opus-5-5"
+  },
+  "rule": "The second request carries the ToolSearch result. A hit gives tool references in result order. A miss gives text and no references. Invalid input gives is_error and the validation text.",
+  "comparison": "Replay each input against Ryuzi. Remove names Ryuzi does not define from the expected tools, preserving order. Skip comparison only for hits with no remaining names. Compare misses and errors even when the query names a tool Ryuzi lacks."
+ },
+ "normalizations": [
+  "Cases are in run order, numbered from 1. input is the exact JSON text sent as the ToolSearch input.",
+  "tools lists the result's tool references in order. text lists its text blocks. An absent is_error stays absent. exit is the process exit code."
+ ],
+ "coverage": "One run per case. Only the comparator is recorded. The rows cover the result, not the full request inventory, definitions, interactive behavior or persistence.",
+ "cases": [
+  {
+   "input": "{\"query\":\" webfetch \"}",
+   "text": [],
+   "tools": [
+    "WebFetch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\" webfetch \",\"max_results\":0}",
+   "text": [],
+   "tools": [
+    "WebFetch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"WEBFETCH\"}",
+   "text": [],
+   "tools": [
+    "WebFetch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"webfetch websearch\"}",
+   "text": [],
+   "tools": [
+    "WebFetch",
+    "WebSearch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"Read\"}",
+   "text": [],
+   "tools": [
+    "Read"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"read\"}",
+   "text": [],
+   "tools": [
+    "Read"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"Bash\"}",
+   "text": [],
+   "tools": [
+    "Bash"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:Read,WebFetch\"}",
+   "text": [],
+   "tools": [
+    "Read",
+    "WebFetch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:Bash\"}",
+   "text": [],
+   "tools": [
+    "Bash"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:WebFetch\\n\"}",
+   "text": [
+    "No matching deferred tools found"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:WebFetch \"}",
+   "text": [
+    "No matching deferred tools found"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:WebFetch\\nNotebookEdit\"}",
+   "text": [],
+   "tools": [
+    "NotebookEdit"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select: WebFetch\"}",
+   "text": [],
+   "tools": [
+    "WebFetch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:\\tWebFetch\"}",
+   "text": [],
+   "tools": [
+    "WebFetch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:\"}",
+   "text": [
+    "No matching deferred tools found"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:,\"}",
+   "text": [
+    "No matching deferred tools found"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:WebFetch,,NotebookEdit\"}",
+   "text": [],
+   "tools": [
+    "WebFetch",
+    "NotebookEdit"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"select:WebFetch;NotebookEdit\"}",
+   "text": [
+    "No matching deferred tools found"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":false}",
+   "is_error": true,
+   "text": [
+    "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `max_results` type is expected as `number` but provided as `boolean`</tool_use_error>"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":true}",
+   "is_error": true,
+   "text": [
+    "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `max_results` type is expected as `number` but provided as `boolean`</tool_use_error>"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":null}",
+   "is_error": true,
+   "text": [
+    "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `max_results` type is expected as `number` but provided as `null`</tool_use_error>"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":\"bad\"}",
+   "is_error": true,
+   "text": [
+    "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `max_results` type is expected as `number` but provided as `string`</tool_use_error>"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":\"NaN\"}",
+   "is_error": true,
+   "text": [
+    "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `max_results` type is expected as `number` but provided as `string`</tool_use_error>"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":\"\"}",
+   "is_error": true,
+   "text": [
+    "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `max_results` type is expected as `number` but provided as `string`</tool_use_error>"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":\"0\"}",
+   "text": [
+    "No matching deferred tools found"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":[2]}",
+   "is_error": true,
+   "text": [
+    "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `max_results` type is expected as `number` but provided as `array`</tool_use_error>"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":{\"a\":1}}",
+   "is_error": true,
+   "text": [
+    "<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe parameter `max_results` type is expected as `number` but provided as `object`</tool_use_error>"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":100}",
+   "text": [],
+   "tools": [
+    "CronDelete",
+    "CronList",
+    "CronCreate"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"max_results\":1e2}",
+   "text": [],
+   "tools": [
+    "CronDelete",
+    "CronList",
+    "CronCreate"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron\",\"foo\":1}",
+   "text": [],
+   "tools": [
+    "CronDelete",
+    "CronList",
+    "CronCreate"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"create +cron\"}",
+   "text": [],
+   "tools": [
+    "CronCreate",
+    "CronDelete",
+    "CronList"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"+cron +create\"}",
+   "text": [],
+   "tools": [
+    "CronCreate"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"Cron\"}",
+   "text": [],
+   "tools": [
+    "CronDelete",
+    "CronList",
+    "CronCreate"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cronc\"}",
+   "text": [],
+   "tools": [
+    "CronCreate"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cro\"}",
+   "text": [],
+   "tools": [
+    "CronCreate",
+    "CronDelete",
+    "CronList"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron-create\"}",
+   "text": [
+    "No matching deferred tools found"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"cron_create\"}",
+   "text": [
+    "No matching deferred tools found"
+   ],
+   "tools": [],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"notebook   jupyter\"}",
+   "text": [],
+   "tools": [
+    "NotebookEdit"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"web\"}",
+   "text": [],
+   "tools": [
+    "WebSearch",
+    "WebFetch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"fetch web\"}",
+   "text": [],
+   "tools": [
+    "WebFetch",
+    "WebSearch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"search\"}",
+   "text": [],
+   "tools": [
+    "WebSearch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"+web fetch\"}",
+   "text": [],
+   "tools": [
+    "WebFetch",
+    "WebSearch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"-fetch web\"}",
+   "text": [],
+   "tools": [
+    "WebSearch",
+    "WebFetch"
+   ],
+   "exit": 0
+  },
+  {
+   "input": "{\"query\":\"delete list\"}",
+   "text": [],
+   "tools": [
+    "CronList",
+    "CronDelete",
+    "CronCreate",
+    "EnterWorktree",
+    "ExitWorktree"
+   ],
+   "exit": 0
+  }
+ ]
+}

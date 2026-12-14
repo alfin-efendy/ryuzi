@@ -238,7 +238,7 @@ fn main() -> ExitCode {
                     1,
                 );
             }
-            chat.offer(offered);
+            chat.offer(&actions);
             let picked = match picked {
                 Some((selector, origin)) if selector.starts_with("combo::") => {
                     if options.account.is_some() {
@@ -639,6 +639,7 @@ fn print_actions(launch: &Launch, trusted: bool) -> Actions<Local> {
     );
     let effects = Local::new(|name| env::var(name).ok(), true);
     Actions::new(Policy::new(launch, &sources, trusted), places, effects)
+        .with_tool_search(|name| env::var(name).ok())
         .with_web_search(web_search)
         .with_timeouts(Timeouts::from_env(|name| env::var(name).ok()))
 }

@@ -384,6 +384,11 @@ impl Running {
             return;
         };
         let content: &str = &std::mem::take(&mut call.content);
+        if call.tool == "ToolSearch" {
+            search_error(content, transcript);
+            self.call = None;
+            return;
+        }
         let header = call.header();
         match (report, header) {
             (Report::Ran { change, .. }, Some(header)) => {
@@ -895,6 +900,22 @@ fn worked_row(elapsed: Duration, clock: &str) -> String {
     format!("✻ Worked for {} · done {clock}", duration(elapsed))
 }
 
+// fixtures/context/tool-search-120x40.json: discovery itself draws no row.
+fn search_error(content: &str, transcript: &mut Vec<Entry>) {
+    if let Some(issue) = content
+        .strip_prefix("<tool_use_error>")
+        .and_then(|s| s.strip_suffix("</tool_use_error>"))
+        .filter(|s| s.starts_with("InputValidationError:"))
+    {
+        transcript.push(Entry::ToolError(
+            format!("Error: {issue}")
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+        ));
+    }
+}
+
 /// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
 /// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
 /// denied or refused call; a call the user interrupted, or whose result the journal never got,
@@ -998,7 +1019,11 @@ fn transcript(
                     }
                 }
             }
-            Record::Message(Message::UserBlocks(blocks)) => {
+            Record::Message(Message::UserBlocks(blocks))
+            | Record::InvalidResultFlags {
+                message: Message::UserBlocks(blocks),
+                ..
+            } => {
                 for block in blocks {
                     let Content::ToolResult(result) = block else {
                         continue;
@@ -1008,6 +1033,10 @@ fn transcript(
                         continue;
                     };
                     let (_, mut call) = calls.remove(at);
+                    if call.tool == "ToolSearch" {
+                        search_error(&result.content, &mut entries);
+                        continue;
+                    }
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
                             let mut rows = vec![format!("● {header}")];
@@ -1045,6 +1074,7 @@ fn transcript(
             }
             Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
             | Record::NoResponse
+            | Record::InvalidResultFlags { .. }
             | Record::Prompt { .. }
             | Record::Title(_) => {}
         }
@@ -1129,6 +1159,7 @@ struct Prompt {
     focus: usize,
     past: usize,
     drawn: bool,
+    description_expanded: bool,
     amend: [Option<Amend>; 2],
     reply: Sender<Answer>,
 }
@@ -1178,6 +1209,10 @@ impl Prompt {
                 dir.display()
             )),
             Offer::Rule(rule) => Some(match &self.question.ask {
+                Ask::ToolSearch { workspace, .. } => format!(
+                    "Yes, and don't ask again for ToolSearch commands in {}",
+                    web_permission_text(&workspace.to_string_lossy(), false)
+                ),
                 Ask::WebSearch(workspace) => format!(
                     "Yes, and don't ask again for Web Search commands in {}",
                     web_permission_text(&workspace.to_string_lossy(), false)
@@ -1224,9 +1259,7 @@ impl Prompt {
     /// 61488211-c61f-4abc-af5f-506be06e21b6, bash-repeat-approval-120x40). Editing those words is
     /// not offered yet.
     fn is_rule(&self, index: usize) -> bool {
-        index == 1
-            && !tools::is_web_tool(&self.call.name)
-            && matches!(self.question.offer, Offer::Rule(_))
+        index == 1 && self.call.name == "Bash" && matches!(self.question.offer, Offer::Rule(_))
     }
 
     /// Whether Tab turns choice `index` into an input for the user's words: Yes and No do
@@ -1488,14 +1521,9 @@ impl Conversation {
             .iter()
             .map(|file| file.text.clone())
             .collect::<Vec<_>>();
-        let deferred = self
-            .actions
-            .as_ref()
-            .and_then(|(actions, _)| actions.lock().ok().map(|a| a.deferred()))
-            .unwrap_or_default();
         self.start_operation(line, "Counting tokens…".into(), move |stop| {
             inspection
-                .count(files, deferred, &stop)
+                .count(files, &stop)
                 .map(|counts| OperationResult::Context {
                     counts,
                     all,
@@ -1569,9 +1597,13 @@ impl Conversation {
             let reply = outgoing
                 .run(&mut |_| {}, &stop)
                 .map_err(|error| failure::reason(&error).into_owned())?;
-            crate::domain::context::summary_message(&reply.text, path.as_deref())
-                .map(OperationResult::Compacted)
-                .ok_or_else(|| "No usable summary returned. The conversation is unchanged.".into())
+            crate::domain::context::summary_message(
+                &reply.text,
+                path.as_deref(),
+                &outgoing.request.messages,
+            )
+            .map(OperationResult::Compacted)
+            .ok_or_else(|| "No usable summary returned. The conversation is unchanged.".into())
         });
     }
 
@@ -1959,6 +1991,12 @@ impl Conversation {
     /// and its transcript is returned, drawn as it was shown live with the places
     /// [`Conversation::with_actions`] gave.
     pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
+        if let Some((actions, _)) = &self.actions {
+            actions
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .restore_tools(&reopened.records);
+        }
         if !reopened.history.is_empty() {
             if self.transfer_target(reopened).is_some() {
                 self.chat.protect_transfer();
@@ -2055,7 +2093,7 @@ impl Conversation {
     /// prompt's lasting rule with `save_rule`.
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
         if let Ok(mut shared) = actions.lock() {
-            self.chat.offer(shared.offered());
+            self.chat.offer(&shared);
             self.places = Some(shared.places());
             self.mode = shared.mode();
             shared.set_mode(deciding(self.mode));
@@ -2070,7 +2108,7 @@ impl Conversation {
     pub fn with_files(mut self, files: Box<dyn Files>) -> Conversation {
         if let Some((actions, _)) = &self.actions {
             if let Ok(shared) = actions.lock() {
-                self.policy = Some(Editor::new(shared.judgement(), files, shared.has_shell()));
+                self.policy = Some(Editor::new(shared.judgement(), files));
             }
         }
         self
@@ -2157,7 +2195,7 @@ impl Conversation {
                     let point = &self.points[at];
                     let mut failure = None;
                     let mut restored = None;
-                    let mut history = None;
+                    let mut branch = None;
                     if let Some(journal) = &self.journal {
                         let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
                         if files {
@@ -2167,12 +2205,12 @@ impl Conversation {
                             }
                         }
                         if conversation {
-                            history = journal.rewind(point.index);
+                            branch = journal.rewind(point.index);
                         }
                     }
                     // If the journal cannot supply an earlier turn, the successful
                     // file restore still needs the same notes as Restore code.
-                    let missing_history = point.history.is_none() && history.is_none();
+                    let missing_history = point.history.is_none() && branch.is_none();
                     if let Some(changes) = restored.filter(|_| !conversation || missing_history) {
                         for change in changes {
                             self.chat.changed_on_disk(&change);
@@ -2185,6 +2223,7 @@ impl Conversation {
                     if conversation {
                         // Preserve the live messages before masking (ADR 0054). Earlier
                         // launches and compacted turns need the journal's original chain.
+                        let (history, records) = branch.unzip();
                         if let Some(count) = point.history {
                             self.chat
                                 .restore(crate::domain::rewind::cut(self.chat.history(), count));
@@ -2192,6 +2231,15 @@ impl Conversation {
                             self.chat.restore(history);
                         } else {
                             return true;
+                        }
+                        if let Some((actions, _)) = &self.actions {
+                            let actions = actions.lock().unwrap_or_else(|p| p.into_inner());
+                            // Surviving records include discoveries before a summary.
+                            if let Some(records) = records {
+                                actions.restore_tools(&records);
+                            } else {
+                                actions.restore_messages(self.chat.history().iter());
+                            }
                         }
                         transcript.truncate(point.transcript);
                         self.restored_prompt = Some(point.line.clone());
@@ -2380,6 +2428,9 @@ impl Conversation {
                     }
                 }
                 match key {
+                    Key::CtrlO if prompt.call.name == "ToolSearch" => {
+                        prompt.description_expanded = !prompt.description_expanded;
+                    }
                     Key::Up if prompt.past > 0 => prompt.past -= 1,
                     Key::Up => prompt.focus_on((prompt.focus + count - 1) % count),
                     Key::Down if prompt.focus + 1 == count => prompt.past += 1,
@@ -3411,6 +3462,7 @@ impl Conversation {
                         focus: 0,
                         past: 0,
                         drawn: false,
+                        description_expanded: false,
                         amend: [None, None],
                         reply,
                     });
@@ -3626,7 +3678,11 @@ impl Conversation {
     pub fn group(&self, now: Instant, width: usize) -> Option<Vec<String>> {
         let running = self.running.as_ref()?;
         let Some(thinking) = running.thinking.as_ref() else {
-            return running.call.as_ref().map(|call| call.rows(now));
+            return running
+                .call
+                .as_ref()
+                .filter(|call| call.tool != "ToolSearch")
+                .map(|call| call.rows(now));
         };
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
@@ -3890,9 +3946,7 @@ impl PanelHost<'_> {
         let Some(policy) = self.policy.as_deref_mut() else {
             return Ok(());
         };
-        let changed = change(policy);
-        self.chat.offer(policy.offered());
-        changed
+        change(policy)
     }
 
     fn view(&self) -> &dyn View {
@@ -4368,6 +4422,34 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     };
     let mut margin = true;
     let question = match call.name.as_str() {
+        "ToolSearch" => {
+            let Ask::ToolSearch { rule, source, .. } = &prompt.question.ask else {
+                unreachable!("ToolSearch asks only under a rule");
+            };
+            rows.push(" Tool use".into());
+            rows.extend(wrap::hard(
+                " │ Fetches full schema definitions for deferred tools so they can be called.",
+                width,
+            ));
+            let description = " │ Deferred tools appear by name in <system-reminder> messages. Until fetched, only the name is known — there is no";
+            if prompt.description_expanded {
+                rows.extend(wrap::hard(
+                    &format!("{description} schema in the conversation."),
+                    width,
+                ));
+                rows.extend(wrap::hard(
+                    " │ Use select:<name> to request a definition or keywords to search.",
+                    width,
+                ));
+                rows.push(" (ctrl+o to collapse description)".into());
+            } else {
+                rows.extend(wrap::hard(&format!("{description}…"), width));
+                rows.push(" (ctrl+o to expand description)".into());
+            }
+            rows.extend(["╌".repeat(width), " ToolSearch".into(), "╌".repeat(width)]);
+            rows.extend(ask_rule_rows(rule, *source));
+            "Do you want to proceed?".to_owned()
+        }
         "WebSearch" => {
             margin = false;
             let query = web_permission_text(text("query"), false);
@@ -4415,23 +4497,8 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
                 ..
             } = &prompt.question.ask
             {
-                let source = match source {
-                    permission::Source::CliArg => "the command line",
-                    permission::Source::User => "user settings",
-                    permission::Source::Project => "project settings",
-                    permission::Source::Local => "project local settings",
-                    permission::Source::Session => "the Session",
-                };
-                let rule = rule.content.as_ref().map_or_else(
-                    || rule.tool.clone(),
-                    |content| format!("{}({content})", rule.tool),
-                );
-                let rule = web_permission_text(&rule, false);
-                rows.extend([
-                    String::new(),
-                    format!(" Rule {rule} from {source} says to ask."),
-                    " /permissions to update rules".into(),
-                ]);
+                rows.push(String::new());
+                rows.extend(ask_rule_rows(rule, *source));
             }
             "Do you want to allow Ryuzi to fetch this content?".to_owned()
         }
@@ -4540,6 +4607,22 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
         rows.extend([String::new(), prompt.hint().to_owned()]);
     }
     rows
+}
+
+fn ask_rule_rows(rule: &Rule, source: permission::Source) -> [String; 2] {
+    let source = match source {
+        permission::Source::CliArg => "the command line",
+        permission::Source::User => "user settings",
+        permission::Source::Project => "project settings",
+        permission::Source::Local => "project local settings",
+        permission::Source::Session => "the Session",
+    };
+    let text = rule.text();
+    let rule = web_permission_text(&text, false);
+    [
+        format!(" Rule {rule} from {source} says to ask."),
+        " /permissions to update rules".into(),
+    ]
 }
 
 /// The rule input's words: what follows 'Yes, and don’t ask again for: '.
@@ -4677,6 +4760,7 @@ fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
         focus: 0,
         past: 0,
         drawn: false,
+        description_expanded: false,
         amend: [None, None],
         reply: std::sync::mpsc::channel().0,
     };
@@ -4720,6 +4804,7 @@ fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
         focus: 0,
         past: 0,
         drawn: false,
+        description_expanded: false,
         amend: [None, None],
         reply: std::sync::mpsc::channel().0,
     };
@@ -4757,6 +4842,7 @@ fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
         focus: 0,
         past: 0,
         drawn: false,
+        description_expanded: false,
         amend: [None, None],
         reply: std::sync::mpsc::channel().0,
     };
@@ -5034,6 +5120,7 @@ mod tests {
             focus,
             past: 0,
             drawn: true,
+            description_expanded: false,
             amend: [None, None],
             reply,
         }

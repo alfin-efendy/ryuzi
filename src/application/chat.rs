@@ -350,9 +350,23 @@ pub enum Refused {
     },
 }
 
+/// Keep the same Session policy across requests, including discoveries made mid-Turn.
+#[derive(Clone)]
+struct Inventory {
+    judgement: tools::SharedJudgement,
+    shell: bool,
+}
+
+impl Inventory {
+    fn offered(&self) -> Vec<ToolSpec> {
+        tools::judged(&self.judgement).offered(self.shell)
+    }
+}
+
 /// A request that passed the check, ready to be sent on any thread: a submitted prompt's, or a
 /// helper's.
 pub struct Outgoing {
+    inventory: Option<Inventory>,
     attempts: Option<Attempts>,
     provider: Arc<dyn Provider>,
     credential: Credential,
@@ -411,7 +425,7 @@ impl Outgoing {
         self.continue_with(&self.request.messages, delta, &mut |_| {}, interrupt)
     }
 
-    /// Sends `messages` in place of the request's, to the same recipient and Model with the same
+    /// Sends `messages` in place of the request's, to the same recipient and Model with the current
     /// tools: a request of the same Turn, such as one carrying tool results, which the Turn's
     /// dispatch check already covers. Reports the reply's parts to `delta` and the stream's events
     /// to `event` as they arrive, and returns the reply; `interrupt` ends it.
@@ -422,10 +436,13 @@ impl Outgoing {
         event: &mut dyn FnMut(Event),
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
-        let request = Request {
+        let mut request = Request {
             messages: messages.to_vec(),
             ..self.request.clone()
         };
+        if let Some(inventory) = &self.inventory {
+            request.tools = inventory.offered();
+        }
         if let Some(attempts) = &self.attempts {
             return attempts.send(request, delta, event, interrupt);
         }
@@ -489,8 +506,7 @@ pub struct Chat {
     environment: Vec<(String, String, Credential)>,
     access: Vec<(String, Catalog)>,
     session: Session,
-    /// The tools a submitted prompt's request offers.
-    tools: Vec<ToolSpec>,
+    inventory: Option<Inventory>,
     /// The context a submitted prompt's request carries.
     context: Arc<Context>,
 }
@@ -510,7 +526,7 @@ impl Chat {
             environment: Vec::new(),
             access: Vec::new(),
             session: Session::default(),
-            tools: Vec::new(),
+            inventory: None,
             context: Arc::default(),
         }
     }
@@ -525,9 +541,34 @@ impl Chat {
         &self.credential_mask
     }
 
-    /// Offers `tools` with every submitted prompt from now on.
-    pub fn offer(&mut self, tools: Vec<ToolSpec>) {
-        self.tools = tools;
+    /// Follow the Session's available tools as policy and loaded definitions change.
+    pub fn offer<E: tools::Effects>(&mut self, actions: &tools::Actions<E>) {
+        self.inventory = Some(Inventory {
+            judgement: actions.judgement(),
+            shell: actions.has_shell(),
+        });
+    }
+
+    fn offered(&self) -> Vec<ToolSpec> {
+        self.inventory
+            .as_ref()
+            .map(Inventory::offered)
+            .unwrap_or_default()
+    }
+
+    fn request_context(&self) -> Arc<Context> {
+        let mut context = self.context.clone();
+        if let Some(text) = self
+            .inventory
+            .as_ref()
+            .and_then(|i| tools::judged(&i.judgement).announcement())
+        {
+            if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
+                environment.push_str("\n\n");
+                environment.push_str(&text);
+            }
+        }
+        context
     }
 
     pub fn register_public(&mut self, provider: Arc<dyn Provider>) {
@@ -1082,11 +1123,12 @@ impl Chat {
         }
         messages.push(prompt);
         messages.extend(self.session.carried().iter().cloned());
-        let context = match mentioned.notices.as_slice() {
-            [] => self.context.clone(),
-            notices => Arc::new(self.context.as_ref().clone().with_notices(notices)),
-        };
+        let mut context = self.request_context();
+        if !mentioned.notices.is_empty() {
+            context = Arc::new(context.as_ref().clone().with_notices(&mentioned.notices));
+        }
         Ok(Outgoing {
+            inventory: self.inventory.clone(),
             attempts,
             provider,
             credential,
@@ -1094,7 +1136,7 @@ impl Chat {
             request: Request {
                 model: model_id.unwrap_or(model.id),
                 messages,
-                tools: self.tools.clone(),
+                tools: self.offered(),
                 context,
             },
         })
@@ -1107,6 +1149,7 @@ impl Chat {
             None => self.route(recipient)?,
         };
         Ok(Outgoing {
+            inventory: None,
             attempts: None,
             provider,
             credential,
@@ -1128,8 +1171,8 @@ impl Chat {
         }
         let mut outgoing = self.history_request(self.session.context_model()?)?;
         let request = &mut outgoing.request;
-        request.tools.clone_from(&self.tools);
-        request.context = self.context.clone();
+        request.tools = self.offered();
+        request.context = self.request_context();
         Arc::make_mut(&mut request.context).compacting = true;
         let mut prompt = String::from(
             "Condense the conversation for the next turn. Preserve decisions, constraints, \
@@ -1147,6 +1190,9 @@ impl Chat {
     /// Apply the same boundary live as a restart reads from the journal.
     pub fn compact(&mut self, summary: String) {
         self.session.compact(summary);
+        if let Some(inventory) = &self.inventory {
+            tools::judged(&inventory.judgement).discovery.compact();
+        }
     }
 
     /// The adapter and the credential for a request to `recipient`, which needs access to it.

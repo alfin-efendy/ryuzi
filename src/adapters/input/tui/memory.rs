@@ -117,16 +117,6 @@ impl Memory {
         }
         rows.push(String::new());
         if all {
-            if !counts.deferred.is_empty() {
-                rows.push("Deferred tools".into());
-                rows.extend(
-                    counts
-                        .deferred
-                        .iter()
-                        .map(|(name, n)| format!("{name}: {n} tokens")),
-                );
-                rows.push(String::new());
-            }
             rows.push("Memory files · /memory".into());
             for (i, (file, tokens)) in self.files.iter().zip(counts.files).enumerate() {
                 let branch = if i + 1 == self.files.len() {
@@ -311,7 +301,6 @@ mod tests {
                 tools: 3,
                 messages: 7,
                 files: Vec::new(),
-                deferred: vec![("WebFetch", 100)],
             },
             false,
             None,

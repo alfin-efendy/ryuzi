@@ -426,10 +426,10 @@ impl Recorder {
         Ok(())
     }
 
-    pub fn rewind(&mut self, index: usize) -> Option<Vec<Message>> {
+    pub fn rewind(&mut self, index: usize) -> Option<(Vec<Message>, Vec<Record>)> {
         let restored = self.journal.rewind(index)?;
         self.owed = restored.repairs;
-        Some(restored.history)
+        Some((restored.history, restored.records))
     }
 
     pub fn checkpoints(&self) -> &[usize] {
@@ -500,7 +500,9 @@ impl Recorder {
 fn protect_record(record: &mut Record, mask: &CredentialMask) {
     let redact = |s: &mut String| *s = mask.redact(s);
     let message = match record {
-        Record::Prompt { message, .. } | Record::Message(message) => message,
+        Record::Prompt { message, .. }
+        | Record::InvalidResultFlags { message, .. }
+        | Record::Message(message) => message,
         Record::Command { line, result } => {
             redact(line);
             result.iter_mut().for_each(redact);

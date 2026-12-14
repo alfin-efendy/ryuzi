@@ -233,6 +233,7 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
     policy.mode = interactive_start(policy.mode);
     let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
     let actions = Actions::new(policy, places, effects)
+        .with_tool_search(|name| std::env::var(name).ok())
         .with_web_search(web_search)
         .with_timeouts(timeouts)
         .interactive();
@@ -1720,7 +1721,7 @@ impl Shell<'_> {
                 // New transcript entries are printed above the frame, a blank row after each.
                 let printed: Vec<String> = self.transcript[drawing.printed..]
                     .iter()
-                    .filter(|entry| !matches!(entry, Entry::Summary(_)))
+                    .filter(|entry| !matches!(entry, Entry::Summary(_) | Entry::ToolError(_)))
                     .flat_map(|entry| {
                         let mut rows = entry.rows(width);
                         rows.push(String::new());

@@ -585,7 +585,9 @@ impl Writer {
         let message = |role: &str, content: Value| json!({"role": role, "content": content});
         let (kind, members): (&str, Vec<(&str, Value)>) = match record {
             Record::Title(title) => ("title", vec![("title", json!(title))]),
-            Record::Message(value) | Record::Prompt { message: value, .. } => {
+            Record::Message(value)
+            | Record::InvalidResultFlags { message: value, .. }
+            | Record::Prompt { message: value, .. } => {
                 if let Record::Prompt { model, .. } = record {
                     object.insert("model".into(), json!(model));
                 }
@@ -618,10 +620,15 @@ impl Writer {
                             ),
                         ],
                     ),
-                    Message::UserBlocks(blocks) => (
-                        "user",
-                        vec![("message", message("user", blocks_json(blocks)))],
-                    ),
+                    Message::UserBlocks(blocks) => {
+                        let mut content = blocks_json(blocks);
+                        if let Record::InvalidResultFlags { indices, .. } = record {
+                            for &index in indices {
+                                content[index]["is_error"] = Value::Null;
+                            }
+                        }
+                        ("user", vec![("message", message("user", content))])
+                    }
                     Message::Assistant(text) => {
                         let text = blocks_json(&[Content::Text(text.clone())]);
                         ("assistant", vec![("message", message("assistant", text))])
@@ -1107,7 +1114,7 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
         }
         "user" => match content()? {
             Value::String(text) => prompt(Message::User(text.clone())),
-            Value::Array(blocks) => Record::Message(Message::UserBlocks(blocks_from(blocks)?)),
+            Value::Array(blocks) => user_blocks_from(blocks)?,
             _ => return None,
         },
         "assistant" if message?.get("model").and_then(Value::as_str) == Some(SYNTHETIC) => {
@@ -1238,6 +1245,27 @@ fn blocks_json(blocks: &[Content]) -> Value {
 }
 
 /// The content blocks the journal kept; `None` when one of them cannot be read.
+fn user_blocks_from(blocks: &[Value]) -> Option<Record> {
+    if let Some(blocks) = blocks_from(blocks) {
+        return Some(Record::Message(Message::UserBlocks(blocks)));
+    }
+    // Older journals tolerated a malformed is_error as an omitted flag. Preserve
+    // that history without trusting the affected results for tool discovery.
+    let mut repaired = blocks.to_vec();
+    let mut indices = Vec::new();
+    for (index, block) in repaired.iter_mut().enumerate() {
+        if block["type"] == "tool_result" && block.get("is_error").is_some_and(|v| !v.is_boolean())
+        {
+            block.as_object_mut()?.remove("is_error");
+            indices.push(index);
+        }
+    }
+    Some(Record::InvalidResultFlags {
+        message: Message::UserBlocks(blocks_from(&repaired)?),
+        indices,
+    })
+}
+
 fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
     blocks
         .iter()
@@ -1265,7 +1293,10 @@ fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
                         }),
                     },
                     outcome: match block.get("outcome")?.as_str()? {
-                        "ran" => Outcome::Ran(block.get("is_error").and_then(Value::as_bool)),
+                        "ran" => Outcome::Ran(match block.get("is_error") {
+                            None => None,
+                            Some(flag) => Some(flag.as_bool()?),
+                        }),
                         "not-run" => Outcome::NotRun,
                         "unknown" => Outcome::Unknown,
                         _ => return None,
@@ -1281,6 +1312,62 @@ fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
 mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+
+    #[test]
+    fn tool_search_malformed_flag_keeps_siblings_on_reopen() {
+        use crate::adapters::output::tools::Local;
+        use crate::application::tools::Actions;
+        use crate::domain::permission::{Places, Policy};
+
+        let hit = |name| {
+            format!(
+                "<functions>\n<function>{}</function>\n</functions>",
+                json!({"name":name,"description":"tool","parameters":{}})
+            )
+        };
+        let calls = json!({"uuid":"a","type":"assistant","message":{"content":[
+            {"type":"tool_use","id":"r","name":"Read","input":{}},
+            {"type":"tool_use","id":"s","name":"ToolSearch","input":{}},
+            {"type":"tool_use","id":"t","name":"ToolSearch","input":{}}
+        ]}});
+        let results = json!({"uuid":"b","parentUuid":"a","type":"user","message":{"content":[
+            {"type":"tool_result","tool_use_id":"r","outcome":"ran","content":"read","is_error":null},
+            {"type":"tool_result","tool_use_id":"s","outcome":"ran","content":hit("WebFetch"),"is_error":null},
+            {"type":"text","text":"sibling"},
+            {"type":"tool_result","tool_use_id":"t","outcome":"ran","content":hit("NotebookEdit")}
+        ]}});
+        let bytes = [calls, results]
+            .map(|v| with_checksum(v.as_object().unwrap().clone()))
+            .join("\n");
+        let reopened = journal::reopen(decode_records(bytes.as_bytes(), |_| {}).0);
+        assert_eq!(
+            reopened.history[1],
+            Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::ran("r", "read", None)),
+                Content::ToolResult(ToolResult::ran("s", hit("WebFetch"), None)),
+                Content::Text("sibling".into()),
+                Content::ToolResult(ToolResult::ran("t", hit("NotebookEdit"), None)),
+            ])
+        );
+        let places = Places {
+            working: vec![PathBuf::from("ws")],
+            home: None,
+        };
+        let actions = Actions::new(Policy::default(), places, Local::new(|_| None, false));
+        actions.restore_tools(&reopened.records);
+        assert!(!actions.offered().iter().any(|t| t.name == "WebFetch"));
+        assert!(actions.offered().iter().any(|t| t.name == "NotebookEdit"));
+    }
+
+    #[test]
+    fn tool_search_malformed_error_flag_is_not_a_success() {
+        for invalid in [json!("false"), json!(null), json!(0)] {
+            let result = json!({"type":"tool_result","tool_use_id":"s","outcome":"ran",
+                "content":"<functions>\n<function>{\"name\":\"WebFetch\"}</function>\n</functions>",
+                "is_error":invalid});
+            assert!(blocks_from(&[result]).is_none());
+        }
+    }
 
     fn prompt(text: &str) -> Record {
         Record::Message(Message::User(text.into()))

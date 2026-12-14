@@ -502,6 +502,8 @@ const NOTICE: &str = "∷ ";
 pub enum Entry {
     /// The manually compacted context is visible in the detailed transcript only.
     Summary(String),
+    /// A validation error visible only in the detailed transcript.
+    ToolError(Vec<String>),
     /// A notice, drawn after [`NOTICE`] (fixtures/discovery/unknown-command.json).
     Notice(String),
     /// A row drawn as it is.
@@ -535,6 +537,7 @@ impl Entry {
     /// 694b6f36-cf78-48de-b5e2-598987e0358d, case zwj-wide-m).
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
+            Entry::ToolError(lines) => result_rows(lines, width).collect(),
             Entry::Summary(summary) => summary
                 .lines()
                 .flat_map(|line| wrap::hard(line, width))
@@ -602,7 +605,7 @@ pub fn export(
     rows.push(String::new());
     for entry in transcript {
         let entry = match entry {
-            Entry::Summary(_) => continue,
+            Entry::Summary(_) | Entry::ToolError(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| redact(row)).collect()),
@@ -915,10 +918,12 @@ impl Frame<'_> {
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
         for entry in self.transcript {
-            if matches!(entry, Entry::Summary(_)) && !self.detailed {
+            if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
             }
-            above.push(String::new());
+            if !matches!(entry, Entry::ToolError(_)) {
+                above.push(String::new());
+            }
             if let Entry::Submitted { .. } = entry {
                 prompts.push(above.len());
             }

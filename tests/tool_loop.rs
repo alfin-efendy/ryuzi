@@ -30,6 +30,122 @@ use common::{FreshDirs, OFFERED};
 use serde_json::json;
 use web_search::{Service, ANSWER, BIRD, ENDPOINT};
 
+#[test]
+fn tool_search_print() {
+    let run = ToolRun::new(&["-p", "find tools"], &Setup::default(), |_| {
+        vec![
+            common::select_all(),
+            tool_use_script(
+                "msg_fetch",
+                "fetch",
+                "WebFetch",
+                r#"{"url":"https://example.com","prompt":"summarize"}"#,
+            ),
+        ]
+    });
+    common::check_discovery(&run.requests);
+    assert!(run.tool_results(2)[0]["content"]
+        .str()
+        .contains("haven't granted"));
+}
+
+#[test]
+fn tool_search_print_cannot_answer_an_ask_rule() {
+    let setup = Setup {
+        settings: vec![("user", rule_file("ask", "ToolSearch"))],
+        ..Setup::default()
+    };
+    let run = ToolRun::new(
+        &["-p", "find tools"],
+        &setup,
+        |_| vec![common::select_all()],
+    );
+    assert_eq!(
+        run.tool_results(1)[0]["content"].str(),
+        "Ryuzi requested permissions to use ToolSearch, but you haven't granted it yet."
+    );
+    assert_eq!(run.offered()[1], OFFERED);
+}
+
+/// fixtures/context/tool-search-switches-print.json and tool-search-120x40.json.
+#[test]
+fn tool_search_disabled() {
+    for switch in [true, false] {
+        let mut argv = vec!["-p", "find tools"];
+        let mut setup = Setup::default();
+        if switch {
+            setup.env.push(("ENABLE_TOOL_SEARCH", "false".into()));
+        } else {
+            argv.extend(["--disallowedTools", "ToolSearch"]);
+        }
+        let run = ToolRun::new(&argv, &setup, |_| vec![common::select_all()]);
+        assert_eq!(
+            run.offered()[0],
+            [
+                "Bash",
+                "Edit",
+                "Glob",
+                "Grep",
+                "NotebookEdit",
+                "Read",
+                "WebFetch",
+                "WebSearch",
+                "Write",
+            ]
+        );
+        assert!(!run.bodies()[0]["messages"]
+            .to_text()
+            .contains("via ToolSearch"));
+        let expected = if switch {
+            "<tool_use_error>Error: No such tool available: ToolSearch</tool_use_error>"
+        } else {
+            "<tool_use_error>Error: No such tool available: ToolSearch. ToolSearch is disabled for this session, in subagents as well as here.</tool_use_error>"
+        };
+        assert_eq!(run.tool_results(1)[0]["content"].str(), expected);
+    }
+}
+
+/// fixtures/context/tool-search-persistence-120x40.json. Reuse the same mock endpoint
+/// throughout, with text hits in the journal and ordinary definitions on reopen.
+#[test]
+fn tool_search_reopens_in_print() {
+    let dirs = FreshDirs::new();
+    let path = dirs.harness().join("select.sse");
+    fs::write(&path, common::select_all()).unwrap();
+    let mock =
+        MockProvider::start_with(dirs.harness(), &["--queue-events", path.to_str().unwrap()]);
+    let id = "d07d878f-f53b-44ea-b57c-7b13d60535e3";
+    for args in [
+        &["--session-id", id][..],
+        &["--resume", id][..],
+        &["--continue"][..],
+    ] {
+        let mut command = dirs.command(&["-p", "again"]);
+        command
+            .args(args)
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_MODEL", MODEL)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .envs(dirs.git_guard());
+        let output = feed(&mut command);
+        assert!(output.status.success(), "{output:?}");
+    }
+    let received = mock.finish();
+    assert_eq!(received.len(), 4);
+    for request in &received[2..] {
+        let body = Json::parse(request["bodyUtf8"].str());
+        assert_eq!(body["tools"].array().len(), 10);
+        assert_eq!(
+            body["messages"]
+                .to_text()
+                .matches("available via ToolSearch")
+                .count(),
+            1
+        );
+    }
+}
+
 /// The dummy key the adapter is given.
 const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
 /// The Model the fixtures' requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
@@ -387,17 +503,13 @@ fn names(object: &Json) -> Vec<&str> {
 }
 
 /// The comparator defers three tools in bash-default-deny-print.json and
-/// disallowed-tools-and-plan-print.json. Include them in request order until P53.
+/// disallowed-tools-and-plan-print.json. Keep the supported definitions in fixture order.
 fn offered_of(names: &Json) -> Vec<String> {
-    let mut offered: Vec<_> = names
+    names
         .strings()
         .into_iter()
         .filter(|name| OFFERED.contains(&name.as_str()))
-        .collect();
-    let write = offered.iter().position(|name| name == "Write").unwrap();
-    offered.splice(write..write, ["WebFetch".into(), "WebSearch".into()]);
-    offered.push("NotebookEdit".into());
-    offered
+        .collect()
 }
 
 /// A permission denial as the JSON result lists it, with the run's workspace.
@@ -3852,7 +3964,7 @@ fn assert_p22_case(run: &ToolRun, expect: &Json, from: usize, requests: usize, n
 }
 
 /// authorization/notebook-edit-print.json. Compare the results in order, including the
-/// inserted ID shared with the file. Until P53 each request carries the schemas directly.
+/// inserted ID shared with the file. See fixtures/context/tool-search-select-print.json for deferral.
 #[cfg(windows)]
 fn notebook_case(index: usize) {
     use serde_json::json;

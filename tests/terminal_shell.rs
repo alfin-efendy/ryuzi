@@ -28,6 +28,135 @@ const SIZE: (usize, usize) = (120, 40);
 const UNSUPPORTED: &str = "ryuzi: unsupported invocation";
 const HINT: &str = " Press Ctrl-C again to exit";
 
+/// fixtures/context/tool-search-120x40.json and tool-search-persistence-120x40.json.
+/// Ryuzi returns text and keeps ordinary definitions across the summary boundary.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn tool_search_shell() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let model = "claude-opus-5-5";
+    let mut args = vec!["--target-model".to_owned(), model.to_owned()];
+    for (i, script) in [
+        common::select_all(),
+        tool_use_script("msg_miss", "miss", "ToolSearch", r#"{"query":"unknown"}"#),
+        tool_use_script("msg_bad", "bad", "ToolSearch", "{}"),
+        text_script("msg_done", "Discovery complete."),
+        text_script("msg_next", "Still here."),
+        text_script("msg_compact", "<summary>Short version.</summary>"),
+        text_script("msg_after", "After summary."),
+        text_script("msg_last", "Restored again."),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let path = root.join(format!("queue-{i}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let mock =
+        MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", model.to_owned()),
+    ];
+    let id = "d07d878f-f53b-44ea-b57c-7b13d60535e3";
+    let launch = |argv: &[&str], mut steps: Vec<Step>| {
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(argv, &ws, SIZE, &steps, &env);
+        assert_eq!(capture.exit_code(), 0);
+        capture
+    };
+    let first = launch(
+        &["--session-id", id],
+        vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", "Find tools."),
+            keys("send", &["Enter"]),
+            wait_for("done", "Discovery complete."),
+            keys("detail", &["Ctrl+O"]),
+            sleep("expanded", 500),
+            keys("back", &["Ctrl+O"]),
+        ],
+    );
+    let second = launch(
+        &["--resume", id],
+        vec![
+            wait_for("restored", "Discovery complete."),
+            keys("detail", &["Ctrl+O"]),
+            sleep("expanded", 500),
+            keys("back", &["Ctrl+O"]),
+            text("prompt", "Next."),
+            keys("send", &["Enter"]),
+            wait_for("next", "Still here."),
+            text("compact", "/compact"),
+            keys("submit", &["Enter"]),
+            wait_for("compacted", "Compacted (ctrl+o"),
+            text("after", "After."),
+            keys("send2", &["Enter"]),
+            wait_for("end", "After summary."),
+        ],
+    );
+    launch(
+        &["--continue"],
+        vec![
+            wait_for("restored", "After summary."),
+            text("prompt", "Last."),
+            keys("send", &["Enter"]),
+            wait_for("end", "Restored again."),
+            text("count", "/context all"),
+            keys("inspect", &["Enter"]),
+            wait_for("usage", "Memory files · /memory"),
+        ],
+    );
+    let (counts, requests): (Vec<_>, Vec<_>) = mock
+        .finish()
+        .into_iter()
+        .filter(|r| Json::parse(r["bodyUtf8"].str())["model"].str() == model)
+        .partition(|r| r["path"].str().ends_with("/count_tokens"));
+    common::check_discovery(&requests);
+    assert_eq!(requests.len(), 8);
+    let counted = counts
+        .iter()
+        .map(|r| Json::parse(r["bodyUtf8"].str()))
+        .filter(|b| b.get("tools").is_some_and(|v| !v.array().is_empty()))
+        .map(|b| b["tools"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        counted,
+        [Json::parse(requests[7]["bodyUtf8"].str())["tools"].clone()]
+    );
+    let miss = Json::parse(requests[2]["bodyUtf8"].str());
+    let result = &miss["messages"].array().last().unwrap()["content"][0];
+    assert_eq!(result["content"].str(), "No matching deferred tools found");
+    assert!(result.get("is_error").is_none());
+    let malformed = Json::parse(requests[3]["bodyUtf8"].str());
+    let error = &malformed["messages"].array().last().unwrap()["content"][0];
+    assert_eq!(error["is_error"], Json::Bool(true));
+    assert_eq!(error["content"].str(),"<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe required parameter `query` is missing</tool_use_error>");
+    for (i, r) in requests.iter().enumerate().skip(2) {
+        let body = Json::parse(r["bodyUtf8"].str());
+        assert_eq!(body["tools"].array().len(), 10);
+        let messages = body["messages"].to_text();
+        assert_eq!(messages.matches("available via ToolSearch").count(), 1);
+        assert_eq!(messages.contains("tools were loaded earlier"), i >= 6);
+    }
+    for (capture, label) in [(&first, "done"), (&second, "restored")] {
+        let screen = |label| {
+            (0..SIZE.1)
+                .map(|i| row(capture.screen(label), i))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert!(!screen(label).contains("ToolSearch"));
+        assert!(!screen(label).contains("1 call"));
+        assert!(screen("expanded").contains("InputValidationError: ToolSearch"));
+        assert!(!screen("expanded").contains("1 call"));
+    }
+}
+
 /// The dialog, Down and Enter, the composer, then Ctrl+C twice.
 fn accept_steps() -> Vec<Step> {
     let mut steps = vec![

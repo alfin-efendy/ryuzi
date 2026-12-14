@@ -294,6 +294,7 @@ pub enum Call<'a> {
     /// A fetch of the named host.
     WebFetch(&'a str),
     WebSearch,
+    ToolSearch,
 }
 
 /// The decision for one call.
@@ -337,6 +338,11 @@ pub enum Denial {
 pub enum Ask {
     /// An ask rule matches.
     Rule,
+    ToolSearch {
+        rule: Rule,
+        source: Source,
+        workspace: PathBuf,
+    },
     /// A command that changes files in the working directories: its name, the first path it
     /// changes, as judged and as the approval shows it, and the Session's working directories.
     ShellPath {
@@ -479,6 +485,21 @@ impl Policy {
             Call::Edit { tool, path } => self.decide_edit(tool, path, places),
             Call::Read(path) => self.decide_read(path, places),
             Call::WebFetch(host) => self.decide_web_fetch(host),
+            Call::ToolSearch => {
+                if let Some((rule, source)) = self
+                    .ask
+                    .iter()
+                    .find(|(rule, _)| rule.tool == "ToolSearch" && rule.content.is_none())
+                {
+                    Decision::Ask(Ask::ToolSearch {
+                        rule: rule.clone(),
+                        source: *source,
+                        workspace: places.root().map(Path::to_owned).unwrap_or_default(),
+                    })
+                } else {
+                    Decision::Allow(Grant::Mode)
+                }
+            }
             Call::WebSearch => {
                 let matches =
                     |(rule, _): &(Rule, Source)| rule.tool == "WebSearch" && rule.content.is_none();

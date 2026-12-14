@@ -23,6 +23,12 @@ pub enum Record {
     /// durable start of each Action it asks for), a user message of results (each Action's
     /// durable result) and interruptions, or a system message.
     Message(Message),
+    /// A saved message with non-boolean result flags. History treats them as absent.
+    /// Keep the block indices so replay cannot infer a successful Action from them.
+    InvalidResultFlags {
+        message: Message,
+        indices: Vec<usize>,
+    },
     /// A Turn's prompt with the Provider-qualified Model it was sent to, `provider::id` as
     /// [`ModelRef::qualified`](super::model::ModelRef::qualified) writes it (ADR 0008, ADR 0036);
     /// a prompt recorded without one is a [`Message::User`].
@@ -96,7 +102,9 @@ pub fn history(records: &[Record]) -> Vec<Message> {
             }
             // The record can remain after credential masking dropped its only thinking block.
             Record::Message(Message::AssistantBlocks(blocks)) if blocks.is_empty() => continue,
-            Record::Message(message) | Record::Prompt { message, .. } => message.clone(),
+            Record::Message(message)
+            | Record::InvalidResultFlags { message, .. }
+            | Record::Prompt { message, .. } => message.clone(),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
             Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
         };

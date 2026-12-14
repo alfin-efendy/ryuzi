@@ -7,6 +7,7 @@
 pub mod bash;
 mod read;
 pub mod search;
+mod tool_search;
 pub mod web_fetch;
 pub mod web_search;
 
@@ -41,8 +42,8 @@ pub struct ToolSpec {
     pub schema: &'static str,
 }
 
-/// The tools Ryuzi runs, in request order.
-pub const TOOLS: [ToolSpec; 9] = [
+/// The tools Ryuzi runs. Requests sort eligible definitions by name.
+pub const TOOLS: [ToolSpec; 10] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -90,6 +91,7 @@ pub const TOOLS: [ToolSpec; 9] = [
         description: "Writes a file with the given content, creating it if it does not exist.",
         schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"content":{"type":"string","description":"The file's whole content"}},"required":["file_path","content"],"additionalProperties":false}"#,
     },
+    tool_search::SPEC,
     // NotebookEdit stands last so the tools before it keep their places
     // (chunk-gdz2eg6a.js, "Edit a cell in a Jupyter notebook" and "notebook_path").
     ToolSpec {
@@ -657,6 +659,7 @@ pub struct Judgement {
     /// How many additional working directories still precede the primary directory's grant.
     root_granted: Option<usize>,
     web_search: web_search::Service,
+    pub(super) discovery: tool_search::Discovery,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -685,18 +688,24 @@ impl Judgement {
             || self.policy.disables(name)
     }
 
-    /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
-    /// `shell`; none without a workspace to judge calls against.
+    /// Current request definitions. Discovery keeps unloaded schemas out of the list
+    /// while the existing permission checks still govern every call.
     pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
         if self.places.root().is_none() {
             return Vec::new();
         }
-        TOOLS
+        let searching = !self.pool().is_empty();
+        let mut tools = TOOLS
             .into_iter()
-            .filter(|tool| !deferred(tool.name))
+            .filter(|tool| tool.name != "ToolSearch" || searching)
+            .filter(|tool| {
+                !searching || !deferred(tool.name) || self.discovery.loaded.contains(tool.name)
+            })
             .filter(|tool| !self.disabled(tool.name))
             .filter(|tool| tool.name != "Bash" || shell)
-            .collect()
+            .collect::<Vec<_>>();
+        tools.sort_by_key(|tool| tool.name);
+        tools
     }
 }
 
@@ -825,11 +834,8 @@ pub fn is_web_tool(name: &str) -> bool {
     matches!(name, "WebFetch" | "WebSearch")
 }
 
-/// Owner decision of 2026-12-14: offer these schemas directly until ToolSearch (P53)
-/// can load them. Enabling discovery here also restores separate /context counts.
 fn deferred(name: &str) -> bool {
-    const TOOL_SEARCH_AVAILABLE: bool = false;
-    TOOL_SEARCH_AVAILABLE && (name == "NotebookEdit" || is_web_tool(name))
+    name == "NotebookEdit" || is_web_tool(name)
 }
 
 /// The edit a NotebookEdit call asks for, or none for an input the comparator's schema refuses:
@@ -901,6 +907,7 @@ impl<E: Effects> Actions<E> {
                 places,
                 root_granted: None,
                 web_search: web_search::Service::default(),
+                discovery: Default::default(),
             })),
             effects,
             read: Reads::default(),
@@ -912,6 +919,33 @@ impl<E: Effects> Actions<E> {
             session: None,
             tasks: Vec::new(),
         }
+    }
+
+    pub fn with_tool_search(self, var: impl Fn(&str) -> Option<String>) -> Self {
+        self.judged().discovery.disabled = var("ENABLE_TOOL_SEARCH").as_deref() == Some("false");
+        self
+    }
+
+    pub fn restore_tools(&self, records: &[crate::domain::journal::Record]) {
+        use crate::domain::journal::Record;
+        let no_response = Message::AssistantBlocks(Vec::new());
+        let messages = records.iter().filter_map(|record| match record {
+            Record::Message(message) | Record::Prompt { message, .. } => Some((message, &[][..])),
+            Record::InvalidResultFlags { message, indices } => Some((message, indices.as_slice())),
+            Record::NoResponse => Some((&no_response, &[][..])),
+            _ => None,
+        });
+        let mut judged = self.judged();
+        let pool = judged.pool();
+        judged.discovery.restore(messages, &pool);
+    }
+
+    pub fn restore_messages<'a>(&self, messages: impl Iterator<Item = &'a Message>) {
+        let mut judged = self.judged();
+        let pool = judged.pool();
+        judged
+            .discovery
+            .restore(messages.map(|m| (m, &[][..])), &pool);
     }
 
     pub fn with_web_search(self, service: web_search::Service) -> Self {
@@ -1028,6 +1062,8 @@ impl<E: Effects> Actions<E> {
     /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the
     /// pinned 2.1.337 on 2026-12-14; ticket 34's comment of that day).
     pub fn clear_session(&mut self) {
+        // Unmeasured: /clear starts a new Session with no loaded definitions.
+        self.judged().discovery.clear();
         self.read = Reads::default();
         if let Some(attachments) = &mut self.attachments {
             attachments.clear_session();
@@ -1345,6 +1381,7 @@ impl<E: Effects> Actions<E> {
                 lasting_rule(part).map_or(Offer::Nothing, Offer::Rule)
             }
             (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
+            (Ask::ToolSearch { rule, .. }, _) => Offer::Rule(rule.clone()),
             (Ask::WebSearch(_), _) => Offer::Rule(Rule {
                 tool: call.name.clone(),
                 content: None,
@@ -1446,22 +1483,10 @@ impl<E: Effects> Actions<E> {
         self.effects.has_shell()
     }
 
-    /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
-    /// shell; none without a workspace to judge calls against.
+    /// The definitions offered for this Session now.
     pub fn offered(&self) -> Vec<ToolSpec> {
         let shell = self.effects.has_shell();
         self.judged().offered(shell)
-    }
-
-    /// Available tools whose schemas are counted separately from the main request.
-    pub fn deferred(&self) -> Vec<ToolSpec> {
-        let mut tools: Vec<ToolSpec> = TOOLS
-            .into_iter()
-            .filter(|tool| deferred(tool.name) && self.available(tool.name))
-            .collect();
-        // By name, as the comparator lists them: NotebookEdit stands last in TOOLS.
-        tools.sort_by_key(|tool| tool.name);
-        tools
     }
 
     fn available(&self, name: &str) -> bool {
@@ -1469,6 +1494,7 @@ impl<E: Effects> Actions<E> {
         judged.places.root().is_some()
             && TOOLS.iter().any(|tool| tool.name == name)
             && !judged.disabled(name)
+            && (name != "ToolSearch" || !judged.pool().is_empty())
             && (name != "Bash" || self.effects.has_shell())
     }
 
@@ -1485,7 +1511,9 @@ impl<E: Effects> Actions<E> {
     pub fn check(&mut self, call: &ToolUse) -> Check {
         let name = call.name.as_str();
         if !self.available(name) {
-            let text = match TOOLS.iter().any(|tool| tool.name == name) {
+            let known = TOOLS.iter().any(|tool| tool.name == name)
+                && !(name == "ToolSearch" && self.judged().discovery.disabled);
+            let text = match known {
                 true => format!(
                     "<tool_use_error>Error: No such tool available: {name}. {name} is disabled \
                      for this session, in subagents as well as here.</tool_use_error>"
@@ -1574,6 +1602,12 @@ impl<E: Effects> Actions<E> {
             judged.policy.decide(call, &judged.places)
         };
         let decision = match (name, call.text("command"), path.as_deref()) {
+            ("ToolSearch", ..) => {
+                if let Err(issue) = tool_search::query(call) {
+                    return refused(issue);
+                }
+                decide(Call::ToolSearch)
+            }
             ("Bash", Some(command), _) => decide(Call::Bash(command)),
             ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
                 decide(Call::Edit { tool: name, path })
@@ -1690,6 +1724,28 @@ impl<E: Effects> Actions<E> {
                 change: None,
             },
         )
+    }
+
+    // The append commits the search. A concurrent policy change affects which
+    // definitions are offered, never which names the recorded answer matched.
+    fn record_search(
+        &self,
+        (result, report): (ToolResult, Report),
+        names: Vec<&'static str>,
+        cancel: &Cancel,
+        mut record: impl FnMut(&Message) -> Result<(), TurnError>,
+    ) -> Result<(ToolResult, Report), TurnError> {
+        let message = Message::UserBlocks(vec![Content::ToolResult(result.clone())]);
+        if cancel.is_cancelled() {
+            let rejected = ToolResult::not_run(&result.tool_use_id, REJECTED);
+            record(&Message::UserBlocks(vec![Content::ToolResult(
+                rejected.clone(),
+            )]))?;
+            return Ok((rejected, Report::Rejected));
+        }
+        record(&message)?;
+        self.judged().discovery.loaded.extend(names);
+        Ok((result, report))
     }
 
     /// Runs `call`, which was allowed under `grant`, until it ends or `cancel` is set.
@@ -2369,7 +2425,11 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             "Ryuzi requested permissions to read from {}, but you haven't granted it yet.",
             path.display()
         ),
-        Ask::Rule | Ask::WebSearch(_) | Ask::WebFetch { .. } | Ask::Command(_) => {
+        Ask::Rule
+        | Ask::ToolSearch { .. }
+        | Ask::WebSearch(_)
+        | Ask::WebFetch { .. }
+        | Ask::Command(_) => {
             format!(
                 "Ryuzi requested permissions to use {tool}, but you haven't granted it yet.",
                 tool = permission_tool(tool)
@@ -2537,9 +2597,26 @@ pub fn run_turn<E: Effects>(
                 results.push(Content::ToolResult(cancelled));
                 continue;
             }
+            let mut discovered = None;
             let mut run = |actions: &mut Actions<E>, grant| {
                 observe(Step::Running);
-                if call.name == "WebSearch" {
+                if call.name == "ToolSearch" && cancel.is_cancelled() {
+                    (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
+                } else if call.name == "ToolSearch" {
+                    let search = actions
+                        .judged()
+                        .search(call, actions.has_shell())
+                        .expect("ToolSearch input checked before approval");
+                    discovered = Some(search.names);
+                    (
+                        ToolResult::ran(&call.id, search.text, None),
+                        Report::Ran {
+                            grant,
+                            shell: None,
+                            change: None,
+                        },
+                    )
+                } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         actions.effects.web_search(search, interrupt)
                     })
@@ -2552,6 +2629,9 @@ pub fn run_turn<E: Effects>(
                 }
             };
             let (answered, report) = match actions.check(call) {
+                _ if call.name == "ToolSearch" && cancel.is_cancelled() => {
+                    (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
+                }
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
                 Check::Ask(question) => match ask(call, &question) {
@@ -2578,11 +2658,16 @@ pub fn run_turn<E: Effects>(
                     ),
                 },
             };
-            let change = match &report {
-                Report::Ran { change, .. } => change.as_ref(),
-                _ => None,
+            let (answered, report) = if let Some(names) = discovered {
+                actions.record_search((answered, report), names, cancel, |m| record(m, None))?
+            } else {
+                let change = match &report {
+                    Report::Ran { change, .. } => change.as_ref(),
+                    _ => None,
+                };
+                record(&result(&answered), change)?;
+                (answered, report)
             };
-            record(&result(&answered), change)?;
             if report == Report::Denied {
                 denials.push(call.clone());
             }
@@ -2673,14 +2758,13 @@ mod tests {
     use std::collections::HashMap;
     use std::time::Instant;
 
-    /// Until P53 the schema is offered directly. Input checks follow case 1 of
+    /// Deferred as in fixtures/context/tool-search-select-print.json. Input checks follow case 1 of
     /// fixtures/authorization/notebook-edit-print.json.
     #[test]
-    fn notebook_edit_is_offered_and_checks_its_input() {
+    fn notebook_edit_is_deferred_and_checks_its_input() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
-        assert!(actions.deferred().is_empty());
-        assert!(actions.offered().iter().any(|t| t.name == "NotebookEdit"));
+        assert!(!actions.offered().iter().any(|t| t.name == "NotebookEdit"));
         for input in [
             r#"{"cell_id":"c1","new_source":"x"}"#,
             r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":1}"#,
@@ -2692,6 +2776,572 @@ mod tests {
                 if result.content.contains("InputValidationError"))
             );
         }
+    }
+
+    fn search_call(query: &str) -> ToolUse {
+        call(
+            "s",
+            "ToolSearch",
+            &serde_json::json!({"query":query}).to_string(),
+        )
+    }
+
+    #[test]
+    fn tool_search_inputs_print() {
+        use serde_json::{json, Value};
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../fixtures/context/tool-search-inputs-print.json"
+        ))
+        .unwrap();
+        let cases = fixture["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 44);
+        let mut failures = Vec::new();
+        for (index, case) in cases.iter().enumerate() {
+            let input = case["input"].as_str().unwrap();
+            let search = call("s", "ToolSearch", input);
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let mut replies = [
+                reply(vec![Content::ToolUse(search)], "tool_use"),
+                reply(vec![Content::Text("Done.".into())], "end_turn"),
+            ]
+            .into_iter();
+            let turn = run_turn(
+                &mut actions,
+                &[Message::User("Search the tools.".into())],
+                &mut |_| Ok(replies.next().unwrap()),
+                &mut |_, _| panic!("unexpected question for {input}"),
+                &mut |_| {},
+                &Cancel::default(),
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+            let Message::UserBlocks(blocks) = &turn.messages[1] else {
+                panic!("{input}")
+            };
+            let [Content::ToolResult(result)] = blocks.as_slice() else {
+                panic!("{input}")
+            };
+            let tools = case["tools"].as_array().unwrap();
+            let expected: Vec<_> = tools
+                .iter()
+                .map(|name| name.as_str().unwrap())
+                .filter(|name| TOOLS.iter().any(|t| *name == t.name))
+                .collect();
+            if !tools.is_empty() && expected.is_empty() {
+                continue;
+            }
+            let error = match result.outcome {
+                Outcome::Ran(flag) => flag,
+                Outcome::NotRun => Some(true),
+                Outcome::Unknown => panic!("{input}"),
+            };
+            let names: Vec<_> = result
+                .content
+                .lines()
+                .filter_map(|line| line.strip_prefix("<function>"))
+                .map(|line| {
+                    let tool: Value =
+                        serde_json::from_str(line.strip_suffix("</function>").unwrap()).unwrap();
+                    tool["name"].as_str().unwrap().to_owned()
+                })
+                .collect();
+            let loaded = expected
+                .iter()
+                .copied()
+                .filter(|name| deferred(name))
+                .collect();
+            if error != case.get("is_error").map(|v| v.as_bool().unwrap())
+                || names != expected
+                || actions.judged().discovery.loaded != loaded
+                || (!case["text"].as_array().unwrap().is_empty()
+                    && case["text"] != json!([result.content]))
+            {
+                failures.push(index + 1);
+                eprintln!(
+                    "row {} {input}: {error:?} {names:?} {}",
+                    index + 1,
+                    result.content
+                );
+            }
+        }
+        assert!(failures.is_empty(), "failed rows {failures:?}");
+    }
+
+    fn search_turn(
+        actions: &mut Actions<&mut Memory>,
+        query: &str,
+        answer: Answer,
+        cancel: &Cancel,
+        record: &mut dyn FnMut(&Message) -> Result<(), String>,
+    ) -> Result<Turn, TurnError> {
+        let mut replies = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(vec![Content::ToolUse(search_call(query))], "tool_use"),
+        ];
+        run_turn(
+            actions,
+            &[Message::User("Find tools.".into())],
+            &mut |_| Ok(replies.pop().unwrap()),
+            &mut |_, question| {
+                assert_eq!(
+                    question.offer,
+                    Offer::Rule(Rule::parse("ToolSearch").unwrap())
+                );
+                answer.clone()
+            },
+            &mut |_| {},
+            cancel,
+            record,
+        )
+    }
+
+    #[test]
+    fn tool_search_cancelled_turn_records_no_hit() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let cancel = Cancel::default();
+        cancel.cancel();
+        let mut records = Vec::new();
+        let turn = search_turn(
+            &mut actions,
+            "select:NotebookEdit",
+            Answer::Yes,
+            &cancel,
+            &mut |m| {
+                records.push(m.clone());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(turn.stopped);
+        assert_eq!(
+            records[1],
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+                "s", REJECTED
+            ))])
+        );
+        assert!(actions.judged().discovery.loaded.is_empty());
+    }
+
+    #[test]
+    fn tool_search_cancelled_before_append_rejects_computed_hit() {
+        let mut memory = Memory::default();
+        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let cancel = Cancel::default();
+        let search = actions
+            .judged()
+            .search(&search_call("select:NotebookEdit"), true)
+            .unwrap();
+        assert!(search.text.contains("NotebookEdit"));
+        let answer = (
+            ToolResult::ran("s", search.text, None),
+            Report::Ran {
+                grant: Grant::Mode,
+                shell: None,
+                change: None,
+            },
+        );
+        cancel.cancel();
+        let mut records = Vec::new();
+        let (_, report) = actions
+            .record_search(answer, search.names, &cancel, |message| {
+                records.push(message.clone());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(report, Report::Rejected);
+        assert_eq!(
+            records,
+            [Message::UserBlocks(vec![Content::ToolResult(
+                ToolResult::not_run("s", REJECTED)
+            )])]
+        );
+        assert!(actions.judged().discovery.loaded.is_empty());
+    }
+
+    #[test]
+    fn tool_search_deny_during_append_only_hides_the_hit() {
+        use crate::domain::permission::Kind;
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let shared = actions.judgement();
+        let deny = Rule::parse("WebFetch").unwrap();
+        search_turn(
+            &mut actions,
+            "select:WebFetch",
+            Answer::Yes,
+            &Cancel::default(),
+            &mut |message| {
+                if let Message::UserBlocks(_) = message {
+                    judged(&shared)
+                        .policy
+                        .add(Kind::Deny, deny.clone(), Source::Local);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(!actions.offered().iter().any(|t| t.name == "WebFetch"));
+        assert!(actions
+            .judged()
+            .policy
+            .remove(Kind::Deny, &deny, Source::Local));
+        assert!(actions.offered().iter().any(|t| t.name == "WebFetch"));
+    }
+
+    #[test]
+    fn tool_search_failed_record_does_not_load() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let result = search_turn(
+            &mut actions,
+            "NotebookEdit",
+            Answer::Yes,
+            &Cancel::default(),
+            &mut |m| {
+                if matches!(m, Message::UserBlocks(_)) {
+                    return Err("disk full".into());
+                }
+                Ok(())
+            },
+        );
+        assert!(matches!(result, Err(TurnError::Failed(why)) if why.contains("disk full")));
+        assert!(actions.judged().discovery.loaded.is_empty());
+    }
+
+    /// fixtures/context/tool-search-select-print.json, eagerName.
+    #[test]
+    fn tool_search_exact_offered_names_only_return_definitions() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let before = actions.offered();
+        for query in ["select:Read", "read"] {
+            let turn = search_turn(
+                &mut actions,
+                query,
+                Answer::Yes,
+                &Cancel::default(),
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+            let Message::UserBlocks(blocks) = &turn.messages[1] else {
+                panic!()
+            };
+            let Content::ToolResult(result) = &blocks[0] else {
+                panic!()
+            };
+            let definition = result
+                .content
+                .strip_prefix("<functions>\n<function>")
+                .unwrap()
+                .strip_suffix("</function>\n</functions>")
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_str(definition).unwrap();
+            assert_eq!(value["name"], "Read");
+            assert!(value["parameters"].is_object());
+            assert_eq!(actions.offered(), before);
+            assert!(actions.judged().discovery.loaded.is_empty());
+        }
+    }
+
+    #[test]
+    fn tool_search_switch_and_deny() {
+        use crate::domain::permission::Kind;
+        for switch in [true, false] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+                .with_tool_search(|_| switch.then(|| "false".into()));
+            let suffix = if switch {
+                ""
+            } else {
+                actions.judged().policy.add(
+                    Kind::Deny,
+                    Rule::parse("ToolSearch").unwrap(),
+                    Source::Local,
+                );
+                ". ToolSearch is disabled for this session, in subagents as well as here."
+            };
+            let Check::Refuse(result, _) = actions.check(&search_call("Read")) else {
+                panic!()
+            };
+            assert_eq!(result.content, format!("<tool_use_error>Error: No such tool available: ToolSearch{suffix}</tool_use_error>"));
+            assert_eq!(
+                actions.offered().iter().map(|t| t.name).collect::<Vec<_>>(),
+                [
+                    "Bash",
+                    "Edit",
+                    "Glob",
+                    "Grep",
+                    "NotebookEdit",
+                    "Read",
+                    "WebFetch",
+                    "WebSearch",
+                    "Write"
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn tool_search_ask_modes_and_print() {
+        use crate::domain::permission::Kind;
+        for mode in [
+            Mode::Default,
+            Mode::AcceptEdits,
+            Mode::Plan,
+            Mode::BypassPermissions,
+            Mode::DontAsk,
+        ] {
+            for answer in [Answer::Yes, Answer::No, Answer::Unanswerable] {
+                let mut memory = Memory::default();
+                let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+                actions.set_mode(mode);
+                actions.judged().policy.add(
+                    Kind::Ask,
+                    Rule::parse("ToolSearch").unwrap(),
+                    Source::Local,
+                );
+                let turn = search_turn(
+                    &mut actions,
+                    "WebFetch",
+                    answer.clone(),
+                    &Cancel::default(),
+                    &mut |_| Ok(()),
+                )
+                .unwrap();
+                let denied = mode == Mode::DontAsk || answer == Answer::Unanswerable;
+                assert_eq!(turn.denials.len(), usize::from(denied));
+                assert_eq!(turn.stopped, !denied && answer == Answer::No);
+                assert_eq!(
+                    actions.judged().discovery.loaded.contains("WebFetch"),
+                    !denied && answer == Answer::Yes
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tool_search_restore_requires_a_complete_correlated_success() {
+        use crate::domain::journal::Record;
+        let mut memory = Memory::default();
+        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let search = Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(
+            search_call("WebFetch"),
+        )]));
+        let hit = actions
+            .judged()
+            .search(&search_call("WebFetch"), true)
+            .unwrap()
+            .text;
+        let result = |text: &str, outcome| {
+            let mut result = ToolResult::ran("s", text, None);
+            result.outcome = outcome;
+            Record::Message(Message::UserBlocks(vec![Content::ToolResult(result)]))
+        };
+        let ok = result(&hit, Outcome::Ran(None));
+        actions.restore_tools(&[search.clone(), ok.clone()]);
+        assert!(actions.judged().discovery.loaded.contains("WebFetch"));
+        for outcome in [Outcome::Ran(Some(true)), Outcome::NotRun, Outcome::Unknown] {
+            actions.restore_tools(&[search.clone(), result(&hit, outcome)]);
+            assert!(actions.judged().discovery.loaded.is_empty());
+        }
+        actions.restore_tools(std::slice::from_ref(&ok));
+        assert!(actions.judged().discovery.loaded.is_empty());
+        for broken in [
+            hit.lines().nth(1).unwrap(),
+            hit.trim_end_matches("</functions>"),
+            &hit.replace("</functions>", "<function>broken</function>\n</functions>"),
+        ] {
+            actions.restore_tools(&[search.clone(), result(broken, Outcome::Ran(None))]);
+            assert!(actions.judged().discovery.loaded.is_empty(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn tool_search_restore_accepts_explicit_false() {
+        let mut memory = Memory::default();
+        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let call = search_call("WebFetch");
+        let hit = actions.judged().search(&call, true).unwrap().text;
+        let messages = [
+            Message::AssistantBlocks(vec![Content::ToolUse(call)]),
+            Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+                "s",
+                hit,
+                Some(false),
+            ))]),
+        ];
+        actions.restore_messages(messages.iter());
+        assert!(actions.judged().discovery.loaded.contains("WebFetch"));
+    }
+
+    #[test]
+    fn tool_search_restore_stops_at_boundaries_and_excludes_disabled_tools() {
+        use crate::domain::journal::Record;
+        let mut memory = Memory::default();
+        let actions = Actions::new(Policy::default(), places(), &mut memory);
+        let call = search_call("WebSearch");
+        let hit = actions.judged().search(&call, true).unwrap().text;
+        let search = Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(call)]));
+        let ok = Record::Message(Message::UserBlocks(vec![Content::ToolResult(
+            ToolResult::ran("s", hit, None),
+        )]));
+        for boundary in [
+            Record::NoResponse,
+            Record::Message(Message::User("next".into())),
+            Record::Prompt {
+                message: Message::User("next".into()),
+                model: "m".into(),
+            },
+            Record::Message(Message::Summary("summary".into())),
+        ] {
+            actions.restore_tools(&[search.clone(), boundary, ok.clone()]);
+            assert!(actions.judged().discovery.loaded.is_empty());
+        }
+        let actions = actions.with_web_search(web_search::Service::Off);
+        actions.restore_tools(&[search, ok]);
+        assert!(actions.judged().discovery.loaded.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn tool_search_discovery_preserves_target_permissions() {
+        use crate::domain::journal::Record;
+        use crate::domain::permission::Kind;
+        let read = call("r", "Read", r#"{"file_path":"nb.ipynb"}"#);
+        for (target, rule) in [
+            (
+                call(
+                    "e",
+                    "NotebookEdit",
+                    r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":"x"}"#,
+                ),
+                "Edit(nb.ipynb)",
+            ),
+            (
+                call(
+                    "f",
+                    "WebFetch",
+                    r#"{"url":"https://example.org","prompt":"page"}"#,
+                ),
+                "WebFetch(domain:example.org)",
+            ),
+            (
+                call("w", "WebSearch", r#"{"query":"garden birds"}"#),
+                "WebSearch",
+            ),
+        ] {
+            for kind in [Kind::Allow, Kind::Ask, Kind::Deny] {
+                let mut policy = Policy::default();
+                if target.name == "WebSearch" && kind == Kind::Deny {
+                    // A bare deny removes WebSearch from the pool. DontAsk denies an offered call.
+                    policy.mode = Mode::DontAsk;
+                } else {
+                    policy.add(kind, Rule::parse(rule).unwrap(), Source::Local);
+                }
+                let mut memory = Memory::default();
+                memory.files.insert(
+                    PathBuf::from(r"D:\p\ws\nb.ipynb"),
+                    br#"{"cells":[{"cell_type":"markdown","id":"c1","source":"one"}]}"#.to_vec(),
+                );
+                let mut actions = Actions::new(policy.clone(), places(), &mut memory);
+                actions.run(&read, Grant::Workspace, &Cancel::default());
+                let before = actions.check(&target);
+                assert!(
+                    matches!(
+                        (&before, kind),
+                        (Check::Run(_), Kind::Allow)
+                            | (Check::Ask(_), Kind::Ask)
+                            | (Check::Refuse(_, Report::Denied), Kind::Deny)
+                    ),
+                    "{target:?} {kind:?}: {before:?}"
+                );
+                let mut records = Vec::new();
+                search_turn(
+                    &mut actions,
+                    &target.name,
+                    Answer::Yes,
+                    &Cancel::default(),
+                    &mut |m| {
+                        records.push(Record::Message(m.clone()));
+                        Ok(())
+                    },
+                )
+                .unwrap();
+                assert!(actions.offered().iter().any(|t| t.name == target.name));
+                assert_eq!(actions.check(&target), before);
+                let mut reopened = Actions::new(policy, places(), &mut memory);
+                reopened.restore_tools(&records);
+                reopened.run(&read, Grant::Workspace, &Cancel::default());
+                assert!(reopened.offered().iter().any(|t| t.name == target.name));
+                assert_eq!(reopened.check(&target), before);
+            }
+        }
+    }
+
+    /// fixtures/context/tool-search-120x40.json and tool-search-select-print.json.
+    /// A match supplies text and an ordinary definition, never permission.
+    #[test]
+    fn tool_search_rules_and_availability() {
+        use crate::domain::permission::Kind;
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory)
+            .with_web_search(web_search::Service::Off);
+        let search = call(
+            "s",
+            "ToolSearch",
+            r#"{"query":"select:WebFetch,WebSearch,NotebookEdit"}"#,
+        );
+        let add = |a: &Actions<_>, kind, name: &str| {
+            a.judged()
+                .policy
+                .add(kind, Rule::parse(name).unwrap(), Source::Local)
+        };
+        add(&actions, Kind::Deny, "NotebookEdit");
+        let announced = actions.judged().announcement().unwrap();
+        assert_eq!(announced.lines().skip(1).collect::<Vec<_>>(), ["WebFetch"]);
+        assert!(actions
+            .offered()
+            .iter()
+            .all(|t| !t.description.contains("WebSearch")));
+        assert!(matches!(actions.check(&search), Check::Run(_)));
+        let turn = search_turn(
+            &mut actions,
+            search.text("query").unwrap(),
+            Answer::Yes,
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let Message::UserBlocks(blocks) = &turn.messages[1] else {
+            panic!()
+        };
+        let Content::ToolResult(result) = &blocks[0] else {
+            panic!()
+        };
+        assert!(result.content.contains("WebFetch"));
+        assert!(!result.content.contains("WebSearch") && !result.content.contains("NotebookEdit"));
+        assert!(actions.offered().iter().any(|t| t.name == "WebFetch"));
+        actions.clear_session();
+        assert!(!actions.offered().iter().any(|t| t.name == "WebFetch"));
+        add(&actions, Kind::Ask, "ToolSearch");
+        assert!(matches!(
+            actions.check(&search),
+            Check::Ask(Question {
+                ask: Ask::ToolSearch {
+                    source: Source::Local,
+                    ..
+                },
+                ..
+            })
+        ));
+        add(&actions, Kind::Deny, "WebFetch");
+        assert!(!actions.offered().iter().any(|t| t.name == "ToolSearch"));
+        assert_eq!(actions.judged().announcement(), None);
+        assert!(
+            matches!(actions.check(&search),Check::Refuse(result,_) if result.content.contains("ToolSearch is disabled"))
+        );
     }
 
     /// fixtures/authorization/notebook-edit-print.json, expected.rule and invalidNotebook.
@@ -5153,7 +5803,7 @@ mod tests {
         let [first, last, extra] = ["first", "last", "extra"].map(PathBuf::from);
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), base, &mut memory);
-        let mut editor = Editor::new(actions.judgement(), Box::new(NoFiles), false);
+        let mut editor = Editor::new(actions.judgement(), Box::new(NoFiles));
         for dir in [&first, &root, &last, &extra] {
             actions.accept(&Offer::Directory(dir.clone()));
         }

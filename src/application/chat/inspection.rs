@@ -24,7 +24,6 @@ pub(super) struct Inputs {
     system: Vec<String>,
     files: Vec<String>,
     tools: Vec<ToolSpec>,
-    deferred: Vec<ToolSpec>,
 }
 
 #[derive(Clone)]
@@ -34,7 +33,6 @@ pub struct Counts {
     pub messages: u64,
     pub tools: u64,
     pub files: Vec<u64>,
-    pub deferred: Vec<(&'static str, u64)>,
 }
 
 impl Chat {
@@ -57,7 +55,7 @@ impl Chat {
                 .iter()
                 .map(|block| block.text.clone())
                 .collect(),
-            tools: self.tools.clone(),
+            tools: self.offered(),
             cache: self.inspection_cache.clone(),
         })
     }
@@ -92,12 +90,7 @@ fn text(message: &Message) -> String {
 }
 
 impl Inspection {
-    pub fn count(
-        self,
-        files: Vec<String>,
-        deferred: Vec<ToolSpec>,
-        stop: &Interrupt,
-    ) -> Result<Counts, TurnError> {
+    pub fn count(self, files: Vec<String>, stop: &Interrupt) -> Result<Counts, TurnError> {
         let route = self
             .provider
             .as_ref()
@@ -108,7 +101,6 @@ impl Inspection {
             system: self.system,
             files,
             tools: self.tools,
-            deferred,
         };
         let mut estimated = false;
         let mut count_messages =
@@ -159,20 +151,12 @@ impl Inspection {
             .iter()
             .map(|file| count(file, &[]))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut deferred = Vec::new();
         let mut tools = 0;
-        if !inputs.tools.is_empty() || !inputs.deferred.is_empty() {
+        if !inputs.tools.is_empty() {
             let baseline = count("foo", &[])?;
-            if !inputs.tools.is_empty() {
-                tools = count("foo", &inputs.tools)?.saturating_sub(baseline);
-            }
-            for tool in &inputs.deferred {
-                let tokens = count("foo", std::slice::from_ref(tool))?.saturating_sub(baseline);
-                deferred.push((tool.name, tokens));
-            }
+            tools = count("foo", &inputs.tools)?.saturating_sub(baseline);
         }
         let counts = Counts {
-            deferred,
             estimated,
             system,
             messages,

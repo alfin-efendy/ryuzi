@@ -20,18 +20,106 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use json::Json;
 
-/// The ordinary request's tools, including the three offered directly until P53.
-pub const OFFERED: [&str; 9] = [
+/// Initial definitions in fixtures/context/tool-search-select-print.json, restricted to Ryuzi.
+pub const OFFERED: [&str; 7] = [
     "Bash",
     "Edit",
     "Glob",
     "Grep",
     "Read",
-    "WebFetch",
-    "WebSearch",
+    "ToolSearch",
     "Write",
-    "NotebookEdit",
 ];
+
+pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nNotebookEdit\nWebFetch\nWebSearch";
+
+pub fn select_all() -> String {
+    mock::tool_use_script(
+        "msg_select",
+        "select",
+        "ToolSearch",
+        r#"{"query":"select:WebSearch,WebFetch,NotebookEdit,WebFetch,Unknown"}"#,
+    )
+}
+
+/// fixtures/context/tool-search-select-print.json. Ryuzi sends text definitions instead
+/// of references, then ordinary complete tools without a loading flag.
+pub fn check_discovery(requests: &[Json]) {
+    let body = |index: usize| {
+        serde_json::from_str::<serde_json::Value>(requests[index]["bodyUtf8"].str()).unwrap()
+    };
+    let first = body(0);
+    let second = body(1);
+    let names = |body: &serde_json::Value| {
+        body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&first), OFFERED);
+    for request in [&first, &second] {
+        let environment = &request["messages"][1];
+        assert_eq!(environment["role"], "system");
+        let content = &environment["content"];
+        let text = content
+            .as_str()
+            .unwrap_or_else(|| content[0]["text"].as_str().unwrap());
+        assert!(text.ends_with(&format!("\n\n{ANNOUNCEMENT}")));
+        assert_eq!(
+            request
+                .to_string()
+                .matches("available via ToolSearch")
+                .count(),
+            1
+        );
+    }
+    let fixture = fixture("context/tool-search-select-print.json");
+    let schema = &fixture["cases"][0]["observed"]["definitions"]["ToolSearch"]["input_schema"];
+    assert_eq!(
+        first["tools"][5]["input_schema"],
+        serde_json::from_str::<serde_json::Value>(&schema.to_text()).unwrap()
+    );
+    assert_eq!(
+        names(&second),
+        [
+            "Bash",
+            "Edit",
+            "Glob",
+            "Grep",
+            "NotebookEdit",
+            "Read",
+            "ToolSearch",
+            "WebFetch",
+            "WebSearch",
+            "Write"
+        ]
+    );
+    let result = &second["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(result["tool_use_id"], "select");
+    assert!(result.get("is_error").is_none());
+    let mut lines = result["content"].as_str().unwrap().lines();
+    assert_eq!(lines.next(), Some("<functions>"));
+    for index in [8, 7, 4] {
+        let tool = &second["tools"][index];
+        let line = lines
+            .next()
+            .unwrap()
+            .strip_prefix("<function>")
+            .unwrap()
+            .strip_suffix("</function>")
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(line).unwrap(),
+            serde_json::json!({
+                "description":tool["description"],"name":tool["name"],"parameters":tool["input_schema"]
+            })
+        );
+        assert_eq!(tool.as_object().unwrap().len(), 3);
+    }
+    assert_eq!(lines.collect::<Vec<_>>(), ["</functions>"]);
+}
 
 /// The observed directories, in the order `FreshDirs` keeps them.
 pub const OBSERVED: [&str; 6] = ["workspace", "home", "config", "local", "roaming", "temp"];

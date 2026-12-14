@@ -441,6 +441,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     let reopened = &session.reopened;
+    actions.restore_tools(&reopened.records);
     let route = reopened.route.as_deref();
     if let Err(refusal) = run.chat.reopen_headless(reopened.history.clone(), route) {
         cli::report(format_args!("Error: {}", selection::refused(&refusal)));

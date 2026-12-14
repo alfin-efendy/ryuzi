@@ -220,6 +220,149 @@ fn rewind_path(ws: &Path) -> PathBuf {
     crate::adapters::output::journal::path(ws, ws, REWIND_ID)
 }
 
+fn select_tool(id: &str, name: &str) -> Vec<Content> {
+    vec![tool_call(
+        id,
+        "ToolSearch",
+        serde_json::json!({"query":format!("select:{name}")}),
+    )]
+}
+
+#[test]
+fn tool_search_rewind_keeps_only_surviving_hits_live_and_reopened() {
+    let scratch = Scratch::new("search-rewind");
+    let ws = &scratch.0;
+    let mut boot = Boot::default();
+    let (mut shell, record) = rewind_turns(
+        &mut boot,
+        &scratch,
+        0,
+        vec![
+            select_tool("a", "WebFetch"),
+            text("First."),
+            select_tool("b", "NotebookEdit"),
+            text("Second."),
+            text("After."),
+        ],
+    );
+    shell.prompt("Find fetch.");
+    shell.prompt("Find notebooks.");
+    let loaded = |record: &ToolRecord| {
+        record
+            .provider
+            .requests()
+            .last()
+            .unwrap()
+            .tools
+            .iter()
+            .map(|t| t.name)
+            .filter(|name| matches!(*name, "WebFetch" | "NotebookEdit"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(loaded(&record), ["NotebookEdit", "WebFetch"]);
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Enter, Key::Char('1')] {
+        shell.key(key);
+    }
+    assert_eq!(shell.composer.draft().text(), "Find notebooks.");
+    shell.key(Key::Esc);
+    shell.key(Key::Esc);
+    shell.prompt("New branch.");
+    let live = loaded(&record);
+    drop(shell);
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Resumed.")], allow_bash(), None);
+    let (writer, kept) = Writer::open(rewind_path(ws), ws, Entrypoint::Shell).unwrap();
+    let reopened = journal::reopen(kept);
+    shell.transcript = shell
+        .conversation
+        .open_journal(Recorder::reopened(Box::new(writer), &reopened), &reopened);
+    shell.prompt("Continue.");
+    assert_eq!(loaded(&record), ["WebFetch"]);
+    assert_eq!(live, ["WebFetch"]);
+}
+
+/// fixtures/context/tool-search-persistence-120x40.json. Repeated calls count once.
+#[test]
+fn tool_search_compact_lists_calls_in_order() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![
+            select_tool("a", "NotebookEdit"),
+            select_tool("b", "WebFetch"),
+            vec![tool_call("c", "NotebookEdit", serde_json::json!({}))],
+            text("Done."),
+            text("<summary>Found tools.</summary>"),
+            text("After."),
+            text("<summary>Still here.</summary>"),
+            text("Second."),
+        ],
+        Policy::default(),
+        None,
+    );
+    shell.prompt("Find tools.");
+    for prompt in ["Next.", "Again."] {
+        shell.prompt("/compact");
+        shell.prompt(prompt);
+        let requests = record.provider.requests();
+        let Message::Summary(summary) = &requests.last().unwrap().messages[0] else {
+            panic!()
+        };
+        assert!(
+            summary.contains(
+                "<tools-used-before-summary>NotebookEdit, ToolSearch</tools-used-before-summary>"
+            ),
+            "{summary}"
+        );
+    }
+}
+
+/// fixtures/context/tool-search-120x40.json, project local ask rule.
+#[test]
+fn tool_search_rule_dialog_and_remember_choice() {
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.add(Kind::Ask, rule("ToolSearch"), Source::Local);
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![select_tool("s", "NotebookEdit"), text("Done.")],
+        policy,
+        None,
+    );
+    shell.enter("Find notebooks.");
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
+    let screen = shell.screen();
+    for row in [
+        " Tool use",
+        " │ Fetches full schema definitions for deferred tools so they can be called.",
+        " │ Deferred tools appear by name in <system-reminder> messages. Until fetched, only the name is known — there is no…",
+        " (ctrl+o to expand description)",
+        " ToolSearch",
+        " Rule ToolSearch from project local settings says to ask.",
+        " /permissions to update rules",
+        " Do you want to proceed?",
+        " ❯ 1. Yes",
+        r"   2. Yes, and don't ask again for ToolSearch commands in D:\p\ws",
+        "   3. No",
+        " Esc to cancel · Tab to amend",
+    ] {
+        assert!(screen.iter().any(|line| line == row), "{row:?} in {screen:#?}");
+    }
+    shell.key(Key::CtrlO);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|line| line.contains("collapse description")));
+    shell.key(Key::CtrlO);
+    shell.key(Key::Char('2'));
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(*record.rules.lock().unwrap(), ["ToolSearch"]);
+    assert!(record.provider.requests()[1]
+        .tools
+        .iter()
+        .any(|t| t.name == "NotebookEdit"));
+}
+
 /// Run the picker fixture's prompts, mirroring the in-memory tools to disk between turns.
 fn rewind_shell<'a>(
     boot: &'a mut Boot,
@@ -2622,6 +2765,13 @@ fn an_added_folder_changes_how_a_call_in_it_is_judged() {
     );
 }
 
+/// fixtures/context/tool-search-select-print.json puts a separate paragraph after
+/// the directory listing in the environment.
+#[cfg(windows)]
+fn announced_environment(environment: &Environment) -> String {
+    format!("{}\n\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nNotebookEdit\nWebFetch\nWebSearch", environment_text(environment))
+}
+
 /// A folder the Workspace tab removes before the Session's first request is no longer listed in
 /// that request's environment message. What the comparator sends then is not measured.
 #[test]
@@ -2660,7 +2810,7 @@ fn a_folder_removed_before_the_first_request_leaves_the_environment() {
     let requests = record.provider.requests();
     assert_eq!(
         requests[0].context.environment.as_deref(),
-        Some(environment_text(&environment).as_str())
+        Some(announced_environment(&environment).as_str())
     );
     assert_eq!(requests[0].messages, [user("Hi")]);
 }
@@ -2820,7 +2970,7 @@ fn an_added_folder_is_announced_to_the_next_request() {
     };
     assert_eq!(
         requests[0].context.environment.as_deref(),
-        Some(environment_text(&listed).as_str())
+        Some(announced_environment(&listed).as_str())
     );
     assert_eq!(requests[0].messages, [user("Hi")]);
     let update = Message::System(

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::tools::{self, judged, Folder, SharedJudgement, ToolSpec};
+use super::tools::{self, judged, Folder, SharedJudgement};
 use crate::domain::permission::{Kind, Rule, Source};
 
 /// A change that applies to the Session but that its settings file did not take.
@@ -42,8 +42,6 @@ pub trait Files {
 pub struct Editor {
     judgement: SharedJudgement,
     files: Box<dyn Files>,
-    /// Whether the Session's effects have a shell, which offering Bash needs.
-    shell: bool,
 }
 
 /// Whether the rules of `source` come from a settings file: the user, project and local files,
@@ -53,12 +51,8 @@ fn in_file(source: Source) -> bool {
 }
 
 impl Editor {
-    pub fn new(judgement: SharedJudgement, files: Box<dyn Files>, shell: bool) -> Editor {
-        Editor {
-            judgement,
-            files,
-            shell,
-        }
+    pub fn new(judgement: SharedJudgement, files: Box<dyn Files>) -> Editor {
+        Editor { judgement, files }
     }
 
     /// The `kind` rules in effect, each with its source.
@@ -85,11 +79,6 @@ impl Editor {
             |path| self.files.exists(path),
             |path| self.files.is_dir(path),
         )
-    }
-
-    /// The tools offered now, as a deny rule without content removes its tool.
-    pub fn offered(&self) -> Vec<ToolSpec> {
-        judged(&self.judgement).offered(self.shell)
     }
 
     /// Applies a `kind` rule from `source` from now on, then saves it in the file of `source`,

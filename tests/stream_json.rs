@@ -18,6 +18,23 @@ use common::json::{quote, Json};
 use common::mock::MockProvider;
 use common::FreshDirs;
 
+#[test]
+fn tool_search_stream_json() {
+    let run = Run::new(
+        &[
+            "-p",
+            "find tools",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ],
+        "",
+        &["--queue-events", "{dir}/select.sse"],
+        &[("select.sse", &common::select_all())],
+    );
+    common::check_discovery(&run.requests);
+}
+
 /// The dummy key the adapter is given.
 const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
 /// The Model the fixtures' requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
@@ -270,8 +287,7 @@ fn assert_like(
                 "{packageVersion}" => {
                     assert_eq!(actual.str(), env!("CARGO_PKG_VERSION"), "{path}")
                 }
-                // Print mode offers the tools Ryuzi runs (P20 and P21, ADR 0025), and no
-                // commands, agents, skills, plugins or capabilities yet.
+                // Initial definitions only, as in fixtures/context/tool-search-select-print.json.
                 "{builtInInventory}" if path == "tools" => {
                     let tools = common::OFFERED.map(|name| Json::String(name.to_owned()));
                     assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
