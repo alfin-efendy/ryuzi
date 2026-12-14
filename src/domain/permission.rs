@@ -561,20 +561,22 @@ impl Policy {
         if matches!(strict, Decision::Ask(Ask::Rule)) {
             return strict;
         }
+        // r-dot-allow and r-dot-default-tty: the path question also replaces
+        // an ordinary Bash question, and only bypass skips it.
+        if self.mode != Mode::BypassPermissions {
+            if let [name, path] = shell_words(command).as_slice() {
+                if name == "mkdir"
+                    && !matches!(path.as_str(), "." | "..")
+                    && path.ends_with(['.', ' '])
+                    && !path.contains(['/', '\\'])
+                {
+                    return Decision::Ask(Ask::SuspiciousPath(places.resolve(Path::new(path))));
+                }
+            }
+        }
         if let Decision::Allow(_) = strict {
             if matches!(tokens(command).as_slice(), ["((", n, "#", "))"] if decimal(n)) {
                 return Decision::Ask(Ask::UnclearArithmetic);
-            }
-            if self.mode == Mode::AcceptEdits {
-                if let [name, path] = shell_words(command).as_slice() {
-                    if name == "mkdir"
-                        && !matches!(path.as_str(), "." | "..")
-                        && path.ends_with(['.', ' '])
-                        && !path.contains(['/', '\\'])
-                    {
-                        return Decision::Ask(Ask::SuspiciousPath(places.resolve(Path::new(path))));
-                    }
-                }
             }
             return strict;
         }
@@ -692,18 +694,18 @@ impl Policy {
     /// bash-shapes-print.json and bash-shapes-follow-ups-print.json. Only a
     /// complete command in the measured mode and rule context can qualify.
     fn simple_bash_grant(&self, command: &str, places: &Places) -> Option<Grant> {
+        let matching = || {
+            find(&self.allow, &["Bash"], |pattern| {
+                bash_matches(pattern, command.trim())
+            })
+        };
         if self.mode == Mode::AcceptEdits {
-            // d-exists changes only the kind of output allowed, not the Bash rules.
-            if self
-                .allow
-                .iter()
-                .chain(&self.ask)
-                .chain(&self.deny)
-                .any(|(rule, _)| rule.tool == "Bash")
-            {
+            let (dir, file) = mkdir_output(command)?;
+            // r-d1-rules: unrelated rules do not matter. Deny and ask rules
+            // already take precedence in decide_bash.
+            if matching().is_some() {
                 return None;
             }
-            let (dir, file) = mkdir_output(command)?;
             for name in [dir, file] {
                 let path = places.root()?.join(name);
                 if self.denies_change("Write", &path, places).is_some()
@@ -717,11 +719,6 @@ impl Policy {
         if self.mode != Mode::Default {
             return None;
         }
-        let matching = || {
-            find(&self.allow, &["Bash"], |pattern| {
-                bash_matches(pattern, command.trim())
-            })
-        };
         match tokens(command).as_slice() {
             ["git", "--version", "2>&1", "|", "head", "-1"] => {
                 let left = command.split_once("2>&1")?.0.trim_matches([' ', '\t']);
@@ -2741,6 +2738,80 @@ mod tests {
             ..Policy::default()
         };
         [wild, accept]
+    }
+
+    fn suspicious_mkdir(policy: &Policy) {
+        let places = places();
+        for (command, name) in [("mkdir o1.", "o1."), ("mkdir \"o2 \"", "o2 ")] {
+            assert_eq!(
+                policy.decide(Call::Bash(command), &places),
+                Decision::Ask(Ask::SuspiciousPath(places.resolve(Path::new(name)))),
+                "{command}"
+            );
+        }
+    }
+
+    /// r-dot-allow and r-dot-default-tty. The trailing space follows h2.
+    #[test]
+    fn bash_shapes_suspicious_mkdir() {
+        let mut policy = bash_allow(&["Bash(mkdir *)"]);
+        suspicious_mkdir(&policy);
+        suspicious_mkdir(&Policy::default());
+        policy.add(Kind::Ask, rule("Bash(mkdir *)"), Source::User);
+        let call = Call::Bash("mkdir o1.");
+        assert_eq!(policy.decide(call, &places()), Decision::Ask(Ask::Rule));
+        policy.add(Kind::Deny, rule("Bash(mkdir *)"), Source::User);
+        assert!(matches!(policy.decide(call, &places()), Decision::Deny(_)));
+    }
+
+    /// Ryuzi's own rule, not measured.
+    #[test]
+    fn bash_shapes_exact_allow() {
+        suspicious_mkdir(&bash_allow(&["Bash(mkdir o1.)", "Bash(mkdir \"o2 \")"]));
+    }
+
+    /// Ryuzi's own rule, not measured.
+    #[test]
+    fn bash_shapes_whole_tool_allow() {
+        suspicious_mkdir(&bash_allow(&["Bash"]));
+    }
+
+    /// Ryuzi's own rule, not measured.
+    #[test]
+    fn bash_shapes_plan() {
+        let mut policy = bash_allow(&["Bash(mkdir *)"]);
+        policy.mode = Mode::Plan;
+        suspicious_mkdir(&policy);
+    }
+
+    /// Ryuzi's own rule, not measured.
+    #[test]
+    fn bash_shapes_dont_ask() {
+        let mut policy = bash_allow(&["Bash(mkdir *)"]);
+        policy.mode = Mode::DontAsk;
+        assert_eq!(
+            policy.decide(Call::Bash("mkdir o1."), &places()),
+            Decision::Deny(Denial::DontAsk)
+        );
+    }
+
+    /// r-d1-rules. A matching wildcard still cannot allow a hidden redirection.
+    #[test]
+    fn bash_shapes_mkdir_output_rules() {
+        let mut policy = bash_allow(&["Bash(npm test)"]);
+        policy.mode = Mode::AcceptEdits;
+        policy.add(Kind::Deny, rule("Bash(rm *)"), Source::User);
+        policy.add(Kind::Ask, rule("Bash(git push *)"), Source::User);
+        let command = "mkdir r3a > out.txt";
+        let decide = |p: &Policy| p.decide(Call::Bash(command), &places());
+        let mut matched = policy.clone();
+        matched.allow(rule("Bash(mkdir *)"), Source::User);
+        assert!(matches!(decide(&matched), Decision::Ask(_)));
+        matched.add(Kind::Ask, rule("Bash(mkdir *)"), Source::User);
+        assert_eq!(decide(&matched), Decision::Ask(Ask::Rule));
+        matched.add(Kind::Deny, rule("Bash(mkdir *)"), Source::User);
+        assert!(matches!(decide(&matched), Decision::Deny(_)));
+        assert_eq!(decide(&policy), Decision::Allow(Grant::Mode));
     }
 
     /// bash-shapes-follow-ups-print.json, u-a2 through u-c1.

@@ -2125,18 +2125,21 @@ fn bash_trailing_dot_choices() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn bash_shapes_questions_and_escape() {
     let shapes = common::fixture("authorization/bash-shapes-questions-120x40.json");
-    let plain = bash_follow_ups("d-plain-");
-    for case in shapes["cases"].array().iter().chain(&plain) {
+    let mut follow_ups = bash_follow_ups("r-");
+    follow_ups.extend(bash_follow_ups("d-plain-"));
+    for case in follow_ups.iter().chain(shapes["cases"].array()) {
         let probe = Probe::new();
-        let ws = if case["id"].str() == "d-plain-default-tty" {
-            let ws = probe.dir_of_length(73);
-            fs::write(ws.join("notes.txt"), "line 1\nline 2\nline 3\n").unwrap();
-            ws
-        } else {
-            probe.dir_of_length(60)
+        let id = case["id"].str();
+        let ws = match id {
+            "r-dot-default-tty" => probe.dir_of_length(67),
+            "d-plain-default-tty" => {
+                let ws = probe.dir_of_length(73);
+                fs::write(ws.join("notes.txt"), "line 1\nline 2\nline 3\n").unwrap();
+                ws
+            }
+            _ => probe.dir_of_length(60),
         };
         probe.seed_profile(&[&ws]);
-        let id = case["id"].str();
         let rules = case["rules"].to_text();
         if rules != "{}" {
             fs::create_dir(ws.join(".ryuzi")).unwrap();

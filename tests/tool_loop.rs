@@ -185,6 +185,7 @@ struct Setup {
     settings: Vec<(&'static str, String)>,
     trusted: bool,
     env: Vec<(&'static str, String)>,
+    unset: Vec<String>,
     files: Vec<(&'static str, &'static str)>,
     folders: Vec<&'static str>,
     contents: Vec<(String, Vec<u8>)>,
@@ -279,6 +280,9 @@ impl ToolRun {
         }
         for (name, value) in &setup.env {
             command.env(name, value);
+        }
+        for name in &setup.unset {
+            command.env_remove(name);
         }
         let output = feed(&mut command);
         assert_eq!(dirs.ssh_log(), "", "git tried ssh");
@@ -651,7 +655,9 @@ fn check_bash_shape(case: &Json) {
     let id = case["id"].str();
     let command = case["command"].str();
     let input = bash_input(command, "Run it");
-    let tool = if id.contains('-') {
+    let tool = if id.starts_with("r-") {
+        format!("toolu_{}", id.replace('-', "_"))
+    } else if id.contains('-') {
         format!("toolu_f_{}", id.replace('-', "_"))
     } else {
         format!("toolu_a8_p_{id}")
@@ -659,6 +665,7 @@ fn check_bash_shape(case: &Json) {
     let mut setup = Setup {
         trusted: true,
         home_is_root: true,
+        unset: case.get("unset").map(Json::strings).unwrap_or_default(),
         ..Setup::default()
     };
     if id.starts_with("d-") {
@@ -671,7 +678,7 @@ fn check_bash_shape(case: &Json) {
     }
     let rules = case["rules"].to_text();
     if rules != "{}" {
-        let source = if id.starts_with("u-") {
+        let source = if id.starts_with("u-") || id.starts_with("r-") {
             "user"
         } else {
             "local"
@@ -694,6 +701,19 @@ fn check_bash_shape(case: &Json) {
     let expect = &case["expect"];
     let result = &run.tool_results(1)[0];
     assert_eq!(result["tool_use_id"].str(), tool);
+    // In evidence 14df673f Bash failed at startup. Only the decision was measured.
+    if id.starts_with("r-") && expect["ran"].bool() {
+        assert_eq!(
+            run.result()["permission_denials"],
+            expect["permission_denials"],
+            "{id}"
+        );
+        assert!(
+            !result["is_error"].bool() || result["content"].str().starts_with("Exit code "),
+            "{id}: {result:?}"
+        );
+        return;
+    }
     // Deliberately stricter for a1, b1 and b2: body and comment rules still apply.
     let mut denials = expect["permission_denials"].clone();
     let mut ran = expect["ran"].bool();
@@ -741,6 +761,12 @@ fn bash_follow_ups(prefix: &str) {
             check_bash_shape(case);
         }
     }
+}
+
+#[test]
+#[cfg(windows)]
+fn print_bash_shapes_more() {
+    bash_follow_ups("r-");
 }
 
 #[test]

@@ -1723,8 +1723,9 @@ impl<E: Effects> Actions<E> {
                 let decision = decide(Call::Bash(command));
                 if decision == Decision::Allow(Grant::Workspace)
                     && permission::echoes_home(command)
-                    && self.effects.shell_home()
-                        != self.judged().places.home.as_deref().and_then(Path::to_str)
+                    && self.effects.shell_home().is_some_and(|home| {
+                        Some(home) != self.judged().places.home.as_deref().and_then(Path::to_str)
+                    })
                 {
                     return Check::Ask(self.question(call, Ask::Command(command.into()), None));
                 }
@@ -4484,6 +4485,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// r-home-unset has a Windows profile but no explicit HOME for Bash.
+    #[test]
+    fn bash_shapes_home_unset() {
+        let mut memory = Memory::default();
+        let mut places = places();
+        places.home = Some(PathBuf::from(r"D:\p"));
+        let mut actions = Actions::new(Policy::default(), places, &mut memory);
+        let bash = call("t1", "Bash", r#"{"command":"echo $HOME"}"#);
+        assert_eq!(actions.check(&bash), Check::Run(Grant::Workspace));
     }
 
     /// The Bash command refinement in chunk-apeq4vjx.js uses iH from chunk-aesextkh.js.
