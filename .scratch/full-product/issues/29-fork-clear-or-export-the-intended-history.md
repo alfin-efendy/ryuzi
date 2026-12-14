@@ -86,3 +86,5 @@ Known values require 16 bytes for free-text matches. Explicit credential fields 
 ### 2026-12-13 recheck of 7e2ccc4
 
 The [recheck](../waves/p15-p17-p25-p29-recheck.md) covers R1 and R4 through R7. Exports keep ordinary prose and dotted identifiers. Explicit headers, failed connections and rotated grants have additional masking checks. See the [P15 results](../evidence/P15-review.md).
+
+- 2026-12-14, A confirmed overwrite on Windows retries a busy destination for about a quarter of a second and keeps the original file until the replacement succeeds. Ryuzi holds the staging file open through publication or cleanup and reports a cleanup failure. An explicit export still refuses an existing destination, and a confirmed overwrite replaces it as recorded in `fixtures/sessions/export-dialog-and-paths-120x40.json`. A controlled replay in `src/adapters/input/tui/export.rs` reproduced the refusal with a reader that did not share delete access. The original intermittent failure and the process holding the file in that failure remain unverified.
