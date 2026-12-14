@@ -44,6 +44,17 @@ pub(super) struct Attempts {
 }
 
 impl Chat {
+    /// Describe resolved accounts without connecting a Provider or selecting a Model.
+    pub fn combo_billing(combo: &Combo, keys: &[Credential]) -> Billing {
+        combined_billing(
+            combo
+                .targets
+                .iter()
+                .zip(keys)
+                .map(|(target, key)| target_billing(&target.provider, key)),
+        )
+    }
+
     pub fn pending_combo(&self) -> Option<String> {
         let run = self.combo.as_ref()?;
         let t = run
@@ -132,6 +143,25 @@ impl Chat {
     }
 }
 
+fn target_billing(provider: &str, key: &Credential) -> Billing {
+    if provider == "opencode-free" {
+        Billing::Public
+    } else if key.authorization.is_some() {
+        key.plan_billing(provider)
+    } else {
+        Billing::ApiUsage
+    }
+}
+
+fn combined_billing(mut kinds: impl Iterator<Item = Billing>) -> Billing {
+    let first = kinds.next().unwrap_or(Billing::ApiUsage);
+    if kinds.all(|kind| kind == first) {
+        first
+    } else {
+        Billing::Mixed
+    }
+}
+
 impl ComboRun {
     /// Helpers may only use the account that received the last Turn.
     pub(super) fn responder(&self, provider: &str) -> Option<(Arc<dyn Provider>, Credential)> {
@@ -146,25 +176,10 @@ impl ComboRun {
             .any(|t| t.provider == provider && t.account.as_deref() == Some(id))
     }
     fn destination_billing(d: &Destination) -> Billing {
-        if d.provider.id() == "opencode-free" {
-            Billing::Public
-        } else if d.key.authorization.is_some() {
-            d.key.plan_billing(d.provider.id())
-        } else {
-            Billing::ApiUsage
-        }
+        target_billing(d.provider.id(), &d.key)
     }
     pub(super) fn billing(&self) -> Billing {
-        let first = Self::destination_billing(&self.destinations[0]);
-        if self
-            .destinations
-            .iter()
-            .all(|d| Self::destination_billing(d) == first)
-        {
-            first
-        } else {
-            Billing::Mixed
-        }
+        combined_billing(self.destinations.iter().map(Self::destination_billing))
     }
     pub(super) fn billing_kinds(&self) -> Vec<Billing> {
         let mut kinds: Vec<Billing> = Vec::new();

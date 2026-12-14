@@ -40,6 +40,10 @@ htmd = "0.7.0"
 # Bounded decoding for WebFetch responses with Content-Encoding: compress.
 oxiarc-lzw = "0.4.2"
 
+[target.'cfg(unix)'.dependencies]
+# Poll and count raw terminal bytes at a screen handoff.
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.5.0"
 # The volume and file index distinguish hard links from separate prompt files.

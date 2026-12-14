@@ -209,6 +209,60 @@ mod tests {
     }
 
     #[test]
+    fn picker_large_first_prompt_uses_the_first_200_characters() {
+        let scratch = Scratch::new("picker-long");
+        let store = shell(&scratch.0, Path::new("local"));
+        let text = format!("Topic\n{}", "x".repeat(140_000));
+        store
+            .create("long")
+            .append(&Record::Prompt {
+                message: Message::User(text),
+                model: "test".into(),
+            })
+            .unwrap();
+        let names: Vec<_> = store.picker_pages().flatten().map(|c| c.name).collect();
+        assert_eq!(names, [format!("Topic {}", "x".repeat(194))]);
+    }
+
+    #[test]
+    fn picker_large_first_prompt_after_a_system_row() {
+        let scratch = Scratch::new("picker-preface");
+        let store = shell(&scratch.0, Path::new("local"));
+        let mut writer = store.create("long");
+        writer
+            .append(&Record::Message(Message::System("Earlier".into())))
+            .unwrap();
+        writer
+            .append(&Record::Message(Message::User("x".repeat(140_000))))
+            .unwrap();
+        let names: Vec<_> = store.picker_pages().flatten().map(|c| c.name).collect();
+        assert_eq!(names, ["x".repeat(200)]);
+    }
+
+    #[test]
+    fn picker_tail_uses_the_open_file_size() {
+        let scratch = Scratch::new("picker-growth");
+        let store = shell(&scratch.0, Path::new("local"));
+        let mut writer = store.create("growing");
+        writer
+            .append(&Record::Message(Message::User("first".into())))
+            .unwrap();
+        let mut pages = store.picker_pages();
+        writer
+            .append(&Record::Message(Message::Assistant("x".repeat(140_000))))
+            .unwrap();
+        writer
+            .append(&Record::Message(Message::User("latest".into())))
+            .unwrap();
+        let choice = pages.next().unwrap().pop().unwrap();
+        assert_eq!(choice.name, "latest");
+        assert_eq!(
+            choice.saved.bytes,
+            std::fs::metadata(choice.saved.location).unwrap().len()
+        );
+    }
+
+    #[test]
     fn picker_reads_only_head_and_tail_and_pages_visible_sessions() {
         let scratch = Scratch::new("picker-page");
         let store = shell(&scratch.0, Path::new("local"));

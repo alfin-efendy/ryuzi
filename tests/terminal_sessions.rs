@@ -1134,6 +1134,133 @@ fn the_exit_hint_repeats_the_launch_options_that_need_no_quoting() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bare_resume_picker_batch_cannot_submit() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    probe.launch_with(&[], &ws, SIZE, &prompt_steps("Topic.", "Reply."), &env);
+    let mut steps = vec![
+        wait_for("list", "Topic."),
+        common::shell::raw("batch", "\rearly\r"),
+        wait_for("opened", "Reply."),
+        sleep("settled", 500),
+        text("late", "after frame"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
+    assert_eq!(probe.history().len(), 1);
+    assert_eq!(requested(&mock), [MODEL]);
+    assert!((0..SIZE.1).any(|i| row(capture.screen("late"), i).contains("after frame")));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bare_resume_picker_search_edits_and_previews_the_match() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    for prompt in ["Alpha topic.", "Bravo topic."] {
+        probe.launch_with(&[], &ws, SIZE, &prompt_steps(prompt, "Reply."), &env);
+    }
+    let capture = probe.launch_with(
+        &["--resume"],
+        &ws,
+        SIZE,
+        &[
+            wait_for("list", "Bravo topic."),
+            keys("search", &["Up"]),
+            text("miss", "lPHx"),
+            keys("match", &["Backspace"]),
+            keys("navigate", &["Down"]),
+            text("preview", " "),
+            common::shell::raw("exit", "\x03\x03"),
+            wait_exit("done"),
+        ],
+        &env,
+    );
+    assert_eq!(
+        row(capture.screen("miss"), 6),
+        "  No sessions match \"lPHx\"."
+    );
+    assert_eq!(row(capture.screen("match"), 4), "  ⌕ lPH");
+    assert_eq!(row(capture.screen("match"), 6), "  ❯ Alpha topic.");
+    assert!(!row(capture.screen("match"), 9).contains("Bravo"));
+    assert_eq!(row(capture.screen("navigate"), 7), "  ❯ Alpha topic.");
+    assert!(row(capture.screen("preview"), 5).contains("Alpha topic."));
+}
+
+// A saved route or a malformed block that the live shell would not write.
+fn picker_preview(extra: Option<serde_json::Value>) -> Capture {
+    use serde_json::json;
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(
+        &json!({"combos":{"team":{"strategy":"priority","targets":[
+            {"provider":"opencode-free","model":"example"}
+        ]}}})
+        .to_string(),
+    );
+    let key: String = ws
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let project = probe.profile.join("projects").join(key);
+    fs::create_dir_all(&project).unwrap();
+    let prompt = json!({"type":"user","uuid":"first","entrypoint":"cli","cwd":ws,
+        "model":"combo::team","message":{"role":"user","content":"Topic."}});
+    let mut journal = String::new();
+    for object in std::iter::once(prompt).chain(extra) {
+        let mut body = object.to_string();
+        let mut crc = flate2::Crc::new();
+        crc.update(body.as_bytes());
+        body.pop();
+        journal.push_str(&format!("{body},\"crc\":\"{:08x}\"}}\n", crc.sum()));
+    }
+    fs::write(project.join(format!("{U}.jsonl")), journal).unwrap();
+    let capture = probe.launch_with(
+        &["--resume"],
+        &ws,
+        SIZE,
+        &[
+            wait_for("list", "Topic."),
+            text("preview", " "),
+            keys("back", &["Esc"]),
+            keys("close", &["Esc"]),
+            wait_exit("done"),
+        ],
+        &[],
+    );
+    probe.assert_no_provider_request();
+    capture
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bare_resume_picker_combo_bills_its_targets() {
+    let capture = picker_preview(None);
+    assert!(row(capture.screen("preview"), 1).contains("team · Public access"));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bare_resume_picker_counts_text_beside_invalid_result() {
+    let capture = picker_preview(Some(serde_json::json!({
+        "type":"user","uuid":"second","parentUuid":"first","message":{"role":"user","content":[
+            {"type":"tool_result","tool_use_id":"t","outcome":"ran","content":"result","is_error":"false"},
+            {"type":"text","text":"Still counts"}
+        ]}
+    })));
+    assert!((0..SIZE.1).any(|i| row(capture.screen("preview"), i).contains(" · 2 messages · HEAD")));
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn bare_resume_picker_keys_cannot_approve_transfer() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
@@ -1155,7 +1282,9 @@ fn bare_resume_picker_keys_cannot_approve_transfer() {
         SIZE,
         &[
             wait_for("list", "Resume session"),
-            common::shell::raw("batch", "\r\x1b[B\r"),
+            common::shell::raw("batch", "\rearly\x1b[B\r\x1b[200~before"),
+            wait_for("dialog", "Send conversation history to anthropic?"),
+            common::shell::raw("remainder", "\rafter\x1b[201~"),
             sleep("pending", 450),
             keys("decline", &["Enter"]),
             common::shell::wait_exit_within("exit", 2000),

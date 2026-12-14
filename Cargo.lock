@@ -1382,6 +1382,7 @@ dependencies = [
  "icu_normalizer",
  "idna",
  "ignore",
+ "libc",
  "native-tls",
  "oxiarc-lzw",
  "ratatui",

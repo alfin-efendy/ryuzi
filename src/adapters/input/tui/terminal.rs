@@ -7,6 +7,7 @@
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::keys::{Input, Key, Parser, ESCAPE_HOLD};
@@ -34,10 +35,32 @@ pub enum Event {
 
 /// What the reader thread sends.
 enum Received {
-    Text(Instant, String),
+    Text(u64, String),
     Resize,
     Wake,
     Closed,
+}
+
+/// Count input still at the OS boundary while excluding reads. A batch already
+/// read carries its original frame even if decoding or delivery is delayed.
+#[derive(Default)]
+struct Reader {
+    frame: u64,
+    pending: usize,
+}
+
+impl Reader {
+    fn batch(&self, available: usize) -> (u64, usize) {
+        if self.pending == 0 {
+            (self.frame, available)
+        } else {
+            (self.frame - 1, available.min(self.pending))
+        }
+    }
+
+    fn consumed(&mut self, count: usize) {
+        self.pending = self.pending.saturating_sub(count);
+    }
 }
 
 /// The console while the shell runs. Dropping it restores the console.
@@ -51,7 +74,8 @@ pub struct Console {
     /// When a held ESC becomes the Escape key.
     held: Option<Instant>,
     inputs: VecDeque<Input>,
-    dialog_since: Option<Instant>,
+    reader: Arc<Mutex<Reader>>,
+    frame: u64,
     last_read: Instant,
 }
 
@@ -63,7 +87,8 @@ impl Console {
         crossterm::ansi_support::supports_ansi();
         let modes = mode::Saved::raw()?;
         let (wake, received) = mpsc::channel();
-        reader::spawn(wake.clone());
+        let reader = Arc::default();
+        reader::spawn(wake.clone(), Arc::clone(&reader));
         let console = Console {
             alternate: false,
             restored: false,
@@ -73,7 +98,8 @@ impl Console {
             parser: Parser::default(),
             held: None,
             inputs: VecDeque::new(),
-            dialog_since: None,
+            reader,
+            frame: 0,
             last_read: Instant::now(),
         };
         write(&format!("\x1b]0;{COMMAND}\x07{SHELL_MODES}\x1b[?25l"))?;
@@ -110,8 +136,10 @@ impl Console {
                     .map_err(|_| RecvTimeoutError::Disconnected),
             };
             match received {
-                Ok(Received::Text(at, text)) => {
-                    if self.dialog_since.is_some_and(|start| at <= start) {
+                Ok(Received::Text(frame, text)) => {
+                    if frame != self.frame {
+                        self.parser.push(&text);
+                        self.parser.discard();
                         continue;
                     }
                     let now = Instant::now();
@@ -140,13 +168,20 @@ impl Console {
         }
     }
 
-    /// Drop parsed keys, incomplete escapes and pastes, and ignore earlier reader batches
-    /// still in transit. Keep resize, wake and close events.
-    pub fn dialog_drawn(&mut self) {
-        self.dialog_since = Some(Instant::now());
+    /// Only input arriving after the first frame may act on this screen.
+    pub fn first_frame(&mut self) -> io::Result<()> {
+        self.cutoff(reader::available)
+    }
+
+    fn cutoff(&mut self, available: impl FnOnce() -> io::Result<usize>) -> io::Result<()> {
+        let mut reader = self.reader.lock().unwrap();
+        reader.pending = available()?;
+        reader.frame += 1;
+        self.frame = reader.frame;
         self.inputs.clear();
-        self.parser = Parser::default();
+        self.parser.discard();
         self.held = None;
+        Ok(())
     }
 
     /// Whether keys read together with the last one are still waiting, as when text is typed in
@@ -306,6 +341,86 @@ mod mode {
             _ => Ok(()),
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::super::*;
+
+        fn console() -> Console {
+            let (wake, received) = mpsc::channel();
+            Console {
+                alternate: false,
+                restored: true,
+                modes: mode::Saved {
+                    original: 0,
+                    restored: true,
+                },
+                received,
+                wake,
+                parser: Parser::default(),
+                held: None,
+                inputs: VecDeque::new(),
+                reader: Arc::default(),
+                frame: 0,
+                last_read: Instant::now(),
+            }
+        }
+
+        fn deliver(console: &Console, text: &str) {
+            let units: Vec<_> = text.encode_utf16().collect();
+            let mut remaining = units.as_slice();
+            let mut reader = console.reader.lock().unwrap();
+            while !remaining.is_empty() {
+                let (frame, count) = reader.batch(remaining.len());
+                let mut batch = remaining[..count].to_vec();
+                remaining = &remaining[count..];
+                reader.consumed(count);
+                assert!(reader::send_text(&mut batch, &console.wake, frame));
+            }
+        }
+
+        #[test]
+        fn picker_delayed_reader_batch_cannot_answer() {
+            let mut console = console();
+            let mut pending: Vec<_> = "\x1b[B\r".encode_utf16().collect();
+            let (frame, _) = console.reader.lock().unwrap().batch(pending.len());
+            // Two further records are still in the console at draw time.
+            console.cutoff(|| Ok(2)).unwrap();
+            assert!(reader::send_text(&mut pending, &console.wake, frame));
+            deliver(&console, "a\rx\r");
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('x'))))
+            );
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Enter)))
+            );
+        }
+
+        #[test]
+        fn picker_split_paste_cannot_answer() {
+            let paste = "\x1b[200~before\rrest\x1b[201~";
+            for split in 1..paste.len() {
+                let mut console = console();
+                deliver(&console, &format!("\r{}", &paste[..split]));
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Enter)))
+                );
+                console.cutoff(|| Ok(0)).unwrap();
+                deliver(&console, &format!("{}x\r", &paste[split..]));
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Char('x'))))
+                );
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Enter)))
+                );
+            }
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -337,7 +452,7 @@ mod reader {
     use std::sync::mpsc::Sender;
     use std::thread;
 
-    use super::Received;
+    use super::{Arc, Mutex, Reader, Received};
 
     const KEY_EVENT: u16 = 0x0001;
     const WINDOW_BUFFER_SIZE_EVENT: u16 = 0x0004;
@@ -381,13 +496,22 @@ mod reader {
         fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
     }
 
+    pub fn available() -> io::Result<usize> {
+        let mut count = 0;
+        // SAFETY: stdin is the console input handle and count is writable.
+        if unsafe { GetNumberOfConsoleInputEvents(io::stdin().as_raw_handle(), &mut count) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(count as usize)
+    }
+
     /// Reads key and resize records until the console input closes. With virtual-terminal
     /// input, every key arrives as the characters of its sequence on key-down records; the
     /// records are read as the comparator's runtime reads them.
-    pub fn spawn(sender: Sender<Received>) {
+    pub fn spawn(sender: Sender<Received>, reader: Arc<Mutex<Reader>>) {
         let console = io::stdin().as_raw_handle() as usize;
         thread::spawn(move || {
-            read(console as *mut c_void, &sender);
+            read(console as *mut c_void, &sender, &reader);
             let _ = sender.send(Received::Closed);
         });
     }
@@ -397,33 +521,35 @@ mod reader {
     /// made after the wait finds every key of the write, so text typed in one write is read, and
     /// drawn, at once, as on the comparator (fixtures/terminal/exit-paths.json: no command menu
     /// for '/tui fullscreen' typed in one write).
-    fn read(console: *mut c_void, sender: &Sender<Received>) {
+    fn read(console: *mut c_void, sender: &Sender<Received>, reader: &Mutex<Reader>) {
         let mut records = [InputRecord::default(); 128];
         // A high surrogate whose low half has not arrived yet.
         let mut units: Vec<u16> = Vec::new();
+        let mut previous = 0;
         loop {
             // SAFETY: `console` is the process's console input handle.
             if unsafe { WaitForSingleObject(console, INFINITE) } != WAIT_OBJECT_0 {
                 return;
             }
-            loop {
-                let mut available = 0;
-                // SAFETY: `available` is valid for writes.
-                if unsafe { GetNumberOfConsoleInputEvents(console, &mut available) } == 0 {
-                    return;
-                }
-                if available == 0 {
-                    break;
-                }
+            let mut state = reader.lock().unwrap();
+            let Ok(count) = available() else { return };
+            let (frame, mut remaining) = state.batch(count);
+            if frame != previous {
+                units.clear();
+                previous = frame;
+            }
+            while remaining > 0 {
                 let mut read = 0;
-                let length = available.min(records.len() as u32);
+                let length = remaining.min(records.len()) as u32;
                 // SAFETY: the buffer holds at least `length` records and `read` is valid for
                 // writes.
                 let ok =
                     unsafe { ReadConsoleInputW(console, records.as_mut_ptr(), length, &mut read) };
-                if ok == 0 {
+                if ok == 0 || read == 0 {
                     return;
                 }
+                remaining -= read as usize;
+                state.consumed(read as usize);
                 for record in &records[..read as usize] {
                     match record.kind {
                         KEY_EVENT
@@ -433,7 +559,7 @@ mod reader {
                             units.extend(std::iter::repeat_n(record.unit, repeat));
                         }
                         WINDOW_BUFFER_SIZE_EVENT => {
-                            let sent = send_text(&mut units, sender)
+                            let sent = send_text(&mut units, sender, frame)
                                 && sender.send(Received::Resize).is_ok();
                             if !sent {
                                 return;
@@ -443,7 +569,8 @@ mod reader {
                     }
                 }
             }
-            if !send_text(&mut units, sender) {
+            drop(state);
+            if !send_text(&mut units, sender, frame) {
                 return;
             }
         }
@@ -451,7 +578,7 @@ mod reader {
 
     /// Sends the complete characters of `units` and keeps a trailing high surrogate. `false`
     /// once nobody receives.
-    fn send_text(units: &mut Vec<u16>, sender: &Sender<Received>) -> bool {
+    pub(super) fn send_text(units: &mut Vec<u16>, sender: &Sender<Received>, frame: u64) -> bool {
         let keep = match units.last() {
             Some(unit) if (0xD800..0xDC00).contains(unit) => units.len() - 1,
             _ => units.len(),
@@ -461,45 +588,73 @@ mod reader {
         }
         let text = String::from_utf16_lossy(&units[..keep]);
         units.drain(..keep);
-        sender
-            .send(Received::Text(super::Instant::now(), text))
-            .is_ok()
+        sender.send(Received::Text(frame, text)).is_ok()
     }
 }
 
 #[cfg(not(windows))]
 mod reader {
-    use std::io::{self, Read};
+    use std::io;
     use std::sync::mpsc::Sender;
     use std::thread;
 
-    use super::Received;
+    use super::{Arc, Mutex, Reader, Received};
 
-    pub fn spawn(sender: Sender<Received>) {
+    pub fn available() -> io::Result<usize> {
+        let mut count: libc::c_int = 0;
+        // SAFETY: FIONREAD writes a single integer to count.
+        if unsafe { libc::ioctl(libc::STDIN_FILENO, libc::FIONREAD, &mut count) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(count as usize)
+    }
+
+    pub fn spawn(sender: Sender<Received>, reader: Arc<Mutex<Reader>>) {
         thread::spawn(move || {
-            read(&sender);
+            read(&sender, &reader);
             let _ = sender.send(Received::Closed);
         });
     }
 
-    fn read(sender: &Sender<Received>) {
+    fn read(sender: &Sender<Received>, reader: &Mutex<Reader>) {
         let mut buffer = [0u8; 1024];
         let mut pending = Vec::new();
-        while let Ok(read) = io::stdin().read(&mut buffer) {
-            if read == 0 {
+        let mut previous = 0;
+        let mut stdin = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        loop {
+            // SAFETY: stdin is one valid pollfd. Wait outside the reader lock.
+            if unsafe { libc::poll(&mut stdin, 1, -1) } < 0 {
+                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
                 return;
             }
-            pending.extend_from_slice(&buffer[..read]);
+            let mut state = reader.lock().unwrap();
+            let (frame, count) = state.batch(buffer.len());
+            // SAFETY: count is bounded by the buffer. Avoid stdin's read-ahead,
+            // which would hide unread bytes from FIONREAD.
+            let read = unsafe { libc::read(stdin.fd, buffer.as_mut_ptr().cast(), count) };
+            if read <= 0 {
+                return;
+            }
+            state.consumed(read as usize);
+            drop(state);
+            if frame != previous {
+                pending.clear();
+                previous = frame;
+            }
+            pending.extend_from_slice(&buffer[..read as usize]);
             let valid = match std::str::from_utf8(&pending) {
                 Ok(text) => text.len(),
                 Err(error) => error.valid_up_to(),
             };
             let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
             pending.drain(..valid);
-            if sender
-                .send(Received::Text(super::Instant::now(), text))
-                .is_err()
-            {
+            if sender.send(Received::Text(frame, text)).is_err() {
                 return;
             }
         }

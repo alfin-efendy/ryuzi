@@ -924,7 +924,7 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
                 frame.render_widget(Paragraph::new(lines), frame.area());
             })?;
             if drawn.is_none() {
-                console.dialog_drawn();
+                console.first_frame()?;
             }
             drawn = Some(state);
         }
@@ -1470,12 +1470,17 @@ impl Shell<'_> {
         // On launch the restored entries have never been printed on the classic
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
+        let mut first = picked;
         loop {
             // Keys read in one batch, such as text typed in one write, are drawn once, after the
             // last: the menu a '/' would open is not drawn for a whole command line, and a
             // permission prompt the Turn opens during the batch takes none of its keys.
-            if !console.queued() {
+            if first || !console.queued() {
                 self.draw(&mut drawing)?;
+                if first {
+                    console.first_frame()?;
+                    first = false;
+                }
             }
             let deadline = [
                 self.composer.deadline(),

@@ -1,13 +1,14 @@
 //! Session picker (fixtures/sessions/resume-picker-and-continue-120x40.json).
 //! Listing and previewing take no writer lock. Only the caller opens the chosen Session.
 
+use super::draft::Draft;
 use super::{backend, conversation, process, profile, settings, terminal, view, wrap};
 use super::{
     Chat, Console, Entry, Event, Input, Key, Line, ModelSources, Models, Paragraph, Terminal,
 };
 use crate::adapters::output::journal::Projects;
 use crate::application::chat::Billing;
-use crate::application::session::{Choice, Saved, Store};
+use crate::application::session::{Choice, Saved};
 use crate::domain::action::Content;
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::session::Message;
@@ -23,7 +24,7 @@ pub(super) fn pick(
     store: Option<&Projects>,
 ) -> io::Result<Option<Saved>> {
     let mut pages = store.into_iter().flat_map(Projects::picker_pages);
-    let mut items = pages.next().unwrap_or_default();
+    let mut loaded = pages.next().unwrap_or_default();
     let project = workspace.file_name().unwrap_or_default().to_string_lossy();
     let shown = view::shown_workspace(workspace, profile::home_dir().as_deref());
     let sources = ModelSources {
@@ -32,32 +33,44 @@ pub(super) fn pick(
         settings: settings::model_settings(workspace),
     };
     let mut focus = 0;
-    let mut search = false;
-    let mut preview: Option<Reopened> = None;
+    let mut search = Search::default();
+    let mut preview = None;
     let mut scroll: usize = 0;
     let mut exits = [None, None];
     let mut pending = None;
     console.enter_alternate()?;
     terminal::write(&format!("\x1b]0;{} · resume\x07", view::COMMAND))?;
     let mut terminal = Terminal::new(backend())?;
+    let mut first = true;
     let selected = loop {
+        let query = search.draft.text().to_lowercase();
+        if !query.is_empty() {
+            loaded.extend(pages.by_ref().flatten());
+        }
+        let items: Vec<_> = loaded
+            .iter()
+            .filter(|item| {
+                query.is_empty()
+                    || item.name.to_lowercase().contains(&query)
+                    || "head".contains(&query)
+            })
+            .collect();
         terminal.draw(|frame| {
             let area = frame.area();
             let width = usize::from(area.width);
-            let mut rows = if let Some(ref saved) = preview {
-                let model = preview_model(chat, &sources, saved);
+            let mut rows = if let Some((saved, model)) = &preview {
                 let header =
-                    view::classic_header(width, &shown, None, model.as_deref(), None, None);
+                    view::classic_header(width, &shown, None, Option::as_deref(model), None, None);
                 preview_rows(
                     header,
                     saved,
-                    &items[focus],
+                    items[focus],
                     width,
                     area.height.into(),
                     &mut scroll,
                 )
             } else {
-                list_rows(&items, focus, search, &project, width, area.height.into())
+                list_rows(&items, focus, &search, &project, width, area.height.into())
             };
             if let Some((_, hint)) = pending {
                 if let Some(last) = rows.last_mut() {
@@ -67,13 +80,32 @@ pub(super) fn pick(
             let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
             frame.render_widget(Paragraph::new(lines), area);
         })?;
+        if first {
+            console.first_frame()?;
+            first = false;
+        }
         let event = console.next(pending.map(|(until, _)| until))?;
         let now = Instant::now();
         if pending.is_some_and(|(until, _)| now >= until) {
             pending = None;
         }
-        let Some(Event::Input(Input::Key(key))) = event else {
+        let Some(Event::Input(input)) = event else {
             continue;
+        };
+        let key = match input {
+            Input::Key(key) => key,
+            Input::Paste(text) => {
+                let line = text.split(['\r', '\n']).next().unwrap_or_default();
+                if search.editing {
+                    search.draft.insert(line);
+                    focus = 0;
+                } else if preview.is_none() && !items.is_empty() && !line.trim().is_empty() {
+                    search.draft.set(line.trim(), true);
+                    search.editing = true;
+                    focus = 0;
+                }
+                continue;
+            }
         };
         // E0o delegates Ctrl+C/D to independent double presses (Ke, wJn, Yle).
         match key {
@@ -87,26 +119,39 @@ pub(super) fn pick(
                 pending = Some((until, ["Ctrl-C", "Ctrl-D"][index]));
             }
             Key::Esc if preview.is_some() => preview = None,
-            Key::Esc if search => search = false,
+            _ if search.editing => {
+                search.edit(key);
+                focus = 0;
+            }
             Key::Esc => break None,
-            Key::Down if search => search = false,
-            _ if search => {}
-            Key::Up | Key::Down | Key::Enter if items.is_empty() => search = true,
+            Key::Up | Key::Down | Key::Enter if items.is_empty() => search.editing = true,
             Key::Enter => break Some(items[focus].saved.clone()),
             Key::Up if preview.is_some() => scroll = scroll.saturating_sub(1),
             Key::Down if preview.is_some() => scroll += 1,
             _ if preview.is_some() => {}
-            Key::Up if focus == 0 => search = true,
+            Key::Up if focus == 0 => search.editing = true,
             Key::Up => focus -= 1,
             Key::Down => {
-                if focus + 1 == items.len() {
-                    items.extend(pages.next().unwrap_or_default());
+                let mut count = items.len();
+                if focus + 1 == count && query.is_empty() {
+                    loaded.extend(pages.next().unwrap_or_default());
+                    count = loaded.len();
                 }
-                focus = (focus + 1) % items.len();
+                focus = (focus + 1) % count;
             }
-            Key::Char(' ') if let Some(item) = items.get(focus) => {
-                preview = store.map(|s| s.read(&item.saved));
+            Key::Char(' ') => {
+                preview = store.zip(items.get(focus)).and_then(|(store, item)| {
+                    let saved = store.preview(&item.saved).ok()?;
+                    let model = preview_model(chat, &sources, &saved);
+                    Some((saved, model))
+                });
                 scroll = 0;
+            }
+            Key::Char('/') => search.editing = true,
+            Key::Char(c) => {
+                search.editing = true;
+                search.draft.set(&c.to_string(), true);
+                focus = 0;
             }
             _ => {}
         }
@@ -116,10 +161,41 @@ pub(super) fn pick(
     Ok(selected)
 }
 
+#[derive(Default)]
+struct Search {
+    editing: bool,
+    draft: Draft,
+}
+
+// E0o delegates editing to vx. Leaving the field keeps the filter, while
+// Escape first clears a nonempty query.
+impl Search {
+    fn edit(&mut self, key: Key) {
+        match key {
+            Key::Up | Key::Down | Key::Enter => self.editing = false,
+            Key::CtrlN => {
+                self.draft.clear();
+                self.editing = false;
+            }
+            Key::Esc | Key::Backspace if self.draft.is_empty() => self.editing = false,
+            Key::Esc => self.draft.clear(),
+            Key::Char(c) => self.draft.insert(&c.to_string()),
+            Key::Backspace => self.draft.backspace(),
+            Key::Delete => self.draft.delete(),
+            Key::Left => self.draft.left(),
+            Key::Right => self.draft.right(),
+            Key::Home => self.draft.home(usize::MAX),
+            Key::End => self.draft.end(usize::MAX),
+            Key::MetaBackspace => self.draft.delete_word_before(),
+            _ => {}
+        }
+    }
+}
+
 fn list_rows(
-    items: &[Choice],
+    items: &[&Choice],
     focus: usize,
-    search: bool,
+    search: &Search,
     project: &str,
     width: usize,
     height: usize,
@@ -129,14 +205,21 @@ fn list_rows(
         "─".repeat(width),
         "  Resume session".into(),
         String::new(),
-        "  ⌕ type to search".into(),
+        if search.draft.is_empty() {
+            "  ⌕ type to search".into()
+        } else {
+            format!(
+                "  ⌕ {}",
+                view::cut(&search.draft.text(), width.saturating_sub(4))
+            )
+        },
     ];
-    if !search {
+    if !search.editing {
         rows.push(format!("    {project}"));
     }
     rows.push(String::new());
     let shortcuts = "ctrl+a to show all projects · ctrl+b to only show current branch";
-    let hint = if search {
+    let hint = if search.editing {
         "↓ to navigate · Esc to go back".to_owned()
     } else if items.is_empty() {
         format!("{shortcuts} · Esc to close")
@@ -146,7 +229,12 @@ fn list_rows(
         )
     };
     let footer = wrap::words(&hint, width.saturating_sub(4));
-    if items.is_empty() && !search {
+    if items.is_empty() && !search.draft.text().trim().is_empty() {
+        rows.extend([
+            format!("  No sessions match \"{}\".", search.draft.text()),
+            String::new(),
+        ]);
+    } else if items.is_empty() && !search.editing {
         rows.extend(["  No sessions in this project yet".into(), String::new()]);
     }
     let visible = (height.saturating_sub(rows.len() + footer.len()) / 3).max(1);
@@ -179,6 +267,10 @@ fn preview_model(chat: &Chat, sources: &ModelSources, saved: &Reopened) -> Optio
         .clone()
         .or_else(|| sources.pick().map(|(name, _)| name))?;
     let billing = view::billing(match name.split_once("::") {
+        Some(("combo", id)) => crate::adapters::input::combos::resolve(id)
+            .map_or(Billing::ApiUsage, |(combo, keys)| {
+                Chat::combo_billing(&combo, &keys)
+            }),
         Some((provider, _)) => chat.provider_billing(provider),
         None => chat.resolve(&name).map_or(Billing::ApiUsage, |model| {
             chat.provider_billing(&model.provider)
@@ -302,6 +394,7 @@ mod tests {
     use crate::adapters::output::credentials::Memory;
     use crate::adapters::output::recording::Recording;
     use crate::application::chat::Credential;
+    use crate::application::session::Store;
     use crate::domain::journal::reopen;
 
     fn saved() -> Reopened {
@@ -315,6 +408,29 @@ mod tests {
                 Content::Text("Part two".into()),
             ])),
         ])
+    }
+
+    #[test]
+    fn picker_refuses_a_vanished_preview() {
+        use crate::adapters::output::journal::Entrypoint;
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("picker-preview");
+        let store = Projects {
+            data: scratch.0.clone(),
+            workspace: "local".into(),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        };
+        store
+            .create("gone")
+            .append(&Record::Message(Message::User("Topic".into())))
+            .unwrap();
+        let choice = store.picker_pages().next().unwrap().pop().unwrap();
+        std::fs::remove_file(&choice.saved.location).unwrap();
+        assert_eq!(
+            store.preview(&choice.saved).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
     }
 
     #[test]

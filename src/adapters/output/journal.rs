@@ -181,10 +181,18 @@ pub struct Projects {
 }
 
 impl Projects {
+    /// Read the selected path without taking a writer lock. A failed read
+    /// must not look like a successfully opened empty Session.
+    pub fn preview(&self, saved: &Saved) -> io::Result<Reopened> {
+        let bytes = fs::read(&saved.location)?;
+        let (records, _, _) = decode_through(&bytes, None, |_| {}, preview_record);
+        Ok(journal::reopen(records))
+    }
+
     /// Gdo and C0n (chunk-apeq4vjx.js) count visible Sessions, not files visited.
     pub fn picker_pages(&self) -> impl Iterator<Item = Vec<Choice>> + '_ {
-        let mut choices = self.list().into_iter().filter_map(|saved| {
-            let name = picker_label(&saved, &self.workspace)?;
+        let mut choices = self.list().into_iter().filter_map(|mut saved| {
+            let name = picker_label(&mut saved, &self.workspace)?;
             Some(Choice { saved, name })
         });
         std::iter::from_fn(move || {
@@ -194,11 +202,12 @@ impl Projects {
     }
 }
 
-/// qgn via yIe and oFt (chunk-37jzrm2a.js): read at most 64 KiB at each end.
-/// A partial line cannot establish ownership. Only preview and open need the transcript.
-fn picker_label(saved: &Saved, workspace: &Path) -> Option<String> {
+/// qgn via yIe and oFt: sample 64 KiB at each end. When the head has no
+/// label, finish its last line to verify the checksum and Workspace (ADR 0010).
+fn picker_label(saved: &mut Saved, workspace: &Path) -> Option<String> {
     const WINDOW: u64 = 65536;
     let mut file = File::open(&saved.location).ok()?;
+    saved.bytes = file.metadata().ok()?.len();
     let mut bytes = Vec::new();
     let mut identified = false;
     let mut title = None;
@@ -212,7 +221,24 @@ fn picker_label(saved: &Saved, workspace: &Path) -> Option<String> {
             .take(WINDOW)
             .read_to_end(&mut bytes)
             .ok()?;
-        for row in bytes.split(|&b| b == b'\n').filter_map(checked_object) {
+        let mut lines = bytes.split(|&b| b == b'\n').peekable();
+        while let Some(line) = lines.next() {
+            let partial = offset == 0
+                && saved.bytes > WINDOW
+                && title.is_none()
+                && prompt.is_none()
+                && !line.is_empty()
+                && lines.peek().is_none();
+            let row = if partial {
+                let mut complete = line.to_vec();
+                BufReader::new(Read::by_ref(&mut file).take(saved.bytes - WINDOW))
+                    .read_until(b'\n', &mut complete)
+                    .ok()?;
+                checked_object(complete.strip_suffix(b"\n").unwrap_or(&complete))
+            } else {
+                checked_object(line)
+            };
+            let Some(row) = row else { continue };
             if !identified {
                 if !row.contains_key("uuid") {
                     continue;
@@ -234,7 +260,20 @@ fn picker_label(saved: &Saved, workspace: &Path) -> Option<String> {
                         .or_else(|| row.get("message")?.get("content"))
                         .and_then(Value::as_str)
                     {
-                        prompt = Some(line.to_owned());
+                        // JMe falls back to Lpn for an incomplete prompt in the head.
+                        prompt = Some(if partial {
+                            let prefix = line
+                                .chars()
+                                .take(200)
+                                .collect::<String>()
+                                .replace(['\n', '\t'], " ");
+                            match prefix.trim() {
+                                "" => "(session)".to_owned(),
+                                text => text.to_owned(),
+                            }
+                        } else {
+                            line.to_owned()
+                        });
                     }
                 }
                 _ => {}
@@ -908,7 +947,7 @@ impl Journal for Writer {
             None => Vec::new(),
             Some(id) => {
                 let bytes = fs::read(&self.journal).ok()?;
-                let (records, _, leaf) = decode_through(&bytes, Some(id), |_| {});
+                let (records, _, leaf) = decode_through(&bytes, Some(id), |_| {}, record_from);
                 if leaf.as_deref() != Some(id) {
                     return None;
                 }
@@ -1102,7 +1141,7 @@ fn decode_records(
     bytes: &[u8],
     copy: impl FnMut(Map<String, Value>),
 ) -> (Vec<Record>, Option<String>, Option<String>) {
-    decode_through(bytes, None, copy)
+    decode_through(bytes, None, copy, record_from)
 }
 
 /// Follow a chosen prompt's parent even across a summary (rewind-edges-120x40.json).
@@ -1110,6 +1149,7 @@ fn decode_through(
     bytes: &[u8],
     through: Option<&str>,
     mut copy: impl FnMut(Map<String, Value>),
+    decode: fn(&Map<String, Value>) -> Option<Record>,
 ) -> (Vec<Record>, Option<String>, Option<String>) {
     let mut records = Vec::new();
     let mut common = None;
@@ -1133,7 +1173,7 @@ fn decode_through(
             .get("recipient")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let record = record_from(&object);
+        let record = decode(&object);
         copy(object);
         let Some(record) = record else {
             continue;
@@ -1179,6 +1219,23 @@ fn on_chain(objects: &[(String, Map<String, Value>)]) -> Vec<bool> {
 fn checked_object(line: &[u8]) -> Option<Map<String, Value>> {
     let body = checked(std::str::from_utf8(line).ok()?)?;
     serde_json::from_str(&body).ok()
+}
+
+/// vAr counts a user row with text even when another block cannot be
+/// decoded. Keep only its text for preview, never for history or dispatch.
+fn preview_record(record: &Map<String, Value>) -> Option<Record> {
+    record_from(record).or_else(|| {
+        if record.get("type")? != "user" {
+            return None;
+        }
+        let blocks = record.get("message")?.get("content")?.as_array()?;
+        let text = blocks
+            .iter()
+            .filter(|b| b["type"] == "text")
+            .filter_map(|b| b["text"].as_str().map(|s| Content::Text(s.to_owned())))
+            .collect::<Vec<_>>();
+        (!text.is_empty()).then_some(Record::Message(Message::UserBlocks(text)))
+    })
 }
 
 fn record_from(record: &Map<String, Value>) -> Option<Record> {

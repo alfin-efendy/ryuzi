@@ -68,27 +68,53 @@ const PASTE_END: &str = "\x1b[201~";
 pub struct Parser {
     pending: String,
     paste: Option<String>,
+    discard_paste: bool,
 }
 
 impl Parser {
+    /// Input from an earlier screen can still be inside a bracketed paste, or
+    /// even inside its opening marker. Never turn its suffix into keystrokes.
+    pub fn discard(&mut self) {
+        if let Some(paste) = &mut self.paste {
+            paste.clear();
+        } else if !PASTE_START.starts_with(&self.pending) {
+            self.pending.clear();
+        }
+        self.discard_paste = self.paste.is_some() || !self.pending.is_empty();
+    }
+
     /// Adds `text` and returns every input it completes.
     pub fn push(&mut self, text: &str) -> Vec<Input> {
+        if self.discard_paste && self.paste.is_none() {
+            let rest = &PASTE_START[self.pending.len()..];
+            if !text.starts_with(rest) && !rest.starts_with(text) {
+                self.pending.clear();
+                self.discard_paste = false;
+            }
+        }
         self.pending.push_str(text);
         let mut inputs = Vec::new();
         loop {
             if let Some(paste) = &mut self.paste {
                 match self.pending.find(PASTE_END) {
                     Some(end) => {
-                        paste.push_str(&self.pending[..end]);
+                        if self.discard_paste {
+                            self.discard_paste = false;
+                            self.paste = None;
+                        } else {
+                            paste.push_str(&self.pending[..end]);
+                            inputs.push(Input::Paste(self.paste.take().unwrap_or_default()));
+                        }
                         self.pending.drain(..end + PASTE_END.len());
-                        inputs.push(Input::Paste(self.paste.take().unwrap_or_default()));
                         continue;
                     }
                     None => {
                         // Keep what could be the start of the end marker.
                         let keep = partial_suffix(&self.pending, PASTE_END);
                         let take = self.pending.len() - keep;
-                        paste.push_str(&self.pending[..take]);
+                        if !self.discard_paste {
+                            paste.push_str(&self.pending[..take]);
+                        }
                         self.pending.drain(..take);
                         return inputs;
                     }
@@ -110,7 +136,7 @@ impl Parser {
 
     /// Whether a lone ESC or the start of a sequence is waiting for more text.
     pub fn holding(&self) -> bool {
-        self.paste.is_none() && !self.pending.is_empty()
+        !self.discard_paste && self.paste.is_none() && !self.pending.is_empty()
     }
 
     /// Ends the hold: a waiting ESC is the Escape key, and what followed it is read again.
