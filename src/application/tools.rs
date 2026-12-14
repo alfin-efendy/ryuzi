@@ -5,6 +5,8 @@
 //! their identity spans; tool descriptions are Ryuzi's own.
 
 pub mod bash;
+mod plan;
+pub use plan::PlanEntry;
 mod read;
 pub mod search;
 mod tool_search;
@@ -270,6 +272,14 @@ pub trait Effects {
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>>;
     /// Writes `content` to `path`, making its folder if it is missing.
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()>;
+    /// Create a new file without overwriting a concurrent creation.
+    fn create_new(&mut self, _path: &Path, _content: &[u8]) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Inspect a plan path without following redirects. None means unsafe or unknown.
+    fn plan_entry(&self, _path: &Path) -> Option<PlanEntry> {
+        None
+    }
     /// Whether something exists at `path`.
     fn exists(&self, path: &Path) -> bool;
     /// Check the output entry itself, without following even a dangling link.
@@ -508,6 +518,8 @@ pub enum Offer {
     /// Switches the Session to acceptEdits: for a file change, and for a read an ask rule matches
     /// (fixtures/settings/webfetch-read-ask-prompt-120x40.json, read-user-ask-accept-edits).
     AcceptEdits,
+    /// The same switch offered at a workspace file prompt after launching in plan mode.
+    AcceptEditsFromPlan,
     /// Switches the Session to acceptEdits and adds this folder to its working directories: for
     /// a file change outside them, the folder that holds the file
     /// (fixtures/authorization/edit-write-remaining-120x40.json, its outside Write).
@@ -573,6 +585,14 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
         (**self).write(path, content)
+    }
+
+    fn create_new(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        (**self).create_new(path, content)
+    }
+
+    fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
+        (**self).plan_entry(path)
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -686,6 +706,7 @@ pub struct Judgement {
     /// How many additional working directories still precede the primary directory's grant.
     root_granted: Option<usize>,
     web_search: web_search::Service,
+    pub(super) plan: plan::Plan,
     pub(super) discovery: tool_search::Discovery,
 }
 
@@ -934,6 +955,7 @@ impl<E: Effects> Actions<E> {
                 places,
                 root_granted: None,
                 web_search: web_search::Service::default(),
+                plan: Default::default(),
                 discovery: Default::default(),
             })),
             effects,
@@ -1091,6 +1113,7 @@ impl<E: Effects> Actions<E> {
     pub fn clear_session(&mut self) {
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         self.judged().discovery.clear();
+        self.judged().plan.clear();
         self.read = Reads::default();
         if let Some(attachments) = &mut self.attachments {
             attachments.clear_session();
@@ -1162,7 +1185,7 @@ impl<E: Effects> Actions<E> {
         {
             return true;
         }
-        !matches!(self.read_decision(path), Decision::Allow(_))
+        !matches!(self.file_read(path), Decision::Allow(_))
     }
 
     /// The bytes of the file at `path`, none when there is no file there or it cannot be read.
@@ -1290,7 +1313,7 @@ impl<E: Effects> Actions<E> {
         // without asking (static reading of the comparator's bundle, chunk-apeq4vjx.js).
         let applies = count == 1 || (all && count > 1);
         if self.read.changed(path, &bytes)
-            && (!applies || !matches!(self.read_decision(path), Decision::Allow(_)))
+            && (!applies || !matches!(self.file_read(path), Decision::Allow(_)))
         {
             return Err(CHANGED_SINCE_READ.into());
         }
@@ -1462,6 +1485,14 @@ impl<E: Effects> Actions<E> {
                     _ => Offer::AcceptEditsIn(folder(path)),
                 }
             }
+            // plan-mode-questions-120x40: only the cycled workspace prompt omits choice 2.
+            (Ask::Edit(_), "Write" | "Edit") if self.judged().plan.active => {
+                if self.judged().plan.cycled {
+                    Offer::Nothing
+                } else {
+                    Offer::AcceptEditsFromPlan
+                }
+            }
             (_, "Write" | "Edit" | "NotebookEdit") => Offer::AcceptEdits,
             _ => Offer::Nothing,
         };
@@ -1496,11 +1527,13 @@ impl<E: Effects> Actions<E> {
                 };
                 (Grant::Rule(Source::Session), added.then(|| dir.clone()))
             }
-            Offer::AcceptEdits => {
+            Offer::AcceptEdits | Offer::AcceptEditsFromPlan => {
+                judged.plan.active = false;
                 judged.policy.mode = Mode::AcceptEdits;
                 (Grant::Mode, None)
             }
             Offer::AcceptEditsIn(dir) => {
+                judged.plan.active = false;
                 judged.policy.mode = Mode::AcceptEdits;
                 (
                     Grant::Mode,
@@ -1521,8 +1554,25 @@ impl<E: Effects> Actions<E> {
         self.judged().policy.mode
     }
 
-    pub fn set_mode(&mut self, mode: Mode) {
+    #[cfg(test)]
+    fn set_mode(&mut self, mode: Mode) {
         self.judged().policy.mode = mode;
+    }
+
+    /// ADR 0041: ordinary interactive calls in plan mode use default permission checks.
+    pub fn set_shell_mode(&mut self, mode: Mode) {
+        let mut judged = self.judged();
+        // The launch policy still holds Plan on first entry. Subsequent entries
+        // come from the composer, even if the Session initially launched in plan.
+        if mode == Mode::Plan && !judged.plan.active {
+            judged.plan.cycled = judged.policy.mode != Mode::Plan;
+        }
+        judged.plan.active = mode == Mode::Plan;
+        judged.policy.mode = if judged.plan.active {
+            Mode::Default
+        } else {
+            mode
+        };
     }
 
     /// The deny rule's refusal of a change to `path` by `tool`, if one refuses it.
@@ -1693,9 +1743,16 @@ impl<E: Effects> Actions<E> {
                 decision
             }
             ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
-                decide(Call::Edit { tool: name, path })
+                match decide(Call::Edit { tool: name, path }) {
+                    Decision::Ask(Ask::Edit(_))
+                        if name != "NotebookEdit" && self.plan_file(path, true) =>
+                    {
+                        Decision::Allow(Grant::Mode)
+                    }
+                    decision => decision,
+                }
             }
-            ("Read", _, Some(path)) => self.read_decision(path),
+            ("Read", _, Some(path)) => self.file_read(path),
             ("WebSearch", ..) if web_search::Search::parse(call).is_some() => {
                 decide(Call::WebSearch)
             }
@@ -1887,14 +1944,18 @@ impl<E: Effects> Actions<E> {
             // and unread.txt).
             ("Write", Some(path)) => {
                 let existed = self.effects.exists(&path);
+                let creating = self.creating_plan(&call.id, &path);
                 let (change, note) = match self.change_for(call, &path) {
                     Ok(Applying::Make(change, note)) => (change, note),
                     Ok(Applying::Stale(text)) => return stale(&text),
                     Err(text) => return failed(text),
                 };
-                match self.effects.write(&path, &change.after) {
+                // w9-e2-taken reports creation over an empty plan.
+                let empty_plan = change.before.as_ref().is_some_and(Vec::is_empty)
+                    && self.plan_file(&path, false);
+                match self.write_change(&change, grant, creating) {
                     Ok(()) => {
-                        let text = match existed {
+                        let text = match existed && !empty_plan {
                             true => format!(
                                 "The file {} has been updated successfully.",
                                 path.display()
@@ -1920,12 +1981,13 @@ impl<E: Effects> Actions<E> {
             // (fixtures/authorization/edit-write-remaining-print.json,
             // write-over-and-edit-failures-print.json).
             ("Edit" | "NotebookEdit", Some(path)) => {
+                let creating = self.creating_plan(&call.id, &path);
                 let (change, note) = match self.change_for(call, &path) {
                     Ok(Applying::Make(change, note)) => (change, note),
                     Ok(Applying::Stale(text)) => return stale(&text),
                     Err(text) => return failed(text),
                 };
-                match self.effects.write(&path, &change.after) {
+                match self.write_change(&change, grant, creating) {
                     Ok(()) => {
                         let all = call.input.get("replace_all").and_then(Value::as_bool);
                         let text = match (&change.cell, all) {
@@ -2037,6 +2099,15 @@ impl<E: Effects> Actions<E> {
             .root()
             .map(Path::to_path_buf)
             .unwrap_or_default()
+    }
+
+    fn file_read(&self, path: &Path) -> Decision {
+        match self.read_decision(path) {
+            Decision::Ask(Ask::Read(_)) if self.plan_file(path, false) => {
+                Decision::Allow(Grant::Mode)
+            }
+            decision => decision,
+        }
     }
 
     /// The decision for a read of `path`, a file or a folder. A path inside a working directory
@@ -3855,8 +3926,34 @@ mod tests {
             Ok(())
         }
 
+        fn create_new(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+            if self.exists(path) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            self.write(path, content)
+        }
+
+        fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
+            if !self.missing_or_regular_file(path)
+                || path.ancestors().skip(1).any(|p| self.files.contains_key(p))
+            {
+                return None;
+            }
+            Some(match self.files.get(path) {
+                Some(bytes) => PlanEntry::File {
+                    id: (0, 1),
+                    empty: bytes.is_empty(),
+                },
+                None => PlanEntry::Missing,
+            })
+        }
+
         fn exists(&self, path: &Path) -> bool {
             self.files.contains_key(path) || self.is_dir(path)
+        }
+
+        fn missing_or_regular_file(&self, path: &Path) -> bool {
+            !self.is_dir(path) && self.resolved(path).is_none()
         }
 
         fn is_dir(&self, path: &Path) -> bool {
@@ -3897,6 +3994,215 @@ mod tests {
             working: vec![PathBuf::from(r"D:\p\ws")],
             home: None,
         }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn plan_collision_keeps_the_other_sessions_bytes() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan the marker.");
+        let file = actions.judged().plan.file().unwrap().to_owned();
+        let input = serde_json::json!({"file_path":file, "content":"ours"});
+        let write = call("w", "Write", &input.to_string());
+        let input = serde_json::json!({"file_path":file});
+        let read = call("r", "Read", &input.to_string());
+        let input =
+            serde_json::json!({"file_path":file, "old_string":"theirs", "new_string":"ours"});
+        let edit = call("e", "Edit", &input.to_string());
+        assert!(actions.effects.files.is_empty());
+        actions
+            .effects
+            .files
+            .insert(file.clone(), b"theirs".to_vec());
+        assert!(matches!(actions.check(&read), Check::Ask(_)));
+        for change in [&write, &edit] {
+            assert!(matches!(actions.check(change), Check::Refuse(..)));
+        }
+        actions.run(&read, Grant::Rule(Source::Session), &Cancel::default());
+        for change in [&write, &edit] {
+            assert!(matches!(actions.check(change), Check::Ask(_)));
+        }
+        assert_eq!(actions.effects.files[&file], b"theirs");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn plan_first_write_requires_exclusive_creation() {
+        use crate::adapters::output::{profile::tests::Scratch, tools::Local};
+        let scratch = Scratch::new("plan-create");
+        let session =
+            || Actions::new(Policy::default(), places(), Local::new(|_| None, false)).interactive();
+        for tool in ["Write", "Edit"] {
+            let mut actions = session();
+            actions.set_shell_mode(Mode::Plan);
+            actions.prepare_plan(&scratch.0, tool);
+            let mut other = session();
+            other.judged().plan = actions.judged().plan.clone();
+            let file = actions.judged().plan.file().unwrap().to_owned();
+            let input = if tool == "Write" {
+                serde_json::json!({"file_path":file, "content":"ours"})
+            } else {
+                serde_json::json!({"file_path":file, "old_string":"", "new_string":"ours"})
+            };
+            let change = call("w", tool, &input.to_string());
+            assert_eq!(actions.check(&change), Check::Run(Grant::Mode));
+            // Both Sessions checked a free name. The other created it first.
+            let input = serde_json::json!({"file_path":file, "content":""});
+            let first = call("first", "Write", &input.to_string());
+            assert_eq!(other.check(&first), Check::Run(Grant::Mode));
+            other.run(&first, Grant::Mode, &Cancel::default());
+            let (_, report) = actions.run(&change, Grant::Mode, &Cancel::default());
+            assert_eq!(report, Report::Refused);
+            assert!(std::fs::read(file).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn plan_replacement_does_not_inherit_ownership() {
+        use crate::adapters::output::{profile::tests::Scratch, tools::Local};
+        let scratch = Scratch::new("plan-owner");
+        let mut actions =
+            Actions::new(Policy::default(), places(), Local::new(|_| None, false)).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        actions.prepare_plan(&scratch.0, "First.");
+        let file = actions.judged().plan.file().unwrap().to_owned();
+        let input = serde_json::json!({"file_path":file, "content":"original"});
+        let write = call("w", "Write", &input.to_string());
+        let input = serde_json::json!({"file_path":file});
+        let read = call("r", "Read", &input.to_string());
+        assert_eq!(actions.check(&write), Check::Run(Grant::Mode));
+        actions.run(&write, Grant::Mode, &Cancel::default());
+        assert_eq!(actions.check(&read), Check::Run(Grant::Mode));
+        let folder = file.parent().unwrap();
+        let name = file.file_name().unwrap().to_str().unwrap();
+        let read_at = |path: PathBuf| {
+            let input = serde_json::json!({"file_path":path});
+            call("r", "Read", &input.to_string())
+        };
+        let alias = folder.join("other").join("..").join(name);
+        assert_eq!(actions.check(&read_at(alias)), Check::Run(Grant::Mode));
+        for other in [
+            folder.join(name.to_uppercase()),
+            folder.join(format!("{name}.bak")),
+            folder.join("other").join(name),
+        ] {
+            assert!(matches!(actions.check(&read_at(other)), Check::Ask(_)));
+        }
+        std::fs::rename(&file, file.with_extension("old")).unwrap();
+        std::fs::write(&file, "original").unwrap();
+        assert!(matches!(actions.check(&read), Check::Ask(_)));
+        assert!(matches!(actions.check(&write), Check::Ask(_)));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn plan_unresolvable_parent_gets_no_grant() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        let profile = Path::new(r"D:\p\profile");
+        actions.prepare_plan(profile, "Plan.");
+        let file = actions.judged().plan.file().unwrap().to_owned();
+        let input = serde_json::json!({"file_path":file});
+        let read = call("r", "Read", &input.to_string());
+        let input = serde_json::json!({"file_path":file, "content":"draft"});
+        let write = call("w", "Write", &input.to_string());
+        for parent in file.ancestors().skip(1).take(3) {
+            actions.effects.files.insert(parent.into(), Vec::new());
+            assert!(matches!(actions.check(&write), Check::Ask(_)), "{parent:?}");
+            assert!(matches!(actions.check(&read), Check::Ask(_)), "{parent:?}");
+            actions.effects.files.clear();
+            actions.effects.links.push((parent.into(), parent.into()));
+            assert!(matches!(actions.check(&write), Check::Ask(_)), "{parent:?}");
+            assert!(matches!(actions.check(&read), Check::Ask(_)), "{parent:?}");
+            actions.effects.links.clear();
+        }
+        assert!(matches!(actions.check(&read), Check::Ask(_)));
+        assert_eq!(actions.check(&write), Check::Run(Grant::Mode));
+
+        // A missing plans directory must not hide a junction higher up.
+        use crate::adapters::output::{profile::tests::Scratch, tools::Local};
+        use std::os::windows::process::CommandExt;
+        let scratch = Scratch::new("plan-junction");
+        let profile = scratch.0.join("profile");
+        let target = scratch.0.join("target");
+        std::fs::create_dir(&target).unwrap();
+        let mut local =
+            Actions::new(Policy::default(), places(), Local::new(|_| None, false)).interactive();
+        local.set_shell_mode(Mode::Plan);
+        local.prepare_plan(&profile, "Plan.");
+        let file = local.judged().plan.file().unwrap().to_owned();
+        let input = serde_json::json!({"file_path":file, "content":"draft"});
+        let write = call("w", "Write", &input.to_string());
+        assert!(matches!(local.check(&write), Check::Ask(_)));
+        let junction = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&profile)
+            .arg(&target)
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        assert!(junction.status.success(), "{junction:?}");
+        assert!(matches!(local.check(&write), Check::Ask(_)));
+        assert!(!target.join("plans").exists());
+    }
+
+    /// plan-ctrlg-and-names-120x40, w9-e2-taken. The exception belongs to one Session.
+    #[test]
+    #[cfg(windows)]
+    fn plan_file_permission_is_limited_to_the_active_file() {
+        use crate::domain::permission::Kind;
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        let profile = Path::new(r"D:\p\profile");
+        actions.prepare_plan(profile, "Plan the marker.");
+        let file = actions.judged().plan.file().unwrap().to_owned();
+        let path = file.as_path();
+        let write = |path: &Path| {
+            let input = serde_json::json!({"file_path":path, "content":"draft"});
+            call("w", "Write", &input.to_string())
+        };
+        actions.effects.files.insert(path.into(), Vec::new());
+        let run = Check::Run(Grant::Mode);
+        assert_eq!(actions.check(&write(path)), run);
+        let (result, _) = actions.run(&write(path), Grant::Mode, &Cancel::default());
+        assert!(result.content.starts_with("File created successfully at:"));
+        let edit = serde_json::json!({"file_path":path, "old_string":"draft", "new_string":"plan"});
+        let edit = call("e", "Edit", &edit.to_string());
+        assert_eq!(actions.check(&edit), run);
+        actions.run(&edit, Grant::Mode, &Cancel::default());
+        assert_eq!(actions.effects.files[path], b"plan");
+        let read = serde_json::json!({"file_path":path});
+        assert_eq!(actions.check(&call("r", "Read", &read.to_string())), run);
+        let sibling = path.with_extension("copy.md");
+        assert!(matches!(actions.check(&write(&sibling)), Check::Ask(_)));
+        actions.effects.links.push((path.into(), sibling));
+        assert!(matches!(actions.check(&write(path)), Check::Ask(_)));
+        actions.effects.links.clear();
+        actions.prepare_plan(profile, "Next.");
+        let instructions = actions.judged().plan.instructions().unwrap();
+        assert!(instructions.contains("existing plan"));
+        actions.set_shell_mode(Mode::Default);
+        assert!(actions.judged().plan.instructions().is_none());
+        assert!(matches!(actions.check(&write(path)), Check::Ask(_)));
+        actions.set_shell_mode(Mode::Plan);
+        actions
+            .judged()
+            .policy
+            .add(Kind::Ask, Rule::parse("Edit").unwrap(), Source::Local);
+        assert!(matches!(actions.check(&write(path)), Check::Ask(_)));
+        actions
+            .judged()
+            .policy
+            .add(Kind::Deny, Rule::parse("Read").unwrap(), Source::Local);
+        assert!(matches!(actions.check(&write(path)), Check::Refuse(..)));
+        actions.clear_session();
+        actions.set_shell_mode(Mode::Plan);
+        assert!(actions.judged().plan.file().is_none());
     }
 
     #[test]

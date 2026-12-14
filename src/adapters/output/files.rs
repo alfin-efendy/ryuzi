@@ -296,7 +296,7 @@ impl MarkdownScan {
 
 /// Compare file identities without reading prompt bodies or keeping handles open.
 #[cfg(windows)]
-fn file_identity(path: &Path) -> Option<(u64, u64)> {
+pub(super) fn file_identity(path: &Path) -> Option<(u64, u64)> {
     use std::os::windows::fs::OpenOptionsExt;
     let file = fs::OpenOptions::new().access_mode(0).open(path).ok()?;
     let info = winapi_util::file::information(&file).ok()?;
@@ -304,14 +304,14 @@ fn file_identity(path: &Path) -> Option<(u64, u64)> {
 }
 
 #[cfg(unix)]
-fn file_identity(path: &Path) -> Option<(u64, u64)> {
+pub(super) fn file_identity(path: &Path) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let info = fs::metadata(path).ok()?;
     Some((info.dev(), info.ino()))
 }
 
 #[cfg(not(any(windows, unix)))]
-fn file_identity(_: &Path) -> Option<(u64, u64)> {
+pub(super) fn file_identity(_: &Path) -> Option<(u64, u64)> {
     None
 }
 

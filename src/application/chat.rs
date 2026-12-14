@@ -375,6 +375,24 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
+    pub fn prepare_plan<E: tools::Effects>(
+        &mut self,
+        actions: &tools::Actions<E>,
+        profile: &Path,
+        prompt: &str,
+    ) {
+        let Some(text) = actions.prepare_plan(profile, prompt) else {
+            return;
+        };
+        let environment = Arc::make_mut(&mut self.request.context)
+            .environment
+            .get_or_insert_with(String::new);
+        if !environment.is_empty() {
+            environment.push_str("\n\n");
+        }
+        environment.push_str(&text);
+    }
+
     /// An approved helper request stays with the Provider already handling the Turn.
     pub fn helper<'a>(&'a self, prompt: &'a str) -> Option<Helper<'a>> {
         let (provider, credential, model) = match &self.attempts {
@@ -569,6 +587,12 @@ impl Chat {
             }
         }
         context
+    }
+
+    pub fn is_plan_file(&self, path: &Path) -> bool {
+        self.inventory
+            .as_ref()
+            .is_some_and(|i| tools::judged(&i.judgement).plan.owns(path))
     }
 
     pub fn register_public(&mut self, provider: Arc<dyn Provider>) {

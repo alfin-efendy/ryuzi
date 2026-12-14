@@ -20,7 +20,7 @@ use crate::application::retry::Interrupt;
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
-use crate::application::tools::{bash, Cancel, Effects, ShellCommand, ShellRun, Task};
+use crate::application::tools::{bash, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task};
 
 mod transient;
 use transient::Transient;
@@ -324,6 +324,17 @@ pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
         .find(|bash| bash.exists())
 }
 
+fn redirected(entry: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT includes junctions and non-symlink tags.
+        entry.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    entry.is_symlink()
+}
+
 impl Effects for Local {
     fn shell_home(&self) -> Option<&str> {
         self.shell_home.as_deref()
@@ -480,6 +491,41 @@ impl Effects for Local {
             fs::create_dir_all(folder)?;
         }
         fs::write(path, content)
+    }
+
+    fn create_new(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        fs::File::create_new(path)?.write_all(content)
+    }
+
+    fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
+        if !path.is_absolute() {
+            return None;
+        }
+        // Only the plans directory may still need creating. Check the whole
+        // chain even then, before trusting a missing leaf under it.
+        let folder = path.parent()?;
+        let mut existing = folder;
+        for dir in folder.ancestors() {
+            match fs::symlink_metadata(dir) {
+                Ok(entry) if entry.is_dir() && !redirected(&entry) => {}
+                Err(e) if dir == folder && e.kind() == io::ErrorKind::NotFound => {
+                    existing = dir.parent()?;
+                }
+                _ => return None,
+            }
+        }
+        fs::canonicalize(existing).ok()?;
+        match fs::symlink_metadata(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(PlanEntry::Missing),
+            Ok(entry) if entry.is_file() && !redirected(&entry) => Some(PlanEntry::File {
+                id: super::files::file_identity(path)?,
+                empty: entry.len() == 0,
+            }),
+            _ => None,
+        }
     }
 
     fn exists(&self, path: &Path) -> bool {

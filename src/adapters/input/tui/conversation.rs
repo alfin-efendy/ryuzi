@@ -373,6 +373,7 @@ impl Running {
     /// under the rows before it, with no blank row between.
     fn answered(
         &mut self,
+        chat: &Chat,
         id: &str,
         report: &Report,
         content: &str,
@@ -392,11 +393,13 @@ impl Running {
         match (report, header) {
             (Report::Ran { change, .. }, Some(header)) => {
                 let mut rows = vec![format!("● {header}")];
-                rows.extend(
-                    change
-                        .as_ref()
-                        .map_or_else(Vec::new, |change| call.done(change)),
-                );
+                if let Some(change) = change {
+                    if chat.is_plan_file(&change.path) {
+                        rows = vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
+                    } else {
+                        rows.extend(call.done(change));
+                    }
+                }
                 transcript.push(Entry::Rows(rows));
                 self.call = None;
                 return;
@@ -1314,6 +1317,7 @@ impl Prompt {
             Offer::AcceptEdits if self.call.name == "NotebookEdit" => {
                 Some(format!("{ACCEPT_EDITS} (shift+tab)"))
             }
+            Offer::AcceptEditsFromPlan => Some(format!("{ACCEPT_EDITS} (shift+tab)")),
             Offer::AcceptEdits => Some(ACCEPT_EDITS.to_owned()),
             // fixtures/authorization/edit-write-remaining-120x40.json, the outside Write.
             Offer::AcceptEditsIn(dir) => Some(format!(
@@ -2022,7 +2026,7 @@ impl Conversation {
         };
         if let Some((actions, _)) = self.actions.as_ref().filter(|_| self.running.is_none()) {
             if let Ok(mut actions) = actions.try_lock() {
-                actions.set_mode(deciding(self.mode));
+                actions.set_shell_mode(self.mode);
             }
         }
     }
@@ -2185,7 +2189,7 @@ impl Conversation {
             self.chat.offer(&shared);
             self.places = Some(shared.places());
             self.mode = shared.mode();
-            shared.set_mode(deciding(self.mode));
+            shared.set_shell_mode(self.mode);
         }
         self.actions = Some((actions, save_rule));
         self
@@ -2524,6 +2528,9 @@ impl Conversation {
                     Key::Up => prompt.focus_on((prompt.focus + count - 1) % count),
                     Key::Down if prompt.focus + 1 == count => prompt.past += 1,
                     Key::Down => prompt.focus_on(prompt.focus + 1),
+                    Key::BackTab if prompt.question.offer == Offer::AcceptEditsFromPlan => {
+                        self.answer(1);
+                    }
                     Key::Tab => {
                         if let Some(slot) = slot {
                             prompt.amend[slot] = Some(Amend::default());
@@ -2735,7 +2742,7 @@ impl Conversation {
             // prompt keeps it.
             if matches!(
                 prompt.question.offer,
-                Offer::AcceptEdits | Offer::AcceptEditsIn(_)
+                Offer::AcceptEdits | Offer::AcceptEditsFromPlan | Offer::AcceptEditsIn(_)
             ) {
                 self.mode = Mode::AcceptEdits;
             }
@@ -3216,17 +3223,17 @@ impl Conversation {
             (Message::User(text), Some(attach)) => attach(text),
             _ => Mentioned::default(),
         };
+        // Apply a mode chosen during the last Turn before building this request's context.
+        let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
+        if let Some(actions) = &actions {
+            let mut actions = actions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            actions.set_shell_mode(self.mode);
+        }
         let submitted = self.chat.submit_message(prompt.clone(), &mentioned);
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
-                let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
-                // A mode chosen while the last Turn ran reaches the Actions now.
-                if let Some(actions) = &actions {
-                    actions
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .set_mode(deciding(self.mode));
-                }
                 if let Some(journal) = &self.journal {
                     let mut journal = journal
                         .lock()
@@ -3568,7 +3575,7 @@ impl Conversation {
                     report,
                     content,
                     failed,
-                } => running.answered(&id, &report, &content, failed, transcript),
+                } => running.answered(&self.chat, &id, &report, &content, failed, transcript),
                 Event::Loaded(id, files) => {
                     if let Some(call) = running.select(&id, transcript) {
                         call.loaded.extend(files);
@@ -3987,19 +3994,6 @@ impl Conversation {
         }
         rows.extend([String::new(), "  Esc to cancel".into()]);
         rows
-    }
-}
-
-/// The mode the Actions decide the shell's calls in, for the mode its footer shows: plan mode
-/// decides them as the default mode does. With auto mode disabled, which is always Ryuzi's case,
-/// the comparator asks for plan mode's calls with the default mode's prompts
-/// (fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask). Plan mode's own
-/// instructions and dialog are not built (P20-plan-dialog.json), and whether its ask keeps ADR
-/// 0041's two-choice prompt is the owner's open question from C08's wave 10.
-fn deciding(mode: Mode) -> Mode {
-    match mode {
-        Mode::Plan => Mode::Default,
-        mode => mode,
     }
 }
 
@@ -5058,7 +5052,7 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
 /// each call as it runs and ends. The Turn's messages go to `journal` as they come (ADR 0010,
 /// part 4).
 fn start(
-    outgoing: Outgoing,
+    mut outgoing: Outgoing,
     prompt: String,
     recorded: Message,
     attached: Vec<Attachment>,
@@ -5116,6 +5110,13 @@ fn start(
                 let mut actions = actions
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
+                // Only a recorded prompt about to be sent can name the plan.
+                // Follow-ups reuse this Turn's instructions, even after a Write.
+                if let (Message::User(line) | Message::ExpandedPrompt { line, .. }, Some(profile)) =
+                    (&recorded, crate::adapters::output::profile::data_dir())
+                {
+                    outgoing.prepare_plan(&actions, &profile, line);
+                }
                 let messages = outgoing.messages().to_vec();
                 let (asks, steps) = (send.clone(), send.clone());
                 run_turn(

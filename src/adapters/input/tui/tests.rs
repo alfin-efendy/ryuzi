@@ -4257,6 +4257,139 @@ fn esc_inside_an_input_is_a_plain_no() {
 const ACCEPT_EDITS_FOOTER: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
 const PLAN_FOOTER: &str = "  ⏸ plan mode on (shift+tab to cycle)";
 
+/// fixtures/authorization/prompt-digits-and-mode-cycle-120x40.json, editPrompt,
+/// and the two launch prompts in plan-mode-questions-120x40.json.
+#[test]
+#[cfg(windows)]
+fn plan_shift_tab_selects_accept_edits() {
+    for edit in [false, true] {
+        let mut boot = Boot::default();
+        let path = r"D:\p\ws\note.txt";
+        let call = if edit {
+            edit_call("e", path, "one", "two", None)
+        } else {
+            write_call("w", path, "two")
+        };
+        let mut policy = Policy::default();
+        policy.mode = Mode::Plan;
+        let (mut shell, record) =
+            tool_shell(&mut boot, vec![vec![call], text("Done.")], policy, None);
+        if edit {
+            put_file(&record.files, Path::new(path), b"one");
+        }
+        shell.enter("Do it.");
+        shell.wait(|s| s.conversation.panel(WIDTH).is_some());
+        assert!(shell.screen()[36].ends_with("(shift+tab)"));
+        shell.key(Key::BackTab);
+        assert!(shell.conversation.panel(WIDTH).is_none());
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(record.file(path).as_deref(), Some("two"));
+        assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+    }
+}
+
+#[test]
+fn plan_rejected_prompt_does_not_name_the_file() {
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    let provider = anthropic().shared();
+    let mut chat = chat(std::slice::from_ref(&provider));
+    chat.set_context(crate::domain::context::Context {
+        environment: Some("Workspace".into()),
+        ..Default::default()
+    });
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: Default::default(),
+        ended: Default::default(),
+    });
+    let actions = Arc::new(Mutex::new(Actions::new(policy, read_places(), effects)));
+    let conversation = talk(chat).0.with_actions(actions, Box::new(|_| {}));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("Rejected.");
+    assert!(provider.requests().is_empty());
+    shell.enter("/login anthropic");
+    shell.prompt("Accepted.");
+    let requests = provider.requests();
+    let environment = requests[0].context.environment.as_deref().unwrap();
+    assert!(environment.contains("accepted-"), "{environment}");
+}
+
+/// plan-ctrlg-and-names-120x40.json, w9-e2-taken. Exercise the shell, including
+/// the boxed Local effects, without relying on a socket or predicting random words.
+#[test]
+fn plan_disk_replay_across_two_turns() {
+    for taken in [false, true] {
+        let scratch = Scratch::new("plan-replay");
+        let mut boot = Boot::default();
+        let mut policy = Policy::default();
+        policy.mode = Mode::Plan;
+        let places = Places {
+            working: vec![scratch.0.join("ws")],
+            home: Some(scratch.0.clone()),
+        };
+        let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(|_| None, false));
+        let actions = Actions::new(policy, places, effects).interactive();
+        std::fs::create_dir(scratch.0.join("profile")).unwrap();
+        let file = actions.plan_for_replay(&scratch.0.join("profile"), taken);
+        assert_eq!(file.exists(), taken);
+        let path = file.to_str().unwrap();
+        let provider = anthropic()
+            .turns(vec![
+                vec![write_call("w", path, "draft")],
+                text("Written."),
+                vec![read_call("r", path)],
+                vec![edit_call("e", path, "draft", "revised", None)],
+                text("Edited."),
+            ])
+            .shared();
+        let conversation = talk(chat(std::slice::from_ref(&provider)))
+            .0
+            .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+        let mut shell = shell(&mut boot, conversation);
+        shell.enter("/login anthropic");
+        for (prompt, bytes) in [("Plan the marker.", "draft"), ("Revise.", "revised")] {
+            shell.enter(prompt);
+            shell.wait(|s| !s.conversation.busy() || s.conversation.panel(WIDTH).is_some());
+            assert!(
+                shell.conversation.panel(WIDTH).is_none(),
+                "{:?}",
+                shell.screen()
+            );
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), bytes);
+            assert_eq!(shell.screen()[39], PLAN_FOOTER);
+        }
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 5);
+        for (i, request) in requests.iter().enumerate() {
+            let text = request.context.environment.as_deref().unwrap_or_default();
+            let instruction = if i < 2 && !taken {
+                format!("Create the plan at {path} with Write.")
+            } else {
+                format!("Read the existing plan at {path} and revise it with Edit.")
+            };
+            assert!(text.contains(&instruction), "request {i}: {text}");
+            assert_eq!(text.matches("Plan mode is active").count(), 1);
+        }
+        for (i, id, expected) in [
+            (1, "w", "File created successfully at:"),
+            (3, "r", "draft"),
+            (4, "e", "updated successfully"),
+        ] {
+            let Some(Message::UserBlocks(blocks)) = requests[i].messages.last() else {
+                panic!("missing result for {id}");
+            };
+            assert!(
+                matches!(&blocks[..], [Content::ToolResult(result)]
+                if result.tool_use_id == id && result.content.contains(expected)),
+                "{blocks:?}"
+            );
+        }
+    }
+}
+
 /// fixtures/authorization/mode-cycle-no-auto-120x40.json: without auto mode, Shift+Tab in the
 /// composer cycles the default mode, acceptEdits and plan mode, each with its footer, and nothing
 /// is drawn on row 35 on the way back to the default mode (ADR 0041's owner edit, D53). Ryuzi's
