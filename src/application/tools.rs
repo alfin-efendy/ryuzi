@@ -21,6 +21,7 @@ use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::context::nested_reminder;
+use crate::domain::notebook::{self, CellChange, Operation};
 use crate::domain::permission::{
     self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
 };
@@ -41,7 +42,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs, in the comparator's order (fixtures/authorization/bash-default-deny-print.json).
-pub const TOOLS: [ToolSpec; 8] = [
+pub const TOOLS: [ToolSpec; 9] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -88,6 +89,14 @@ pub const TOOLS: [ToolSpec; 8] = [
         name: "Write",
         description: "Writes a file with the given content, creating it if it does not exist.",
         schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"content":{"type":"string","description":"The file's whole content"}},"required":["file_path","content"],"additionalProperties":false}"#,
+    },
+    // Never offered, so it stands last and the tools before it keep their places
+    // (chunk-gdz2eg6a.js, "Edit a cell in a Jupyter notebook" and "notebook_path").
+    ToolSpec {
+        name: "NotebookEdit",
+        description: "Changes one cell in a Jupyter notebook read in this session. Replace its \
+                      source, insert a code cell after it, or delete it.",
+        schema: r#"{"type":"object","properties":{"notebook_path":{"type":"string","description":"Absolute path to the .ipynb file"},"cell_id":{"type":"string","description":"Cell to change or insert after"},"new_source":{"type":"string","description":"New cell source"},"cell_type":{"type":"string","enum":["code","markdown"]},"edit_mode":{"type":"string","enum":["replace","insert","delete"],"description":"Replace when omitted"}},"required":["notebook_path","new_source"],"additionalProperties":false}"#,
     },
 ];
 
@@ -336,13 +345,15 @@ pub struct Question {
     pub change: Option<Change>,
 }
 
-/// A file change a Write or an Edit proposes: its file, the file's bytes before it (none when
+/// A file change a Write, Edit or NotebookEdit proposes: its file, the bytes before it (none when
 /// the file does not exist) and after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub path: PathBuf,
     pub before: Option<Vec<u8>>,
     pub after: Vec<u8>,
+    /// The cell to preview instead of the notebook's entire JSON document.
+    pub cell: Option<Box<CellChange>>,
 }
 
 /// What running a Write or an Edit makes of its file: the change, and the note its result ends
@@ -616,8 +627,7 @@ impl Judgement {
         }
         TOOLS
             .into_iter()
-            // Both web tools accept direct calls. Their schemas are deferred in the measured requests.
-            .filter(|tool| !is_web_tool(tool.name))
+            .filter(|tool| !deferred(tool.name))
             .filter(|tool| !self.policy.disables(tool.name))
             .filter(|tool| tool.name != "Bash" || shell)
             .collect()
@@ -747,6 +757,28 @@ pub struct Actions<E: Effects> {
 
 pub fn is_web_tool(name: &str) -> bool {
     matches!(name, "WebFetch" | "WebSearch")
+}
+
+fn deferred(name: &str) -> bool {
+    name == "NotebookEdit" || is_web_tool(name)
+}
+
+/// Only edits of a named cell are measured (authorization/notebook-edit-print.json).
+fn notebook_operation(call: &ToolUse) -> Option<Operation> {
+    let path = Path::new(call.file_path()?);
+    if path.extension()? != "ipynb" || call.text("cell_id")?.is_empty() {
+        return None;
+    }
+    call.text("new_source")?;
+    let mode = call.input.get("edit_mode");
+    let kind = call.input.get("cell_type");
+    match (mode, kind) {
+        (None, None) => Some(Operation::Replace),
+        (Some(mode), None) if mode == "replace" => Some(Operation::Replace),
+        (Some(mode), Some(kind)) if mode == "insert" && kind == "code" => Some(Operation::Insert),
+        (Some(mode), None) if mode == "delete" => Some(Operation::Delete),
+        _ => None,
+    }
 }
 
 /// A background command's end: its notice, the prompt it sends when no Turn runs, and the
@@ -980,13 +1012,46 @@ impl<E: Effects> Actions<E> {
     /// Session never read and may not read without asking, as for a Write. A change since Read
     /// takes precedence over a missing or ambiguous old_string (see [`CHANGED_SINCE_READ`]).
     /// Otherwise the Edit reports the missing string or the match count. None for an Edit of a
-    /// file that exists but cannot be read, whose run then fails.
+    /// file that exists but cannot be read, whose run then fails. NotebookEdit always needs a
+    /// prior Read and checks for a change before parsing or looking up the cell
+    /// (fixtures/authorization/notebook-edit-print.json, expected.rule).
     fn propose(&mut self, call: &ToolUse, path: &Path) -> Result<Option<Change>, String> {
         let change = |before, after| Change {
             path: path.to_path_buf(),
             before,
             after,
+            cell: None,
         };
+        if call.name == "NotebookEdit" {
+            if !self.was_read(path) {
+                return Err(NOT_READ.into());
+            }
+            let bytes = self.effects.read(path).map_err(|error| error.to_string())?;
+            if self.read.changed(path, &bytes) {
+                return Err(CHANGED_SINCE_READ.into());
+            }
+            let operation = notebook_operation(call).ok_or("Invalid notebook edit")?;
+            let mut id = String::new();
+            if operation == Operation::Insert {
+                use ring::rand::{SecureRandom, SystemRandom};
+                let mut random = [0; 4];
+                SystemRandom::new()
+                    .fill(&mut random)
+                    .map_err(|_| "Cannot generate cell ID")?;
+                id = format!("{:08x}", u32::from_be_bytes(random));
+            }
+            let (after, cell) = notebook::edit(
+                &bytes,
+                call.text("cell_id").unwrap_or_default(),
+                operation,
+                call.text("new_source").unwrap_or_default(),
+                &id,
+            )?;
+            return Ok(Some(Change {
+                cell: Some(Box::new(cell)),
+                ..change(Some(bytes), after)
+            }));
+        }
         if call.name == "Write" {
             if self.effects.exists(path) && self.unread_refused(path) {
                 return Err(NOT_READ.into());
@@ -1082,6 +1147,7 @@ impl<E: Effects> Actions<E> {
         let now = self.bytes(path);
         if now == change.before {
             let note = match now {
+                _ if change.cell.is_some() => "",
                 None => CURRENT,
                 Some(_) if call.name == "Write" => CURRENT,
                 Some(bytes) if self.read.changed(path, &bytes) => MODIFIED,
@@ -1089,6 +1155,9 @@ impl<E: Effects> Actions<E> {
                 Some(_) => "",
             };
             return Ok(Applying::Make(change, note));
+        }
+        if change.cell.is_some() {
+            return Err(CHANGED_SINCE_READ.into());
         }
         let read = self.was_read(path);
         if call.name == "Write" {
@@ -1117,6 +1186,7 @@ impl<E: Effects> Actions<E> {
                     path: path.to_path_buf(),
                     before: Some(now),
                     after,
+                    cell: None,
                 };
                 Ok(Applying::Make(change, if read { MODIFIED } else { "" }))
             }
@@ -1171,13 +1241,15 @@ impl<E: Effects> Actions<E> {
             (Ask::Rule, _) if reading => Offer::AcceptEdits,
             // In acceptEdits only the folder is offered (fixtures/settings/
             // add-dir-120x40-and-print.json, writeOutsideAddedDir).
-            (Ask::Edit(path), "Write" | "Edit") if self.judged().places.holding(path).is_none() => {
+            (Ask::Edit(path), "Write" | "Edit" | "NotebookEdit")
+                if self.judged().places.holding(path).is_none() =>
+            {
                 match self.mode() {
                     Mode::AcceptEdits => Offer::SessionFolder(folder(path)),
                     _ => Offer::AcceptEditsIn(folder(path)),
                 }
             }
-            (_, "Write" | "Edit") => Offer::AcceptEdits,
+            (_, "Write" | "Edit" | "NotebookEdit") => Offer::AcceptEdits,
             _ => Offer::Nothing,
         };
         Question { ask, offer, change }
@@ -1265,10 +1337,13 @@ impl<E: Effects> Actions<E> {
 
     /// Available tools whose schemas are counted separately from the main request.
     pub fn deferred(&self) -> Vec<ToolSpec> {
-        TOOLS
+        let mut tools: Vec<ToolSpec> = TOOLS
             .into_iter()
-            .filter(|tool| is_web_tool(tool.name) && self.available(tool.name))
-            .collect()
+            .filter(|tool| deferred(tool.name) && self.available(tool.name))
+            .collect();
+        // By name, as the comparator lists them: NotebookEdit stands last in TOOLS.
+        tools.sort_by_key(|tool| tool.name);
+        tools
     }
 
     fn available(&self, name: &str) -> bool {
@@ -1324,6 +1399,9 @@ impl<E: Effects> Actions<E> {
         }
         let (aliased, _) = read_aliases(call);
         let call = &aliased;
+        if name == "NotebookEdit" && notebook_operation(call).is_none() {
+            return invalid();
+        }
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
             Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
@@ -1340,7 +1418,7 @@ impl<E: Effects> Actions<E> {
             }
         }
         let path = call
-            .text("file_path")
+            .file_path()
             .map(|path| self.judged().places.resolve(Path::new(path)));
         let denied = |denial| {
             Check::Refuse(
@@ -1349,7 +1427,7 @@ impl<E: Effects> Actions<E> {
             )
         };
         let change = match (name, &path) {
-            ("Write" | "Edit", Some(path)) => {
+            ("Write" | "Edit" | "NotebookEdit", Some(path)) => {
                 if name == "Edit" && unchanged(call) {
                     return refused(NO_CHANGE.into());
                 }
@@ -1370,7 +1448,9 @@ impl<E: Effects> Actions<E> {
         };
         let decision = match (name, call.text("command"), path.as_deref()) {
             ("Bash", Some(command), _) => decide(Call::Bash(command)),
-            ("Write" | "Edit", _, Some(path)) => decide(Call::Edit { tool: name, path }),
+            ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
+                decide(Call::Edit { tool: name, path })
+            }
             ("Read", _, Some(path)) => self.read_decision(path),
             ("WebSearch", ..) if web_search::Search::parse(call).is_some() => {
                 decide(Call::WebSearch)
@@ -1493,7 +1573,7 @@ impl<E: Effects> Actions<E> {
         let (path, root) = {
             let judged = self.judged();
             let path = call
-                .text("file_path")
+                .file_path()
                 .map(|path| judged.places.resolve(Path::new(path)));
             (path, judged.places.root().map(Path::to_path_buf))
         };
@@ -1566,7 +1646,7 @@ impl<E: Effects> Actions<E> {
             // note that the file's state is current; replace_all says it replaced every occurrence
             // (fixtures/authorization/edit-write-remaining-print.json,
             // write-over-and-edit-failures-print.json).
-            ("Edit", Some(path)) => {
+            ("Edit" | "NotebookEdit", Some(path)) => {
                 let (change, note) = match self.change_for(call, &path) {
                     Ok(Applying::Make(change, note)) => (change, note),
                     Ok(Applying::Stale(text)) => return stale(&text),
@@ -1575,8 +1655,9 @@ impl<E: Effects> Actions<E> {
                 match self.effects.write(&path, &change.after) {
                     Ok(()) => {
                         let all = call.input.get("replace_all").and_then(Value::as_bool);
-                        let text = match all {
-                            Some(true) => format!(
+                        let text = match (&change.cell, all) {
+                            (Some(cell), _) => cell.result(),
+                            (None, Some(true)) => format!(
                                 "The file {} has been updated. All occurrences were successfully \
                                  replaced.",
                                 path.display()
@@ -1804,8 +1885,19 @@ impl<E: Effects> Actions<E> {
             && limit.is_none_or(|limit| {
                 !bytes.is_empty() && (bytes.split(|&b| b == b'\n').count() as u64) < limit
             });
+        let reading = if path
+            .extension()
+            .is_some_and(|extension| extension == "ipynb")
+        {
+            match notebook::read(&bytes) {
+                Ok(text) => Reading::Text(text),
+                Err(text) => return failed(text),
+            }
+        } else {
+            read::read(path, &bytes, offset, limit)
+        };
         self.read.remember(path, &bytes, complete);
-        let result = match read::read(path, &bytes, offset, limit) {
+        let result = match reading {
             Reading::Text(text) => ToolResult::ran(&call.id, text, None),
             Reading::Image(image) => ToolResult {
                 image: Some(image),
@@ -2428,6 +2520,74 @@ mod tests {
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
+
+    /// fixtures/authorization/notebook-edit-print.json, toolsOffered and the input of case 1.
+    #[test]
+    fn notebook_edit_is_deferred_and_checks_its_input() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        assert!(actions.deferred().iter().any(|t| t.name == "NotebookEdit"));
+        assert!(!actions.offered().iter().any(|t| t.name == "NotebookEdit"));
+        for input in [
+            r#"{"cell_id":"c1","new_source":"x"}"#,
+            r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":1}"#,
+            r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":"x","edit_mode":"move"}"#,
+        ] {
+            let edit = call("t1", "NotebookEdit", input);
+            assert!(
+                matches!(actions.check(&edit), Check::Refuse(result, Report::Refused)
+                if result.content.contains("InputValidationError"))
+            );
+        }
+    }
+
+    /// fixtures/authorization/notebook-edit-print.json, expected.rule and invalidNotebook.
+    #[test]
+    #[cfg(windows)]
+    fn notebook_edit_checks_read_then_change_then_cell_before_asking() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let path = PathBuf::from(r"D:\p\ws\nb.ipynb");
+        let read = call("r", "Read", r#"{"file_path":"nb.ipynb"}"#);
+        let edit = call(
+            "e",
+            "NotebookEdit",
+            r#"{"notebook_path":"nb.ipynb","cell_id":"nope","new_source":"x"}"#,
+        );
+        let refused = |text: &str| {
+            Check::Refuse(
+                ToolResult::not_run("e", format!("<tool_use_error>{text}</tool_use_error>")),
+                Report::Refused,
+            )
+        };
+        assert_eq!(actions.check(&edit), refused(NOT_READ));
+        let invalid = b"{ not json";
+        actions.effects.write(&path, invalid).unwrap();
+        let cancel = Cancel::default();
+        let invalid_read = |actions: &mut Actions<&mut Memory>| {
+            let (result, report) = actions.run(&read, Grant::Workspace, &cancel);
+            assert_eq!(report, Report::Refused);
+            assert!(result
+                .content
+                .starts_with("Notebook file is not valid JSON"));
+        };
+        invalid_read(&mut actions);
+        assert_eq!(actions.check(&edit), refused(NOT_READ));
+        let valid = br#"{"cells":[{"id":"c1","cell_type":"code","source":["one"]}]}"#;
+        actions.effects.write(&path, valid).unwrap();
+        let (result, _) = actions.run(&read, Grant::Workspace, &cancel);
+        assert_eq!(result.content, r#"<cell id="c1">one</cell id="c1">"#);
+        assert_eq!(
+            actions.check(&edit),
+            refused("Cell with ID \"nope\" not found in notebook.")
+        );
+        assert_eq!(actions.effects.read(&path).unwrap(), valid);
+        actions.effects.write(&path, invalid).unwrap();
+        assert_eq!(actions.check(&edit), refused(CHANGED_SINCE_READ));
+        invalid_read(&mut actions);
+        assert_eq!(actions.check(&edit), refused(CHANGED_SINCE_READ));
+        assert_eq!(actions.effects.read(&path).unwrap(), invalid);
+    }
 
     /// Effects in memory: files, folders, links (a path and where it leads), a shell whose
     /// commands print nothing, and background commands, each of which ends, with exit code 0,
@@ -3190,6 +3350,7 @@ mod tests {
             path: file.clone(),
             before: Some(b"alpha\n".to_vec()),
             after: b"beta\n".to_vec(),
+            cell: None,
         };
         assert!(matches!(report, Report::Ran { change: Some(made), .. } if made == change));
         let read = call("t2", "Read", r#"{"file_path": "D:\\p\\ws\\a.txt"}"#);
@@ -3230,6 +3391,7 @@ mod tests {
             path: PathBuf::from(r"D:\p\outside\new.txt"),
             before: None,
             after: b"outside note\n".to_vec(),
+            cell: None,
         };
         assert_eq!(question.change, Some(change));
         assert_eq!(
@@ -3396,6 +3558,7 @@ mod tests {
                 path: made.clone(),
                 before: None,
                 after: b"made\n".to_vec(),
+                cell: None,
             })
         );
         let (result, _) = actions.run(
@@ -3499,6 +3662,7 @@ mod tests {
                 path: file.clone(),
                 before: Some(now.to_vec()),
                 after: after.to_vec(),
+                cell: None,
             })
         );
         let (result, _) = actions.run(&edit, Grant::Rule(Source::Session), &Cancel::default());
@@ -3758,6 +3922,7 @@ mod tests {
             path: fresh.clone(),
             before: Some(b"made meanwhile\n".to_vec()),
             after: b"new line\n".to_vec(),
+            cell: None,
         };
         assert!(matches!(report, Report::Ran { change: Some(made), .. } if made == change));
 

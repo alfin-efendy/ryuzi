@@ -33,6 +33,7 @@ use crate::domain::action::{Content, Outcome, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::model::ModelRef;
+use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
 use crate::domain::session::{Choice, Consent, Denied, Login, Message};
@@ -340,6 +341,7 @@ impl Running {
             command: None,
             description: None,
             file: None,
+            cell_id: None,
             web_target: None,
             phase,
             started: now,
@@ -353,7 +355,8 @@ impl Running {
         shown.tool.clone_from(&call.name);
         shown.command = call.text("command").map(str::to_owned);
         shown.description = call.text("description").map(str::to_owned);
-        shown.file = call.text("file_path").map(|path| shown_file(path, places));
+        shown.file = call.file_path().map(|path| shown_file(path, places));
+        shown.cell_id = call.text("cell_id").map(str::to_owned);
         shown.web_target = Call::web_target(call);
         shown.phase = phase;
     }
@@ -404,6 +407,7 @@ impl Running {
                 let row = format!("● {header}");
                 let failed = match call.tool.as_str() {
                     "Write" => "Couldn't write file",
+                    "NotebookEdit" => "Couldn't edit notebook",
                     _ if content.contains(tools::MISSING_FILE) => "File not found",
                     _ if content.contains(tools::NOT_READ) => "File must be read first",
                     _ => "Couldn't edit file",
@@ -563,6 +567,7 @@ struct Call {
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
+    cell_id: Option<String>,
     web_target: Option<String>,
     phase: Phase,
     started: Instant,
@@ -742,6 +747,13 @@ impl Call {
         let verb = match self.tool.as_str() {
             "Write" => "Write",
             "Edit" => "Update",
+            "NotebookEdit" => {
+                return Some(format!(
+                    "Edit Notebook({}@{})",
+                    self.file.as_deref()?,
+                    self.cell_id.as_deref()?
+                ))
+            }
             _ => return None,
         };
         Some(format!(
@@ -758,6 +770,15 @@ impl Call {
     /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
     /// made differs from it, as for a file that changed while its prompt was open.
     fn done(&self, change: &tools::Change) -> Vec<String> {
+        // The inserted cell is shown under its new ID, a deletion with no source lines
+        // (fixtures/authorization/notebook-edit-120x40.json, step 4).
+        if let Some(cell) = &change.cell {
+            let mut rows = vec![format!("  ⎿ \u{a0}Updated cell {}:", cell.id)];
+            if cell.operation != notebook::Operation::Delete {
+                rows.extend(content_rows(&cell.new_source, DIFF_INDENT + 2));
+            }
+            return rows;
+        }
         let after = String::from_utf8_lossy(&change.after);
         let file = self.file.as_deref().unwrap_or_default();
         match &change.before {
@@ -794,6 +815,20 @@ impl Call {
     fn rejected(&self) -> Option<Vec<String>> {
         let change = self.change.as_ref()?;
         let file = self.file.as_deref().unwrap_or_default();
+        if let Some(cell) = &change.cell {
+            if cell.operation != notebook::Operation::Replace {
+                return None;
+            }
+            let mut rows = vec![
+                format!(
+                    "  ⎿ \u{a0}Rejected replace cell in {file} at cell {}",
+                    cell.id
+                ),
+                String::new(),
+            ];
+            rows.extend(written_rows(&cell.new_source));
+            return Some(rows);
+        }
         Some(match self.tool.as_str() {
             "Write" => {
                 let mut rows = vec![format!("  ⎿ \u{a0}Rejected write to {file}")];
@@ -881,7 +916,8 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 tool: call.name.clone(),
                                 command: call.text("command").map(str::to_owned),
                                 description: call.text("description").map(str::to_owned),
-                                file: call.text("file_path").map(|path| shown_file(path, places)),
+                                file: call.file_path().map(|path| shown_file(path, places)),
+                                cell_id: call.text("cell_id").map(str::to_owned),
                                 web_target: Call::web_target(call),
                                 phase: Phase::Running,
                                 started: Instant::now(),
@@ -1079,6 +1115,9 @@ impl Prompt {
                     rule.content.as_deref().unwrap_or_default()
                 ),
             }),
+            Offer::AcceptEdits if self.call.name == "NotebookEdit" => {
+                Some(format!("{ACCEPT_EDITS} (shift+tab)"))
+            }
             Offer::AcceptEdits => Some(ACCEPT_EDITS.to_owned()),
             // fixtures/authorization/edit-write-remaining-120x40.json, the outside Write.
             Offer::AcceptEditsIn(dir) => Some(format!(
@@ -3101,6 +3140,7 @@ impl Conversation {
                         command: None,
                         description: None,
                         file: None,
+                        cell_id: None,
                         web_target: None,
                         phase: Phase::Streaming,
                         started: now,
@@ -3120,10 +3160,8 @@ impl Conversation {
                 }
                 Event::Ask(call, question, reply) => {
                     running.show(&call, Phase::Asking, now, self.places.as_ref());
-                    let file = from_root(
-                        call.text("file_path").unwrap_or_default(),
-                        self.places.as_ref(),
-                    );
+                    let file =
+                        from_root(call.file_path().unwrap_or_default(), self.places.as_ref());
                     let hunks = preview_hunks(&call, question.change.as_ref());
                     // The call's rows after the answer reuse the diff rather than work it out
                     // again.
@@ -3987,6 +4025,12 @@ fn from_root(path: &str, places: Option<&Places>) -> String {
 /// The line diff the prompt of the Write or Edit `call` previews for its `change`: the file's text
 /// before against after, or none for a new file a Write makes, whose lines are drawn instead.
 fn preview_hunks(call: &ToolUse, change: Option<&tools::Change>) -> Vec<Hunk> {
+    if let Some(cell) = change.and_then(|change| change.cell.as_ref()) {
+        return match cell.operation {
+            notebook::Operation::Replace => patch::hunks(&cell.old_source, &cell.new_source),
+            _ => Vec::new(),
+        };
+    }
     match (call.name.as_str(), change) {
         ("Write", Some(tools::Change { before: None, .. })) | (_, None) => Vec::new(),
         (_, Some(change)) => {
@@ -4077,7 +4121,7 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
             .map_or(path.to_owned(), |name| name.to_string_lossy().into_owned())
     };
     let mut rows = match call.name.as_str() {
-        "Read" | "Write" | "Edit" => vec![String::new(), "─".repeat(width)],
+        "Read" | "Write" | "Edit" | "NotebookEdit" => vec![String::new(), "─".repeat(width)],
         _ => vec![String::new(), String::new(), "─".repeat(width)],
     };
     let mut margin = true;
@@ -4175,6 +4219,35 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
             ]);
             "Do you want to proceed?".to_owned()
         }
+        // fixtures/authorization/notebook-edit-120x40.json, steps 0 and 3. Only the
+        // selected cell's source belongs between the rules.
+        "NotebookEdit" if text("edit_mode") != "delete" => {
+            let path = text("notebook_path");
+            let id = text("cell_id");
+            let file = name(path);
+            let (operation, preview, question) = match text("edit_mode") {
+                "insert" => (
+                    format!(" Insert new cell for cell {id} (code)"),
+                    content_rows(text("new_source"), 1),
+                    format!("Do you want to insert this cell into {file}?"),
+                ),
+                _ => (
+                    format!(" Replace cell contents for cell {id}"),
+                    diff_rows(&prompt.hunks, 1, Some(width.saturating_sub(2))),
+                    format!("Do you want to make this edit to {file}?"),
+                ),
+            };
+            rows.extend([
+                " Edit notebook".to_owned(),
+                format!(" {path}"),
+                operation,
+                String::new(),
+                "╌".repeat(width),
+            ]);
+            rows.extend(preview);
+            rows.push("╌".repeat(width));
+            question
+        }
         "Write" | "Edit" => match &prompt.question.change {
             Some(change) => {
                 let (title, preview, question) = change_rows(call, change, &prompt.hunks, width);
@@ -4196,7 +4269,10 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
         },
         tool => {
             rows.push(format!(" {tool}"));
-            rows.extend(call.text("file_path").map(|path| format!(" {path}")));
+            rows.extend(call.file_path().map(|path| format!(" {path}")));
+            if tool == "NotebookEdit" {
+                rows.push(format!(" {} @{}", text("edit_mode"), text("cell_id")));
+            }
             "Do you want to proceed?".to_owned()
         }
     };

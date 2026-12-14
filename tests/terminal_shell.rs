@@ -9,6 +9,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/notebook.rs"]
+mod notebook;
 
 use std::fs;
 use std::time::Duration;
@@ -1343,6 +1345,151 @@ fn the_first_prompt_lists_a_loading_local_settings_file_in_the_git_ignore_file()
     );
     assert_eq!(fs::read(&local).unwrap(), placed);
     probe.assert_no_provider_request();
+}
+
+/// fixtures/authorization/notebook-edit-120x40.json, steps 0–5. Esc leaves the notebook alone,
+/// Yes replaces one cell, then choice 2 inserts a cell and allows the following delete.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn notebook_edit_preview_reject_retry_and_accept_edits() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings("{\"theme\":\"auto\"}\n");
+    fs::write(ws.join("nb.ipynb"), notebook::ORIGINAL).unwrap();
+    fs::write(ws.join("bad.ipynb"), "{ not json\n").unwrap();
+    let root = probe.dir("mock");
+    let model = "claude-opus-5-5";
+    let mut args = vec!["--target-model".to_owned(), model.to_owned()];
+    let mut scripts = notebook::calls(&ws, true);
+    scripts.push(text_script("msg_done", "Notebook done."));
+    for (index, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("queue-{index}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&root, &args);
+    let replace = "Do you want to make this edit to nb.ipynb?";
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Edit the notebook."),
+        keys("send", &["Enter"]),
+        wait_for("replace", replace),
+        keys("down", &["Down"]),
+        keys("no", &["Down"]),
+        keys("up", &["Up"]),
+        keys("yes", &["Up"]),
+        keys("reject", &["Esc"]),
+        wait_for("rejected", "Rejected replace cell"),
+        text("retry", "Try again."),
+        keys("resend", &["Enter"]),
+        wait_for("again", replace),
+        keys("approve", &["Enter"]),
+        wait_for("insert", "Do you want to insert this cell into nb.ipynb?"),
+        keys("switch", &["Down", "Enter"]),
+        wait_for("answer", "Notebook done."),
+        sleep("done", 500),
+    ];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", model.to_owned()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let fixture = common::fixture("authorization/notebook-edit-120x40.json");
+    assert_eq!(tree(&ws), ["bad.ipynb", "nb.ipynb"]);
+    assert_eq!(
+        fs::read_to_string(ws.join("bad.ipynb")).unwrap(),
+        "{ not json\n"
+    );
+    let id = notebook::check_written(&ws.join("nb.ipynb"));
+    for (index, label) in ["replace", "yes", "rejected", "insert", "done"]
+        .iter()
+        .enumerate()
+    {
+        let screen = capture.screen(label);
+        let rows = fixture_rows(&fixture["steps"][index]["rows"], SIZE.0, "");
+        for (at, expected) in rows {
+            let actual = row(screen, at).replace('\u{a0}', " ");
+            let expected = expected
+                .replace("{ws}", &ws.display().to_string())
+                .replace("{cellId8}", &id)
+                .replace("{dashedRuleFullWidth}", &"╌".repeat(SIZE.0));
+            if expected.contains("{pastVerb}") {
+                assert!(actual.contains(" · done "), "{actual}");
+            } else if expected.contains("manual mode on") {
+                // The default mode's footer names the '?' shortcuts, which Ryuzi does not have
+                // (P22 clearance): the row is not compared.
+            } else if let Some(prefix) = expected.strip_suffix("{agentsSuffix}") {
+                assert!(actual.starts_with(prefix), "{label}: {actual:?}");
+            } else if expected.starts_with("● Edit Notebook")
+                && (label == &"replace" || label == &"insert")
+            {
+                assert!(actual.ends_with(&expected['●'.len_utf8()..]), "{actual}");
+            } else {
+                assert_eq!(actual.trim_end(), expected.trim_end(), "{label} row {at}");
+            }
+        }
+    }
+    for label in ["down", "up"] {
+        assert_eq!(row(capture.screen(label), 39), " Esc to cancel");
+    }
+    assert_eq!(row(capture.screen("no"), 37), " ❯ 3. No");
+    assert_eq!(
+        row(capture.screen("no"), 39),
+        " Esc to cancel · Tab to amend"
+    );
+    assert_eq!(row(capture.screen("again"), 30), "  1 -print('one')");
+    let bodies: Vec<_> = mock
+        .finish()
+        .iter()
+        .map(|request| Json::parse(request["bodyUtf8"].str()))
+        .filter(|body| body["model"].str() == model)
+        .collect();
+    assert_eq!(bodies.len(), 8);
+    for body in &bodies {
+        assert!(body["tools"]
+            .array()
+            .iter()
+            .all(|tool| tool["name"].str() != "NotebookEdit"));
+    }
+    let retry = bodies[2]["messages"].to_text();
+    assert!(retry.contains("STOP what you are doing"));
+    assert!(retry.contains("[Request interrupted by user for tool use]"));
+    let results = &fixture["expected"]["toolResults"];
+    for (i, key) in [
+        "replace",
+        "insert",
+        "delete",
+        "missingCell",
+        "unreadNotebook",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let message = bodies[i + 3]["messages"].array().last().unwrap();
+        let result = &message["content"][0];
+        assert_eq!(
+            result["tool_use_id"].str(),
+            format!("toolu_c08_0904{}", 53 + i)
+        );
+        let expected = results[key].str().replace("{cellId8}", &id);
+        assert_eq!(
+            result["content"].str(),
+            expected.trim_end_matches(" (is_error true)")
+        );
+        assert_eq!(
+            result.get("is_error"),
+            (i >= 3).then_some(&Json::Bool(true))
+        );
+    }
 }
 
 /// fixtures/authorization/bash-prompt-deny-120x40.json's prompt through the shell's own loop on a

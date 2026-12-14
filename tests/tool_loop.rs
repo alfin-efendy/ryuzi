@@ -10,6 +10,9 @@
 //! `permissions.additionalDirectories` and the Read rule forms.
 
 mod common;
+#[cfg(windows)]
+#[path = "common/notebook.rs"]
+mod notebook;
 
 use std::fs;
 use std::io::Write;
@@ -3838,6 +3841,120 @@ fn assert_p22_case(run: &ToolRun, expect: &Json, from: usize, requests: usize, n
         rooted_denials(denials, run),
         "{name}"
     );
+}
+
+/// authorization/notebook-edit-print.json. Compare the results in order, including the
+/// inserted ID shared with the file, and check that the deferred schema stays off the list.
+#[cfg(windows)]
+fn notebook_case(index: usize) {
+    use serde_json::json;
+    let fixture = common::fixture("authorization/notebook-edit-print.json");
+    let case = &fixture["cases"][index];
+    let args = case["argv"].strings();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let setup = Setup {
+        trusted: true,
+        scripts_for_main_model: true,
+        files: if index == 2 {
+            vec![("ws/nb2.ipynb", notebook::ORIGINAL)]
+        } else {
+            vec![
+                ("ws/nb.ipynb", notebook::ORIGINAL),
+                ("ws/bad.ipynb", "{ not json\n"),
+            ]
+        },
+        ..Setup::default()
+    };
+    let run = ToolRun::new(&args, &setup, |ws| {
+        if index != 2 {
+            return notebook::calls(ws, false);
+        }
+        let path = ws.join("nb2.ipynb");
+        let read = json!({"file_path": path});
+        let edit = json!({"notebook_path": path, "cell_id": "c1", "new_source": "x = 1"});
+        vec![
+            notebook::script(11, "Read", read.clone()),
+            notebook::script(
+                12,
+                "Bash",
+                json!({"command": "printf '{ not json' > nb2.ipynb"}),
+            ),
+            notebook::script(13, "NotebookEdit", edit.clone()),
+            notebook::script(14, "Read", read),
+            notebook::script(15, "NotebookEdit", edit),
+        ]
+    });
+    let ws = &run.dirs.workspace;
+    let expect = &case["expect"];
+    let files = &expect["filesAfterExit"];
+    let mut id = String::new();
+    if index == 2 {
+        assert_eq!(
+            fs::read_to_string(ws.join("nb2.ipynb")).unwrap(),
+            files["nb2.ipynb"].str()
+        );
+    } else {
+        assert_eq!(
+            fs::read_to_string(ws.join("bad.ipynb")).unwrap(),
+            files["bad.ipynb"].str()
+        );
+        assert!(!ws.join("missing.ipynb").exists());
+        if index == 1 {
+            id = notebook::check_written(&ws.join("nb.ipynb"));
+        } else {
+            assert_eq!(
+                fs::read_to_string(ws.join("nb.ipynb")).unwrap(),
+                notebook::ORIGINAL
+            );
+        }
+    }
+    assert!(run.bodies().iter().all(|body| body["model"].str() == MODEL));
+    // The schema stays off every request's tool list (toolsOffered); naming the deferred tools
+    // to the model belongs to their discovery, which ADR 0053 tracks apart.
+    for body in run.bodies() {
+        assert!(body["tools"]
+            .array()
+            .iter()
+            .all(|tool| tool["name"].str() != "NotebookEdit"));
+    }
+    let read = "<cell id=\"c1\">print('one')</cell id=\"c1\">\n<cell id=\"c2\"><cell_type>markdown</cell_type># Two</cell id=\"c2\">";
+    // ToolResult currently carries the notebook text as a string. Check its exact contents
+    // separately from the comparator's one-element text-block envelope.
+    assert_eq!(run.tool_results(1)[0]["content"], Json::String(read.into()));
+    let expected = Json::parse(
+        &expect
+            .to_text()
+            .replace("{cellId8}", &id)
+            .replace(&expect["toolResults"][0]["content"].to_text(), &quote(read)),
+    );
+    assert_p22_case(
+        &run,
+        &expected,
+        0,
+        if index == 2 { 6 } else { 9 },
+        case["name"].str(),
+    );
+}
+
+/// authorization/notebook-edit-print.json, default mode.
+#[test]
+#[cfg(windows)]
+fn print_notebook_edit_default_mode() {
+    notebook_case(0);
+}
+
+/// authorization/notebook-edit-print.json, --permission-mode acceptEdits.
+#[test]
+#[cfg(windows)]
+fn print_notebook_edit_accept_edits() {
+    notebook_case(1);
+}
+
+/// authorization/notebook-edit-print.json, changed on disk after the Read, acceptEdits.
+#[test]
+#[cfg(windows)]
+fn print_notebook_edit_changed_on_disk_after_read() {
+    notebook_case(2);
 }
 
 /// The queued calls of authorization/edit-write-remaining-print.json.

@@ -384,6 +384,7 @@ const FILE_COMMANDS: [&str; 6] = ["mkdir", "touch", "rm", "rmdir", "mv", "cp"];
 fn edit_rule_tools(tool: &str) -> &'static [&'static str] {
     match tool {
         "Write" => &["Edit", "Write"],
+        "NotebookEdit" => &["Edit", "NotebookEdit"],
         _ => &["Edit"],
     }
 }

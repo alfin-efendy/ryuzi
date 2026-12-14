@@ -14,6 +14,7 @@ pub mod instructions;
 pub mod journal;
 pub mod mention;
 pub mod model;
+pub mod notebook;
 pub mod patch;
 pub mod permission;
 pub mod plugin;

@@ -17,6 +17,13 @@ impl ToolUse {
     pub fn text(&self, key: &str) -> Option<&str> {
         self.input.get(key).and_then(Value::as_str)
     }
+
+    pub fn file_path(&self) -> Option<&str> {
+        self.text(match self.name.as_str() {
+            "NotebookEdit" => "notebook_path",
+            _ => "file_path",
+        })
+    }
 }
 
 /// The result that answers a tool use: its text, or an image in place of text.
