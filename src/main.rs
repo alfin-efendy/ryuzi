@@ -58,18 +58,22 @@ fn main() -> ExitCode {
                 if matches!(reopen.source(), Reopen::Resume(value) if !session::is_uuid(value)) {
                     return cli::unsupported();
                 }
-                // The Session is found, and its journal's lock taken, before the console opens:
+                // Except for the picker, take the journal's lock before the console opens:
                 // `--continue` with no shell Session in the project, an unknown ID, a
                 // `--session-id` the project holds and a Session another process writes end the
                 // launch with one line, the console named
                 // (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8;
                 // interactive-forks-and-ids-120x40.json, launch 5).
                 let workspace = opening.workspace();
-                let opened = match session::open(&reopen, Opener::Shell, true, workspace, None) {
-                    Ok(opened) => opened,
-                    Err(refusal) => {
-                        tui::name_console();
-                        return cli::refuse(&refusal, 1);
+                let opened = if reopen == Reopen::Pick {
+                    None
+                } else {
+                    match session::open(&reopen, Opener::Shell, true, workspace, None) {
+                        Ok(opened) => Some(opened),
+                        Err(refusal) => {
+                            tui::name_console();
+                            return cli::refuse(&refusal, 1);
+                        }
                     }
                 };
                 // The shell has the build's Providers even without a key, as the comparator

@@ -261,6 +261,7 @@ pub struct Composer {
     esc: Option<Instant>,
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
+    picker_hints: Option<(Instant, Option<String>)>,
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(String, Instant)>,
     pastes: usize,
@@ -1245,6 +1246,13 @@ impl Composer {
         self.esc = over(self.esc, ESC_WINDOW);
         self.empty_esc = over(self.empty_esc, ESC_WINDOW);
         self.editor_hint = over(self.editor_hint, EDITOR_HINT);
+        if self
+            .picker_hints
+            .as_ref()
+            .is_some_and(|(end, _)| now >= *end)
+        {
+            self.picker_hints = None;
+        }
         self.paste_hint = self
             .paste_hint
             .take()
@@ -1263,6 +1271,7 @@ impl Composer {
             self.exit.map(|(_, since)| since + EXIT_WINDOW),
             self.esc.map(|since| since + ESC_WINDOW),
             self.editor_hint.map(|since| since + EDITOR_HINT),
+            self.picker_hints.as_ref().map(|(end, _)| *end),
             self.paste_hint
                 .as_ref()
                 .map(|(_, since)| *since + PASTE_HINT),
@@ -1271,6 +1280,15 @@ impl Composer {
         .into_iter()
         .flatten()
         .min()
+    }
+
+    /// Launch 5, timedEffects.afterPickerEnter: the clock starts with the composer.
+    pub fn after_picker(&mut self, effort: Option<String>) {
+        self.picker_hints = Some((Instant::now() + Duration::from_secs(10), effort));
+    }
+
+    pub fn agents_hint(&self) -> Option<&'static str> {
+        (self.picker_hints.is_some() && self.draft.is_empty()).then_some("  ← for agents")
     }
 
     /// The hint on the left of the footer row.
@@ -1290,6 +1308,7 @@ impl Composer {
         }
         self.editor_hint
             .map(|_| format!("ctrl+g to edit in {}", editor_name()))
+            .or_else(|| self.picker_hints.as_ref()?.1.clone())
     }
 }
 

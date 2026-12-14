@@ -13,7 +13,7 @@
 //! another cannot append.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -25,7 +25,7 @@ mod backups;
 use super::{files, history, process};
 use crate::application::chat::CredentialMask;
 use crate::application::session::{
-    Journal, Opened, Recorder, Refusal, Saved, Store, Unopened, Unsaved,
+    Choice, Journal, Opened, Recorder, Refusal, Saved, Store, Unopened, Unsaved,
 };
 use crate::application::tools::Change;
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
@@ -167,6 +167,7 @@ fn saved(journal: &Path) -> Option<Saved> {
         id: session_of(journal),
         location: journal.to_owned(),
         modified_ms,
+        bytes: meta.len(),
     })
 }
 
@@ -177,6 +178,91 @@ pub struct Projects {
     pub workspace: PathBuf,
     pub entrypoint: Entrypoint,
     pub recipient: Option<String>,
+}
+
+impl Projects {
+    /// Gdo and C0n (chunk-apeq4vjx.js) count visible Sessions, not files visited.
+    pub fn picker_pages(&self) -> impl Iterator<Item = Vec<Choice>> + '_ {
+        let mut choices = self.list().into_iter().filter_map(|saved| {
+            let name = picker_label(&saved, &self.workspace)?;
+            Some(Choice { saved, name })
+        });
+        std::iter::from_fn(move || {
+            let page: Vec<_> = choices.by_ref().take(50).collect();
+            (!page.is_empty()).then_some(page)
+        })
+    }
+}
+
+/// qgn via yIe and oFt (chunk-37jzrm2a.js): read at most 64 KiB at each end.
+/// A partial line cannot establish ownership. Only preview and open need the transcript.
+fn picker_label(saved: &Saved, workspace: &Path) -> Option<String> {
+    const WINDOW: u64 = 65536;
+    let mut file = File::open(&saved.location).ok()?;
+    let mut bytes = Vec::new();
+    let mut identified = false;
+    let mut title = None;
+    let mut prompt = None;
+    for offset in [0, saved.bytes.saturating_sub(WINDOW)] {
+        if offset > 0 {
+            file.seek(SeekFrom::Start(offset)).ok()?;
+        }
+        bytes.clear();
+        Read::by_ref(&mut file)
+            .take(WINDOW)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        for row in bytes.split(|&b| b == b'\n').filter_map(checked_object) {
+            if !identified {
+                if !row.contains_key("uuid") {
+                    continue;
+                }
+                let source = row
+                    .get("forkEntrypoint")
+                    .or_else(|| row.get("entrypoint"))?;
+                let cwd = row.get("forkCwd").or_else(|| row.get("cwd"))?.as_str()?;
+                if source != "cli" || !same_folder(cwd, workspace) {
+                    return None;
+                }
+                identified = true;
+            }
+            match row.get("type").and_then(Value::as_str) {
+                Some("title") => title = Some(row.get("title")?.as_str()?.to_owned()),
+                Some("user") => {
+                    if let Some(line) = row
+                        .get("commandLine")
+                        .or_else(|| row.get("message")?.get("content"))
+                        .and_then(Value::as_str)
+                    {
+                        prompt = Some(line.to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !identified || saved.bytes <= WINDOW {
+            break;
+        }
+    }
+    title.or(prompt).filter(|name| !name.trim().is_empty())
+}
+
+/// qgn -> pOo -> EPs/cIe, with uIe() true. Preserve punctuation and compare real
+/// paths for local aliases. An unverified different folder cannot supply history.
+fn same_folder(recorded: &str, workspace: &Path) -> bool {
+    let comparable = |path: &Path| path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let recorded = Path::new(recorded);
+    let name = comparable(recorded);
+    if name == comparable(workspace) {
+        return true;
+    }
+    if !recorded.is_absolute() || name.starts_with("//") {
+        return false;
+    }
+    match (recorded.canonicalize(), workspace.canonicalize()) {
+        (Ok(a), Ok(b)) => comparable(&a) == comparable(&b),
+        _ => false,
+    }
 }
 
 const ENVIRONMENT_BINDING: &str = "env-v2:";
@@ -469,6 +555,12 @@ impl Writer {
     fn stage_fork(&mut self, copies: Vec<Map<String, Value>>, parent: &str) {
         let prompt_id = history::new_session_id();
         let mut records = copies;
+        // Preserve the copied entrypoint for --continue. Replace the child identity even
+        // when the source was itself a fork (ADR 0027).
+        if let Some(first) = records.first_mut() {
+            first.insert("forkEntrypoint".into(), json!(self.entrypoint.name()));
+            first.insert("forkCwd".into(), json!(self.cwd));
+        }
         for record in &mut records {
             record.insert("sessionId".into(), json!(self.session));
             match record.get("type").and_then(Value::as_str) {

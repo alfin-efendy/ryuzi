@@ -1122,6 +1122,12 @@ fn transcript(
     entries
 }
 
+/// Render saved records without installing a journal or restoring history into a live chat.
+pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
+    let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
+    transcript(records, None, &recorder, &mut Vec::new())
+}
+
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
 fn noun(tool: &str) -> &'static str {
     match tool {
@@ -3656,6 +3662,17 @@ impl Conversation {
             .iter()
             .map(|access| matches!(access.source, Ok(Some(_))))
             .collect()
+    }
+
+    /// Launch 5 shows the default medium notice without setting an effort on the request.
+    pub(super) fn effort_notice(&self) -> Option<String> {
+        let model = self.chat.active()?;
+        let level = self.effort.level(&model.provider, &model.id).ok()?;
+        match level.as_deref() {
+            Some("medium") => Some("◐ medium · /effort".into()),
+            None if model.provider == "anthropic" => Some("◐ medium · /effort".into()),
+            _ => None,
+        }
     }
 
     /// Header row 2's label for the Session's Model.

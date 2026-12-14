@@ -1304,17 +1304,20 @@ impl Chat {
         if let Some(combo) = &self.combo {
             return Some(combo.billing());
         }
-        if self.active().is_some_and(|m| m.provider == "opencode-free") {
-            return Some(Billing::Public);
+        Some(self.active().map_or(Billing::ApiUsage, |model| {
+            self.provider_billing(&model.provider)
+        }))
+    }
+
+    /// The billing label for a route being previewed without changing the Active Model.
+    pub fn provider_billing(&self, provider: &str) -> Billing {
+        if provider == "opencode-free" {
+            return Billing::Public;
         }
-        if let Some((_, billing)) = self
-            .subscriptions
+        self.subscriptions
             .iter()
-            .find(|(id, _)| self.active().is_some_and(|m| m.provider == *id))
-        {
-            return Some(*billing);
-        }
-        Some(Billing::ApiUsage)
+            .find(|(id, _)| id == provider)
+            .map_or(Billing::ApiUsage, |(_, billing)| *billing)
     }
 }
 

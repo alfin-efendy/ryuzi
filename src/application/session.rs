@@ -84,6 +84,7 @@ pub struct Saved {
     pub id: String,
     pub location: PathBuf,
     pub modified_ms: u64,
+    pub bytes: u64,
 }
 
 /// Why a saved Session cannot be opened for writing.
@@ -238,6 +239,11 @@ pub fn open(
             recorder: Recorder::new(Box::new(Unsaved)),
         });
     }
+    open_saved(store, saved)
+}
+
+/// Open exactly the journal the caller selected, without another project lookup.
+pub fn open_saved(store: &dyn Store, saved: Saved) -> Result<Opened, Refusal> {
     match store.open(&saved) {
         Ok((journal, reopened)) => {
             let recorder = Recorder::reopened(journal, &reopened);
@@ -268,9 +274,14 @@ fn fresh(store: Option<&dyn Store>, id: String, persist: bool) -> Opened {
     }
 }
 
+/// A picker's local name (ADR 0007) does not make the last prompt a title for lookup.
+pub struct Choice {
+    pub saved: Saved,
+    pub name: String,
+}
+
 /// The one Session of the project whose title is `value` as a whole, ignoring case and the
-/// spaces around either (fixtures/sessions/print-resume-by-title.json). Only this lookup reads
-/// each Session's records for its title.
+/// spaces around either (fixtures/sessions/print-resume-by-title.json).
 fn titled(store: Option<&dyn Store>, value: &str) -> Result<Saved, Refusal> {
     let wanted = value.trim().to_lowercase();
     let mut matches: Vec<Saved> = match store {
@@ -748,6 +759,7 @@ mod tests {
                 id: id.into(),
                 location: PathBuf::from(id),
                 modified_ms: 0,
+                bytes: 0,
             };
             self.saved.push((saved, shell, records));
             self
@@ -778,8 +790,10 @@ mod tests {
             found.map(|(saved, _, _)| saved.clone())
         }
         fn list(&self) -> Vec<Saved> {
-            let listed = self.saved.iter().map(|(saved, _, _)| saved.clone());
-            listed.collect()
+            self.saved
+                .iter()
+                .map(|(saved, _, _)| saved.clone())
+                .collect()
         }
         fn open(&self, saved: &Saved) -> Result<(Box<dyn Journal>, Reopened), Unopened> {
             self.opened.borrow_mut().push(saved.id.clone());

@@ -280,6 +280,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         })
     };
     match args.as_deref() {
+        Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),
         Some(args) if let Some((reopen, model)) = interactive_session(args) => shell(reopen, model),
         Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
             slash_commands: false,
@@ -1768,7 +1769,8 @@ mod tests {
     /// print-session-id.json: `-c`, `--resume <value>`, `--resume` without a value and
     /// `--session-id <id>` join the print lists in any position, once. Interactive `--continue`
     /// and `--resume <id>` can also take `--model`. Both of `-c` and `--resume`, or either
-    /// twice, are not implemented yet; the interactive picker is not either.
+    /// twice, are not implemented yet. Bare interactive `--resume` opens the picker
+    /// (fixtures/sessions/resume-picker-and-continue-120x40.json, launch 3).
     #[test]
     fn print_session_options_parse_in_the_print_lists() {
         let resume = |id: &str| Some(Reopen::Resume(id.to_owned()));
@@ -1795,7 +1797,7 @@ mod tests {
             (&["--continue"], Some(Reopen::Continue)),
             (&["-c"], Some(Reopen::Continue)),
             (&["--resume", "S1"], resume("S1")),
-            (&["--resume"], None),
+            (&["--resume"], Some(Reopen::Pick)),
             (&["--no-session-persistence", "-p", "x"], Some(Reopen::New)),
         ];
         for (args, expected) in cases {

@@ -34,7 +34,7 @@ pub enum Event {
 
 /// What the reader thread sends.
 enum Received {
-    Text(String),
+    Text(Instant, String),
     Resize,
     Wake,
     Closed,
@@ -51,6 +51,7 @@ pub struct Console {
     /// When a held ESC becomes the Escape key.
     held: Option<Instant>,
     inputs: VecDeque<Input>,
+    dialog_since: Option<Instant>,
     last_read: Instant,
 }
 
@@ -72,6 +73,7 @@ impl Console {
             parser: Parser::default(),
             held: None,
             inputs: VecDeque::new(),
+            dialog_since: None,
             last_read: Instant::now(),
         };
         write(&format!("\x1b]0;{COMMAND}\x07{SHELL_MODES}\x1b[?25l"))?;
@@ -108,7 +110,10 @@ impl Console {
                     .map_err(|_| RecvTimeoutError::Disconnected),
             };
             match received {
-                Ok(Received::Text(text)) => {
+                Ok(Received::Text(at, text)) => {
+                    if self.dialog_since.is_some_and(|start| at <= start) {
+                        continue;
+                    }
                     let now = Instant::now();
                     if now.duration_since(self.last_read) > RESUME_AFTER {
                         self.resume()?;
@@ -133,6 +138,15 @@ impl Console {
                 }
             }
         }
+    }
+
+    /// Drop parsed keys, incomplete escapes and pastes, and ignore earlier reader batches
+    /// still in transit. Keep resize, wake and close events.
+    pub fn dialog_drawn(&mut self) {
+        self.dialog_since = Some(Instant::now());
+        self.inputs.clear();
+        self.parser = Parser::default();
+        self.held = None;
     }
 
     /// Whether keys read together with the last one are still waiting, as when text is typed in
@@ -447,7 +461,9 @@ mod reader {
         }
         let text = String::from_utf16_lossy(&units[..keep]);
         units.drain(..keep);
-        sender.send(Received::Text(text)).is_ok()
+        sender
+            .send(Received::Text(super::Instant::now(), text))
+            .is_ok()
     }
 }
 
@@ -480,7 +496,10 @@ mod reader {
             };
             let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
             pending.drain(..valid);
-            if sender.send(Received::Text(text)).is_err() {
+            if sender
+                .send(Received::Text(super::Instant::now(), text))
+                .is_err()
+            {
                 return;
             }
         }

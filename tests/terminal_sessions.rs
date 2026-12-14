@@ -1132,6 +1132,297 @@ fn the_exit_hint_repeats_the_launch_options_that_need_no_quoting() {
     }
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bare_resume_picker_keys_cannot_approve_transfer() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let other = MockProvider::start_with(&probe.dir("other"), &[]);
+    probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &prompt_steps("Topic.", "Reply."),
+        &environment(&mock),
+    );
+    let journal = probe.profile.join("projects").join(&journals(&probe)[0]);
+    let before = fs::read(&journal).unwrap();
+    let capture = probe.launch_with(
+        &["--resume"],
+        &ws,
+        SIZE,
+        &[
+            wait_for("list", "Resume session"),
+            common::shell::raw("batch", "\r\x1b[B\r"),
+            sleep("pending", 450),
+            keys("decline", &["Enter"]),
+            common::shell::wait_exit_within("exit", 2000),
+        ],
+        &environment(&other),
+    );
+    assert!((0..SIZE.1)
+        .any(|i| row(capture.screen("pending"), i)
+            .contains("Send conversation history to anthropic?")));
+    assert_eq!(capture.exit_code(), 0);
+    assert!(other.finish().is_empty());
+    assert_eq!(fs::read(journal).unwrap(), before);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bare_resume_picker_refuses_a_live_writer() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    probe.launch_with(
+        &["--session-id", U],
+        &ws,
+        SIZE,
+        &prompt_steps("Topic.", "Reply."),
+        &env,
+    );
+    let journal = probe.profile.join("projects").join(&journals(&probe)[0]);
+    let before = fs::read(&journal).unwrap();
+    let pid = std::process::id();
+    let lock = journal.with_extension("lock");
+    let owner = serde_json::json!({"pid":pid,"nonce":"owner"}).to_string();
+    fs::write(&lock, &owner).unwrap();
+    // Keep ADR 0010's entire line on one row, including the space at column 120.
+    let capture = probe.launch_with(
+        &["--resume"],
+        &ws,
+        (160, SIZE.1),
+        &[
+            wait_for("list", "Topic."),
+            keys("select", &["Enter"]),
+            wait_exit("exit"),
+        ],
+        &env,
+    );
+    assert_eq!(capture.exit_code(), 1);
+    assert_eq!(
+        capture.transcript(),
+        [format!("Error: Session {U} is open in another Ryuzi process ({pid}). Wait for it to finish, or continue in that process.")]
+    );
+    assert_eq!(fs::read(journal).unwrap(), before);
+    assert_eq!(fs::read_to_string(lock).unwrap(), owner);
+    assert_eq!(requested(&mock), [MODEL]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bare_resume_picker_empty_navigation_and_exit() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    for (key, exit) in [("Down", "Ctrl+C"), ("Enter", "Ctrl+D")] {
+        let capture = probe.launch_with(
+            &["--resume"],
+            &ws,
+            SIZE,
+            &[
+                wait_for("list", "No sessions in this project yet"),
+                keys("search", &[key]),
+                keys("back", &["Esc"]),
+                keys("quit", &[exit, exit]),
+                common::shell::wait_exit_within("exit", 2000),
+            ],
+            &[],
+        );
+        let search = capture.screen("search");
+        assert!((0..SIZE.1).any(|i| row(search, i).contains("Esc to go back")));
+        assert!(!(0..SIZE.1).any(|i| row(search, i).contains("No sessions")));
+        assert_eq!(
+            row(capture.screen("back"), 7),
+            "  No sessions in this project yet"
+        );
+        assert_eq!(capture.exit_code(), 1);
+        assert_restored(capture.screen("after-exit"), "exit picker");
+    }
+}
+
+/// sessions/resume-picker-and-continue-120x40.json, launches 1–5, 9 and printSessionsOnly.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bare_resume_lists_previews_and_reopens_only_shell_sessions_in_this_project() {
+    let fixture = common::fixture("sessions/resume-picker-and-continue-120x40.json");
+    let launches = &fixture["launches"];
+    let args = [fixture["argv"][0].str()];
+    let probe = Probe::new();
+    let a = probe.dir(r"home\ws-a");
+    let b = probe.dir(r"home\ws-b");
+    probe.seed_profile(&[&a, &b]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:Alpha reply.",
+            "--respond",
+            "reply:Bravo reply.",
+            "--respond",
+            "reply:Charlie reply.",
+            "--respond",
+            "reply:Print reply.",
+        ],
+    );
+    let env = environment(&mock);
+    for (prompt, reply) in [
+        ("Alpha topic.", "Alpha reply."),
+        ("Bravo topic.", "Bravo reply."),
+    ] {
+        let capture = probe.launch_with(&[], &a, SIZE, &prompt_steps(prompt, reply), &env);
+        assert_eq!(capture.exit_code(), 0);
+    }
+    let saved = journals(&probe);
+    assert_eq!(saved.len(), 2);
+    let history = probe.history();
+    let id = history[1]["sessionId"].str();
+    let cancel = |ws: &Path, mut steps: Vec<Step>| {
+        let before = files(&probe, ws);
+        steps.extend([keys("close", &["Esc"]), wait_exit("exit")]);
+        let capture = probe.launch_with(&args, ws, SIZE, &steps, &env);
+        assert_eq!(capture.exit_code(), 1);
+        let start = capture.screen("list");
+        common::shell::assert_shell_modes(start, true, "list");
+        assert_eq!(start["title"].str(), format!("{COMMAND} · resume"));
+        let after = capture.screen("after-exit");
+        assert_restored(after, "cancel");
+        assert_screen(after, &[], "cancel");
+        assert_eq!(after["cursor"]["row"].integer(), 0);
+        assert_eq!(after["cursor"]["col"].integer(), 0);
+        assert!(files(&probe, ws) == before);
+        capture
+    };
+    let list = || wait_for("list", "Resume session");
+    let nav = cancel(
+        &a,
+        vec![
+            list(),
+            keys("next", &["Down"]),
+            keys("wrap", &["Down"]),
+            keys("search", &["Up"]),
+            keys("back", &["Esc"]),
+        ],
+    );
+    for (index, label) in [
+        (0, "list"),
+        (1, "next"),
+        (2, "wrap"),
+        (3, "search"),
+        (0, "back"),
+    ] {
+        let screen = nav.screen(label);
+        let rows = &launches[2]["steps"][index]["rows"];
+        for (n, expected) in fixture_rows(rows, SIZE.0, "") {
+            let actual = row(screen, n);
+            if expected.contains("{age}") {
+                let (age, size) = actual.split_once(" · HEAD · ").unwrap();
+                assert!(age.trim() == "now" || age.ends_with(" ago"));
+                let kb = size.strip_suffix("KB").unwrap();
+                assert!(kb.parse::<f64>().is_ok() && !kb.ends_with(".0"));
+            } else {
+                assert_eq!(actual, expected, "{label} row {n}");
+            }
+        }
+    }
+    let preview = cancel(
+        &a,
+        vec![list(), text("preview", " "), keys("back", &["Esc"])],
+    );
+    let screen = preview.screen("preview");
+    let rows = &launches[3]["steps"][1]["rows"];
+    assert!(row(screen, 0).ends_with(&format!("{PRODUCT} v{VERSION}")));
+    assert!(row(screen, 1).contains(MODEL));
+    assert!(row(screen, 2).ends_with(r"~\ws-a"));
+    assert_eq!(row(screen, 5), rows["5"].str());
+    assert_eq!(row(screen, 7).chars().count(), 119);
+    assert!(row(screen, 7).ends_with(MODEL));
+    assert_eq!(row(screen, 8), rows["8"].str());
+    assert!(row(screen, 10).contains(" · done "));
+    assert!(row(screen, 12).ends_with(" ago · 2 messages · HEAD"));
+    assert_eq!(row(screen, 13), rows["13"].str());
+    assert_eq!(row(preview.screen("back"), 7), "  ❯ Bravo topic.");
+    assert_eq!(requested(&mock), [MODEL, MODEL]);
+
+    let mut steps = vec![
+        list(),
+        sleep("hold picker", 6000),
+        keys("select", &["Enter"]),
+        sleep("before expiry", 8500),
+        sleep("after expiry", 2100),
+    ];
+    steps.extend(prompt_steps("Charlie topic.", "Charlie reply."));
+    let resumed = probe.launch_with(&args, &a, SIZE, &steps, &env);
+    assert_eq!(resumed.exit_code(), 0);
+    let start = resumed.screen("composer");
+    // ADR 0025 leaves the default footer blank instead of advertising auto mode.
+    for label in ["select", "before expiry"] {
+        let screen = resumed.screen(label);
+        assert_eq!(row(screen, 35), format!("{:>118}", "◐ medium · /effort"));
+        assert_eq!(row(screen, 39), "  ← for agents");
+    }
+    assert_eq!(row(start, 35), "");
+    assert_eq!(row(start, 39), "");
+    // The terminal diff can position the cursor between words of the same line.
+    let first = resumed
+        .output_time_of("/effort", resumed.input_times("select")[0])
+        .unwrap();
+    let expired = resumed
+        .output_times()
+        .into_iter()
+        .find(|&at| at > resumed.snapshot_time("before expiry"))
+        .unwrap();
+    assert!((9500..=10500).contains(&(expired - first)));
+    assert_eq!(start["title"].str(), format!("✳ {PRODUCT}"));
+    assert_eq!(row(start, 6), "❯ Bravo topic.");
+    assert_eq!(row(start, 8), "● Bravo reply.");
+    assert_eq!(row(start, 37), "❯ ");
+    assert_eq!(row(resumed.screen("reply"), 12), "❯ Charlie topic.");
+    assert_eq!(row(resumed.screen("reply"), 14), "● Charlie reply.");
+    assert_screen(resumed.screen("after-exit"), &hint_rows(id), "selected");
+    assert_eq!(journals(&probe), saved);
+    assert_eq!(probe.history()[2]["sessionId"].str(), id);
+    let requests = rewind_requests(&mock);
+    assert_eq!(requests.len(), 3);
+    let messages = requests[2]["messages"].to_string();
+    for expected in ["Bravo topic.", "Bravo reply.", "Charlie topic."] {
+        assert!(messages.contains(expected));
+    }
+    assert!(!messages.contains("Alpha topic."));
+    // Launch 6's updated last prompt, viewed from the flag. Enter in preview
+    // selects the focused Session (chunk-a0n7jvjg.js, Gn).
+    let mut steps = vec![
+        list(),
+        keys("older", &["Down"]),
+        text("preview", " "),
+        keys("resume", &["Enter"]),
+        wait_for("restored", "❯ "),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let older = probe.launch_with(&args, &a, SIZE, &steps, &env);
+    assert_eq!(row(older.screen("list"), 7), "  ❯ Charlie topic.");
+    assert_eq!(row(older.screen("preview"), 5), "❯ Alpha topic.");
+    assert_eq!(row(older.screen("restored"), 8), "● Alpha reply.");
+    assert_eq!(older.exit_code(), 0);
+    for print in [false, true] {
+        if print {
+            assert!(probe
+                .run_piped_with(&["-p", "Print."], &b, &env)
+                .status
+                .success());
+        }
+        let empty = cancel(&b, vec![list()]);
+        let rows = fixture_rows(&launches[8]["steps"][0]["rows"], SIZE.0, "");
+        assert_screen(empty.screen("list"), &rows, "empty");
+    }
+    assert_eq!(requested(&mock).len(), 4);
+    probe.assert_no_provider_request();
+}
+
 /// fixtures/sessions/resume-picker-and-continue-120x40.json launch 8 and printSessionsOnly:
 /// `--continue` in a project without a Session, and in one with only a print Session, is refused
 /// before the shell opens with the fixture's row 0, the console named and the print Session

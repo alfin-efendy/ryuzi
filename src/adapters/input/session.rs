@@ -54,6 +54,19 @@ pub fn recipient(
     fingerprint(&serde_json::json!(["print-v1", provider, endpoint, identity]).to_string())
 }
 
+pub fn shell_store(cwd: &Path) -> Option<Projects> {
+    Some(Projects {
+        data: profile::data_dir()?,
+        workspace: cwd.to_owned(),
+        entrypoint: Entrypoint::Shell,
+        recipient: None,
+    })
+}
+
+pub fn open_selected(store: &dyn Store, saved: session::Saved) -> Result<Opened, String> {
+    session::open_saved(store, saved).map_err(|refusal| refused(&refusal))
+}
+
 /// Opens the Session `reopen` names for `opener` in `cwd`, writing nothing unless `persist`, or
 /// the line that refuses it.
 pub fn open(
@@ -138,6 +151,126 @@ mod tests {
     use crate::domain::journal::Record;
     use crate::domain::session::Message;
 
+    fn shell(data: &Path, workspace: &Path) -> Projects {
+        Projects {
+            data: data.to_owned(),
+            workspace: workspace.to_owned(),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        }
+    }
+
+    #[test]
+    fn picker_never_falls_back_to_another_projects_id() {
+        let scratch = Scratch::new("picker-gone");
+        let store = shell(&scratch.0, Path::new("local"));
+        let other = shell(&scratch.0, Path::new("elsewhere"));
+        let id = "0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+        for project in [&store, &other] {
+            project
+                .create(id)
+                .append(&Record::Message(Message::User("Topic".into())))
+                .unwrap();
+        }
+        let selected = store.picker_pages().next().unwrap().pop().unwrap().saved;
+        let foreign = other.find(id).unwrap().location;
+        let before = std::fs::read(&foreign).unwrap();
+        std::fs::remove_file(&selected.location).unwrap();
+        let error = open_selected(&store, selected.clone()).err().unwrap();
+        assert!(error.starts_with(&format!("Error: Session {id} cannot be opened:")));
+        assert!(!selected.location.exists());
+        assert!(!selected.location.with_extension("lock").exists());
+        assert_eq!(std::fs::read(foreign).unwrap(), before);
+    }
+
+    #[test]
+    fn picker_uses_the_forks_own_entrypoint() {
+        let scratch = Scratch::new("picker-forks");
+        let store = shell(&scratch.0, Path::new("local"));
+        for (id, parent, child) in [
+            ("shell", Entrypoint::Print, Entrypoint::Shell),
+            ("print", Entrypoint::Shell, Entrypoint::Print),
+        ] {
+            let mut project = shell(&scratch.0, &store.workspace);
+            project.entrypoint = parent;
+            let parent_id = format!("{id}-parent");
+            project
+                .create(&parent_id)
+                .append(&Record::Message(Message::User(parent_id.clone())))
+                .unwrap();
+            let saved = project.find(&parent_id).unwrap();
+            project.entrypoint = child;
+            let mut fork = project.fork(&saved, id, true).unwrap();
+            fork.recorder.message(&Message::User(id.into())).unwrap();
+        }
+        let mut ids: Vec<_> = store.picker_pages().flatten().map(|c| c.saved.id).collect();
+        ids.sort();
+        assert_eq!(ids, ["print-parent", "shell"]);
+    }
+
+    #[test]
+    fn picker_reads_only_head_and_tail_and_pages_visible_sessions() {
+        let scratch = Scratch::new("picker-page");
+        let store = shell(&scratch.0, Path::new("local"));
+        let mut writer = store.create("large");
+        for message in [
+            Message::User("first".into()),
+            Message::Assistant("x".repeat(65536)),
+            Message::User("middle".into()),
+            Message::Assistant("y".repeat(65536)),
+            Message::User("last".into()),
+        ] {
+            let middle = matches!(&message, Message::User(text) if text == "middle");
+            writer.append(&Record::Message(message)).unwrap();
+            if middle {
+                writer
+                    .append(&Record::Title("outside both windows".into()))
+                    .unwrap();
+            }
+        }
+        drop(writer);
+        let choice = store.picker_pages().next().unwrap().pop().unwrap();
+        assert_eq!(choice.name, "last");
+        assert_eq!(store.read(&choice.saved).records.len(), 6);
+        for n in 0..50 {
+            store
+                .create(&n.to_string())
+                .append(&Record::Message(Message::User("topic".into())))
+                .unwrap();
+        }
+        let mut pages = store.picker_pages();
+        assert_eq!(pages.next().unwrap().len(), 50);
+        assert_eq!(pages.next().unwrap().len(), 1);
+        assert!(pages.next().is_none());
+    }
+
+    #[test]
+    fn picker_filters_colliding_folders_but_accepts_windows_spelling() {
+        let scratch = Scratch::new("picker-folders");
+        let local = scratch.0.join("a-b");
+        let other = scratch.0.join("a_b");
+        let store = shell(&scratch.0, &local);
+        let alternate = local.to_string_lossy().to_uppercase().replace('\\', "/");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        for (id, cwd) in [
+            ("local", local.as_path()),
+            ("other", other.as_path()),
+            ("case", Path::new(&alternate)),
+        ] {
+            Writer::create(
+                journal::path(&scratch.0, &local, id),
+                cwd,
+                Entrypoint::Shell,
+            )
+            .append(&Record::Message(Message::User(id.into())))
+            .unwrap();
+        }
+        let mut names: Vec<_> = store.picker_pages().flatten().map(|c| c.name).collect();
+        names.sort();
+        assert_eq!(names, ["case", "local"]);
+    }
+
     /// fixtures/sessions/resume-picker-and-continue-120x40.json, launch 8 and printSessionsOnly:
     /// the shell's `--continue` takes only the shell's Sessions and is refused without one, where
     /// print mode's `-c` continues a print Session; an unknown ID and a value that is neither a
@@ -199,6 +332,7 @@ mod tests {
             id: id.into(),
             location: id.into(),
             modified_ms,
+            bytes: 0,
         };
         let refusal = Refusal::Ambiguous {
             value: "Shared title".into(),

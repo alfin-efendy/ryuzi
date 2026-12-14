@@ -16,6 +16,7 @@ mod mentions;
 mod menu;
 mod permissions;
 mod plugin_panel;
+mod resume;
 mod rewind;
 mod skills;
 mod terminal;
@@ -203,7 +204,8 @@ pub struct Launched {
     pub models: Models,
     pub key: Vec<EnvironmentKey>,
     pub permissions: permission::Launch,
-    pub opened: Opened,
+    /// Bare `--resume` defers opening until the picker returns a selection.
+    pub opened: Option<Opened>,
     pub plugin_dirs: Vec<String>,
     pub resume_flags: String,
 }
@@ -436,6 +438,24 @@ fn session<P: Profile>(
     };
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
+    let picked = launch.opened.is_none();
+    let opened = match launch.opened {
+        Some(opened) => opened,
+        None => {
+            let store = sessions::shell_store(&workspace);
+            let saved = resume::pick(console, &workspace, &launch.models, &chat, store.as_ref())?;
+            let (Some(store), Some(saved)) = (store, saved) else {
+                return Ok(quit(1));
+            };
+            match sessions::open_selected(&store, saved) {
+                Ok(opened) => opened,
+                Err(refusal) => {
+                    cli::report(refusal);
+                    return Ok(quit(1));
+                }
+            }
+        }
+    };
     let loaded = plugins::load(&workspace, &launch.plugin_dirs);
     let skills = launch.slash_commands.then(|| {
         Skills::start(
@@ -493,11 +513,10 @@ fn session<P: Profile>(
         // A command's long output is saved with the Session's journal
         // (fixtures/authorization/bash-failures-120x40.json).
         if let Some(data) = profile::data_dir() {
-            let results = journal::tool_results(&data, &workspace, &launch.opened.id);
-            shared.set_session(&launch.opened.id, results);
+            let results = journal::tool_results(&data, &workspace, &opened.id);
+            shared.set_session(&opened.id, results);
         }
     }
-    let opened = launch.opened;
     let mentioned = workspace.clone();
     let mut conversation = conversation(
         chat,
@@ -544,7 +563,7 @@ fn session<P: Profile>(
         scroll: 0,
         boot,
     };
-    shell.run(console, renderer)
+    shell.run(console, renderer, picked)
 }
 
 /// The conversation at launch, with the Model from `--model`, `ANTHROPIC_MODEL`, the
@@ -904,6 +923,9 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
                 let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
                 frame.render_widget(Paragraph::new(lines), frame.area());
             })?;
+            if drawn.is_none() {
+                console.dialog_drawn();
+            }
             drawn = Some(state);
         }
         let key = match console.next(armed.map(|pressed| pressed + EXIT_WINDOW))? {
@@ -1434,8 +1456,17 @@ impl Shell<'_> {
     }
 
     /// Runs the composer until it exits.
-    fn run(&mut self, console: &mut Console, renderer: Renderer) -> io::Result<Ending> {
+    fn run(
+        &mut self,
+        console: &mut Console,
+        renderer: Renderer,
+        picked: bool,
+    ) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
+        if picked && renderer == Renderer::Fullscreen {
+            self.composer
+                .after_picker(self.conversation.effort_notice());
+        }
         // On launch the restored entries have never been printed on the classic
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
@@ -1638,7 +1669,8 @@ impl Shell<'_> {
                 .composer
                 .footer()
                 .or_else(|| self.mode_footer())
-                .or_else(|| self.interrupt_hint()),
+                .or_else(|| self.interrupt_hint())
+                .or_else(|| self.composer.agents_hint()),
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
