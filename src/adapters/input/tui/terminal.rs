@@ -30,12 +30,16 @@ pub const SPARE_ROW: &str = "\n\x1b[A";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Input(Input),
+    /// A character begun before the question but completed after its timeout.
+    ComposerChar(char),
     Resize,
 }
 
 /// What the reader thread sends.
 enum Received {
-    Text(u64, String),
+    /// Screen, complete characters and whether the decoder retained a prefix.
+    Text(u64, String, bool),
+    Boundary,
     Resize,
     Wake,
     Closed,
@@ -69,6 +73,11 @@ pub struct Console {
     restored: bool,
     modes: mode::Saved,
     received: Receiver<Received>,
+    buffered: VecDeque<Received>,
+    following: Option<Received>,
+    prompt_deadline: Option<Instant>,
+    partial_char: bool,
+    late_char: bool,
     wake: Sender<Received>,
     parser: Parser,
     /// When a held ESC becomes the Escape key.
@@ -94,6 +103,11 @@ impl Console {
             restored: false,
             modes,
             received,
+            buffered: VecDeque::new(),
+            following: None,
+            prompt_deadline: None,
+            partial_char: false,
+            late_char: false,
             wake,
             parser: Parser::default(),
             held: None,
@@ -121,22 +135,41 @@ impl Console {
             if let Some(input) = self.inputs.pop_front() {
                 return Ok(Some(Event::Input(input)));
             }
+            let completing = self.prompt_deadline.is_some() && self.buffered.is_empty();
+            if completing {
+                if self.ready_to_draw() {
+                    return Ok(None);
+                }
+                if self.queued() {
+                    continue;
+                }
+            }
+            let deadline = if completing {
+                deadline.into_iter().chain(self.prompt_deadline).min()
+            } else {
+                deadline
+            };
             let until = match (self.held, deadline) {
                 (Some(hold), Some(deadline)) => Some(hold.min(deadline)),
                 (hold, deadline) => hold.or(deadline),
             };
-            let received = match until {
-                Some(until) => {
+            let received = match (
+                self.buffered.pop_front().or_else(|| self.following.take()),
+                until,
+            ) {
+                (Some(batch), _) => Ok(batch),
+                (None, Some(until)) => {
                     let left = until.saturating_duration_since(Instant::now());
                     self.received.recv_timeout(left)
                 }
-                None => self
+                (None, None) => self
                     .received
                     .recv()
                     .map_err(|_| RecvTimeoutError::Disconnected),
             };
             match received {
-                Ok(Received::Text(frame, text)) => {
+                Ok(Received::Boundary) => unreachable!("consumed when the question arrived"),
+                Ok(Received::Text(frame, mut text, partial)) => {
                     if frame != self.frame {
                         self.parser.push(&text);
                         self.parser.discard();
@@ -147,8 +180,46 @@ impl Console {
                         self.resume()?;
                     }
                     self.last_read = now;
-                    self.inputs.extend(self.parser.push(&text));
+                    if self.late_char && !text.is_empty() {
+                        self.late_char = false;
+                        let c = text.remove(0);
+                        self.buffered
+                            .push_front(Received::Text(frame, text, partial));
+                        return Ok(Some(Event::ComposerChar(c)));
+                    }
+                    if completing {
+                        // Only finish the pending key or paste. Even the rest
+                        // of this same read belongs to the new question.
+                        let mut used = 0;
+                        for c in text.chars() {
+                            used += c.len_utf8();
+                            self.inputs
+                                .extend(self.parser.push_waiting(c.encode_utf8(&mut [0; 4])));
+                            self.partial_char = false;
+                            if !self.parser.incomplete()
+                                || self.prompt_deadline.is_some_and(|d| Instant::now() >= d)
+                            {
+                                break;
+                            }
+                        }
+                        if used < text.len() || (partial && !self.parser.incomplete() && used > 0) {
+                            self.following =
+                                Some(Received::Text(frame, text.split_off(used), partial));
+                        }
+                    } else {
+                        self.partial_char = partial;
+                        self.inputs.extend(if self.prompt_deadline.is_some() {
+                            self.parser.push_waiting(&text)
+                        } else {
+                            self.parser.push(&text)
+                        });
+                    }
                     self.held = self.parser.holding().then(|| now + ESCAPE_HOLD);
+                    // Let the shell poll for a question even when continuous
+                    // paste fragments keep recv_timeout from timing out.
+                    if !self.queued() && deadline.is_some_and(|d| Instant::now() >= d) {
+                        return Ok(None);
+                    }
                 }
                 Ok(Received::Resize) => return Ok(Some(Event::Resize)),
                 Ok(Received::Wake) => return Ok(None),
@@ -180,6 +251,7 @@ impl Console {
         self.frame = reader.frame;
         self.inputs.clear();
         self.parser.discard();
+        self.partial_char = false;
         self.held = None;
         Ok(())
     }
@@ -188,6 +260,47 @@ impl Console {
     /// one write.
     pub fn queued(&self) -> bool {
         !self.inputs.is_empty()
+    }
+
+    /// Mark the end of the reads already sent, under the reader lock. Later
+    /// reads cannot extend this batch or restart the incomplete-input timeout.
+    pub fn draw_prompt(&mut self, draw: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        if self.prompt_deadline.is_none() {
+            self.prompt_deadline = Some(Instant::now() + ESCAPE_HOLD);
+            self.buffered.extend(self.following.take());
+            {
+                let _reader = self.reader.lock().unwrap();
+                self.wake
+                    .send(Received::Boundary)
+                    .expect("console owns receiver");
+            }
+            for batch in self.received.try_iter() {
+                if matches!(batch, Received::Boundary) {
+                    break;
+                }
+                self.buffered.push_back(batch);
+            }
+        }
+        if !self.queued() && self.buffered.is_empty() && self.ready_to_draw() {
+            self.prompt_deadline = None;
+            draw()?;
+        }
+        Ok(())
+    }
+
+    fn ready_to_draw(&mut self) -> bool {
+        if self.prompt_deadline.is_some_and(|d| Instant::now() >= d) {
+            self.late_char |= self.partial_char;
+            self.partial_char = false;
+            self.inputs.extend(self.parser.flush());
+            self.parser = Parser::default();
+            self.held = None;
+        }
+        !self.queued() && !self.partial_char && !self.parser.incomplete()
+    }
+
+    pub fn cancel_prompt_wait(&mut self) {
+        self.prompt_deadline = None;
     }
 
     /// Whether the next key waiting is a character, typed in the same write as the last key.
@@ -356,6 +469,11 @@ mod mode {
                     restored: true,
                 },
                 received,
+                buffered: VecDeque::new(),
+                following: None,
+                prompt_deadline: None,
+                partial_char: false,
+                late_char: false,
                 wake,
                 parser: Parser::default(),
                 held: None,
@@ -377,6 +495,168 @@ mod mode {
                 reader.consumed(count);
                 assert!(reader::send_text(&mut batch, &console.wake, frame));
             }
+        }
+
+        #[test]
+        fn turn_keys_finite_reads() {
+            let mut console = console();
+            deliver(&console, "a");
+            deliver(&console, "b");
+            for key in ['a', 'b'] {
+                console.draw_prompt(|| panic!("early")).unwrap();
+                deliver(&console, "z");
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(Key::Char(key))))
+                );
+            }
+            let mut drawn = false;
+            console
+                .draw_prompt(|| {
+                    drawn = true;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(drawn);
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('z'))))
+            );
+        }
+
+        #[test]
+        fn turn_keys_paste_timeout() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~unfinished");
+            console.draw_prompt(|| panic!("early")).unwrap();
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            std::thread::sleep(ESCAPE_HOLD * 2);
+            let mut drawn = false;
+            console
+                .draw_prompt(|| {
+                    drawn = true;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(drawn);
+            deliver(&console, "\r");
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(Key::Enter)))
+            );
+        }
+
+        #[test]
+        fn turn_keys_paste_interrupt() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~unfinished");
+            console.draw_prompt(|| panic!("early")).unwrap();
+            deliver(&console, "\x03");
+            assert_eq!(
+                console.next(Some(Instant::now() + ESCAPE_HOLD)).unwrap(),
+                Some(Event::Input(Input::Key(Key::CtrlC)))
+            );
+        }
+
+        #[test]
+        fn turn_keys_multiple_partial_reads() {
+            let mut console = console();
+            // A UTF-8 character can need more than one continuation read.
+            let send = console.wake.clone();
+            send.send(Received::Text(0, String::new(), true)).unwrap();
+            console.draw_prompt(|| panic!("early")).unwrap();
+            send.send(Received::Text(0, String::new(), true)).unwrap();
+            send.send(Received::Text(0, "😀1".into(), false)).unwrap();
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('😀'))))
+            );
+        }
+
+        #[test]
+        fn turn_keys_late_character() {
+            let mut console = console();
+            let mut units = vec![0xd83d];
+            assert!(reader::send_text(&mut units, &console.wake, 0));
+            console.draw_prompt(|| panic!("early")).unwrap();
+            assert_eq!(console.next(None).unwrap(), None);
+            let mut drawn = false;
+            console
+                .draw_prompt(|| {
+                    drawn = true;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(drawn);
+            units.extend([0xde00, 49]);
+            assert!(reader::send_text(&mut units, &console.wake, 0));
+            assert_eq!(console.next(None).unwrap(), Some(Event::ComposerChar('😀')));
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('1'))))
+            );
+        }
+
+        #[test]
+        fn turn_keys_split_character() {
+            let mut console = console();
+            let mut units = vec![0xd83d];
+            assert!(reader::send_text(&mut units, &console.wake, 0));
+            console
+                .draw_prompt(|| panic!("high surrogate belongs to the composer"))
+                .unwrap();
+            units.extend([0xde00, 49]);
+            assert!(reader::send_text(&mut units, &console.wake, 0));
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('😀'))))
+            );
+            let mut drawn = false;
+            console
+                .draw_prompt(|| {
+                    drawn = true;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(drawn);
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('1'))))
+            );
+        }
+
+        #[test]
+        fn turn_keys_wait_for_already_read_input_before_drawing() {
+            let mut console = console();
+            deliver(&console, "1");
+            deliver(&console, "\x1b[200~2");
+            let too_early = || panic!("input still waiting");
+            console.draw_prompt(too_early).unwrap();
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('1'))))
+            );
+            console.draw_prompt(too_early).unwrap();
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.draw_prompt(too_early).unwrap();
+            deliver(&console, "\x1b[201~");
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Paste("2".into())))
+            );
+            let mut drawn = false;
+            console
+                .draw_prompt(|| {
+                    drawn = true;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(drawn);
+            deliver(&console, "\r");
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Enter)))
+            );
         }
 
         #[test]
@@ -569,7 +849,6 @@ mod reader {
                     }
                 }
             }
-            drop(state);
             if !send_text(&mut units, sender, frame) {
                 return;
             }
@@ -583,12 +862,14 @@ mod reader {
             Some(unit) if (0xD800..0xDC00).contains(unit) => units.len() - 1,
             _ => units.len(),
         };
-        if keep == 0 {
+        if units.is_empty() {
             return true;
         }
         let text = String::from_utf16_lossy(&units[..keep]);
         units.drain(..keep);
-        sender.send(Received::Text(frame, text)).is_ok()
+        sender
+            .send(Received::Text(frame, text, !units.is_empty()))
+            .is_ok()
     }
 }
 
@@ -642,7 +923,6 @@ mod reader {
                 return;
             }
             state.consumed(read as usize);
-            drop(state);
             if frame != previous {
                 pending.clear();
                 previous = frame;
@@ -654,7 +934,10 @@ mod reader {
             };
             let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
             pending.drain(..valid);
-            if sender.send(Received::Text(frame, text)).is_err() {
+            if sender
+                .send(Received::Text(frame, text, !pending.is_empty()))
+                .is_err()
+            {
                 return;
             }
         }

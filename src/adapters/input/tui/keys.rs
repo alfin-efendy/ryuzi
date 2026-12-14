@@ -139,6 +139,23 @@ impl Parser {
         !self.discard_paste && self.paste.is_none() && !self.pending.is_empty()
     }
 
+    /// A key or paste begun on the current screen still belongs to it.
+    pub fn incomplete(&self) -> bool {
+        self.holding() || (self.paste.is_some() && !self.discard_paste)
+    }
+
+    /// A missing paste terminator must not hide an interrupt from the shell.
+    pub fn push_waiting(&mut self, text: &str) -> Vec<Input> {
+        let mut parts = text.split('\x03');
+        let mut inputs = self.push(parts.next().unwrap());
+        for rest in parts {
+            *self = Self::default();
+            inputs.push(Input::Key(Key::CtrlC));
+            inputs.extend(self.push(rest));
+        }
+        inputs
+    }
+
     /// Ends the hold: a waiting ESC is the Escape key, and what followed it is read again.
     pub fn flush(&mut self) -> Vec<Input> {
         if !self.holding() {

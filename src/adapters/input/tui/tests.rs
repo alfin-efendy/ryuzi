@@ -3410,6 +3410,24 @@ impl Effects for MemoryEffects {
         Ok(())
     }
 
+    fn create_new(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+        if self.exists(path) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        self.write(path, content)
+    }
+
+    fn plan_entry(&self, path: &Path) -> Option<crate::application::tools::PlanEntry> {
+        use crate::application::tools::PlanEntry;
+        Some(match file(&self.files, path) {
+            Some(bytes) => PlanEntry::File {
+                id: (0, 1),
+                empty: bytes.is_empty(),
+            },
+            None => PlanEntry::Missing,
+        })
+    }
+
     fn exists(&self, path: &Path) -> bool {
         self.is_dir(path) || file(&self.files, path).is_some()
     }
@@ -4257,6 +4275,126 @@ fn esc_inside_an_input_is_a_plain_no() {
 const ACCEPT_EDITS_FOOTER: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
 const PLAN_FOOTER: &str = "  ⏸ plan mode on (shift+tab to cycle)";
 
+#[test]
+fn turn_keys_undrawn_write() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\a.txt";
+    let turns = vec![vec![write_call("w", path, "new")], text("Done.")];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Write.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell.key(Key::BackTab);
+    shell.wait(|s| !s.conversation.busy() || s.conversation.panel(WIDTH).is_some());
+    assert_eq!(record.file(path).as_deref(), Some("new"));
+    assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+}
+
+/// fixtures/authorization/prompt-digits-and-mode-cycle-120x40.json, editPrompt,
+/// and turn-keys-120x40.json, s-bash-during.
+#[test]
+fn turn_keys_file_shortcut() {
+    let path = r"D:\p\ws\a.txt";
+    for edit in [false, true] {
+        let mut boot = Boot::default();
+        let call = if edit {
+            edit_call("e", path, "old", "new", None)
+        } else {
+            write_call("w", path, "new")
+        };
+        let (mut shell, record) = tool_shell(
+            &mut boot,
+            vec![vec![call], text("Done.")],
+            Policy::default(),
+            None,
+        );
+        if edit {
+            put_file(&record.files, Path::new(path), b"old");
+        }
+        shell.enter("Change.");
+        shell.wait(|s| s.conversation.panel(WIDTH).is_some());
+        assert!(shell.screen()[36].ends_with("(shift+tab)"));
+        shell.key(Key::Tab);
+        shell.key(Key::BackTab);
+        assert!(shell.conversation.panel(WIDTH).is_some());
+        shell.key(Key::Tab);
+        shell.key(Key::BackTab);
+        assert!(shell.conversation.panel(WIDTH).is_none());
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(record.file(path).as_deref(), Some("new"));
+        assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+    }
+}
+
+#[test]
+fn turn_keys_enter_plan() {
+    plan_switch_during_bash(true);
+}
+
+#[test]
+fn turn_keys_leave_plan() {
+    plan_switch_during_bash(false);
+}
+
+fn plan_switch_during_bash(entering: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut boot = Boot::default();
+    let release = Arc::new(AtomicBool::new(false));
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let files = Files::default();
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: ran.clone(),
+        held: Some(("ping test", release.clone())),
+        files: files.clone(),
+        ended: Default::default(),
+    });
+    let mut policy = Policy::default();
+    policy.mode = if entering {
+        Mode::AcceptEdits
+    } else {
+        Mode::Plan
+    };
+    let actions = Actions::new(policy, read_places(), effects).interactive();
+    let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+    let provider = anthropic()
+        .turns(vec![
+            vec![bash_call("b", "ping test", "Wait")],
+            vec![write_call("w", path.to_str().unwrap(), "plan")],
+            text("Done."),
+        ])
+        .shared();
+    let conversation = talk(chat(std::slice::from_ref(&provider)))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("Plan it.");
+    shell.wait(|s| s.conversation.panel(WIDTH).is_some() || !ran.lock().unwrap().is_empty());
+    if shell.conversation.panel(WIDTH).is_some() {
+        shell.key(Key::Enter);
+    }
+    shell.wait(|_| !ran.lock().unwrap().is_empty());
+    shell.key(Key::BackTab);
+    release.store(true, Ordering::SeqCst);
+    shell.wait(|s| !s.conversation.busy() || s.conversation.panel(WIDTH).is_some());
+    assert_eq!(shell.conversation.panel(WIDTH).is_none(), entering);
+    assert_eq!(file(&files, &path).is_some(), entering);
+    if !entering {
+        shell.key(Key::Esc);
+        shell.wait(|s| !s.conversation.busy());
+    }
+    let requests = provider.requests();
+    assert!(!requests[1]
+        .context
+        .environment
+        .as_deref()
+        .unwrap_or_default()
+        .contains("Plan mode is active"));
+    assert_eq!(
+        matches!(requests[1].messages.last(), Some(Message::System(text)) if text.contains("Create the plan at")),
+        entering
+    );
+}
+
 /// fixtures/authorization/prompt-digits-and-mode-cycle-120x40.json, editPrompt,
 /// and the two launch prompts in plan-mode-questions-120x40.json.
 #[test]
@@ -4313,8 +4451,10 @@ fn plan_rejected_prompt_does_not_name_the_file() {
     shell.enter("/login anthropic");
     shell.prompt("Accepted.");
     let requests = provider.requests();
-    let environment = requests[0].context.environment.as_deref().unwrap();
-    assert!(environment.contains("accepted-"), "{environment}");
+    // As in turn-keys-120x40.json, plan text travels as a request message.
+    assert!(
+        matches!(requests[0].messages.last(), Some(Message::System(text)) if text.contains("accepted-"))
+    );
 }
 
 /// plan-ctrlg-and-names-120x40.json, w9-e2-taken. Exercise the shell, including
@@ -4364,8 +4504,22 @@ fn plan_disk_replay_across_two_turns() {
         let requests = provider.requests();
         assert_eq!(requests.len(), 5);
         for (i, request) in requests.iter().enumerate() {
-            let text = request.context.environment.as_deref().unwrap_or_default();
-            let instruction = if i < 2 && !taken {
+            // turn-keys-120x40.json, s-write-plan: each request gets its own
+            // reminder after its results, using the file as it stands now.
+            let Some(Message::System(text)) = request.messages.last() else {
+                panic!("missing reminder on request {i}");
+            };
+            assert_eq!(
+                request
+                    .messages
+                    .iter()
+                    .filter(
+                        |m| matches!(m, Message::System(s) if s.contains("Plan mode is active"))
+                    )
+                    .count(),
+                1
+            );
+            let instruction = if i == 0 && !taken {
                 format!("Create the plan at {path} with Write.")
             } else {
                 format!("Read the existing plan at {path} and revise it with Edit.")
@@ -4378,7 +4532,7 @@ fn plan_disk_replay_across_two_turns() {
             (3, "r", "draft"),
             (4, "e", "updated successfully"),
         ] {
-            let Some(Message::UserBlocks(blocks)) = requests[i].messages.last() else {
+            let Some(Message::UserBlocks(blocks)) = requests[i].messages.iter().rev().nth(1) else {
                 panic!("missing result for {id}");
             };
             assert!(
@@ -4452,7 +4606,8 @@ fn the_shell_does_not_start_in_bypass_permissions_without_its_consent() {
 /// disabled, which is always Ryuzi's case, the comparator asks for a Write in plan mode with the
 /// default mode's prompt, and Esc refuses it before it runs (also the P20 parity check, evidence
 /// c4a9bb08-d078-443d-b1be-6eef96efc524, plan-start-write). The shell's plan mode, from its
-/// settings or from the cycle, decides calls as the default mode does, and its footer stays.
+/// settings or from the cycle, asks and keeps its footer. Only cycling in removes
+/// the middle choice (fixtures/authorization/turn-keys-120x40.json, s-write-plan).
 #[test]
 fn the_shell_asks_for_a_write_in_plan_mode() {
     for start in [Mode::Plan, Mode::Default] {
@@ -4487,6 +4642,14 @@ fn the_shell_asks_for_a_write_in_plan_mode() {
             "{screen:#?}"
         );
         assert!(screen.iter().any(|row| row == " ❯ 1. Yes"), "{screen:#?}");
+        assert_eq!(
+            screen[37],
+            if start == Mode::Plan {
+                "   3. No"
+            } else {
+                "   2. No"
+            }
+        );
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
         assert_eq!(shell.screen()[39], PLAN_FOOTER, "{start:?}");
@@ -4830,33 +4993,25 @@ fn ping_turns(after: &str) -> Vec<Vec<Content>> {
     vec![vec![ping], text(after)]
 }
 
-/// A permission prompt opens when the shell takes the Turn's events, which its loop does just
-/// before it acts on the key it read, so keys can come before any frame shows the prompt, one
-/// typed in the composer or a batch of them. Every key until the prompt is drawn is dropped: none
-/// picks a choice, moves the focus, saves a rule or reaches the hidden draft. Once drawn, the
-/// prompt takes keys, and 2 saves `Bash(ping *)` and runs the call (P20 standards review).
+/// fixtures/authorization/turn-keys-120x40.json, k-early-1 and k-early-paste. Polling
+/// can open a question between reading a batch and handling it. The composer keeps that
+/// batch in order. Only a key after the first frame can grant permission.
 #[test]
 fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
     let mut boot = Boot::default();
     let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
     shell.enter("Ping it.");
     shell.take_until(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
-    for key in [
-        Key::Char('2'),
-        Key::Down,
-        Key::Enter,
-        Key::Char('1'),
-        Key::Esc,
-    ] {
-        shell.key(key);
-    }
+    shell.key(Key::Enter);
+    shell.key(Key::Char('2'));
     shell.input(Input::Paste("3".into()), Instant::now(), WIDTH, HEIGHT);
+    shell.key(Key::Char('1'));
     thread::sleep(Duration::from_millis(50));
     shell.tick(Instant::now());
     assert!(record.ran().is_empty(), "nothing runs");
     assert!(record.rules().is_empty(), "nothing is saved");
     assert!(shell.conversation.busy());
-    assert_eq!(shell.composer.draft().text(), "");
+    assert_eq!(shell.composer.draft().text(), "231");
     let screen = shell.screen();
     assert_eq!(
         screen[35..=37],
@@ -4868,10 +5023,36 @@ fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
     );
 
     shell.conversation.drawn();
+    shell.key(Key::BackTab);
+    assert_eq!(shell.screen()[39], " Esc to cancel");
+    shell.key(Key::BackTab);
+    assert_eq!(shell.screen()[39], " Esc to cancel · Tab to amend");
     shell.key(Key::Char('2'));
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(record.ran(), ["ping -n 1 127.0.0.1"]);
     assert_eq!(record.rules(), ["Bash(ping *)"]);
+}
+
+/// The k-panel command in turn-keys-120x40.json can also be waiting in a batch
+/// when the Turn asks. Opening the panel must preserve the pending question.
+#[test]
+fn turn_keys_pending_permissions_command_keeps_the_question() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, ping_turns("Done."), Policy::default(), None);
+    shell.enter("Ping it.");
+    shell.take_until(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.enter("/permissions");
+    shell.key(Key::Char('1'));
+    assert_eq!(shell.screen()[37], "  No rules match \"1\"");
+    for _ in 0..3 {
+        shell.key(Key::Esc);
+    }
+    shell.tick(Instant::now());
+    assert_eq!(shell.screen()[35], " ❯ 1. Yes");
+    shell.conversation.drawn();
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert!(record.ran().is_empty());
 }
 
 /// A call that asks while a panel the user opened during the Turn is open, here bare /login's
@@ -6429,7 +6610,8 @@ fn edit_shell(boot: &mut Boot, turns: Vec<Vec<Content>>) -> (Shell<'_>, ToolReco
     )
 }
 
-/// Choice 2 of a file prompt.
+/// Choice 2 of a file prompt (fixtures/authorization/write-over-and-edit-failures-120x40.json
+/// and edit-write-remaining-120x40.json).
 const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file edits and common \
                             file commands) for this session";
 
@@ -6437,7 +6619,7 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
 /// (fixtures/authorization/write-over-and-edit-failures-120x40.json, edit-write-remaining-120x40.json):
 /// the title, the file named from the workspace, a blank row, the `preview` between dashed rules,
 /// a blank row, the question and the choices, each further row of a choice six cells in, with
-/// `focus` on a choice from 0. Choice 2 leaves out ' (shift+tab)', which is not offered yet; the
+/// `focus` on a choice from 0. Choice 2 shows its Shift+Tab shortcut. The
 /// hint offers ' · Tab to amend' while Yes or No has focus (P20-amend.json).
 fn file_prompt(
     title: &str,
@@ -6810,7 +6992,7 @@ fn overwrite_prompt() -> Vec<String> {
         "existing.txt",
         &["  1 -old line", "  1 +new line"],
         "Do you want to overwrite existing.txt?",
-        &["Yes", ACCEPT_EDITS, "No"],
+        &["Yes", &format!("{ACCEPT_EDITS} (shift+tab)"), "No"],
         0,
     )
 }
@@ -6896,7 +7078,7 @@ fn a_write_outside_asks_to_create_it_with_a_grant_for_its_folder() {
     let turns = vec![vec![write_call("toolu_c08_090354", path, "outside note\n")]];
     let (mut shell, record) = edit_shell(&mut boot, turns);
     let grant =
-        format!("{ACCEPT_EDITS}; Yes, and\nalways allow access to D:\\p\\outside for this session");
+        format!("{ACCEPT_EDITS}; Yes, and\nalways allow access to D:\\p\\outside for this session (shift+tab)");
     let prompt = |focus| {
         file_prompt(
             "Create file",
@@ -6932,7 +7114,7 @@ fn a_write_outside_asks_to_create_it_with_a_grant_for_its_folder() {
 
 /// fixtures/settings/add-dir-120x40-and-print.json, writeOutsideAddedDir: in acceptEdits, a Write
 /// outside the working directories asks with choice 2 the session grant for its folder alone,
-/// leaving out ' (shift+tab)' (P20: the key is not offered yet).
+/// with the Shift+Tab shortcut.
 #[test]
 #[cfg(windows)]
 fn a_write_outside_in_accept_edits_offers_its_folder_for_the_session() {
@@ -6960,7 +7142,7 @@ fn a_write_outside_in_accept_edits_offers_its_folder_for_the_session() {
         "Do you want to create note.txt?",
         &[
             "Yes",
-            r"Yes, and always allow access to D:\p\extraB for this session",
+            r"Yes, and always allow access to D:\p\extraB for this session (shift+tab)",
             "No",
         ],
         0,
@@ -6998,7 +7180,7 @@ fn an_edit_of_an_unread_file_asks_with_its_diff() {
             "unread.txt",
             &[" 1 -unread line", " 1 +edited line"],
             "Do you want to make this edit to unread.txt?",
-            &["Yes", ACCEPT_EDITS, "No"],
+            &["Yes", &format!("{ACCEPT_EDITS} (shift+tab)"), "No"],
             0,
         )
     );
@@ -7234,7 +7416,7 @@ fn yes_on_an_overwrite_of_an_unread_file_writes_it() {
             "unread.txt",
             &["  1 -unread line", "  1 +unread replaced"],
             "Do you want to overwrite unread.txt?",
-            &["Yes", ACCEPT_EDITS, "No"],
+            &["Yes", &format!("{ACCEPT_EDITS} (shift+tab)"), "No"],
             0,
         )
     );
@@ -7300,8 +7482,9 @@ fn long_edit(id: &str) -> Content {
 /// The screen of a file prompt taller than the screen, as the comparator draws it at 120x40: the
 /// `preview` rows that fit, then the dashed rule, the question and the choices, and ' ↑ {more}
 /// more lines' in place of the blank row above the hint (evidence
-/// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). Choice 2 leaves out ' (shift+tab)',
-/// which is not offered yet; Yes has focus, so the hint offers ' · Tab to amend' (P20-amend.json).
+/// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no). The new Write's
+/// choice 2 includes '(shift+tab)' (fixtures/authorization/turn-keys-120x40.json,
+/// s-bash-during). Yes has focus, so the hint offers ' · Tab to amend' (P20-amend.json).
 fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String> {
     let mut rows = preview;
     rows.extend([
@@ -7309,7 +7492,7 @@ fn long_prompt(preview: Vec<String>, question: &str, more: usize) -> Vec<String>
         String::new(),
         format!(" {question}"),
         " ❯ 1. Yes".to_owned(),
-        format!("   2. {ACCEPT_EDITS}"),
+        format!("   2. {ACCEPT_EDITS} (shift+tab)"),
         "   3. No".to_owned(),
         format!(" ↑ {more} more lines"),
         " Esc to cancel · Tab to amend".to_owned(),
@@ -7497,7 +7680,7 @@ fn multi_prompt() -> Vec<String> {
         "multi.txt",
         &[" 1 -x = 1", " 2 -x = 1", " 1 +x = 2", " 2 +x = 2"],
         "Do you want to make this edit to multi.txt?",
-        &["Yes", ACCEPT_EDITS, "No"],
+        &["Yes", &format!("{ACCEPT_EDITS} (shift+tab)"), "No"],
         0,
     )
 }

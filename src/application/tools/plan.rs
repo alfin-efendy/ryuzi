@@ -49,7 +49,11 @@ impl Plan {
 }
 
 impl<E: Effects> Actions<E> {
-    /// Name the file on the first planning prompt. Only a write creates the folder.
+    pub fn set_plan_profile(&mut self, profile: Option<PathBuf>) {
+        self.plan_profile = profile;
+    }
+
+    /// Name the file on the first planning request. Only a write creates the folder.
     pub fn prepare_plan(&self, profile: &Path, prompt: &str) -> Option<String> {
         let plan = self.judged().plan.clone();
         if !plan.active {
@@ -69,8 +73,7 @@ impl<E: Effects> Actions<E> {
 
     // chunk-jr8btpsj.js ll, rgt and iNe. Only the main Session's own file, never
     // another file under plans or a link to a different target.
-    pub(super) fn plan_file(&self, path: &Path, creating: bool) -> bool {
-        let plan = self.judged().plan.clone();
+    pub(super) fn plan_file(&self, plan: &Plan, path: &Path, creating: bool) -> bool {
         if plan.file() != Some(path) {
             return false;
         }
@@ -82,23 +85,24 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Keep the original creation decision even if change_for updates its preview.
-    pub(super) fn creating_plan(&self, id: &str, path: &Path) -> bool {
+    pub(super) fn creating_plan(&self, plan: &Plan, id: &str, path: &Path) -> bool {
         self.proposed.as_ref().is_some_and(|(call, change)| {
-            call == id && change.before.is_none() && self.judged().plan.file() == Some(path)
+            call == id && change.before.is_none() && plan.file() == Some(path)
         })
     }
 
     pub(super) fn write_change(
         &mut self,
+        plan: &Plan,
         change: &Change,
         grant: Grant,
         creating: bool,
     ) -> io::Result<()> {
         let path = &change.path;
-        if self.judged().plan.file() != Some(path) {
+        if plan.file() != Some(path) {
             return self.effects.write(path, &change.after);
         }
-        if !self.plan_file(path, true) {
+        if !self.plan_file(plan, path, true) {
             if grant == Grant::Mode {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }

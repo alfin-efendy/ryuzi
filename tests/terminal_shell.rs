@@ -2222,7 +2222,7 @@ fn bash_shapes_questions_and_escape() {
 /// fixtures/authorization/bash-prompt-deny-120x40.json's prompt through the shell's own loop on a
 /// console: a call that needs approval draws the prompt in the composer's place, bottom-anchored,
 /// and a key typed once it is drawn answers it, 1 running the call once; the next request carries
-/// the call's result. A key read before a frame shows the prompt is dropped instead (the unit test
+/// the call's result. A key read before the first prompt frame goes to the composer (the unit test
 /// keys_before_the_prompt_is_drawn_do_not_answer_it).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]

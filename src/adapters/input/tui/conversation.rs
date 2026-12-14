@@ -123,9 +123,9 @@ pub struct Conversation {
     journal: Option<SharedRecorder>,
     /// Reads what a submitted prompt's mentions attach; none attaches nothing.
     attach: Option<Attach>,
-    /// The permission mode the footer shows and the next Turn's Actions run in; a running Turn
-    /// holds the Actions, so a change reaches them when the next Turn starts.
-    mode: Mode,
+    /// The footer's mode and the policy shared with the running Turn. The Turn
+    /// holds the Actions lock while waiting for replies, but not this one.
+    judgement: tools::SharedJudgement,
     /// The Session's policy and working directories as the /permissions panel and /add-dir show
     /// and change them, with the settings files they save changes in; none without Actions.
     policy: Option<Editor>,
@@ -702,7 +702,7 @@ impl Call {
         self.cell_id = call.text("cell_id").map(str::to_owned);
         self.web_target = Self::web_target(call);
         self.pattern = match (mode, call.name.as_str()) {
-            (Mode::Default, "Grep" | "Glob") => call
+            (Mode::Default, "Grep" | "Glob") | (Mode::AcceptEdits | Mode::Plan, "Grep") => call
                 .text("pattern")
                 .map(|text| web_permission_text(text, false).into_owned()),
             _ => None,
@@ -1293,7 +1293,7 @@ impl Prompt {
     /// command's path, or the folder that holds a path not made yet), or the switch to
     /// acceptEdits (fixtures/authorization/bash-repeat-approval-120x40.json,
     /// prompt-digits-and-mode-cycle-120x40.json).
-    fn choices(&self) -> Vec<(String, Answer)> {
+    fn choices(&self) -> Vec<String> {
         let second = match &self.question.offer {
             Offer::Directory(dir) => Some(format!(
                 "Yes, and always allow access to {} from this project",
@@ -1314,11 +1314,7 @@ impl Prompt {
                     rule.content.as_deref().unwrap_or_default()
                 ),
             }),
-            Offer::AcceptEdits if self.call.name == "NotebookEdit" => {
-                Some(format!("{ACCEPT_EDITS} (shift+tab)"))
-            }
-            Offer::AcceptEditsFromPlan => Some(format!("{ACCEPT_EDITS} (shift+tab)")),
-            Offer::AcceptEdits => Some(ACCEPT_EDITS.to_owned()),
+            Offer::AcceptEditsFromPlan | Offer::AcceptEdits => Some(ACCEPT_EDITS.to_owned()),
             // fixtures/authorization/edit-write-remaining-120x40.json, the outside Write.
             Offer::AcceptEditsIn(dir) => Some(format!(
                 "{ACCEPT_EDITS}; Yes, and always allow access to {} for this session",
@@ -1335,15 +1331,33 @@ impl Prompt {
             )),
             Offer::Nothing => None,
         };
-        let mut choices = vec![("Yes".to_owned(), Answer::Yes)];
-        choices.extend(second.map(|label| (label, Answer::Always)));
+        let mut choices = vec!["Yes".to_owned()];
+        if let Some(mut label) = second {
+            if self.file_shortcut()
+                || self.call.name == "NotebookEdit" && self.question.offer == Offer::AcceptEdits
+            {
+                label.push_str(" (shift+tab)");
+            }
+            choices.push(label);
+        }
         let no = if self.call.name == "WebFetch" {
             "No, and tell Ryuzi what to do differently (esc)"
         } else {
             "No"
         };
-        choices.push((no.to_owned(), Answer::No));
+        choices.push(no.to_owned());
         choices
+    }
+
+    fn file_shortcut(&self) -> bool {
+        matches!(self.call.name.as_str(), "Write" | "Edit")
+            && matches!(
+                self.question.offer,
+                Offer::AcceptEdits
+                    | Offer::AcceptEditsFromPlan
+                    | Offer::AcceptEditsIn(_)
+                    | Offer::SessionFolder(_)
+            )
     }
 
     /// Whether choice `index`, from 0, is the rule's input: the comparator's holds the rule's
@@ -2003,32 +2017,29 @@ impl Conversation {
             places: None,
             journal: None,
             attach: None,
-            mode: Mode::Default,
+            judgement: Default::default(),
             policy: None,
         }
     }
 
     /// The permission mode the footer shows.
     pub fn mode(&self) -> Mode {
-        self.mode
+        tools::judged(&self.judgement).shell_mode()
     }
 
     /// Shift+Tab in the composer: the default mode, acceptEdits and plan mode in turn, with no
     /// auto step and nothing drawn for it (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// ADR 0041's owner edit); dontAsk goes to the default mode and is not offered again
-    /// (fixtures/settings/permission-default-mode-and-bypass-120x40.json). Without a running
-    /// Turn the Actions change at once.
+    /// (fixtures/settings/permission-default-mode-and-bypass-120x40.json). Even
+    /// during a Turn the next call sees the change (turn-keys-120x40.json).
     pub fn cycle_mode(&mut self) {
-        self.mode = match self.mode {
+        let mut judged = tools::judged(&self.judgement);
+        let mode = match judged.shell_mode() {
             Mode::Default => Mode::AcceptEdits,
             Mode::AcceptEdits => Mode::Plan,
             Mode::Plan | Mode::DontAsk | Mode::BypassPermissions => Mode::Default,
         };
-        if let Some((actions, _)) = self.actions.as_ref().filter(|_| self.running.is_none()) {
-            if let Ok(mut actions) = actions.try_lock() {
-                actions.set_shell_mode(self.mode);
-            }
-        }
+        judged.cycle_to(mode);
     }
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
@@ -2099,7 +2110,7 @@ impl Conversation {
         let rows = transcript(
             &reopened.records,
             self.places.as_ref(),
-            self.mode,
+            self.mode(),
             &recorder,
             &mut points,
         );
@@ -2188,8 +2199,9 @@ impl Conversation {
         if let Ok(mut shared) = actions.lock() {
             self.chat.offer(&shared);
             self.places = Some(shared.places());
-            self.mode = shared.mode();
-            shared.set_shell_mode(self.mode);
+            let launch = shared.mode();
+            shared.set_shell_mode(launch);
+            self.judgement = shared.judgement();
         }
         self.actions = Some((actions, save_rule));
         self
@@ -2199,10 +2211,8 @@ impl Conversation {
     /// and /add-dir, saving the changes in `files`, which also tell what a typed folder is. It
     /// takes the Actions [`Conversation::with_actions`] gave.
     pub fn with_files(mut self, files: Box<dyn Files>) -> Conversation {
-        if let Some((actions, _)) = &self.actions {
-            if let Ok(shared) = actions.lock() {
-                self.policy = Some(Editor::new(shared.judgement(), files));
-            }
+        if self.actions.is_some() {
+            self.policy = Some(Editor::new(self.judgement.clone(), files));
         }
         self
     }
@@ -2259,6 +2269,40 @@ impl Conversation {
     /// that nothing reaches the hidden draft.
     pub fn modal(&self) -> bool {
         self.panel.is_some() || self.detailed
+    }
+
+    pub fn undrawn_prompt(&self) -> bool {
+        matches!(&self.panel, Some(Panel::Permission(prompt)) if !prompt.drawn)
+    }
+
+    /// Input already read belongs to the composer. Put the question back in
+    /// the waiting slot in case that input opens a panel or withdraws the Turn.
+    pub fn defer_undrawn_prompt(&mut self) {
+        if self.undrawn_prompt() {
+            if let (Some(running), Some(Panel::Permission(prompt))) =
+                (&mut self.running, self.panel.take())
+            {
+                running.waiting = Some(prompt);
+            }
+        }
+    }
+
+    pub fn show_waiting_prompt(&mut self) {
+        if self.panel.is_none() {
+            self.panel = self
+                .running
+                .as_mut()
+                .and_then(|r| r.waiting.take())
+                .and_then(|prompt| {
+                    if prompt.question.mode_revision != tools::judged(&self.judgement).mode_revision
+                    {
+                        let _ = prompt.reply.send(Answer::Recheck);
+                        None
+                    } else {
+                        Some(Panel::Permission(prompt))
+                    }
+                });
+        }
     }
 
     /// A frame showing the open panel is on the screen: a permission prompt takes keys from now
@@ -2482,10 +2526,6 @@ impl Conversation {
                 }
                 _ => {}
             },
-            // A permission prompt opens when the Turn asks, not when a key opens it, so a key read
-            // before a frame showed it was meant for what the screen showed then: it is dropped,
-            // and never answers a prompt the user has not seen.
-            Some(Panel::Permission(prompt)) if !prompt.drawn => {}
             // Up from the first choice wraps to the last; Down on the last stays there, and each
             // Down past it must be undone by an Up before Up moves again. Enter or a choice's
             // digit picks it at once; Esc is No
@@ -2497,6 +2537,11 @@ impl Conversation {
             // Backspace acts at the cursor. Esc is a plain No inside an input too (the comparator
             // measured on the Bash prompt, 2026-12-14, ticket 34).
             Some(Panel::Permission(prompt)) => {
+                // On a Bash question Shift+Tab toggles the same field as Tab.
+                let key = match key {
+                    Key::BackTab if prompt.call.name == "Bash" => Key::Tab,
+                    key => key,
+                };
                 let count = prompt.choices().len();
                 let slot = prompt.slot(prompt.focus);
                 if let Some(open) = slot.map(|slot| &mut prompt.amend[slot]) {
@@ -2528,7 +2573,9 @@ impl Conversation {
                     Key::Up => prompt.focus_on((prompt.focus + count - 1) % count),
                     Key::Down if prompt.focus + 1 == count => prompt.past += 1,
                     Key::Down => prompt.focus_on(prompt.focus + 1),
-                    Key::BackTab if prompt.question.offer == Offer::AcceptEditsFromPlan => {
+                    Key::BackTab
+                        if prompt.file_shortcut() && prompt.amend.iter().all(Option::is_none) =>
+                    {
                         self.answer(1);
                     }
                     Key::Tab => {
@@ -2719,34 +2766,27 @@ impl Conversation {
             return;
         };
         let choices = prompt.choices();
-        let Some((_, answer)) = choices.get(index) else {
+        if index >= choices.len() {
             self.panel = Some(Panel::Permission(prompt));
             return;
-        };
+        }
         let words = prompt
             .input(index)
             .map(|input| input.words.clone())
             .filter(|words| !words.is_empty());
-        let answer = match (answer, words) {
-            (Answer::Yes, Some(words)) => Answer::YesWith(words),
-            (Answer::No, Some(words)) => Answer::NoWith(words),
-            (answer, _) => answer.clone(),
-        };
-        if answer == Answer::Always {
+        let answer = if index == 0 {
+            words.map_or(Answer::Yes, Answer::YesWith)
+        } else if index + 1 == choices.len() {
+            words.map_or(Answer::No, Answer::NoWith)
+        } else {
             if let (Offer::Rule(rule), Some((_, save))) =
                 (&prompt.question.offer, &mut self.actions)
             {
                 save(rule);
             }
-            // The switch the Turn's Actions make; the footer shows it at once, and the next
-            // prompt keeps it.
-            if matches!(
-                prompt.question.offer,
-                Offer::AcceptEdits | Offer::AcceptEditsFromPlan | Offer::AcceptEditsIn(_)
-            ) {
-                self.mode = Mode::AcceptEdits;
-            }
-        }
+            let (grant, added) = tools::judged(&self.judgement).accept(&prompt.question.offer);
+            Answer::Granted(grant, added)
+        };
         if let Some(running) = self.running.as_mut() {
             if let Answer::YesWith(words) = &answer {
                 running.said = Some(words.clone());
@@ -3223,14 +3263,7 @@ impl Conversation {
             (Message::User(text), Some(attach)) => attach(text),
             _ => Mentioned::default(),
         };
-        // Apply a mode chosen during the last Turn before building this request's context.
         let actions = self.actions.as_ref().map(|(actions, _)| actions.clone());
-        if let Some(actions) = &actions {
-            let mut actions = actions
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            actions.set_shell_mode(self.mode);
-        }
         let submitted = self.chat.submit_message(prompt.clone(), &mentioned);
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
@@ -3448,15 +3481,13 @@ impl Conversation {
     /// starts one ([`Conversation::notify`]).
     pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         self.poll_operation(transcript);
+        self.show_waiting_prompt();
         let Some(running) = &mut self.running else {
             if self.notify(now, transcript) {
                 return true;
             }
             return false;
         };
-        if self.panel.is_none() {
-            self.panel = running.waiting.take().map(Panel::Permission);
-        }
         let mut took = false;
         let ended = loop {
             let event = match running.events.try_recv() {
@@ -3517,11 +3548,19 @@ impl Conversation {
                         .call
                         .take_if(|call| call.phase == Phase::Streaming)
                         .unwrap_or_else(|| Call::streaming(call.name.clone(), now));
-                    shown.describe(&call, self.places.as_ref(), self.mode);
+                    shown.describe(
+                        &call,
+                        self.places.as_ref(),
+                        tools::judged(&self.judgement).shell_mode(),
+                    );
                     shown.phase = Phase::Stopped;
                     running.pending.push(shown);
                 }
                 Event::Ask(call, question, reply) => {
+                    if question.mode_revision != tools::judged(&self.judgement).mode_revision {
+                        let _ = reply.send(Answer::Recheck);
+                        continue;
+                    }
                     if running.select(&call.id, transcript).is_none() {
                         running.show(Call::streaming(call.name.clone(), now), transcript);
                     }
@@ -3532,7 +3571,11 @@ impl Conversation {
                     // again.
                     let mut search = None;
                     if let Some(shown) = &mut running.call {
-                        shown.describe(&call, self.places.as_ref(), self.mode);
+                        shown.describe(
+                            &call,
+                            self.places.as_ref(),
+                            tools::judged(&self.judgement).shell_mode(),
+                        );
                         shown.phase = Phase::Asking;
                         shown.change.clone_from(&question.change);
                         shown.hunks.clone_from(&hunks);
@@ -4730,7 +4773,7 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     };
     rows.extend(margin.then(String::new));
     rows.push(format!(" {question}"));
-    for (index, (label, _)) in prompt.choices().iter().enumerate() {
+    for (index, label) in prompt.choices().iter().enumerate() {
         rows.extend(choice_layout(prompt, index, label, width).0);
     }
     if call.name != "WebFetch" {
@@ -4860,7 +4903,7 @@ fn choice_layout(
 /// high, as its row from the prompt's first and its column: in its focused input, if it has one.
 fn prompt_cursor(prompt: &Prompt, width: usize, height: usize) -> Option<(usize, usize)> {
     let choices = prompt.choices();
-    let (label, _) = choices.get(prompt.focus)?;
+    let label = choices.get(prompt.focus)?;
     let (_, cursor) = choice_layout(prompt, prompt.focus, label, width);
     let (row, column) = cursor?;
     let first = format!(" ❯ {}. ", prompt.focus + 1);
@@ -4883,6 +4926,7 @@ fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
                 .clone(),
         },
         question: Question {
+            mode_revision: 0,
             ask: Ask::WebFetch {
                 host: "example.invalid".into(),
                 rule: None,
@@ -4925,6 +4969,7 @@ fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
             .clone(),
         },
         question: Question {
+            mode_revision: 0,
             ask: Ask::WebFetch {
                 host: "example.invalid".into(),
                 rule: Some((
@@ -4970,6 +5015,7 @@ fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
             .clone(),
         },
         question: Question {
+            mode_revision: 0,
             ask: Ask::WebSearch(std::path::PathBuf::from("Work\u{202e}space")),
             offer: Offer::Rule(Rule::parse("WebSearch").unwrap()),
             change: None,
@@ -5059,7 +5105,7 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
 /// each call as it runs and ends. The Turn's messages go to `journal` as they come (ADR 0010,
 /// part 4).
 fn start(
-    mut outgoing: Outgoing,
+    outgoing: Outgoing,
     prompt: String,
     recorded: Message,
     attached: Vec<Attachment>,
@@ -5117,13 +5163,7 @@ fn start(
                 let mut actions = actions
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                // Only a recorded prompt about to be sent can name the plan.
-                // Follow-ups reuse this Turn's instructions, even after a Write.
-                if let (Message::User(line) | Message::ExpandedPrompt { line, .. }, Some(profile)) =
-                    (&recorded, crate::adapters::output::profile::data_dir())
-                {
-                    outgoing.prepare_plan(&actions, &profile, line);
-                }
+                actions.set_plan_profile(crate::adapters::output::profile::data_dir());
                 let messages = outgoing.messages().to_vec();
                 let (asks, steps) = (send.clone(), send.clone());
                 run_turn(
@@ -5259,6 +5299,7 @@ mod tests {
                 input,
             },
             question: Question {
+                mode_revision: 0,
                 ask: Ask::Rule,
                 offer,
                 change: None,

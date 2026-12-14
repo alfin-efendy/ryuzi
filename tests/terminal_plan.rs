@@ -190,9 +190,36 @@ fn plan_questions() {
         assert!(requests[0]["bodyUtf8"]
             .str()
             .contains("Plan mode is active"));
-        for (id, request) in case["results"].strings().iter().zip(&requests[1..]) {
+        for (i, (id, request)) in case["results"]
+            .strings()
+            .iter()
+            .zip(&requests[1..])
+            .enumerate()
+        {
             let body = Json::parse(request["bodyUtf8"].str());
-            let result = &body["messages"].array().last().unwrap()["content"][0];
+            // turn-keys-120x40.json, s-write-plan: the live plan reminder
+            // follows the result until choice 2 switches to acceptEdits.
+            let messages = body["messages"].array();
+            let last = messages.last().unwrap();
+            let planning = !shortcut || i + 2 < requests.len();
+            assert_eq!(
+                request["bodyUtf8"]
+                    .str()
+                    .matches("Plan mode is active")
+                    .count(),
+                usize::from(planning),
+                "{name} {id}"
+            );
+            let result_message = if planning {
+                assert_eq!(last["role"].str(), "system");
+                assert!(last["content"][0]["text"]
+                    .str()
+                    .contains("Plan mode is active"));
+                &messages[messages.len() - 2]
+            } else {
+                last
+            };
+            let result = &result_message["content"][0];
             assert_eq!(result["tool_use_id"].str(), id);
             assert_eq!(
                 result["content"].str(),

@@ -369,6 +369,7 @@ pub enum Check {
 /// previews.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
+    pub mode_revision: u64,
     pub ask: Ask,
     pub offer: Offer,
     pub change: Option<Change>,
@@ -545,8 +546,10 @@ pub enum Answer {
     Yes,
     /// Run it, and send these words of the user's after its result (Tab to amend on Yes).
     YesWith(String),
-    /// Run it, and do what the question's [`Offer`] says.
-    Always,
+    /// The shell already applied the offer in input order.
+    Granted(Grant, Option<PathBuf>),
+    /// The mode changed before this question was shown.
+    Recheck,
     /// Do not run it: the Turn stops, as after an interrupt.
     No,
     /// Do not run it, and give the Model these words of the user's as the reason; the Turn goes
@@ -701,6 +704,7 @@ pub enum Folder {
 /// a path, never while a Turn waits for a reply, an answer or an effect.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
+    pub mode_revision: u64,
     pub policy: Policy,
     pub places: Places,
     /// How many additional working directories still precede the primary directory's grant.
@@ -720,6 +724,76 @@ pub fn judged(shared: &SharedJudgement) -> MutexGuard<'_, Judgement> {
 }
 
 impl Judgement {
+    pub fn shell_mode(&self) -> Mode {
+        if self.plan.active {
+            Mode::Plan
+        } else {
+            self.policy.mode
+        }
+    }
+
+    pub fn cycle_to(&mut self, mode: Mode) {
+        self.mode_revision += 1;
+        // The launch policy still holds Plan on first entry. Subsequent entries
+        // come from the composer, even if the Session initially launched in plan.
+        if mode == Mode::Plan && !self.plan.active {
+            self.plan.cycled = self.policy.mode != Mode::Plan;
+        }
+        self.plan.active = mode == Mode::Plan;
+        self.policy.mode = if self.plan.active {
+            Mode::Default
+        } else {
+            mode
+        };
+    }
+
+    /// Does what an answer's offer says: saves its rule as a local one, adds its directory to the
+    /// working directories, or switches to acceptEdits. Returns the grant the call then runs
+    /// under, and the directory when it was new to the Session's added directories: the primary
+    /// working directory the first time it is granted, without adding it twice
+    /// (fixtures/authorization/grant-update-request-120x40.json, ADR 0048).
+    pub fn accept(&mut self, offer: &Offer) -> (Grant, Option<PathBuf>) {
+        match offer {
+            Offer::Rule(rule) => {
+                self.policy.allow(rule.clone(), Source::Local);
+                (Grant::Rule(Source::Local), None)
+            }
+            Offer::Directory(dir) | Offer::SessionFolder(dir) => {
+                let primary = self
+                    .places
+                    .root()
+                    .is_some_and(|root| permission::same_path(root, dir));
+                let added = match primary {
+                    true => {
+                        let new = self.root_granted.is_none();
+                        let additional = self.places.additional().len();
+                        self.root_granted.get_or_insert(additional);
+                        new
+                    }
+                    false => self.places.add(dir.clone()),
+                };
+                (Grant::Rule(Source::Session), added.then(|| dir.clone()))
+            }
+            Offer::AcceptEdits | Offer::AcceptEditsFromPlan => {
+                self.cycle_to(Mode::AcceptEdits);
+                (Grant::Mode, None)
+            }
+            Offer::AcceptEditsIn(dir) => {
+                self.cycle_to(Mode::AcceptEdits);
+                (
+                    Grant::Mode,
+                    self.places.add(dir.clone()).then(|| dir.clone()),
+                )
+            }
+            Offer::ReadFolder(dir) => {
+                self.policy
+                    .allow(permission::read_folder_rule(dir), Source::Session);
+                (Grant::Rule(Source::Session), None)
+            }
+            Offer::Nothing => (Grant::Rule(Source::Session), None),
+        }
+    }
+
     /// Removes an additional directory, keeping the remaining grants in their original order.
     pub(super) fn remove_directory(&mut self, folder: &Path) -> bool {
         let Some(removed) = self.places.remove(folder) else {
@@ -874,6 +948,7 @@ pub struct Actions<E: Effects> {
     tool_results: Option<PathBuf>,
     timeouts: Timeouts,
     interactive: bool,
+    plan_profile: Option<PathBuf>,
     session: Option<(String, PathBuf)>,
     tasks: Vec<Started>,
 }
@@ -954,6 +1029,7 @@ impl<E: Effects> Actions<E> {
                 policy,
                 places,
                 root_granted: None,
+                mode_revision: 0,
                 web_search: web_search::Service::default(),
                 plan: Default::default(),
                 discovery: Default::default(),
@@ -965,6 +1041,7 @@ impl<E: Effects> Actions<E> {
             tool_results: None,
             timeouts: Timeouts::default(),
             interactive: false,
+            plan_profile: None,
             session: None,
             tasks: Vec::new(),
         }
@@ -1185,7 +1262,13 @@ impl<E: Effects> Actions<E> {
         {
             return true;
         }
-        !matches!(self.file_read(path), Decision::Allow(_))
+        !self.can_read(path)
+    }
+
+    fn can_read(&self, path: &Path) -> bool {
+        // Release the lock before resolving paths through the effects.
+        let judged = self.judged().clone();
+        matches!(self.file_read(&judged, path), Decision::Allow(_))
     }
 
     /// The bytes of the file at `path`, none when there is no file there or it cannot be read.
@@ -1312,9 +1395,7 @@ impl<E: Effects> Actions<E> {
         // Recovery requires an unambiguous match (or replace_all) and permission to read
         // without asking (static reading of the comparator's bundle, chunk-apeq4vjx.js).
         let applies = count == 1 || (all && count > 1);
-        if self.read.changed(path, &bytes)
-            && (!applies || !matches!(self.file_read(path), Decision::Allow(_)))
-        {
+        if self.read.changed(path, &bytes) && (!applies || !self.can_read(path)) {
             return Err(CHANGED_SINCE_READ.into());
         }
         if !applies {
@@ -1430,7 +1511,13 @@ impl<E: Effects> Actions<E> {
     /// comment of that date: "2. Yes, and don’t ask again for: cp *" for
     /// `cp --target-directory=.. a.txt`, saved and asked again). A file change outside them
     /// is offered acceptEdits with its folder, or in acceptEdits its folder alone.
-    fn question(&self, call: &ToolUse, ask: Ask, change: Option<Change>) -> Question {
+    fn question(
+        &self,
+        judged: &Judgement,
+        call: &ToolUse,
+        ask: Ask,
+        change: Option<Change>,
+    ) -> Question {
         let folder = |path: &PathBuf| match self.effects.is_dir(path) {
             true => path.clone(),
             false => path
@@ -1442,11 +1529,11 @@ impl<E: Effects> Actions<E> {
             (Ask::SuspiciousPath(path), _) => Offer::Directory(folder(path)),
             // bash-shapes-follow-ups-120x40.json, d-plain-default-tty.
             (Ask::Command(part), "Bash")
-                if self.mode() == Mode::Default
+                if judged.policy.mode == Mode::Default
                     && call.text("command") == Some(part.as_str())
                     && permission::mkdir_output(part).is_some() =>
             {
-                self.judged()
+                judged
                     .places
                     .root()
                     .map_or(Offer::Nothing, |root| Offer::Directory(root.to_owned()))
@@ -1473,21 +1560,21 @@ impl<E: Effects> Actions<E> {
             }),
             // In acceptEdits, a read an ask rule matches asks with Yes and No only
             // (webfetch-read-ask-prompt-120x40.json, readAskRulePrompt.afterAcceptEdits).
-            (Ask::Rule, _) if reading && self.mode() == Mode::AcceptEdits => Offer::Nothing,
+            (Ask::Rule, _) if reading && judged.policy.mode == Mode::AcceptEdits => Offer::Nothing,
             (Ask::Rule, _) if reading => Offer::AcceptEdits,
             // In acceptEdits only the folder is offered (fixtures/settings/
             // add-dir-120x40-and-print.json, writeOutsideAddedDir).
             (Ask::Edit(path), "Write" | "Edit" | "NotebookEdit")
-                if self.judged().places.holding(path).is_none() =>
+                if judged.places.holding(path).is_none() =>
             {
-                match self.mode() {
+                match judged.policy.mode {
                     Mode::AcceptEdits => Offer::SessionFolder(folder(path)),
                     _ => Offer::AcceptEditsIn(folder(path)),
                 }
             }
             // plan-mode-questions-120x40: only the cycled workspace prompt omits choice 2.
-            (Ask::Edit(_), "Write" | "Edit") if self.judged().plan.active => {
-                if self.judged().plan.cycled {
+            (Ask::Edit(_), "Write" | "Edit") if judged.plan.active => {
+                if judged.plan.cycled {
                     Offer::Nothing
                 } else {
                     Offer::AcceptEditsFromPlan
@@ -1496,62 +1583,16 @@ impl<E: Effects> Actions<E> {
             (_, "Write" | "Edit" | "NotebookEdit") => Offer::AcceptEdits,
             _ => Offer::Nothing,
         };
-        Question { ask, offer, change }
-    }
-
-    /// Does what an answer's offer says: saves its rule as a local one, adds its directory to the
-    /// working directories, or switches to acceptEdits. Returns the grant the call then runs
-    /// under, and the directory when it was new to the Session's added directories: the primary
-    /// working directory the first time it is granted, without adding it twice
-    /// (fixtures/authorization/grant-update-request-120x40.json, ADR 0048).
-    fn accept(&mut self, offer: &Offer) -> (Grant, Option<PathBuf>) {
-        let mut judged = judged(&self.judgement);
-        match offer {
-            Offer::Rule(rule) => {
-                judged.policy.allow(rule.clone(), Source::Local);
-                (Grant::Rule(Source::Local), None)
-            }
-            Offer::Directory(dir) | Offer::SessionFolder(dir) => {
-                let primary = judged
-                    .places
-                    .root()
-                    .is_some_and(|root| permission::same_path(root, dir));
-                let added = match primary {
-                    true => {
-                        let new = judged.root_granted.is_none();
-                        let additional = judged.places.additional().len();
-                        judged.root_granted.get_or_insert(additional);
-                        new
-                    }
-                    false => judged.places.add(dir.clone()),
-                };
-                (Grant::Rule(Source::Session), added.then(|| dir.clone()))
-            }
-            Offer::AcceptEdits | Offer::AcceptEditsFromPlan => {
-                judged.plan.active = false;
-                judged.policy.mode = Mode::AcceptEdits;
-                (Grant::Mode, None)
-            }
-            Offer::AcceptEditsIn(dir) => {
-                judged.plan.active = false;
-                judged.policy.mode = Mode::AcceptEdits;
-                (
-                    Grant::Mode,
-                    judged.places.add(dir.clone()).then(|| dir.clone()),
-                )
-            }
-            Offer::ReadFolder(dir) => {
-                judged
-                    .policy
-                    .allow(permission::read_folder_rule(dir), Source::Session);
-                (Grant::Rule(Source::Session), None)
-            }
-            Offer::Nothing => (Grant::Rule(Source::Session), None),
+        Question {
+            mode_revision: judged.mode_revision,
+            ask,
+            offer,
+            change,
         }
     }
 
     pub fn mode(&self) -> Mode {
-        self.judged().policy.mode
+        self.judged().shell_mode()
     }
 
     #[cfg(test)]
@@ -1561,18 +1602,7 @@ impl<E: Effects> Actions<E> {
 
     /// ADR 0041: ordinary interactive calls in plan mode use default permission checks.
     pub fn set_shell_mode(&mut self, mode: Mode) {
-        let mut judged = self.judged();
-        // The launch policy still holds Plan on first entry. Subsequent entries
-        // come from the composer, even if the Session initially launched in plan.
-        if mode == Mode::Plan && !judged.plan.active {
-            judged.plan.cycled = judged.policy.mode != Mode::Plan;
-        }
-        judged.plan.active = mode == Mode::Plan;
-        judged.policy.mode = if judged.plan.active {
-            Mode::Default
-        } else {
-            mode
-        };
+        self.judged().cycle_to(mode);
     }
 
     /// The deny rule's refusal of a change to `path` by `tool`, if one refuses it.
@@ -1708,10 +1738,11 @@ impl<E: Effects> Actions<E> {
             _ => None,
         };
         self.proposed = change.clone().map(|change| (call.id.clone(), change));
-        let decide = |call: Call| {
-            let judged = self.judged();
-            judged.policy.decide(call, &judged.places)
-        };
+        // A mode change can arrive while a Turn runs. Use one snapshot for
+        // this decision, its path checks and the offer, then drop it before
+        // waiting for an answer (turn-keys-120x40.json).
+        let judged = self.judged().clone();
+        let decide = |call: Call| judged.policy.decide(call, &judged.places);
         let decision = match (name, call.text("command"), path.as_deref()) {
             ("ToolSearch", ..) => {
                 if let Err(issue) = tool_search::query(call) {
@@ -1724,16 +1755,24 @@ impl<E: Effects> Actions<E> {
                 if decision == Decision::Allow(Grant::Workspace)
                     && permission::echoes_home(command)
                     && self.effects.shell_home().is_some_and(|home| {
-                        Some(home) != self.judged().places.home.as_deref().and_then(Path::to_str)
+                        Some(home) != judged.places.home.as_deref().and_then(Path::to_str)
                     })
                 {
-                    return Check::Ask(self.question(call, Ask::Command(command.into()), None));
+                    return Check::Ask(self.question(
+                        &judged,
+                        call,
+                        Ask::Command(command.into()),
+                        None,
+                    ));
                 }
-                if decision == Decision::Allow(Grant::Mode) && self.mode() == Mode::AcceptEdits {
+                if decision == Decision::Allow(Grant::Mode)
+                    && judged.policy.mode == Mode::AcceptEdits
+                {
                     if let Some((_, file)) = permission::mkdir_output(command) {
-                        let path = self.judged().places.resolve(Path::new(file));
+                        let path = judged.places.resolve(Path::new(file));
                         if !self.effects.missing_or_regular_file(&path) {
                             return Check::Ask(self.question(
+                                &judged,
                                 call,
                                 Ask::Command(command.into()),
                                 None,
@@ -1746,14 +1785,14 @@ impl<E: Effects> Actions<E> {
             ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
                 match decide(Call::Edit { tool: name, path }) {
                     Decision::Ask(Ask::Edit(_))
-                        if name != "NotebookEdit" && self.plan_file(path, true) =>
+                        if name != "NotebookEdit" && self.plan_file(&judged.plan, path, true) =>
                     {
                         Decision::Allow(Grant::Mode)
                     }
                     decision => decision,
                 }
             }
-            ("Read", _, Some(path)) => self.file_read(path),
+            ("Read", _, Some(path)) => self.file_read(&judged, path),
             ("WebSearch", ..) if web_search::Search::parse(call).is_some() => {
                 decide(Call::WebSearch)
             }
@@ -1764,16 +1803,16 @@ impl<E: Effects> Actions<E> {
                 decide(Call::WebFetch(fetch.host()))
             }
             ("Glob", ..) if call.text("pattern").is_some() => {
-                self.read_decision(&self.glob_target(call).0)
+                self.read_decision(&judged, &self.glob_target(call).0)
             }
             ("Grep", ..) if call.text("pattern").is_some() => {
-                self.read_decision(&self.search_target(call))
+                self.read_decision(&judged, &self.search_target(call))
             }
             _ => return invalid(),
         };
         match decision {
             Decision::Allow(grant) => Check::Run(grant),
-            Decision::Ask(ask) => Check::Ask(self.question(call, ask, change)),
+            Decision::Ask(ask) => Check::Ask(self.question(&judged, call, ask, change)),
             // A search in a folder a Read deny rule denies names the folder
             // (fixtures/context/searches-under-read-deny-print.json, the negative cases).
             Decision::Deny(Denial::Path) if matches!(name, "Glob" | "Grep") => {
@@ -1889,8 +1928,20 @@ impl<E: Effects> Actions<E> {
         Ok((result, report))
     }
 
+    #[cfg(test)]
+    fn run(&mut self, call: &ToolUse, grant: Grant, cancel: &Cancel) -> (ToolResult, Report) {
+        let plan = self.judged().plan.clone();
+        self.run_with_plan(call, grant, cancel, &plan)
+    }
+
     /// Runs `call`, which was allowed under `grant`, until it ends or `cancel` is set.
-    pub fn run(&mut self, call: &ToolUse, grant: Grant, cancel: &Cancel) -> (ToolResult, Report) {
+    fn run_with_plan(
+        &mut self,
+        call: &ToolUse,
+        grant: Grant,
+        cancel: &Cancel,
+        plan: &plan::Plan,
+    ) -> (ToolResult, Report) {
         let ran =
             |content: String, is_error: Option<bool>| ToolResult::ran(&call.id, content, is_error);
         let failed = |text: String| {
@@ -1945,7 +1996,7 @@ impl<E: Effects> Actions<E> {
             // and unread.txt).
             ("Write", Some(path)) => {
                 let existed = self.effects.exists(&path);
-                let creating = self.creating_plan(&call.id, &path);
+                let creating = self.creating_plan(plan, &call.id, &path);
                 let (change, note) = match self.change_for(call, &path) {
                     Ok(Applying::Make(change, note)) => (change, note),
                     Ok(Applying::Stale(text)) => return stale(&text),
@@ -1953,8 +2004,8 @@ impl<E: Effects> Actions<E> {
                 };
                 // w9-e2-taken reports creation over an empty plan.
                 let empty_plan = change.before.as_ref().is_some_and(Vec::is_empty)
-                    && self.plan_file(&path, false);
-                match self.write_change(&change, grant, creating) {
+                    && self.plan_file(plan, &path, false);
+                match self.write_change(plan, &change, grant, creating) {
                     Ok(()) => {
                         let text = match existed && !empty_plan {
                             true => format!(
@@ -1982,13 +2033,13 @@ impl<E: Effects> Actions<E> {
             // (fixtures/authorization/edit-write-remaining-print.json,
             // write-over-and-edit-failures-print.json).
             ("Edit" | "NotebookEdit", Some(path)) => {
-                let creating = self.creating_plan(&call.id, &path);
+                let creating = self.creating_plan(plan, &call.id, &path);
                 let (change, note) = match self.change_for(call, &path) {
                     Ok(Applying::Make(change, note)) => (change, note),
                     Ok(Applying::Stale(text)) => return stale(&text),
                     Err(text) => return failed(text),
                 };
-                match self.write_change(&change, grant, creating) {
+                match self.write_change(plan, &change, grant, creating) {
                     Ok(()) => {
                         let all = call.input.get("replace_all").and_then(Value::as_bool);
                         let text = match (&change.cell, all) {
@@ -2102,9 +2153,9 @@ impl<E: Effects> Actions<E> {
             .unwrap_or_default()
     }
 
-    fn file_read(&self, path: &Path) -> Decision {
-        match self.read_decision(path) {
-            Decision::Ask(Ask::Read(_)) if self.plan_file(path, false) => {
+    fn file_read(&self, judged: &Judgement, path: &Path) -> Decision {
+        match self.read_decision(judged, path) {
+            Decision::Ask(Ask::Read(_)) if self.plan_file(&judged.plan, path, false) => {
                 Decision::Allow(Grant::Mode)
             }
             decision => decision,
@@ -2115,9 +2166,7 @@ impl<E: Effects> Actions<E> {
     /// that leads elsewhere through a link or a junction is judged by where it leads as well,
     /// against the working directories' own places, so that it widens nothing; the question still
     /// names the path asked for.
-    fn read_decision(&self, path: &Path) -> Decision {
-        // A copy, so that no lock is held while the effects resolve the paths.
-        let judged = self.judged().clone();
+    fn read_decision(&self, judged: &Judgement, path: &Path) -> Decision {
         let decision = judged.policy.decide(Call::Read(path), &judged.places);
         if decision != Decision::Allow(Grant::Workspace) {
             return decision;
@@ -2713,12 +2762,31 @@ pub fn run_turn<E: Effects>(
     };
     let result =
         |result: &ToolResult| Message::UserBlocks(vec![Content::ToolResult(result.clone())]);
+    let prompt = messages
+        .iter()
+        .rev()
+        .find_map(|message| match message {
+            Message::User(line) | Message::ExpandedPrompt { line, .. } => Some(line.as_str()),
+            _ => None,
+        })
+        .unwrap_or_default();
     let mut wire = messages.to_vec();
     let mut added = Vec::new();
     let mut denials = Vec::new();
     let mut total: Option<Reply> = None;
     loop {
+        // The reminder belongs only to this request. It must not become
+        // history or be reused after a mode change or a plan file write.
+        let prior = wire.len();
+        if let Some(text) = actions
+            .plan_profile
+            .as_deref()
+            .and_then(|profile| actions.prepare_plan(profile, prompt))
+        {
+            wire.push(Message::System(text));
+        }
         let reply = send(TurnRequest::Conversation(&wire))?;
+        wire.truncate(prior);
         let calls: Vec<ToolUse> = reply
             .content
             .iter()
@@ -2769,9 +2837,63 @@ pub fn run_turn<E: Effects>(
                 continue;
             }
             let mut discovered = None;
-            let mut run = |actions: &mut Actions<E>, grant| {
-                observe(Step::Running(&call.id));
+            let (answered, report) = loop {
+                // An answer grants this call even if the user has already cycled
+                // again. An automatic decision lasts only until dispatch.
+                let revision = actions.judged().mode_revision;
+                let decision = actions.check(call);
+                if revision != actions.judged().mode_revision {
+                    continue;
+                }
                 if call.name == "ToolSearch" && cancel.is_cancelled() {
+                    break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
+                let automatic = matches!(decision, Check::Run(_));
+                let grant = match decision {
+                    Check::Run(grant) => grant,
+                    Check::Refuse(result, report) => break (result, report),
+                    Check::Ask(question) => match ask(call, &question) {
+                        Answer::Recheck => continue,
+                        Answer::Unanswerable => {
+                            break (
+                                ToolResult::not_run(
+                                    &call.id,
+                                    unanswered_text(&call.name, &question.ask),
+                                ),
+                                Report::Denied,
+                            )
+                        }
+                        Answer::Yes => Grant::Rule(Source::Session),
+                        Answer::YesWith(words) => {
+                            said.push(Content::Text(words));
+                            Grant::Rule(Source::Session)
+                        }
+                        Answer::Granted(grant, added) => {
+                            directories.extend(added);
+                            grant
+                        }
+                        Answer::No => {
+                            break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
+                        }
+                        Answer::NoWith(said) => {
+                            break (
+                                ToolResult::not_run(&call.id, format!("{DECLINED}{said}")),
+                                Report::Declined,
+                            )
+                        }
+                    },
+                };
+                observe(Step::Running(&call.id));
+                // Dispatch under this mode. Keep the plan's identity checks
+                // in force for the whole write without locking across I/O.
+                let plan = {
+                    let judged = actions.judged();
+                    if automatic && judged.mode_revision != revision {
+                        continue;
+                    }
+                    judged.plan.clone()
+                };
+                break if call.name == "ToolSearch" && cancel.is_cancelled() {
                     (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                 } else if call.name == "ToolSearch" {
                     let search = actions
@@ -2796,38 +2918,8 @@ pub fn run_turn<E: Effects>(
                         send(TurnRequest::WebFetch(prompt))
                     })
                 } else {
-                    actions.run(call, grant, cancel)
-                }
-            };
-            let (answered, report) = match actions.check(call) {
-                _ if call.name == "ToolSearch" && cancel.is_cancelled() => {
-                    (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
-                }
-                Check::Run(grant) => run(actions, grant),
-                Check::Refuse(result, report) => (result, report),
-                Check::Ask(question) => match ask(call, &question) {
-                    Answer::Unanswerable => (
-                        ToolResult::not_run(&call.id, unanswered_text(&call.name, &question.ask)),
-                        Report::Denied,
-                    ),
-                    Answer::Yes => run(actions, Grant::Rule(Source::Session)),
-                    // The user's words follow the results in the same message
-                    // (fixtures/authorization/bash-prompt-amend-120x40.json, the Yes case).
-                    Answer::YesWith(words) => {
-                        said.push(Content::Text(words));
-                        run(actions, Grant::Rule(Source::Session))
-                    }
-                    Answer::Always => {
-                        let (grant, added) = actions.accept(&question.offer);
-                        directories.extend(added);
-                        run(actions, grant)
-                    }
-                    Answer::No => (ToolResult::not_run(&call.id, REJECTED), Report::Rejected),
-                    Answer::NoWith(said) => (
-                        ToolResult::not_run(&call.id, format!("{DECLINED}{said}")),
-                        Report::Declined,
-                    ),
-                },
+                    actions.run_with_plan(call, grant, cancel, &plan)
+                };
             };
             let (answered, report) = if let Some(names) = discovered {
                 actions.record_search((answered, report), names, cancel, |m| record(m, None))?
@@ -3873,6 +3965,8 @@ mod tests {
     /// while the next command runs.
     #[derive(Default)]
     struct Memory {
+        during_bash: Option<Box<dyn FnOnce()>>,
+        leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         files: HashMap<PathBuf, Vec<u8>>,
         folders: Vec<PathBuf>,
         commands: Vec<String>,
@@ -3893,6 +3987,9 @@ mod tests {
             cancel: &Cancel,
         ) -> Result<ShellRun, String> {
             self.commands.push(command.command.to_owned());
+            if let Some(change) = self.during_bash.take() {
+                change();
+            }
             self.ended.extend(self.running.drain(..));
             Ok(ShellRun {
                 code: Some(0),
@@ -3950,6 +4047,9 @@ mod tests {
         }
 
         fn exists(&self, path: &Path) -> bool {
+            if let Some(shared) = self.leave_on_probe.take() {
+                judged(&shared).cycle_to(Mode::Default);
+            }
             self.files.contains_key(path) || self.is_dir(path)
         }
 
@@ -4306,6 +4406,160 @@ mod tests {
             requests: 1,
             content,
         }
+    }
+
+    #[test]
+    fn turn_keys_answer_then_cycle() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let shared = actions.judgement();
+        let mut pending = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(
+                vec![
+                    Content::ToolUse(call(
+                        "first",
+                        "Write",
+                        r#"{"file_path":"a.txt","content":"a"}"#,
+                    )),
+                    Content::ToolUse(call(
+                        "second",
+                        "Write",
+                        r#"{"file_path":"b.txt","content":"b"}"#,
+                    )),
+                ],
+                "tool_use",
+            ),
+        ];
+        let mut asked = Vec::new();
+        run_turn(
+            &mut actions,
+            &[],
+            &mut |_| Ok(pending.pop().unwrap()),
+            &mut |call, q| {
+                asked.push(call.id.clone());
+                if call.id == "first" {
+                    assert_eq!(q.offer, Offer::AcceptEdits);
+                    // Both keys reach the shell before the worker receives the answer.
+                    let (grant, dir) = judged(&shared).accept(&q.offer);
+                    judged(&shared).cycle_to(Mode::Plan);
+                    Answer::Granted(grant, dir)
+                } else {
+                    Answer::No
+                }
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(asked, ["first", "second"]);
+        assert!(actions.judged().plan.active);
+        assert_eq!(memory.files.len(), 1);
+    }
+
+    #[test]
+    fn turn_keys_recheck_before_dispatch() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.set_shell_mode(Mode::AcceptEdits);
+        let shared = actions.judgement();
+        let mut pending = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(
+                vec![Content::ToolUse(call(
+                    "w",
+                    "Write",
+                    r#"{"file_path":"a.txt","content":"a"}"#,
+                ))],
+                "tool_use",
+            ),
+        ];
+        let turn = run_turn(
+            &mut actions,
+            &[],
+            &mut |_| Ok(pending.pop().unwrap()),
+            &mut |_, _| Answer::No,
+            &mut |step| {
+                if let Step::Running("w") = step {
+                    judged(&shared).cycle_to(Mode::Plan);
+                }
+            },
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        assert!(turn.stopped && memory.files.is_empty());
+    }
+
+    #[test]
+    fn turn_keys_plan_ownership_during_write() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.set_shell_mode(Mode::Plan);
+        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan.");
+        let file = actions.judged().plan.file().unwrap().to_owned();
+        let input = serde_json::json!({"file_path":file, "content":"ours"});
+        let write = call("w", "Write", &input.to_string());
+        assert_eq!(actions.check(&write), Check::Run(Grant::Mode));
+        // Once dispatch has started, leaving plan must not skip its path
+        // checks, exclusive creation or ownership record.
+        actions
+            .effects
+            .leave_on_probe
+            .set(Some(actions.judgement()));
+        actions.run(&write, Grant::Mode, &Cancel::default());
+        assert!(!actions.judged().plan.active);
+        actions.set_shell_mode(Mode::Plan);
+        assert!(actions.judged().plan.owns(&file));
+    }
+
+    #[test]
+    fn turn_keys_bash_then_write_one_reply() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
+        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan it.");
+        actions.set_shell_mode(Mode::AcceptEdits);
+        let shared = actions.judgement();
+        actions.effects.during_bash = Some(Box::new(move || judged(&shared).cycle_to(Mode::Plan)));
+        let mut pending = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(
+                vec![
+                    Content::ToolUse(call("b", "Bash", r#"{"command":"mkdir marker"}"#)),
+                    Content::ToolUse(call("w", "Write", r#"{"file_path":"a.txt","content":"a"}"#)),
+                ],
+                "tool_use",
+            ),
+        ];
+        let mut sent = Vec::new();
+        let mut asked = Vec::new();
+        run_turn(
+            &mut actions,
+            &[Message::User("Go.".into())],
+            &mut |messages| {
+                sent.push(messages.to_vec());
+                Ok(pending.pop().unwrap())
+            },
+            &mut |call, q| {
+                asked.push((call.id.clone(), q.offer.clone()));
+                Answer::Yes
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(memory.commands, ["mkdir marker"]);
+        assert_eq!(asked, [("w".to_owned(), Offer::Nothing)]);
+        assert_eq!(memory.files.len(), 1);
+        assert_eq!(sent[0], [Message::User("Go.".into())]);
+        assert!(
+            matches!(&sent[1][..], [.., Message::UserBlocks(results), Message::System(plan)]
+            if results.len() == 2 && plan.contains("Create the plan at"))
+        );
     }
 
     /// ADR 0010, part 4: the reply that asks for a call is recorded before the call runs, and the
@@ -4920,7 +5174,7 @@ mod tests {
         };
         assert_eq!(question.change, Some(change));
         assert_eq!(
-            actions.accept(&question.offer),
+            actions.judged().accept(&question.offer),
             (Grant::Mode, Some(folder.clone()))
         );
         assert_eq!(actions.mode(), Mode::AcceptEdits);
@@ -4953,7 +5207,7 @@ mod tests {
         let folder = PathBuf::from(r"D:\p\extraB");
         assert_eq!(question.offer, Offer::SessionFolder(folder.clone()));
         assert_eq!(
-            actions.accept(&question.offer),
+            actions.judged().accept(&question.offer),
             (Grant::Rule(Source::Session), Some(folder.clone()))
         );
         assert_eq!(actions.mode(), Mode::AcceptEdits);
@@ -5813,6 +6067,7 @@ mod tests {
             reply(vec![Content::Text("Second done.".into())], "end_turn"),
             reply(vec![Content::ToolUse(mkdir.clone())], "tool_use"),
         ];
+        let shared = actions.judgement();
         let mut sent = Vec::new();
         run_turn(
             &mut actions,
@@ -5821,7 +6076,10 @@ mod tests {
                 sent.push(messages.to_vec());
                 Ok(replies.pop().unwrap())
             },
-            &mut |_, _| Answer::Always,
+            &mut |_, q| {
+                let (grant, dir) = judged(&shared).accept(&q.offer);
+                Answer::Granted(grant, dir)
+            },
             &mut |_| {},
             &Cancel::default(),
             &mut |_| Ok(()),
@@ -5834,7 +6092,7 @@ mod tests {
         assert!(matches!(sent[1][sent[1].len() - 2], Message::UserBlocks(_)));
         assert_eq!(actions.places().working.len(), 2);
         assert_eq!(
-            actions.accept(&Offer::Directory(marker)),
+            actions.judged().accept(&Offer::Directory(marker)),
             (Grant::Rule(Source::Session), None)
         );
 
@@ -5863,13 +6121,13 @@ mod tests {
     fn granting_the_primary_folder_announces_it_once() {
         let mut memory = Memory::default();
         let root = PathBuf::from(r"D:\p\ws");
-        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let actions = Actions::new(Policy::default(), places(), &mut memory);
         assert_eq!(
-            actions.accept(&Offer::Directory(root.clone())),
+            actions.judged().accept(&Offer::Directory(root.clone())),
             (Grant::Rule(Source::Session), Some(root.clone()))
         );
         assert_eq!(
-            actions.accept(&Offer::Directory(root.clone())),
+            actions.judged().accept(&Offer::Directory(root.clone())),
             (Grant::Rule(Source::Session), None)
         );
         assert_eq!(actions.places().working, std::slice::from_ref(&root));
@@ -5878,9 +6136,9 @@ mod tests {
             working: vec![root, added.clone()],
             home: None,
         };
-        let mut actions = Actions::new(Policy::default(), places, &mut memory);
+        let actions = Actions::new(Policy::default(), places, &mut memory);
         assert_eq!(
-            actions.accept(&Offer::Directory(added)),
+            actions.judged().accept(&Offer::Directory(added)),
             (Grant::Rule(Source::Session), None)
         );
     }
@@ -5888,6 +6146,7 @@ mod tests {
     /// Runs a Turn whose one reply holds `command` as a Bash call answered with choice 2, and
     /// returns the request after the call's result.
     fn granted(actions: &mut Actions<&mut Memory>, command: &str) -> Vec<Message> {
+        let shared = actions.judgement();
         let bash = call(
             "t1",
             "Bash",
@@ -5905,7 +6164,10 @@ mod tests {
                 sent.push(messages.to_vec());
                 Ok(replies.pop().unwrap())
             },
-            &mut |_, _| Answer::Always,
+            &mut |_, q| {
+                let (grant, dir) = judged(&shared).accept(&q.offer);
+                Answer::Granted(grant, dir)
+            },
             &mut |_| {},
             &Cancel::default(),
             &mut |_| Ok(()),
@@ -6215,11 +6477,21 @@ mod tests {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), base, &mut memory);
         assert!(actions.grant_directory(launched.clone()));
-        actions.accept(&Offer::Directory(bash_folder.clone()));
-        actions.accept(&Offer::SessionFolder(write_folder.clone()));
-        actions.accept(&Offer::AcceptEditsIn(edits_folder.clone()));
-        actions.accept(&Offer::ReadFolder(PathBuf::from(r"D:\q\read")));
-        actions.accept(&Offer::Rule(Rule::parse("Bash(echo marker)").unwrap()));
+        actions
+            .judged()
+            .accept(&Offer::Directory(bash_folder.clone()));
+        actions
+            .judged()
+            .accept(&Offer::SessionFolder(write_folder.clone()));
+        actions
+            .judged()
+            .accept(&Offer::AcceptEditsIn(edits_folder.clone()));
+        actions
+            .judged()
+            .accept(&Offer::ReadFolder(PathBuf::from(r"D:\q\read")));
+        actions
+            .judged()
+            .accept(&Offer::Rule(Rule::parse("Bash(echo marker)").unwrap()));
         let before = actions.places();
         assert_eq!(
             before.additional(),
@@ -6251,16 +6523,16 @@ mod tests {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         assert_eq!(actions.advertised(), Vec::<PathBuf>::new());
-        actions.accept(&Offer::Directory(first.clone()));
+        actions.judged().accept(&Offer::Directory(first.clone()));
         assert_eq!(
-            actions.accept(&Offer::Directory(root.clone())),
+            actions.judged().accept(&Offer::Directory(root.clone())),
             (Grant::Rule(Source::Session), Some(root.clone()))
         );
-        actions.accept(&Offer::Directory(last.clone()));
+        actions.judged().accept(&Offer::Directory(last.clone()));
         actions.clear_session();
         assert_eq!(actions.advertised(), [first, root.clone(), last]);
         assert_eq!(
-            actions.accept(&Offer::Directory(root)),
+            actions.judged().accept(&Offer::Directory(root)),
             (Grant::Rule(Source::Session), None)
         );
     }
@@ -6301,7 +6573,7 @@ mod tests {
         let mut actions = Actions::new(Policy::default(), base, &mut memory);
         let mut editor = Editor::new(actions.judgement(), Box::new(NoFiles));
         for dir in [&first, &root, &last, &extra] {
-            actions.accept(&Offer::Directory(dir.clone()));
+            actions.judged().accept(&Offer::Directory(dir.clone()));
         }
 
         assert!(editor.remove_directory(&extra));
@@ -6316,7 +6588,7 @@ mod tests {
         assert!(editor.remove_directory(&last));
         actions.clear_session();
         assert_eq!(actions.advertised(), std::slice::from_ref(&root));
-        actions.accept(&Offer::Directory(first.clone()));
+        actions.judged().accept(&Offer::Directory(first.clone()));
         assert_eq!(actions.advertised(), [root, first]);
     }
 
@@ -6385,7 +6657,7 @@ mod tests {
             };
             assert_eq!(question.offer, Offer::ReadFolder(folder.clone()));
             let grant = Grant::Rule(Source::Session);
-            assert_eq!(actions.accept(&question.offer), (grant, None));
+            assert_eq!(actions.judged().accept(&question.offer), (grant, None));
             for call in [&searches[0], &searches[1], &read] {
                 assert_eq!(actions.check(call), Check::Run(grant));
             }
@@ -6406,7 +6678,7 @@ mod tests {
             panic!("an outside read asks")
         };
         assert_eq!(
-            actions.accept(&question.offer).0,
+            actions.judged().accept(&question.offer).0,
             Grant::Rule(Source::Session)
         );
         assert_eq!(
@@ -6428,7 +6700,7 @@ mod tests {
             panic!("an ask rule asks")
         };
         assert_eq!(question.offer, Offer::AcceptEdits);
-        actions.accept(&question.offer);
+        actions.judged().accept(&question.offer);
         assert_eq!(actions.mode(), Mode::AcceptEdits);
         let Check::Ask(question) = actions.check(&source) else {
             panic!("the ask rule still asks")

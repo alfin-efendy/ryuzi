@@ -1038,6 +1038,7 @@ impl Shell<'_> {
     /// transcript take keys before the composer, and a paste does not reach the draft they hide:
     /// the key panel takes it. PageUp, PageDown and Ctrl+End move the transcript.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
+        self.conversation.defer_undrawn_prompt();
         if let Some(mut dialog) = self.export.take() {
             match dialog.input(input, &self.workspace) {
                 None => self.export = Some(dialog),
@@ -1485,11 +1486,17 @@ impl Shell<'_> {
             // Keys read in one batch, such as text typed in one write, are drawn once, after the
             // last: the menu a '/' would open is not drawn for a whole command line, and a
             // permission prompt the Turn opens during the batch takes none of its keys.
-            if first || !console.queued() {
-                self.draw(&mut drawing)?;
-                if first {
-                    console.first_frame()?;
-                    first = false;
+            self.conversation.show_waiting_prompt();
+            if self.conversation.undrawn_prompt() {
+                console.draw_prompt(|| self.draw(&mut drawing))?;
+            } else {
+                console.cancel_prompt_wait();
+                if first || !console.queued() {
+                    self.draw(&mut drawing)?;
+                    if first {
+                        console.first_frame()?;
+                        first = false;
+                    }
                 }
             }
             let deadline = [
@@ -1507,6 +1514,15 @@ impl Shell<'_> {
             match event {
                 None => self.composer.expire(now),
                 Some(Event::Resize) => drawing.shown = None,
+                Some(Event::ComposerChar(c)) => {
+                    let (width, height) = size()?;
+                    self.composer.handle(
+                        Input::Key(Key::Char(c)),
+                        now,
+                        view::text_width(width),
+                        height,
+                    );
+                }
                 Some(Event::Input(input)) => {
                     let (width, height) = size()?;
                     self.composer.set_typing(console.typing());
