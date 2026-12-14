@@ -588,6 +588,7 @@ impl Composer {
             | Key::PageDown
             | Key::CtrlP
             | Key::CtrlN
+            | Key::CtrlB
             | Key::CtrlO
             | Key::Meta(_) => {}
         }

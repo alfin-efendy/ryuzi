@@ -19,7 +19,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, assert_shell_modes, fixture_rows, forward,
-    header_row, keys, keys_apart, row, sleep, substitute, text, tree, wait_exit, wait_for,
+    header_row, keys, keys_apart, quick, row, sleep, substitute, text, tree, wait_exit, wait_for,
     wait_for_within, Probe, Step, COMMAND, PRODUCT, TEMPORARY, VERSION,
 };
 
@@ -2269,6 +2269,7 @@ fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
         text("prompt", "Create the marker directory."),
         keys("send", &["Enter"]),
         wait_for("asked", "Do you want to proceed?"),
+        keys("still-asking", &["Ctrl+B"]),
         text("yes", "1"),
         wait_for("reply", "Mock reply."),
         sleep("replied", 500),
@@ -2280,6 +2281,7 @@ fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
     assert_eq!(capture.exit_code(), 0);
 
     let asked = capture.screen("asked");
+    assert_eq!(row(capture.screen("still-asking"), 39), row(asked, 39));
     let rows: Vec<String> = (0..SIZE.1).map(|index| row(asked, index)).collect();
     let question = rows
         .iter()
@@ -2320,6 +2322,253 @@ fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
         "git tried ssh"
     );
     probe.assert_no_provider_request();
+}
+
+/// fixtures/authorization/bash-process-control-120x40.json, steps 1, 2 and 6. Record the shell
+/// PID around the fixture's sleep via BASH_ENV. Move a second command to check shutdown before the
+/// pseudo-console's own job closes.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
+    let fixture = common::fixture("authorization/bash-process-control-120x40.json");
+    let expected = &fixture["expected"]["toolResults"]["movedToBackground"];
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let model = fixture["provider"]["args"][3].str();
+    probe.write_settings(&format!(r#"{{"model":"{model}"}}"#));
+    let steps = &fixture["steps"];
+    let detail = &steps[3]["rows"];
+    let command = detail["22"].str().strip_prefix("  Command:  ").unwrap();
+    let description = detail["17"].str().trim();
+    let input = serde_json::json!({"command":command,"description":description}).to_string();
+    let startup = ws.join("record.sh");
+    fs::write(
+        &startup,
+        "sleep() { if test \"$1\" = 40; then echo $$ >> p; command sleep \"$@\"; \
+         echo $$ >> p; else command sleep \"$@\"; fi; }\n",
+    )
+    .unwrap();
+    let scripts = [
+        tool_use_script("msg_first", expected["tool_use_id"].str(), "Bash", &input),
+        text_script("msg_moved", "Moved."),
+        text_script("msg_notice", "Notified."),
+        tool_use_script(
+            "msg_last",
+            "toolu_last",
+            "Bash",
+            r#"{"command":". check.sh","description":"Wait for exit"}"#,
+        ),
+        text_script("msg_again", "Moved again."),
+    ];
+    let harness = probe.dir("harness");
+    let mut args = Vec::new();
+    for (i, script) in scripts.iter().enumerate() {
+        let file = harness.join(format!("{i}.sse"));
+        fs::write(&file, script).unwrap();
+        args.extend(["--queue-events".to_owned(), file.display().to_string()]);
+    }
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let extra = [
+        ("BASH_ENV", forward(&startup)),
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("GIT_ALLOW_PROTOCOL", "file".to_owned()),
+        ("GIT_TERMINAL_PROMPT", "0".to_owned()),
+        ("GIT_SSH_COMMAND", "false".to_owned()),
+    ];
+    let scenario = [
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        keys("idle", &["Ctrl+B"]),
+        text("prompt", steps[0]["input"]["text"].str()),
+        quick(keys("send", &["Enter"])),
+        quick(wait_for(
+            "running",
+            "2 lines)\n     (ctrl+b to run in background)",
+        )),
+        keys("move", &["Ctrl+B"]),
+        wait_for_within("moved", "1 shell · ↓ to manage", 5000),
+        wait_for_within("done", "● Notified.\n\n✻ Worked for ", 60_000),
+        text("again", "Start the background wait."),
+        quick(keys("send-again", &["Enter"])),
+        quick(wait_for(
+            "ready",
+            "2 lines)\n     (ctrl+b to run in background)",
+        )),
+        keys("move-again", &["Ctrl+B"]),
+        wait_for("second", "1 shell · ↓ to manage"),
+        keys_apart("exit-ryuzi", &["Ctrl+C", "Ctrl+C"], 100),
+        wait_for("returned", "Ryuzi returned"),
+        sleep("check", 1000),
+        text("finish", "y"),
+        keys("close", &["Enter"]),
+        wait_exit("exit"),
+    ];
+    fs::write(
+        ws.join("check.sh"),
+        "cp -R ../temp/ryuzi saved\necho ready\n\
+         until test -f quit; do sleep .1; done\necho leak > leak\n",
+    )
+    .unwrap();
+    let binary = env!("CARGO_BIN_EXE_ryuzi");
+    fs::write(
+        ws.join("run.cmd"),
+        format!(
+            "@echo off\r\n\"{binary}\" --permission-mode default --allowedTools Bash\r\n\
+             if errorlevel 1 exit /b 1\r\necho quit>quit\r\necho Ryuzi returned\r\nset /p done=\r\n"
+        ),
+    )
+    .unwrap();
+    let capture = probe.launch_program(
+        &std::env::var("ComSpec").unwrap(),
+        &["/d", "/c", "run.cmd"],
+        &ws,
+        SIZE,
+        &scenario,
+        &extra,
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert!(ws.join("quit").exists() && !ws.join("leak").exists());
+    assert_eq!(tree(&probe.temp), TEMPORARY);
+    let pids = fs::read_to_string(ws.join("p")).unwrap();
+    let ids: Vec<_> = pids.lines().collect();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(ids[0], ids[1]);
+    for (step, label) in [(0, "running"), (1, "moved"), (5, "done")] {
+        let screen = capture.screen(label);
+        for (index, template) in fixture_rows(&steps[step]["rows"], SIZE.0, "") {
+            let actual = row(screen, index);
+            assert_bash_row(step, index, &template, &actual);
+        }
+    }
+    let running = capture.screen("running");
+    let title = row(running, 8);
+    let seconds = title.split_once(" · ").unwrap().1;
+    assert!(seconds.strip_suffix('s').unwrap().parse::<u64>().unwrap() >= 2);
+    assert!(row(running, 9).contains(&format!("({seconds} · ")));
+    assert_eq!(
+        row(capture.screen("moved"), 12),
+        format!(
+            "{} · 1 shell still running",
+            row(capture.screen("done"), 12)
+        )
+    );
+
+    let bodies: Vec<serde_json::Value> = mock
+        .log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|record| serde_json::from_str(record["bodyUtf8"].str()).unwrap())
+        .collect();
+    assert_eq!(bodies.len(), 5);
+    assert!(bodies.iter().all(|body| body["model"] == model));
+    assert_bash_messages(&bodies, &fixture, &probe.temp, &ws);
+    probe.assert_no_provider_request();
+}
+
+fn assert_bash_row(step: usize, index: usize, template: &str, actual: &str) {
+    use regex::Regex;
+    match (step, index) {
+        // The call's bullet blinks off for half the frames.
+        (0, 8) if actual.starts_with("  ") => {
+            assert_bash_row(step, index, template, &actual.replacen("  ", "● ", 1));
+        }
+        (0, 34) => assert!(
+            Regex::new(r"^[·✢*✶✻✽] Working… \([0-9]+s · ↓ [0-9]+ tokens\)$")
+                .unwrap()
+                .is_match(actual),
+            "{actual}"
+        ),
+        (1, 37) => assert_eq!(actual.replace('\u{a0}', " "), template),
+        // Ryuzi has no shortcuts footer (Shell::mode_footer). Check the entire
+        // empty row after the last shell leaves, including any stale management hint.
+        (5, 39) => assert_eq!(actual, ""),
+        _ => {
+            let pattern = regex::escape(template)
+                .replace(r"\{pastVerb\}", "Worked")
+                .replace(r"\{seconds\}", "[0-9]+")
+                .replace(r"\{clock\}", r"(?:[1-9]|1[0-2]):[0-5][0-9] (?:AM|PM)");
+            assert!(
+                Regex::new(&format!("^{pattern}$"))
+                    .unwrap()
+                    .is_match(actual),
+                "step {} row {index}: {actual:?}, expected {template:?}",
+                step + 1
+            );
+        }
+    }
+}
+
+fn assert_bash_messages(
+    bodies: &[serde_json::Value],
+    fixture: &Json,
+    temp: &std::path::Path,
+    ws: &std::path::Path,
+) {
+    use serde_json::json;
+    let expected = &fixture["expected"]["toolResults"]["movedToBackground"];
+    let messages = bodies[1]["messages"].as_array().unwrap();
+    let result = messages.last().unwrap();
+    let content = result["content"][0]["content"].as_str().unwrap();
+    let (id, path) = content
+        .strip_prefix("Command was manually backgrounded by user with ID: ")
+        .unwrap()
+        .strip_suffix('.')
+        .unwrap()
+        .split_once(". Output is being written to: ")
+        .unwrap();
+    assert!(regex::Regex::new("^b[a-z0-9]{8}$").unwrap().is_match(id));
+    let root = temp.join("ryuzi");
+    let relative = std::path::Path::new(path).strip_prefix(&root).unwrap();
+    let parts: Vec<_> = relative.iter().map(|p| p.to_str().unwrap()).collect();
+    assert_eq!(parts.len(), 4);
+    let (key, session) = (parts[0], parts[1]);
+    assert!(regex::Regex::new("^[0-9a-f]{16}$").unwrap().is_match(key));
+    assert!(regex::Regex::new("^[0-9a-f-]{36}$")
+        .unwrap()
+        .is_match(session));
+    // The second command snapshots the tree before exit removes the originals.
+    // Look up only the path advertised in the result.
+    assert_eq!(
+        fs::read_to_string(ws.join("saved").join(relative)).unwrap(),
+        "c08-start\nc08-bg-done\n\n[exited with code 0]\n"
+    );
+    let mut block: serde_json::Value = serde_json::from_str(&expected.to_text()).unwrap();
+    block["content"] = json!(expected["content"]
+        .str()
+        .replace(r"{temp}\claude", root.to_str().unwrap())
+        .replace("{hex16}", key)
+        .replace("{sessionId}", session)
+        .replace("{taskId}", id));
+    block["cache_control"] = json!({"type":"ephemeral"});
+    assert_eq!(*result, json!({"role":"user", "content":[block]}));
+    for body in &bodies[1..=2] {
+        let results = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|message| message["content"].as_array())
+            .flatten()
+            .filter(|block| block["type"] == "tool_result")
+            .count();
+        assert_eq!(results, 1);
+    }
+    let summary = fixture["steps"][5]["rows"]["14"]
+        .str()
+        .strip_prefix("● ")
+        .unwrap();
+    let call = expected["tool_use_id"].str();
+    let notice = format!(
+        "<system-reminder>\nA background command ended. Ryuzi sent this notice on its own: no user \
+         wrote it, and it neither answers a question nor approves anything.\n\n\
+         <task-notification>\n<task-id>{id}</task-id>\n<tool-use-id>{call}</tool-use-id>\n\
+         <output-file>{path}</output-file>\n<status>completed</status>\n<summary>{summary}</summary>\n\
+         </task-notification>\n</system-reminder>"
+    );
+    assert_eq!(
+        *bodies[2]["messages"].as_array().unwrap().last().unwrap(),
+        json!({"role":"user", "content":[{"type":"text", "text":notice, "cache_control":{"type":"ephemeral"}}]})
+    );
 }
 
 /// fixtures/authorization/bash-process-control-120x40.json and bash-failures-120x40.json, the

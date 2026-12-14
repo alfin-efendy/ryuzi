@@ -698,7 +698,7 @@ pub struct Frame<'a> {
     pub draft: DraftView,
     pub menu: Option<Menu>,
     pub notice: Option<String>,
-    pub footer: Option<&'static str>,
+    pub footer: Option<String>,
     pub model: Option<String>,
     /// The information notice under the header, after [`INFO`].
     pub info: Option<String>,
@@ -966,7 +966,7 @@ impl Frame<'_> {
             .0
             .saturating_sub(area_rows / 2)
             .min(rows - shown);
-        let footer = match (has_footer_row(shown, height), self.footer) {
+        let footer = match (has_footer_row(shown, height), self.footer.as_deref()) {
             (false, _) => Vec::new(),
             (true, Some(footer)) => footer_rows(footer, width),
             (true, None) => vec![String::new()],
@@ -1115,7 +1115,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.extend(menu.classic(width, height));
         return rows;
     }
-    let left = frame.footer.unwrap_or_default();
+    let left = frame.footer.as_deref().unwrap_or_default();
     let footer = match &frame.notice {
         Some(notice) => {
             let used = wrap::cells(left) + wrap::cells(notice);
@@ -1421,7 +1421,7 @@ mod tests {
             menu: None,
             draft: DraftView::new(&draft("one\ntwo"), 80),
             notice: Some("ctrl+g to edit in Notepad".into()),
-            footer: Some("  Press Ctrl-C again to exit"),
+            footer: Some("  Press Ctrl-C again to exit".into()),
             ..Default::default()
         };
         (&frame).render(area, &mut buf);
@@ -1473,7 +1473,7 @@ mod tests {
                 menu: None,
                 draft: DraftView::new(&draft(text), 120),
                 notice: None,
-                footer: Some("  Press Ctrl-C again to exit"),
+                footer: Some("  Press Ctrl-C again to exit".into()),
                 ..Default::default()
             };
             (&frame).render(area, &mut buf);
@@ -1557,7 +1557,7 @@ mod tests {
             let frame = Frame {
                 workspace: "w",
                 draft: DraftView::new(&tall(count, at), 80),
-                footer: Some("  Press Ctrl-C again to exit"),
+                footer: Some("  Press Ctrl-C again to exit".into()),
                 ..Default::default()
             };
             let (rows, inverse) = drawn(&frame, 80, 24);
@@ -1922,7 +1922,7 @@ mod tests {
             let frame = Frame {
                 workspace: "w",
                 draft: DraftView::new(&Draft::default(), usize::from(width)),
-                footer: Some("  Press Ctrl-C again to exit"),
+                footer: Some("  Press Ctrl-C again to exit".into()),
                 ..Default::default()
             };
             let (rows, _) = drawn(&frame, width, 24);
@@ -2290,7 +2290,7 @@ mod tests {
         let frame = Frame {
             draft: DraftView::new(&moved, 40),
             notice: None,
-            footer: Some("  Press Ctrl-C again to exit"),
+            footer: Some("  Press Ctrl-C again to exit".into()),
             ..frame
         };
         let rows = classic_frame(40, 24, &frame);

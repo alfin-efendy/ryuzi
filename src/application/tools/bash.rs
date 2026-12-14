@@ -4,7 +4,7 @@
 //! and of a background command's notification, whose opening prose is Ryuzi's own.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -26,6 +26,35 @@ const CUT_SLACK: usize = 1_024;
 const BLOCKED_SLEEP: f64 = 25.0;
 /// The result of a command that succeeded without printing anything.
 pub const NO_OUTPUT: &str = "(Bash completed with no output)";
+
+/// Only a live foreground shell can take Ctrl+B. The Turn can run several calls in sequence.
+pub struct Foreground {
+    pub call: String,
+    pub started: Instant,
+    pub lines: usize,
+    pub requested: Option<AfterMove>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AfterMove {
+    Continue,
+    Interrupt,
+}
+
+impl Foreground {
+    // chunk-apeq4vjx.js, n8i (Jnr): progress starts after two seconds.
+    pub fn progress(&self, now: Instant) -> Option<(Duration, usize)> {
+        let elapsed = now.saturating_duration_since(self.started);
+        (elapsed.as_secs() >= 2).then_some((elapsed, self.lines))
+    }
+}
+
+pub fn moved(id: &str, file: &Path) -> String {
+    format!(
+        "Command was manually backgrounded by user with ID: {id}. Output is being written to: {}.",
+        file.display()
+    )
+}
 
 /// How long a command may run: the default for a call that names no timeout and the most any
 /// call gets.

@@ -606,6 +606,8 @@ impl Running {
 /// The running Turn's tool call: its tool, command and description, or file as shown, once its
 /// block stopped, how far it got, and when it started, which its row's blinking counts from.
 struct Call {
+    move_drawn: bool,
+    move_pending: bool,
     id: String,
     tool: String,
     command: Option<String>,
@@ -684,6 +686,8 @@ enum Phase {
 impl Call {
     fn streaming(tool: String, started: Instant) -> Self {
         Self {
+            move_drawn: false,
+            move_pending: false,
             id: String::new(),
             tool,
             command: None,
@@ -738,7 +742,7 @@ impl Call {
 
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
-    fn rows(&self, now: Instant) -> Vec<String> {
+    fn rows(&self, now: Instant, cancel: &Cancel) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
         let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
             0 => "● ",
@@ -781,6 +785,28 @@ impl Call {
             _ => format!("Running 1 {}…", noun(&self.tool)),
         };
         let mut rows = vec![format!("{blink}{title}")];
+        if self.phase == Phase::Running && self.tool == "Bash" {
+            let progress = cancel
+                .foreground()
+                .as_ref()
+                .filter(|shell| shell.call == self.id)
+                .and_then(|shell| shell.progress(now));
+            if let Some((elapsed, lines)) = progress {
+                let time = duration(elapsed);
+                rows[0].push_str(&format!(" · {time}"));
+                let count = match lines {
+                    0 => String::new(),
+                    1 => " · 1 line".to_owned(),
+                    n => format!(" · {n} lines"),
+                };
+                rows.extend(
+                    self.target()
+                        .map(|target| format!("  ⎿  {target} ({time}{count})")),
+                );
+                rows.push(MOVE_HINT.to_owned());
+                return rows;
+            }
+        }
         // The calls refused with the user's words come before the target
         // (fixtures/authorization/bash-prompt-amend-120x40.json, the second prompt).
         if let Some((_, count)) = self
@@ -996,6 +1022,9 @@ impl Call {
         }
     }
 }
+
+pub(super) const MOVE_HINT: &str = "     (ctrl+b to run in background)";
+const STILL_RUNNING: &str = " · 1 shell still running";
 
 /// A finished Turn's completion row: how long it ran and the local time it finished.
 fn worked_row(elapsed: Duration, clock: &str) -> String {
@@ -2344,7 +2373,7 @@ impl Conversation {
         !self.busy()
             && !self.modal()
             && self.interrupted.iter().all(thread::JoinHandle::is_finished)
-            && !self.background_running()
+            && self.background_count() == Some(0)
     }
 
     fn track_interrupted(&mut self, worker: thread::JoinHandle<()>) {
@@ -2433,9 +2462,39 @@ impl Conversation {
         }
     }
 
+    /// The first frame offering Ctrl+B for this call has reached the terminal.
+    pub fn move_drawn(&mut self) -> bool {
+        self.running
+            .as_mut()
+            .and_then(|r| r.call.as_mut())
+            .is_some_and(|call| {
+                call.tool == "Bash"
+                    && call.phase == Phase::Running
+                    && !std::mem::replace(&mut call.move_drawn, true)
+            })
+    }
+
+    /// Publish the ordered decision once, including a trailing Escape held by the parser.
+    pub fn finish_move(&mut self, after: bash::AfterMove) -> bool {
+        let Some(running) = &mut self.running else {
+            return false;
+        };
+        let Some(call) = &mut running.call else {
+            return false;
+        };
+        if !std::mem::take(&mut call.move_pending) {
+            return false;
+        }
+        running.cancel.background(&call.id, after);
+        true
+    }
+
     /// Whether the conversation takes a key before the composer: every key while a panel is open
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
     pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
+        if key == Key::CtrlB && self.panel.is_some() {
+            return true;
+        }
         match &mut self.panel {
             Some(Panel::Rewind(picker)) => match picker.key(key) {
                 Decision::Stay => {}
@@ -2856,6 +2915,19 @@ impl Conversation {
             None => {
                 // Esc while a call runs ends its process tree at once
                 // (fixtures/terminal/esc-during-tool-call-120x40.json).
+                if key == Key::CtrlB {
+                    if let Some(running) = &mut self.running {
+                        if let Some(call) = &mut running.call {
+                            call.move_pending = call.move_drawn
+                                && call.phase == Phase::Running
+                                && !running.cancel.is_cancelled();
+                        }
+                    }
+                    return true;
+                }
+                if key == Key::Esc && self.finish_move(bash::AfterMove::Interrupt) {
+                    return true;
+                }
                 let running = self.running.as_ref();
                 let call = running.and_then(|running| running.call.as_ref());
                 if key == Key::Esc && call.is_some_and(|call| call.phase == Phase::Running) {
@@ -3488,6 +3560,15 @@ impl Conversation {
         let Some(ended) = ended else {
             return false;
         };
+        if self.background_count() == Some(0) {
+            for entry in transcript.iter_mut().rev() {
+                if let Entry::Row(row) = entry {
+                    if row.starts_with("✻ Worked for ") && row.ends_with(STILL_RUNNING) {
+                        row.truncate(row.len() - STILL_RUNNING.len());
+                    }
+                }
+            }
+        }
         transcript.push(Entry::Row(format!("● {}", ended.summary)));
         self.placeholder = None;
         let Ok(outgoing) = self.chat.submit(&ended.prompt) else {
@@ -3519,17 +3600,30 @@ impl Conversation {
         true
     }
 
-    /// Whether a background command the Actions started may still run: while a Turn's thread
+    /// How many background commands the Actions are running: while a Turn's thread
     /// holds the Actions it is not known, and the shell looks again.
-    fn background_running(&self) -> bool {
+    fn background_count(&self) -> Option<usize> {
         let Some((actions, _)) = &self.actions else {
-            return false;
+            return Some(0);
         };
         match actions.try_lock() {
-            Ok(actions) => actions.running(),
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().running(),
-            Err(TryLockError::WouldBlock) => true,
+            Ok(actions) => Some(actions.shell_count()),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().shell_count()),
+            Err(TryLockError::WouldBlock) => None,
         }
+    }
+
+    pub fn shell_footer(&self) -> Option<String> {
+        if let Some(running) = &self.running {
+            if running.cancel.foreground().is_some() {
+                return Some("  ⏸ manual mode on · esc to interrupt".into());
+            }
+        } else if let Some(count @ 1..) = self.background_count() {
+            // chunk-jg1bzv5f.js, LAn (local_bash).
+            let noun = if count == 1 { "shell" } else { "shells" };
+            return Some(format!("  ⏸ manual mode on · {count} {noun} · ↓ to manage"));
+        }
+        None
     }
 
     /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or
@@ -3771,6 +3865,15 @@ impl Conversation {
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
         let stopped = matches!(&ended, Ok(Some(turn)) if turn.stopped);
+        if stopped
+            && running
+                .call
+                .as_ref()
+                .is_some_and(|call| call.phase == Phase::Ran)
+        {
+            running.collapse_call(transcript);
+            transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+        }
         if ended.is_ok() && !stopped {
             running.collapse_call(transcript);
             running.end_block(transcript);
@@ -3783,7 +3886,11 @@ impl Conversation {
             let clock = process::clock();
             let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             conversation.record(|journal| journal.ended(elapsed_ms, &clock));
-            Entry::Row(worked_row(elapsed, &clock))
+            let mut row = worked_row(elapsed, &clock);
+            if conversation.background_count() == Some(1) {
+                row.push_str(STILL_RUNNING);
+            }
+            Entry::Row(row)
         };
         match ended {
             // The interruption follows the rejection in the history, and the next prompt joins
@@ -3863,7 +3970,7 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
-        if self.background_running() {
+        if self.background_count() != Some(0) {
             return Some(now + POLL);
         }
         self.busy().then_some(now + POLL)
@@ -3966,7 +4073,7 @@ impl Conversation {
                 .as_ref()
                 .or_else(|| running.pending.last())
                 .filter(|call| !matches!(call.tool.as_str(), "ToolSearch" | "AskUserQuestion"))
-                .map(|call| call.rows(now));
+                .map(|call| call.rows(now, &running.cancel));
         };
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);

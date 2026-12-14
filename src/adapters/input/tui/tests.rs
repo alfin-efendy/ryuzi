@@ -330,7 +330,7 @@ impl Shell<'_> {
 
     /// Polls the running Turn until `done` holds, as the shell's loop does while no key comes: it
     /// takes the Turn's events, then draws the screen, so an open permission prompt has been shown.
-    fn wait(&mut self, done: impl Fn(&Shell) -> bool) {
+    pub(super) fn wait(&mut self, done: impl Fn(&Shell) -> bool) {
         let until = Instant::now() + Duration::from_secs(10);
         while !done(self) {
             assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
@@ -357,7 +357,7 @@ impl Shell<'_> {
     }
 
     /// The screen's rows, without trailing spaces.
-    fn screen(&self) -> Vec<String> {
+    pub(super) fn screen(&self) -> Vec<String> {
         self.screen_at(WIDTH, HEIGHT)
     }
 
@@ -3535,8 +3535,7 @@ type Files = Arc<Mutex<Vec<(PathBuf, Vec<u8>)>>>;
 
 /// Effects in memory for the shell's tool loop: the commands run, each ending at once with no
 /// output, with exit code 3 when it ends with 'exit 3' and 0 otherwise, except a held one, which
-/// runs until it is cancelled or released. A background command is task [`TASK`], which ends
-/// when the test says so.
+/// runs until it is cancelled or released. Background commands end when the test says so.
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
@@ -3581,10 +3580,15 @@ impl Effects for MemoryEffects {
         shell: &crate::application::tools::ShellCommand<'_>,
         _session: &str,
     ) -> Result<crate::application::tools::Task, String> {
-        self.ran.lock().unwrap().push(shell.command.to_owned());
+        let mut ran = self.ran.lock().unwrap();
+        ran.push(shell.command.to_owned());
+        let id = match ran.len() {
+            1 => TASK.to_owned(),
+            n => format!("{TASK}{n}"),
+        };
         Ok(crate::application::tools::Task {
-            id: TASK.to_owned(),
-            file: PathBuf::from(TASK_FILE),
+            file: PathBuf::from(TASK_FILE.replace(TASK, &id)),
+            id,
         })
     }
 
@@ -6470,14 +6474,109 @@ fn calls_in_replies_of_their_own_each_keep_a_row() {
     assert_eq!(screen[17], "● Checks done.");
 }
 
+#[test]
+fn ctrl_b_footer_counts_shells() {
+    let mut boot = Boot::default();
+    let calls = (1..=3)
+        .map(|i| {
+            let mut call = bash_call(&format!("task{i}"), "echo ready", "Echo");
+            if let Content::ToolUse(tool) = &mut call {
+                tool.input.insert("run_in_background".into(), true.into());
+            }
+            call
+        })
+        .collect();
+    let turns = vec![
+        calls,
+        text("Started."),
+        text("One done."),
+        text("Two done."),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, allow_bash(), None);
+    shell.prompt("Start three.");
+    for count in [3, 2, 1] {
+        let noun = if count == 1 { "shell" } else { "shells" };
+        assert_eq!(
+            shell.screen()[39],
+            format!("  ⏸ manual mode on · {count} {noun} · ↓ to manage")
+        );
+        if count > 1 {
+            let task = format!("{TASK}{count}");
+            record.end_task(&task, 0);
+            shell.tick(Instant::now());
+            assert!(shell.conversation.busy(), "no completion for {task}");
+            shell.wait(|s| !s.conversation.busy());
+            let requests = record.provider.requests();
+            let Some(Message::User(prompt)) = requests.last().unwrap().messages.last() else {
+                panic!("expected a task notification");
+            };
+            assert!(prompt.contains(&format!(
+                "<task-id>{task}</task-id>\n<tool-use-id>task{count}</tool-use-id>"
+            )));
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn foreground_shell<'a>(boot: &'a mut Boot, cwd: &Path) -> (Shell<'a>, PathBuf) {
+    std::fs::write(
+        cwd.join("wait.sh"),
+        "echo ready; until test -f release; do sleep .1; done; echo done > finished",
+    )
+    .unwrap();
+    let call = bash_call("move", ". wait.sh", "Wait");
+    let (mut shell, folder) = local_shell(boot, cwd, call, None);
+    shell.enter("Run it.");
+    shell.take_until(|s| s.screen().iter().any(|row| row.contains("ctrl+b")));
+    (shell, folder)
+}
+
 fn background_shell<'a>(boot: &'a mut Boot, cwd: &Path) -> (Shell<'a>, PathBuf) {
     let mut call = bash_call("task", "echo finished", "Echo");
     if let Content::ToolUse(tool) = &mut call {
         tool.input.insert("run_in_background".into(), true.into());
     }
+    local_shell(boot, cwd, call, None)
+}
+
+#[cfg(windows)]
+pub(super) fn held_shell<'a>(
+    boot: &'a mut Boot,
+    cwd: &Path,
+    exited: bool,
+) -> (Shell<'a>, PathBuf, Sender<()>) {
+    let (ready, held) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let hold = Box::new(move |child: &mut std::process::Child| {
+        if exited {
+            assert!(child.wait().unwrap().success());
+        }
+        ready.send(()).unwrap();
+        resume.recv_timeout(Duration::from_secs(10)).unwrap();
+    });
+    let command = if exited {
+        "echo ready"
+    } else {
+        "echo ready; until test -f release; do sleep .1; done; echo done > finished"
+    };
+    let call = bash_call("move", command, "Wait");
+    let (mut shell, folder) = local_shell(boot, cwd, call, Some(hold));
+    shell.enter("Run it.");
+    held.recv_timeout(Duration::from_secs(10)).unwrap();
+    shell.take_until(|s| s.screen().iter().any(|row| row.contains("ctrl+b")));
+    (shell, folder, release)
+}
+
+fn local_shell<'a>(
+    boot: &'a mut Boot,
+    cwd: &Path,
+    call: Content,
+    after_output: Option<tools::AfterOutput>,
+) -> (Shell<'a>, PathBuf) {
     let turns = vec![vec![call], text("Started."), text("Notified.")];
     let (conversation, _) = talk(chat(&[anthropic().turns(turns).shared()]));
-    let (local, folder) = tools::Local::for_task_test(cwd);
+    let (mut local, folder) = tools::Local::for_task_test(cwd);
+    local.after_output = after_output.map(|hold| (1, hold));
     let effects: Box<dyn Effects + Send> = Box::new(local);
     let places = Places {
         working: vec![cwd.to_owned()],

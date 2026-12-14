@@ -314,6 +314,14 @@ impl Console {
         !self.inputs.is_empty()
     }
 
+    pub fn read_complete(&self) -> bool {
+        !self.queued() && self.held.is_none()
+    }
+
+    pub fn progress_drawn(&mut self) -> io::Result<()> {
+        self.publish(self.available, false)
+    }
+
     /// Bound the initial drain at arrival. Only publication after draw transfers focus.
     pub fn draw_prompt(&mut self, draw: impl FnOnce() -> io::Result<()>) -> io::Result<bool> {
         if self.prompt_deadline.is_none() {
@@ -546,6 +554,107 @@ mod mode {
                 reader.consumed(count);
                 assert!(reader::send_text(&mut batch, &console.wake, frame, 0));
             }
+        }
+
+        #[test]
+        fn ctrl_b_escape_order() {
+            use crate::adapters::input::tui::{tests::foreground_shell, Boot};
+            use crate::adapters::output::{profile::tests::Scratch, tools};
+            for (keys, moved) in [("\x02\x1b", true), ("\x1b\x02", false)] {
+                let scratch = Scratch::new("bash-order");
+                let mut boot = Boot::default();
+                let mut console = console();
+                let (mut shell, folder) = foreground_shell(&mut boot, &scratch.0);
+                assert!(shell.conversation.move_drawn());
+                console.progress_drawn().unwrap();
+                deliver(&console, keys);
+                for _ in 0..2 {
+                    let Some(Event::Input(input)) = console.next(None).unwrap() else {
+                        panic!("expected a key")
+                    };
+                    shell.tick(Instant::now());
+                    shell.console_input(&console, input, Instant::now(), 120, 40);
+                }
+                shell.wait(|s| !s.conversation.busy());
+                let rows = shell.screen().join("\n");
+                assert!(rows.contains("Interrupted"), "{keys:?}: {rows}");
+                assert_eq!(rows.contains("Ran 1 shell command"), moved);
+                assert_eq!(rows.contains("No result recorded for 1 call"), !moved);
+                assert!(!rows.contains("Started."));
+                assert_eq!(tools::listed(&folder), moved);
+                std::fs::write(scratch.0.join("release"), "").unwrap();
+                shell.wait(|s| s.can_resume());
+                assert_eq!(scratch.0.join("finished").exists(), moved);
+                assert_eq!(
+                    shell.screen().join("\n").contains("Background command"),
+                    moved
+                );
+            }
+        }
+
+        #[test]
+        fn ctrl_b_escape_after_exit() {
+            interrupt_during_move("\x02\x1b", true);
+        }
+
+        #[test]
+        fn ctrl_b_escape_ctrl_b() {
+            interrupt_during_move("\x02\x1b\x02", false);
+        }
+
+        fn interrupt_during_move(keys: &str, exited: bool) {
+            use crate::adapters::input::tui::{tests::held_shell, Boot};
+            use crate::adapters::output::{profile::tests::Scratch, tools};
+            let scratch = Scratch::new(if exited { "bash-exited" } else { "bash-live" });
+            let mut boot = Boot::default();
+            let mut console = console();
+            let (mut shell, folder, resume) = held_shell(&mut boot, &scratch.0, exited);
+            assert!(shell.conversation.move_drawn());
+            console.progress_drawn().unwrap();
+            deliver(&console, keys);
+            for _ in keys.chars() {
+                let Some(Event::Input(input)) = console.next(None).unwrap() else {
+                    panic!("expected a key")
+                };
+                shell.console_input(&console, input, Instant::now(), 120, 40);
+            }
+            resume.send(()).unwrap();
+            shell.wait(|s| !s.conversation.busy());
+            let rows = shell.screen().join("\n");
+            assert!(rows.contains("Interrupted"), "{rows}");
+            assert!(rows.contains("Ran 1 shell command"), "{rows}");
+            assert!(!rows.contains("Started."));
+            assert_eq!(tools::listed(&folder), !exited);
+            if !exited {
+                std::fs::write(scratch.0.join("release"), "").unwrap();
+                shell.wait(|s| s.can_resume());
+                assert!(scratch.0.join("finished").exists());
+            }
+        }
+
+        #[test]
+        fn ctrl_b_needs_a_drawn_hint() {
+            use crate::adapters::input::tui::{tests::foreground_shell, Boot};
+            use crate::adapters::output::{profile::tests::Scratch, tools};
+            let scratch = Scratch::new("bash-before-draw");
+            let mut boot = Boot::default();
+            let mut console = console();
+            let (mut shell, folder) = foreground_shell(&mut boot, &scratch.0);
+            // The progress threshold has passed, but no frame was published.
+            shell.console_input(&console, Input::Key(Key::CtrlB), Instant::now(), 120, 40);
+            // A key already read when the hint appears belongs to the older frame too.
+            deliver(&console, "\x02");
+            assert!(shell.conversation.move_drawn());
+            console.progress_drawn().unwrap();
+            let Some(Event::Input(input)) = console.next(None).unwrap() else {
+                panic!("expected Ctrl+B")
+            };
+            shell.console_input(&console, input, Instant::now(), 120, 40);
+            std::thread::sleep(Duration::from_millis(150));
+            std::fs::write(scratch.0.join("release"), "").unwrap();
+            shell.wait(|s| s.can_resume());
+            assert!(!tools::listed(&folder));
+            assert!(scratch.0.join("finished").exists());
         }
 
         #[test]

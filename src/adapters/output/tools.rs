@@ -35,6 +35,10 @@ const TIMED_OUT: i32 = 143;
 
 /// The local machine's shell and files, and the background commands it runs.
 pub struct Local {
+    #[cfg(test)]
+    pub after_output: Option<(usize, AfterOutput)>,
+    #[cfg(test)]
+    move_writer: Option<MoveWriter>,
     bash: Option<PathBuf>,
     shell_home: Option<String>,
     pages: Pages,
@@ -54,6 +58,12 @@ pub struct Local {
     /// since the Session's folder can already contain another run's files.
     transient: Option<Transient>,
 }
+
+#[cfg(test)]
+pub type AfterOutput = Box<dyn FnOnce(&mut Child) + Send>;
+
+#[cfg(test)]
+type MoveWriter = Box<dyn FnOnce(&Task, fs::File) -> Box<dyn Write + Send> + Send>;
 
 /// A background command's ID and exit code, once it ended.
 type Ended = (String, i32);
@@ -78,6 +88,10 @@ impl Local {
     pub fn new(var: impl Fn(&str) -> Option<String>, console_interrupts: bool) -> Local {
         let (ends, ended) = mpsc::channel();
         Local {
+            #[cfg(test)]
+            after_output: None,
+            #[cfg(test)]
+            move_writer: None,
             pages: Pages::new(var("SSL_CERT_FILE").map(PathBuf::from)),
             shell_home: var("HOME"),
             bash: find_bash(var),
@@ -89,6 +103,61 @@ impl Local {
             output: background::Owner::default(),
             transient: None,
         }
+    }
+
+    fn write_prefix<W: Write>(&self, task: &Task, mut out: W, output: &[u8]) -> Option<W> {
+        if out.write_all(output).is_err() {
+            drop(out);
+            self.output.discard(&task.file);
+            return None;
+        }
+        Some(out)
+    }
+
+    fn task_output(
+        &mut self,
+        shell: &ShellCommand<'_>,
+        session: &str,
+    ) -> Result<(Task, fs::File), String> {
+        let root = self
+            .temporary
+            .as_ref()
+            .ok_or("There is no temporary directory for the command's output")?;
+        let workspace = root.join(folder_key(shell.cwd));
+        let id = random_id("b", 8);
+        let (file, out) = self
+            .output
+            .create(&workspace, session, &id)
+            .map_err(|error| error.to_string())?;
+        Ok((Task { id, file }, out))
+    }
+
+    /// Both ways of backgrounding a shell keep its job until the child and its output finish.
+    fn track<W: Write + Send + 'static>(
+        &mut self,
+        task: &Task,
+        job: Arc<job::Job>,
+        mut child: Child,
+        copy: impl FnOnce() -> W + Send + 'static,
+    ) {
+        background::keep_job(job.handle());
+        let ended = self.ends.clone();
+        let (id, waiting) = (task.id.clone(), job.clone());
+        let thread = thread::spawn(move || {
+            let copy = thread::spawn(copy);
+            let code = child.wait().ok().and_then(exit_code);
+            waiting.end();
+            let code = code.unwrap_or(1);
+            if let Ok(mut out) = copy.join() {
+                let _ = write!(out, "\n[exited with code {code}]\n");
+            }
+            let _ = ended.send((id, code));
+        });
+        self.tasks.push(Running {
+            id: task.id.clone(),
+            job,
+            thread,
+        });
     }
 
     pub fn discard_outputs_on_exit(&mut self) {
@@ -211,6 +280,10 @@ mod background {
             Ok((file, writer))
         }
 
+        pub(super) fn discard(&self, file: &Path) {
+            started().remove(|output| Arc::ptr_eq(&self.0, &output.owner) && output.path == file);
+        }
+
         pub(super) fn remove(&self, session: Option<&str>) {
             started().remove(|output| {
                 Arc::ptr_eq(&self.0, &output.owner)
@@ -324,12 +397,30 @@ fn exit_code(status: ExitStatus) -> Option<i32> {
 }
 
 /// Reads everything `pipe` gets until every writer has closed it, on a thread of its own.
-fn read_all(mut pipe: PipeReader) -> JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = pipe.read_to_end(&mut bytes);
-        bytes
-    })
+/// A bounded queue lets the task take over the same reader without waiting for a write.
+fn read_output(mut pipe: PipeReader) -> Receiver<Vec<u8>> {
+    let (send, chunks) = mpsc::sync_channel(4);
+    thread::spawn(move || loop {
+        let mut chunk = vec![0; 8192];
+        match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => chunk.truncate(count),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+        if send.send(chunk).is_err() {
+            break;
+        }
+    });
+    chunks
+}
+
+/// A failed writer must not disconnect the reader and break the child's pipe.
+fn copy_remaining(mut out: impl Write, chunks: impl IntoIterator<Item = Vec<u8>>) {
+    let mut failed = false;
+    for bytes in chunks {
+        failed = failed || out.write_all(&bytes).is_err();
+    }
 }
 
 /// A new identifier: `length` random lowercase letters and digits after `prefix`.
@@ -448,13 +539,22 @@ impl Effects for Local {
     /// nothing it started outlives it, and so does Ryuzi's own end, as the job is closed.
     fn bash(&mut self, shell: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         let bash = self.bash.as_ref().ok_or("Git Bash was not found")?;
-        let job = job::Job::new();
+        let job = Arc::new(job::Job::new());
         let _interrupts = self
             .console_interrupts
             .then(|| interrupt::Guard::install(cancel.clone(), &job));
         let (mut child, pipe) = spawn(bash, self.shell_home(), shell.command, shell.cwd, &job)?;
-        let output = read_all(pipe);
+        let chunks = read_output(pipe);
+        let mut output = Vec::new();
         let started = Instant::now();
+        if let Some((call, _)) = shell.interactive {
+            *cancel.foreground() = Some(bash::Foreground {
+                call: call.to_owned(),
+                started,
+                lines: 0,
+                requested: None,
+            });
+        }
         let (code, interrupted, timed_out) = loop {
             if cancel.is_cancelled() {
                 job.end();
@@ -479,13 +579,70 @@ impl Effects for Local {
                     break (exit_code(status), cancel.is_cancelled(), false);
                 }
                 Ok(Some(status)) => break (exit_code(status), cancel.is_cancelled(), false),
-                Ok(None) => thread::sleep(POLL),
+                Ok(None) => {}
                 Err(error) => return Err(error.to_string()),
+            }
+            if let Some((_, session)) = shell.interactive {
+                let requested = cancel
+                    .foreground()
+                    .as_mut()
+                    .and_then(|s| s.requested.take());
+                if let Some(after) = requested {
+                    // The move wins this poll. If it fails, Esc still cancels
+                    // the foreground child on the next poll.
+                    if after == bash::AfterMove::Interrupt {
+                        cancel.cancel();
+                    }
+                    // If the output file cannot be opened the child is still ours to wait for.
+                    let Ok((task, out)) = self.task_output(shell, session) else {
+                        continue;
+                    };
+                    #[cfg(test)]
+                    let out: Box<dyn Write + Send> = match self.move_writer.take() {
+                        Some(writer) => writer(&task, out),
+                        None => Box::new(out),
+                    };
+                    // The Model can read the task file as soon as it receives the result.
+                    let Some(mut out) = self.write_prefix(&task, out, &output) else {
+                        continue;
+                    };
+                    self.track(&task, job, child, move || {
+                        copy_remaining(&mut out, chunks);
+                        out
+                    });
+                    return Ok(ShellRun {
+                        moved: Some(task),
+                        ..ShellRun::default()
+                    });
+                }
+            }
+            match chunks.recv_timeout(POLL) {
+                Ok(chunk) => {
+                    if shell.interactive.is_some() {
+                        // chunk-apeq4vjx.js, bde.pollProgress counts the trailing empty line.
+                        let lines = chunk.iter().filter(|&&b| b == b'\n').count();
+                        if let Some(shell) = cancel.foreground().as_mut() {
+                            shell.lines +=
+                                lines + usize::from(output.is_empty() && chunk[0] != b'\n');
+                        }
+                    }
+                    output.extend(chunk);
+                    #[cfg(test)]
+                    if let Some((_, hold)) = self.after_output.take_if(|(n, _)| output.len() >= *n)
+                    {
+                        hold(&mut child);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(POLL),
             }
         };
         job.end();
-        let output = output.join().unwrap_or_default();
+        for chunk in chunks {
+            output.extend(chunk);
+        }
         Ok(ShellRun {
+            moved: None,
             output: String::from_utf8_lossy(&output).into_owned(),
             code,
             interrupted,
@@ -500,41 +657,14 @@ impl Effects for Local {
     /// command's end does.
     fn start_task(&mut self, shell: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
         let bash = self.bash.clone().ok_or("Git Bash was not found")?;
-        let root = self
-            .temporary
-            .as_ref()
-            .ok_or("There is no temporary directory for the command's output")?;
-        let workspace = root.join(folder_key(shell.cwd));
-        let id = random_id("b", 8);
-        let (file, mut out) = self
-            .output
-            .create(&workspace, session, &id)
-            .map_err(|error| error.to_string())?;
+        let (task, mut out) = self.task_output(shell, session)?;
         let job = Arc::new(job::Job::new());
-        let (mut child, mut pipe) =
-            spawn(&bash, self.shell_home(), shell.command, shell.cwd, &job)?;
-        background::keep_job(job.handle());
-        let ended = self.ends.clone();
-        let (task, waiting) = (id.clone(), job.clone());
-        let thread = thread::spawn(move || {
-            let copy = thread::spawn(move || {
-                let _ = io::copy(&mut pipe, &mut out);
-                out
-            });
-            let code = child.wait().ok().and_then(exit_code);
-            waiting.end();
-            let code = code.unwrap_or(1);
-            if let Ok(mut out) = copy.join() {
-                let _ = write!(out, "\n[exited with code {code}]\n");
-            }
-            let _ = ended.send((task, code));
+        let (child, mut pipe) = spawn(&bash, self.shell_home(), shell.command, shell.cwd, &job)?;
+        self.track(&task, job, child, move || {
+            let _ = io::copy(&mut pipe, &mut out);
+            out
         });
-        self.tasks.push(Running {
-            id: id.clone(),
-            job,
-            thread,
-        });
-        Ok(Task { id, file })
+        Ok(task)
     }
 
     /// The next background command that ended, from the channel its thread reports on.
@@ -965,6 +1095,86 @@ mod interrupt {
 mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+
+    struct ShortFile {
+        file: fs::File,
+        left: usize,
+    }
+
+    impl Write for ShortFile {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.left == 0 {
+                return Err(io::Error::other("disk full"));
+            }
+            let count = self.file.write(&bytes[..bytes.len().min(self.left)])?;
+            self.left -= count;
+            Ok(count)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    // Hold the child after its prefix until the live move opens the output file.
+    // The writer accepts two bytes, then fails either in the prefix or in the copy.
+    fn short_move(local: &mut Local, cwd: &Path, prefix: &str, tail: &str) -> (ShellRun, PathBuf) {
+        let cancel = Cancel::default();
+        let request = cancel.clone();
+        local.after_output = Some((
+            prefix.len(),
+            Box::new(move |_| request.background("call", bash::AfterMove::Continue)),
+        ));
+        let (opened, path) = mpsc::channel();
+        let release = cwd.join("release");
+        local.move_writer = Some(Box::new(move |task, file| {
+            opened.send(task.file.clone()).unwrap();
+            fs::write(release, "").unwrap();
+            Box::new(ShortFile { file, left: 2 })
+        }));
+        let command = format!("printf {prefix}; until test -f release; do sleep .05; done; {tail}");
+        let shell = ShellCommand {
+            command: &command,
+            cwd,
+            timeout: Duration::from_secs(10),
+            interactive: Some(("call", "session")),
+        };
+        let run = local.bash(&shell, &cancel).unwrap();
+        (run, path.try_recv().unwrap())
+    }
+
+    #[test]
+    fn ctrl_b_failed_prefix_removes_only_the_partial_file() {
+        let scratch = Scratch::new("move-prefix");
+        let (mut local, folder) = Local::for_task_test(&scratch.0);
+        let (peer, _) = local.output.create(&folder, "session", "peer").unwrap();
+        let (run, file) = short_move(&mut local, &scratch.0, "partial", "printf tail");
+        assert!(run.moved.is_none());
+        assert_eq!(run.code, Some(0));
+        assert_eq!(run.output, "partialtail");
+        assert!(!file.exists());
+        assert!(peer.exists());
+        fs::write(&file, "replacement").unwrap();
+        drop(local);
+        assert!(!peer.exists());
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn ctrl_b_write_error_still_drains_the_pipe() {
+        let scratch = Scratch::new("move-drain");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        // More than the pipe and bounded queue can hold. A disconnected reader
+        // breaks the child's write and changes its exit status.
+        let (run, file) = short_move(&mut local, &scratch.0, "p", "head -c 1048576 /dev/zero");
+        let task = run.moved.unwrap();
+        assert_eq!(task.file, file);
+        assert_eq!(
+            local.ended_task(Some(Duration::from_secs(10))),
+            Some((task.id, 0))
+        );
+        assert_eq!(fs::read(file).unwrap(), [b'p', 0]);
+    }
 
     #[test]
     fn transient_outputs_remove_only_new_empty_directories() {

@@ -194,11 +194,12 @@ const DONT_ASK_GUIDANCE: &str = "You may try other tools that fit the task in an
                                  trying to do and why it needs this permission, and let them \
                                  decide.";
 
-/// Cancels a running Action.
+/// Controls a running Action. Only an interactive foreground Bash call can be moved.
 #[derive(Clone, Default)]
 pub struct Cancel {
     cancelled: Arc<AtomicBool>,
     interrupt: super::retry::Interrupt,
+    foreground: Arc<Mutex<Option<bash::Foreground>>>,
 }
 
 impl Cancel {
@@ -216,6 +217,22 @@ impl Cancel {
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst) || self.interrupt.is_set()
     }
+
+    pub fn foreground(&self) -> MutexGuard<'_, Option<bash::Foreground>> {
+        self.foreground
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn background(&self, id: &str, after: bash::AfterMove) {
+        if let Some(shell) = self.foreground().as_mut().filter(|shell| shell.call == id) {
+            if shell.requested != Some(bash::AfterMove::Interrupt) {
+                shell.requested = Some(after);
+            }
+        } else if after == bash::AfterMove::Interrupt {
+            self.cancel();
+        }
+    }
 }
 
 /// A shell command to run: its text, the folder it runs in, and how long it may run.
@@ -224,13 +241,16 @@ pub struct ShellCommand<'a> {
     pub command: &'a str,
     pub cwd: &'a Path,
     pub timeout: Duration,
+    /// Call and Session IDs for an interactive command the user can move.
+    pub interactive: Option<(&'a str, &'a str)>,
 }
 
-/// A finished shell command: what it printed, standard output and standard error as one stream
+/// A command moved to the background, or a finished command's output as one stream
 /// in the order written (evidence c7818a7c-6b52-4d85-a8b2-22bb28389765, batch b0), its exit
 /// code, and whether it was stopped, by an interrupt or at its timeout.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShellRun {
+    pub moved: Option<Task>,
     pub output: String,
     pub code: Option<i32>,
     pub interrupted: bool,
@@ -252,8 +272,8 @@ pub trait Effects {
     fn shell_home(&self) -> Option<&str> {
         None
     }
-    /// Runs `command` in the shell until it ends, until its timeout passes or until `cancel` is
-    /// set, when its whole process tree is ended.
+    /// Runs `command` until it ends, times out or is cancelled, ending its process tree.
+    /// A manual move instead returns the task that now owns the live process tree.
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String>;
     /// Starts `command` in the background for Session `session`, in a process tree of its own
     /// that its timeout does not end: its task, whose file gets what it prints and, when it ends,
@@ -1166,6 +1186,10 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running.
     pub fn running(&self) -> bool {
         !self.tasks.is_empty()
+    }
+
+    pub fn shell_count(&self) -> usize {
+        self.tasks.len()
     }
 
     /// The notification of a background command that ended: the prompt its end sends, and its
@@ -2083,15 +2107,30 @@ impl<E: Effects> Actions<E> {
                 let Some(cwd) = root else {
                     return failed("No working directory to run the command in".into());
                 };
+                let session = self.session.as_ref().map(|(id, _)| id.clone());
+                let session = session.as_deref().unwrap_or_default();
                 let shell = ShellCommand {
                     command,
                     cwd: &cwd,
                     timeout: self.timeouts.of(call.input.get("timeout")),
+                    interactive: self.judged().interactive.then_some((&call.id, session)),
                 };
                 if call.input.get("run_in_background") == Some(&Value::Bool(true)) {
-                    return self.start(call, &shell, grant);
+                    let task = self.effects.start_task(&shell, session);
+                    return self.started(call, command, grant, task, false);
                 }
-                match self.effects.bash(&shell, cancel) {
+                let run = self.effects.bash(&shell, cancel);
+                // Exit or timeout can win before the worker takes the move. Keep
+                // the command's result and carry Escape through to the Turn.
+                if cancel.foreground().take().and_then(|s| s.requested)
+                    == Some(bash::AfterMove::Interrupt)
+                {
+                    cancel.cancel();
+                }
+                match run {
+                    Ok(ShellRun {
+                        moved: Some(task), ..
+                    }) => self.started(call, command, grant, Ok(task), true),
                     Ok(run) if run.interrupted => {
                         (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                     }
@@ -2224,23 +2263,28 @@ impl<E: Effects> Actions<E> {
         ToolResult::ran(&call.id, text, Some(false))
     }
 
-    /// Starts a command in the background: its result says where its output goes, in print
+    /// Records a command in the background: its result says where its output goes, in print
     /// mode's words or the interactive shell's, and its end is notified later
     /// ([`Actions::notification`]).
-    fn start(
+    fn started(
         &mut self,
         call: &ToolUse,
-        shell: &ShellCommand<'_>,
+        command: &str,
         grant: Grant,
+        task: Result<Task, String>,
+        manual: bool,
     ) -> (ToolResult, Report) {
-        let session = self.session.as_ref().map_or("", |(id, _)| id.as_str());
-        match self.effects.start_task(shell, session) {
+        match task {
             Ok(task) => {
-                let text = bash::started(&task.id, &task.file, self.judged().interactive);
+                let text = if manual {
+                    bash::moved(&task.id, &task.file)
+                } else {
+                    bash::started(&task.id, &task.file, self.judged().interactive)
+                };
                 self.tasks.push(Started {
                     task,
                     call: call.id.clone(),
-                    description: call.text("description").unwrap_or(shell.command).to_owned(),
+                    description: call.text("description").unwrap_or(command).to_owned(),
                 });
                 (
                     ToolResult::ran(&call.id, text, Some(false)),
@@ -3101,7 +3145,9 @@ pub fn run_turn<E: Effects>(
                     observe(Step::Loaded(&call.id, &shown));
                 }
             }
-            stopped = report == Report::Rejected;
+            // Ctrl+B followed by Esc keeps the command's result but stops before
+            // the next call or Model request.
+            stopped = report == Report::Rejected || (call.name == "Bash" && cancel.is_cancelled());
         }
         // Words added to a Yes come after every result of the reply, since a request's text must
         // follow all its tool_result blocks (the Messages API's tool-use rules; more than one call

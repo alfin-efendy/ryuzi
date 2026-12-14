@@ -44,7 +44,7 @@ use crate::adapters::output::{
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
-use crate::application::tools::bash::Timeouts;
+use crate::application::tools::bash::{AfterMove, Timeouts};
 use crate::application::tools::web_search::Service;
 use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
@@ -1052,7 +1052,7 @@ struct Shown {
     draft: DraftView,
     menu: Option<Menu>,
     notice: Option<String>,
-    footer: Option<&'static str>,
+    footer: Option<String>,
     model: Option<String>,
     startup: Option<String>,
     spinner: Option<String>,
@@ -1593,14 +1593,18 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        self.take_console_input(
+        let effects = self.take_console_input(
             console.before_prompt(),
             console.typing(),
             input,
             now,
             width,
             height,
-        )
+        );
+        if console.read_complete() {
+            self.conversation.finish_move(AfterMove::Continue);
+        }
+        effects
     }
 
     fn take_console_input(
@@ -1618,6 +1622,9 @@ impl Shell<'_> {
         }
         if before_prompt {
             self.conversation.defer_prompt();
+            if input == Input::Key(Key::CtrlB) {
+                return Vec::new();
+            }
         }
         self.input(input, now, width, height)
     }
@@ -1648,14 +1655,16 @@ impl Shell<'_> {
                 if console.draw_prompt(|| {
                     // A covering panel may have opened and closed within one batch.
                     drawing.shown = None;
-                    self.draw(&mut drawing)
+                    self.draw(&mut drawing).map(|_| ())
                 })? {
                     self.conversation.drawn();
                 }
             } else {
                 console.cancel_prompt_wait();
                 if first || !console.queued() {
-                    self.draw(&mut drawing)?;
+                    if self.draw(&mut drawing)? {
+                        console.progress_drawn()?;
+                    }
                     if first {
                         console.first_frame()?;
                         first = false;
@@ -1859,9 +1868,10 @@ impl Shell<'_> {
             footer: self
                 .composer
                 .footer()
+                .map(str::to_owned)
                 .or_else(|| self.mode_footer())
-                .or_else(|| self.interrupt_hint())
-                .or_else(|| self.composer.agents_hint()),
+                .or_else(|| self.interrupt_hint().map(str::to_owned))
+                .or_else(|| self.composer.agents_hint().map(str::to_owned)),
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
@@ -1879,7 +1889,7 @@ impl Shell<'_> {
             draft: shown.draft.clone(),
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
-            footer: shown.footer,
+            footer: shown.footer.clone(),
             model: shown.model.clone(),
             info: self.info.clone(),
             startup: shown.startup.clone(),
@@ -1910,9 +1920,12 @@ impl Shell<'_> {
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json). The default mode's footer names the '?'
     /// shortcuts, which Ryuzi does not have, so it stays as it was.
-    fn mode_footer(&self) -> Option<&'static str> {
+    fn mode_footer(&self) -> Option<String> {
         let busy = self.conversation.busy() && self.composer.draft().is_empty();
-        Some(match (self.conversation.mode(), busy) {
+        let footer = match (self.conversation.mode(), busy) {
+            (Mode::Default, _) if self.composer.draft().is_empty() => {
+                return self.conversation.shell_footer();
+            }
             (Mode::Default | Mode::BypassPermissions, _) => return None,
             (Mode::AcceptEdits, false) => "  ⏵⏵ accept edits on (shift+tab to cycle)",
             (Mode::AcceptEdits, true) => {
@@ -1922,21 +1935,40 @@ impl Shell<'_> {
             (Mode::Plan, true) => "  ⏸ plan mode on (shift+tab to cycle) · esc to interrupt",
             (Mode::DontAsk, false) => "  ⏵⏵ don't ask on (shift+tab to cycle)",
             (Mode::DontAsk, true) => "  ⏵⏵ don't ask on (shift+tab to cycle) · esc to interrupt",
-        })
+        };
+        Some(footer.to_owned())
     }
 
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,
     /// which takes keys from then on: a permission prompt opened by the Turn's events, which the
     /// loop takes just before the key it read, never takes a key read before it was drawn.
-    fn draw(&mut self, drawing: &mut Drawing) -> io::Result<()> {
+    /// Returns true on the first frame showing the current command's Ctrl+B hint.
+    fn draw(&mut self, drawing: &mut Drawing) -> io::Result<bool> {
         let (width, height) = size()?;
         let (shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
-            return Ok(());
+            return Ok(false);
         }
+        let mut offered = false;
         match &mut drawing.screen {
             Screen::Fullscreen(terminal) => {
-                terminal.draw(|area| area.render_widget(&frame, area.area()))?;
+                let drawn = terminal.draw(|area| area.render_widget(&frame, area.area()))?;
+                // A menu, small screen or scroll position can hide the group's last row.
+                let hint = conversation::MOVE_HINT;
+                if shown
+                    .group
+                    .as_ref()
+                    .and_then(|rows| rows.last())
+                    .is_some_and(|row| row == hint)
+                    && drawn.buffer.content.chunks(width.max(1)).any(|row| {
+                        row.iter()
+                            .take(hint.len())
+                            .flat_map(|cell| cell.symbol().chars())
+                            .eq(hint.chars())
+                    })
+                {
+                    offered = self.conversation.move_drawn();
+                }
                 self.boot.drawn(Instant::now());
             }
             Screen::Classic(drawn) => {
@@ -1956,7 +1988,7 @@ impl Shell<'_> {
             }
         }
         drawing.shown = Some(shown);
-        Ok(())
+        Ok(offered)
     }
 }
 
