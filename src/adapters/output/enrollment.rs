@@ -107,6 +107,31 @@ fn field<'a>(data: &'a Value, name: &str) -> Result<&'a str, String> {
         .ok_or_else(|| INVALID.into())
 }
 
+/// The OAuth error code and description, bounded and stripped of control
+/// characters. A failed refresh can then name `invalid_grant` or
+/// `unauthorized_client` instead of only an HTTP status.
+fn oauth_error(data: &Value) -> Option<String> {
+    let code = data["error"]
+        .as_str()
+        .or_else(|| data["error"]["code"].as_str())
+        .or_else(|| data["error_code"].as_str())?;
+    let description = data["error_description"]
+        .as_str()
+        .or_else(|| data["error"]["message"].as_str())
+        .unwrap_or("");
+    let text = if description.trim().is_empty() {
+        code.to_owned()
+    } else {
+        format!("{code}: {description}")
+    };
+    let clean: String = text
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(300)
+        .collect();
+    Some(clean.trim().to_owned()).filter(|clean| !clean.is_empty())
+}
+
 /// The ChatGPT account and plan an OpenAI id_token names, wherever it puts them.
 fn codex_claims(data: &Value) -> (Option<String>, Option<String>) {
     let Some(payload) = data["id_token"].as_str().and_then(|t| t.split('.').nth(1)) else {
@@ -249,23 +274,36 @@ impl Registration<'_> {
         } else {
             ("application/x-www-form-urlencoded", loopback::form(fields))
         };
+        let agent = if self.provider == "antigravity" {
+            super::antigravity::cli_user_agent()
+        } else {
+            concat!("ryuzi/", env!("CARGO_PKG_VERSION"))
+        };
         let resp = http::discovery(
             &endpoint,
             self.path,
             &[
                 ("Accept", "application/json"),
                 ("Content-Type", kind),
-                ("User-Agent", concat!("ryuzi/", env!("CARGO_PKG_VERSION"))),
+                ("User-Agent", agent),
             ],
             Some(body.as_bytes()),
             stop,
         )
         .map_err(|_| "Could not reach the subscription sign-in service.")?;
         if resp.status != 200 {
-            return Err(format!(
-                "Subscription authorization failed (HTTP {}).",
-                resp.status
-            ));
+            let status = resp.status;
+            let mut text = String::new();
+            let _ = resp.body().take(8192).read_to_string(&mut text);
+            let detail = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|data| oauth_error(&data));
+            return Err(match detail {
+                Some(detail) => {
+                    format!("Subscription authorization failed (HTTP {status}): {detail}.")
+                }
+                None => format!("Subscription authorization failed (HTTP {status})."),
+            });
         }
         let data = serde_json::from_reader(resp.body().take(1024 * 1024)).map_err(|_| INVALID)?;
         match self.grant(&data, previous) {
@@ -524,6 +562,24 @@ mod tests {
         assert_eq!(antigravity.port, 0);
         assert_eq!(antigravity.callback, "");
         assert!(available("antigravity"));
+    }
+
+    #[test]
+    fn a_refused_exchange_names_the_oauth_error() {
+        assert_eq!(
+            oauth_error(&json!({"error":"invalid_grant","error_description":"Bad Request"}))
+                .as_deref(),
+            Some("invalid_grant: Bad Request")
+        );
+        assert_eq!(
+            oauth_error(&json!({"error":{"code":"unauthorized_client"}})).as_deref(),
+            Some("unauthorized_client")
+        );
+        assert_eq!(
+            oauth_error(&json!({"error":"access_denied\nforged"})).as_deref(),
+            Some("access_deniedforged")
+        );
+        assert!(oauth_error(&json!({"ok":true})).is_none());
     }
 
     #[test]
