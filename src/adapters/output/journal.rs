@@ -917,17 +917,16 @@ fn decode_records(
     let mut records = Vec::new();
     let mut common = None;
     let mut leaf = None;
-    for object in bytes
+    let objects: Vec<(String, Map<String, Value>)> = bytes
         .split(|byte| *byte == b'\n')
         .filter_map(checked_object)
-    {
-        let Some(uuid) = object
-            .get("uuid")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-        else {
+        .filter_map(|object| Some((object.get("uuid")?.as_str()?.to_owned(), object)))
+        .collect();
+    let read = on_chain(&objects);
+    for ((uuid, object), read) in objects.into_iter().zip(read) {
+        if !read {
             continue;
-        };
+        }
         let recipient = object
             .get("recipient")
             .and_then(Value::as_str)
@@ -946,6 +945,30 @@ fn decode_records(
         leaf = Some(uuid);
     }
     (records, common, leaf)
+}
+
+/// Which of the records, in the file's order, lead to the last one. A restore leaves the turns
+/// it removed in the file, and the prompt after it names the record before them as its parent
+/// (fixtures/sessions/rewind-conversation-120x40.json): the records between the two are not
+/// read. A record whose parent is no earlier record of the file follows the one before it, as
+/// every record did before the parents were read.
+fn on_chain(objects: &[(String, Map<String, Value>)]) -> Vec<bool> {
+    let places: std::collections::HashMap<&str, usize> = objects
+        .iter()
+        .enumerate()
+        .map(|(at, (uuid, _))| (uuid.as_str(), at))
+        .collect();
+    let mut read = vec![false; objects.len()];
+    let mut next = objects.len().checked_sub(1);
+    while let Some(at) = next {
+        read[at] = true;
+        let parent = objects[at].1.get("parentUuid").and_then(Value::as_str);
+        next = parent
+            .and_then(|parent| places.get(parent).copied())
+            .filter(|parent| *parent < at)
+            .or(at.checked_sub(1));
+    }
+    read
 }
 
 fn checked_object(line: &[u8]) -> Option<Map<String, Value>> {
@@ -1331,6 +1354,44 @@ mod tests {
         assert_eq!(fs::read_dir(&copies).unwrap().count(), 1);
         let elsewhere = scratch.0.join("s2.jsonl");
         assert_eq!(backups_of(&elsewhere), None);
+    }
+
+    /// rewind-conversation-120x40.json: the turns a restore removed stay in the file, and a
+    /// reopened Session does not read them.
+    #[test]
+    fn reopening_reads_only_the_records_that_lead_to_the_last_one() {
+        let scratch = Scratch::new("rewind-chain");
+        let journal = scratch.0.join("projects").join("ws").join("s1.jsonl");
+        let mut writer = Writer::create(journal, Path::new(r"D:\w\ws"), Entrypoint::Shell);
+        let submit = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "anthropic::example".into(),
+        };
+        let reply = |text: &str| {
+            Record::Message(Message::AssistantBlocks(vec![Content::Text(text.into())]))
+        };
+        for record in [
+            submit("Alpha."),
+            reply("One."),
+            submit("Bravo."),
+            reply("Two."),
+        ] {
+            writer.append(&record).unwrap();
+        }
+        writer.rewind(1);
+        for record in [submit("Charlie."), reply("Three.")] {
+            writer.append(&record).unwrap();
+        }
+        drop(writer);
+        assert_eq!(
+            records(&scratch),
+            [
+                submit("Alpha."),
+                reply("One."),
+                submit("Charlie."),
+                reply("Three.")
+            ]
+        );
     }
 
     fn records(scratch: &Scratch) -> Vec<Record> {

@@ -966,13 +966,21 @@ fn the_shell_forks_history_without_changing_the_parent() {
         let journal = fs::read_to_string(projects.join(child)).unwrap();
         assert!(journal.contains(&format!(r#""requestSessionId":"{U}""#)));
         assert!(journal.contains("Alpha topic.") && journal.contains(topic));
-        let copied: Vec<serde_json::Value> = journal
-            .lines()
-            .take(original_records.len())
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(copied.len(), original_records.len());
-        for (child_record, parent_record) in copied.iter().zip(&original_records) {
+        // The copies are the parent's records that have an ID; its snapshot records, which
+        // have none, stay with the parent (sessions/rewind-backups-120x40.json).
+        let chained = |records: &mut dyn Iterator<Item = serde_json::Value>| {
+            records
+                .filter(|record| record["uuid"].is_string())
+                .collect::<Vec<_>>()
+        };
+        let originals = chained(&mut original_records.iter().cloned());
+        let copied = chained(
+            &mut journal
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap()),
+        );
+        assert!(copied.len() > originals.len());
+        for (child_record, parent_record) in copied.iter().zip(&originals) {
             for field in ["uuid", "parentUuid", "timestamp", "type", "message"] {
                 assert_eq!(child_record[field], parent_record[field], "{field}");
             }
