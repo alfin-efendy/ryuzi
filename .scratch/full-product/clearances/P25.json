@@ -27,7 +27,7 @@
     "controlledEndpoint": "The executable tests issue a fresh loopback TLS certificate and use an isolated CA file, mock Provider, workspace and profile.",
     "domainCheck": "ADR 0042 omits the hosted check. The fixture cases with skipWebFetchPreflight enabled give the relevant comparison.",
     "summary": "Only the active Model's Provider receives the helper request. The two Anthropic variables stay provider-owned. Without an override, the active Model summarizes.",
-    "advertising": "WebFetch accepts direct calls. ToolSearch and discovery of deferred schemas are outside this entry."
+    "advertising": "WebFetch is offered directly under ADR 0056. ToolSearch and discovery of deferred schemas are outside this entry."
   },
   "localChecks": [
     "tests/tool_loop.rs::print_denies_webfetch_without_a_matching_rule",

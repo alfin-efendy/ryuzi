@@ -1,6 +1,6 @@
 {
   "ticket": "P25",
-  "entry": "Explicitly permitted Anthropic WebSearch in print and the shell",
+  "entry": "Explicitly permitted WebSearch through Exa for every Model in print and the shell",
   "seams": [
     "S1",
     "S2",
@@ -17,7 +17,7 @@
   "builtOn": "P20 available on 5491bb9.",
   "evidence": {
     "F08": [
-      "docs/adr/0053-require-explicit-permission-for-anthropic-web-search.md",
+      "docs/adr/0057-send-web-search-to-a-named-search-service-for-every-model.md",
       "fixtures/authorization/web-tools-print.json"
     ],
     "F09": [
@@ -28,14 +28,14 @@
   },
   "clearedBy": "Owner acceptance of the scoped branch work on 2026-12-13.",
   "conditions": {
-    "scope": "Only the Anthropic responder can send the isolated query. Require explicit permission. Compare with a controlled receiver. Esc cancels. The Tab amendment hint is omitted while the P20 action remains deferred."
+    "scope": "Under ADR 0057, WebSearch sends the approved query directly to Exa for every Model. The shell names Exa, Esc cancels and Tab amends on Yes and No. Print needs an explicit WebSearch grant. Project and local settings can turn search off and only user settings can enable it. A controlled receiver checks service requests and results."
   },
   "checks": [
     "tests/tool_loop.rs",
     "tests/terminal_web_search.rs",
     "src/application/chat/tests.rs"
   ],
-  "differential": ".scratch/full-product/evidence/P25-web-search.md",
+  "differential": "The prior hosted-search consent comparison is in .scratch/full-product/evidence/P25-web-search.md. The service request and result checks are in tests/tool_loop.rs and tests/terminal_web_search.rs",
   "unverified": [
     "Live services, subscription requests and Windows Terminal."
   ]

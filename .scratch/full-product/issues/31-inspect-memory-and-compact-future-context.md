@@ -16,7 +16,7 @@ Predecessors: P14, P16
 
 Clearance: recorded
 
-Integrated: pending
+Integrated: 015fabe for the scope of [P17.json](../clearances/P17.json).
 
 Blocked by: None for the recorded entries ([P17](../clearances/P17.json)). Other entries require separate clearance.
 

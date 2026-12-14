@@ -16,7 +16,7 @@ Predecessors: P20
 
 Clearance: recorded
 
-Integrated: pending. Wave 10's three clearances (P27, P27-add-dir, P27-settings-key-order-and-detailed-view) have their code and records on `main` since 47e3d056818b57d1cbc77e238a1aadf62dd8ec42, uncompared there (no parity check or regression lane ran on the merged code); they stay pending with the open items of the integration comment of 2026-12-13 below.
+Integrated: pending. Wave 10's three clearances (P27, P27-add-dir, P27-settings-key-order-and-detailed-view) have their code and records on `main` since 47e3d056818b57d1cbc77e238a1aadf62dd8ec42, compared in the re-pass recorded by `bb32551` and the follow-up below; they stay pending with the open items of the integration comment of 2026-12-13 below.
 
 Blocked by: [Milestone entry](../../../plans/README.md); [P20: Approve or deny a particular Action](34-approve-or-deny-a-particular-action.md); accepted M0 contracts for this entry. Milestone entry is satisfied by [ADR 0029](../../../docs/adr/0029-clear-a-ticket-on-its-own-prerequisites.md). P20 is integrated on main (0337d40c77f0315127c6b93f08745a56d4a18186). Wave 10's clearances cover only the entries their files name, each with its narrowed and unverified parts: [P27.json](../clearances/P27.json) (the /permissions panel at 120x40), [P27-add-dir.json](../clearances/P27-add-dir.json) (/add-dir at 120x40 and in print mode) and [P27-settings-key-order-and-detailed-view.json](../clearances/P27-settings-key-order-and-detailed-view.json) (the key order of a file the panel rewrites, and the detailed view's keys). Every other P27 entry stays blocked on its own clearance.
 

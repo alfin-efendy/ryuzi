@@ -48,7 +48,7 @@
   ],
   "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e, and the fix of the parity check and Spec review of 6814fd7 at f6941b8 (the console title before the shell opens, the shell's refusals on a terminal only) on p14/w10-p14-named-sessions-resume-picker. The Spec review of f6f8ee7 scoped this record to its entry and stated the order against first run and trust (records only).",
   "narrowed": {
-    "forkSession": "print-session-id step 5 (--session-id with --resume and --fork-session) needs --fork-session, P15's; --fork-session stays unsupported.",
+    "forkSession": "P15 delivers --fork-session with --resume and --session-id for the recorded cases (P15.json and tests/sessions.rs::print_forks_keep_the_original_request_ancestry).",
     "interactiveSessionIdCreate": "launch 4's claude-haiku-5-5 title request is the helper request ADR 0007 rules out, and its 30 records are the comparator's own layout (Ryuzi's journal is ADR 0010's); the ID, the journal's name, the exit hint and the main request are compared.",
     "profileEntries": "the comparator's other profile entries (.claude.json, backups/, plugins/, memory/, sessions/) are its own layout (as P13.json)."
   },

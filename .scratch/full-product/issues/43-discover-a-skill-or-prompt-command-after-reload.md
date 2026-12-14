@@ -16,7 +16,7 @@ Predecessors: P28
 
 Clearance: recorded
 
-Integrated: pending
+Integrated: 015fabe for the scope of [P29.json](../clearances/P29.json).
 
 Blocked by: None for the recorded entries ([P29](../clearances/P29.json)). Other entries require separate clearance.
 

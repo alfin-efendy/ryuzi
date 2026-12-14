@@ -16,7 +16,7 @@ Predecessors: P14
 
 Clearance: recorded
 
-Integrated: pending
+Integrated: 015fabe for the scope of [P15.json](../clearances/P15.json).
 
 Blocked by: None for the recorded entries ([P15](../clearances/P15.json)). Other entries require separate clearance.
 
@@ -81,7 +81,7 @@ The [branch review and verification](../waves/p15-p17-p25-p29-review.md) records
 
 ### 2026-12-13 independent review follow-up
 
-Known values require 16 bytes for free-text matches. Explicit credential fields also protect shorter values. Environment recipients now use a profile secret and a Session-specific tag. The shell resets Session-only state on clear; since 2026-12-14 that is the read state only, and folder grants, the Session's allow rules and the permission mode stay, as the comparator keeps them ([ticket 34](34-approve-or-deny-a-particular-action.md)'s comment of that date). See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P15-review.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.
+Known values require 16 bytes for free-text matches. Explicit credential fields also protect shorter values. Environment recipients now use a profile secret and a Session-specific tag. On `/clear` the shell resets the read state and retains folder grants, the Session's allow rules and the permission mode ([ticket 34](34-approve-or-deny-a-particular-action.md)'s comment of that date). See [ADR 0055](../../../docs/adr/0055-keep-inspection-read-only-and-grants-explicit.md), the [checks and limitations](../evidence/P15-review.md) and the [branch report](../waves/p15-p17-p25-p29-follow-up.md). Integration remains pending.
 
 ### 2026-12-13 recheck of 7e2ccc4
 

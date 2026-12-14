@@ -177,7 +177,7 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - Every box stays open for the verify phase.
   - Unverified, with reasons in the clearances:
     - Interactive plan mode and its "Ready to code?" dialog. ExitPlanMode is a deferred tool behind ToolSearch, and plan mode's instructions and plan file are not built, so the plan Delivery box stays open.
-    - A start in bypassPermissions, and `--permission-mode` acceptEdits, dontAsk or plan on the shell's command line.
+    - A start in bypassPermissions. Since `33c5596`, the shell accepts `--permission-mode` with `acceptEdits`, `dontAsk` and `plan`.
     - Shift+Tab inside a prompt.
     - The default footer's '? for shortcuts' and ' · ← for agents'.
     - Typing into the rule input.
@@ -403,3 +403,4 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
     - Looser than the comparator, measured, not changed: `(( 1 # ))` runs under its own rule, under `Bash` and in bypassPermissions, where the comparator asks a safety question that no rule and no mode answers (bash then fails with a syntax error). `mkdir o1.` and `mkdir "o2 "` run in acceptEdits, where the comparator asks about a suspicious Windows path pattern; Ryuzi has no such check for any tool that writes a file.
     - Wording only, as before: Ryuzi asks with its general text, or with the outside text, where the comparator has a text of its own for a redirection, a Unicode blank, the glued digits or a here-document.
     - Not measured: `rmdir -p` in an added directory and symbolic links; the interactive prompts for all of the above; the certain reading against a bash other than Git Bash 5.2.37.
+- 2026-12-14, the shell starts in `acceptEdits`, `plan` or `dontAsk` when named by `--permission-mode`, including with `--resume` and `--continue`. The flag takes precedence over the settings and the first composer frame shows the selected mode. The start-up rows and Edit and Write decisions follow `fixtures/settings/permission-default-mode-first-prompt-120x40.json`, `fixtures/settings/permission-default-mode-and-bypass-120x40.json`, `fixtures/authorization/mode-cycle-no-auto-120x40.json` and `fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json`. The bypass launch and its consent dialog stay outside this entry. The setting-and-flag fixtures contain no launch with `--permission-mode bypassPermissions`.

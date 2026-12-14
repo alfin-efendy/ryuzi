@@ -22,7 +22,7 @@ Blocked by: [Milestone entry](../../../plans/README.md); accepted M0 contracts f
 
 ## Delivery
 
-- [ ] Per service operation, compare actual account-scoped response with unauthorized, unavailable or rate-limited states. A local preference cannot widen the service-side scope.
+- [ ] Per service operation, compare actual account-scoped response with unauthorized, unavailable or rate-limited states. A local preference cannot widen the service-side scope. The [Provider verification](../../provider-accounts/verification.md) records live quota reads for the enrolled subscriptions. Organization policy and the unauthorized, unavailable and rate-limited comparisons remain open.
 - [ ] Compare this entry and its negative path at the listed [acceptance seams](../spec.md#testing-decisions-acceptance-seams); keep untested conditions unverified.
 
 Contract tracks: [C09](09-characterize-settings-and-policy.md), [C14](14-characterize-hosted-capabilities.md). A track being open or partially measured is not clearance for this slice.
