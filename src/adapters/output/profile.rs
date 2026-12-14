@@ -76,7 +76,7 @@ fn update_file(
     path: &Path,
     change: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Map<String, Value>> {
-    update(path, false, change)
+    update(path, false, change, |lock| File::create_new(lock))
 }
 
 /// As the global state file is updated, the JSON object file at `path`, which is empty when it
@@ -85,17 +85,18 @@ pub fn update_object(
     path: &Path,
     change: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Map<String, Value>> {
-    update(path, true, change)
+    update(path, true, change, |lock| File::create_new(lock))
 }
 
 fn update(
     path: &Path,
     missing_is_empty: bool,
     change: impl FnOnce(&mut Map<String, Value>),
+    create_lock: impl FnMut(&Path) -> io::Result<File>,
 ) -> io::Result<Map<String, Value>> {
     let named =
         |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
-    let _lock = Lock::take(path).map_err(named)?;
+    let _lock = Lock::take(path, create_lock).map_err(named)?;
     let bytes = match fs::read(path) {
         Err(error) if missing_is_empty && error.kind() == io::ErrorKind::NotFound => b"{}".to_vec(),
         read => read.map_err(named)?,
@@ -126,13 +127,14 @@ struct Lock(PathBuf);
 impl Lock {
     /// Takes the lock of the file at `path`, waiting while another launch holds it. A lock older
     /// than `LOCK_STALE` is removed first.
-    fn take(path: &Path) -> io::Result<Lock> {
+    fn take(path: &Path, mut create: impl FnMut(&Path) -> io::Result<File>) -> io::Result<Lock> {
         let mut name = path.file_name().unwrap_or_default().to_os_string();
         name.push(".lock");
         let lock = path.with_file_name(name);
         let started = Instant::now();
+        let mut retries = 3;
         loop {
-            match File::create_new(&lock) {
+            match create(&lock) {
                 Ok(_) => return Ok(Lock(lock)),
                 // Another launch holds the lock, or is removing it.
                 Err(error)
@@ -143,12 +145,17 @@ impl Lock {
                 {
                     let age = match fs::metadata(&lock) {
                         Ok(lock) => lock.modified().ok().and_then(|at| at.elapsed().ok()),
-                        // No lock to wait for: the folder refuses the file.
+                        // Windows can deny creation while the previous writer deletes
+                        // the lock. Retry briefly before deciding the folder refuses it.
                         Err(gone)
                             if gone.kind() == io::ErrorKind::NotFound
                                 && error.kind() == io::ErrorKind::PermissionDenied =>
                         {
-                            return Err(error)
+                            if retries == 0 {
+                                return Err(error);
+                            }
+                            retries -= 1;
+                            None
                         }
                         Err(_) => None,
                     };
@@ -708,6 +715,71 @@ pub(crate) mod tests {
         let state = object(&fs::read_to_string(&path).unwrap());
         assert!(trusts(&state, Path::new(r"D:\w\A")), "grant A was lost");
         assert!(trusts(&state, Path::new(r"D:\w\B")), "grant B was lost");
+        assert_eq!(scratch.names(), [".ryuzi.json"]);
+    }
+
+    #[test]
+    fn both_grants_survive_a_lock_removed_during_creation() {
+        // fixtures/terminal/trust-two-workspaces.json, sameMomentGrants: either grant
+        // can land first. The second writer must read that grant after taking the lock.
+        let scratch = Scratch::new("closing-lock");
+        let path = scratch.0.join(".ryuzi.json");
+        let a = Path::new(r"D:\w\A");
+        let b = Path::new(r"D:\w\B");
+        for (first, second) in [(a, b), (b, a)] {
+            fs::write(&path, r#"{"hasCompletedOnboarding":true}"#).unwrap();
+            let mut other = GlobalState::read(path.clone()).unwrap();
+            let mut closing = true;
+            update(
+                &path,
+                false,
+                |state| {
+                    assert!(trusts(state, first));
+                    assert!(!trusts(state, second));
+                    assert!(scratch.0.join(".ryuzi.json.lock").exists());
+                    add_trust(state, second);
+                },
+                |lock| {
+                    if closing {
+                        closing = false;
+                        other.record_trust(first)?;
+                        // Windows refused creation during deletion. By the metadata
+                        // check the first writer's lock is gone.
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                    File::create_new(lock)
+                },
+            )
+            .unwrap();
+            let state = object(&fs::read_to_string(&path).unwrap());
+            assert!(trusts(&state, a));
+            assert!(trusts(&state, b));
+            assert_eq!(state["projects"].as_object().unwrap().len(), 2);
+            assert_eq!(scratch.names(), [".ryuzi.json"]);
+        }
+    }
+
+    #[test]
+    fn a_folder_refusing_the_lock_preserves_the_saved_grant() {
+        let scratch = Scratch::new("refused-lock");
+        let path = scratch.0.join(".ryuzi.json");
+        let saved = r#"{"projects":{"D:/w/A":{"hasTrustDialogAccepted":true}}}"#;
+        fs::write(&path, saved).unwrap();
+        let mut attempts = 0;
+        let error = update(
+            &path,
+            false,
+            |_| panic!("no update without the lock"),
+            |_| {
+                attempts += 1;
+                assert!(attempts <= 4, "a refused folder must fail promptly");
+                Err(io::ErrorKind::PermissionDenied.into())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains(&path.display().to_string()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
         assert_eq!(scratch.names(), [".ryuzi.json"]);
     }
 
