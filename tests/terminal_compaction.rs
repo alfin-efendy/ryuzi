@@ -473,7 +473,7 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
                     .iter()
                     .map(|tool| tool["name"].as_str().unwrap())
                     .collect();
-                assert_eq!(names, common::OFFERED);
+                assert_eq!(names, common::SHELL_OFFERED);
                 3
             }
         };

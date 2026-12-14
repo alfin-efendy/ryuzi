@@ -30,6 +30,18 @@ pub const OFFERED: [&str; 7] = [
     "ToolSearch",
     "Write",
 ];
+/// The shell's initial definitions: the print list and AskUserQuestion, which only the shell
+/// offers (fixtures/authorization/ask-user-question-single-and-other-120x40.json).
+pub const SHELL_OFFERED: [&str; 8] = [
+    "AskUserQuestion",
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "ToolSearch",
+    "Write",
+];
 
 pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nNotebookEdit\nWebFetch\nWebSearch";
 

@@ -175,7 +175,7 @@ fn assert_chat_request(probe: &Probe, request: &Json, messages: &[(&str, &str)])
             tool["function"]["name"].str()
         })
         .collect();
-    assert_eq!(tools, common::OFFERED);
+    assert_eq!(tools, common::SHELL_OFFERED);
     let bearer = format!("Bearer {KEY}");
     let authorization = request["headers"]
         .array()
