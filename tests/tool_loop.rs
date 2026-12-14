@@ -4405,6 +4405,54 @@ fn print_edit_and_write_remaining_cases_decide_as_measured() {
     }
 }
 
+/// sessions/rewind-backups-120x40.json printRun. The Edit runs without checkpointing.
+#[test]
+#[cfg(windows)]
+fn print_edit_keeps_no_rewind_backups_or_records() {
+    let setup = Setup {
+        files: vec![("ws/notes.txt", "line one\nline two\nline three\n")],
+        ..Setup::default()
+    };
+    let run = ToolRun::new(
+        &[
+            "-p",
+            "Edit the notes.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "Edit",
+        ],
+        &setup,
+        |ws| {
+            queued(
+                &[(
+                    "toolu_p26_0002",
+                    "Edit",
+                    r#"{"file_path":"{ws}\\notes.txt","old_string":"line two","new_string":"line 2 edited"}"#,
+                )],
+                ws,
+            )
+        },
+    );
+    assert!(run.output.status.success());
+    assert_eq!(
+        fs::read_to_string(run.dirs.workspace.join("notes.txt")).unwrap(),
+        "line one\nline 2 edited\nline three\n"
+    );
+    let profile = run.dirs.dir("config");
+    assert!(!profile.join("file-history").exists());
+    let projects = fs::read_dir(profile.join("projects")).unwrap();
+    let journals: Vec<_> = projects
+        .flat_map(|p| fs::read_dir(p.unwrap().path()).unwrap())
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "jsonl"))
+        .collect();
+    assert_eq!(journals.len(), 1);
+    assert!(!fs::read_to_string(&journals[0])
+        .unwrap()
+        .contains("file-history-"));
+}
+
 /// authorization/write-over-and-edit-failures-print.json: Edit's input checks come before the
 /// permission check. A missing old_string and a non-unique one without replace_all fail alike in
 /// both modes, unlisted and changing nothing; the calls that pass them are denied in the default

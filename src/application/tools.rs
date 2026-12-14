@@ -2381,6 +2381,10 @@ pub struct TurnResponse {
     pub reply: Reply,
 }
 
+/// Record a message with the file change that succeeded, if any, so the
+/// interactive journal can save its original bytes (rewind-backups-120x40.json).
+type RecordMessage<'a> = dyn FnMut(&Message, Option<&Change>) -> Result<(), String> + 'a;
+
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
 /// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
 /// runs or refuses it, reports it to `observe`, and sends the results with the next request,
@@ -2406,10 +2410,10 @@ pub fn run_turn<E: Effects>(
     ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
     observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
-    record: &mut dyn FnMut(&Message) -> Result<(), String>,
+    record: &mut RecordMessage<'_>,
 ) -> Result<Turn, TurnError> {
-    let mut record = |message: &Message| {
-        record(message)
+    let mut record = |message: &Message, change: Option<&Change>| {
+        record(message, change)
             .map_err(|why| TurnError::Failed(format!("the Session could not be recorded: {why}")))
     };
     let result =
@@ -2436,7 +2440,7 @@ pub fn run_turn<E: Effects>(
             None => reply,
         };
         if let Some(blocks) = &blocks {
-            record(blocks)?;
+            record(blocks, None)?;
         }
         added.extend(blocks.clone());
         if calls.is_empty() || !tool_use {
@@ -2446,7 +2450,7 @@ pub fn run_turn<E: Effects>(
                     .map(|call| Content::ToolResult(ToolResult::not_run(&call.id, MISSING)))
                     .collect();
                 let missing = Message::UserBlocks(missing);
-                record(&missing)?;
+                record(&missing, None)?;
                 added.push(missing);
             }
             return Ok(Turn {
@@ -2465,7 +2469,7 @@ pub fn run_turn<E: Effects>(
         for call in &calls {
             if stopped {
                 let cancelled = ToolResult::not_run(&call.id, CANCELLED);
-                record(&result(&cancelled))?;
+                record(&result(&cancelled), None)?;
                 results.push(Content::ToolResult(cancelled));
                 continue;
             }
@@ -2519,7 +2523,11 @@ pub fn run_turn<E: Effects>(
                     ),
                 },
             };
-            record(&result(&answered))?;
+            let change = match &report {
+                Report::Ran { change, .. } => change.as_ref(),
+                _ => None,
+            };
+            record(&result(&answered), change)?;
             if report == Report::Denied {
                 denials.push(call.clone());
             }
@@ -2538,7 +2546,7 @@ pub fn run_turn<E: Effects>(
                         .iter()
                         .map(|(path, text)| Content::Text(nested_reminder(path, text)))
                         .collect();
-                    record(&Message::UserBlocks(reminders.clone()))?;
+                    record(&Message::UserBlocks(reminders.clone()), None)?;
                     results.extend(reminders);
                     observe(Step::Loaded(&shown));
                 }
@@ -2549,19 +2557,19 @@ pub fn run_turn<E: Effects>(
         // follow all its tool_result blocks (the Messages API's tool-use rules; more than one call
         // is not measured).
         if !said.is_empty() {
-            record(&Message::UserBlocks(said.clone()))?;
+            record(&Message::UserBlocks(said.clone()), None)?;
             results.extend(said);
         }
         let mut messages = vec![Message::UserBlocks(results)];
         if !directories.is_empty() {
             let update = Message::System(directories_added(&directories));
-            record(&update)?;
+            record(&update, None)?;
             messages.push(update);
         }
         if !stopped {
             for notice in actions.ended_within_turn() {
                 let notice = Message::System(notice);
-                record(&notice)?;
+                record(&notice, None)?;
                 messages.push(notice);
             }
         }
@@ -2604,7 +2612,7 @@ mod tests {
             ask,
             observe,
             cancel,
-            record,
+            &mut |message, _| record(message),
         )
     }
     use crate::domain::action::Outcome;

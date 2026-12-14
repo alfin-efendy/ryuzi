@@ -20,6 +20,22 @@ pub trait Journal: Send {
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
 
+    /// Select the parent for the next prompt without writing (rewind-conversation-120x40.json).
+    fn rewind(&mut self, _index: usize) {}
+
+    fn changes(&self) -> Vec<crate::domain::rewind::Entry> {
+        Vec::new()
+    }
+
+    /// Keep the original bytes of a successful change (rewind-backups-120x40.json).
+    fn track(
+        &mut self,
+        _change: &super::tools::Change,
+        _mask: &CredentialMask,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Records which recipient was selected before writing the next prompt.
     fn bind_recipient(&mut self, _recipient: Option<&str>) {}
 
@@ -374,6 +390,18 @@ impl Recorder {
             line: line.to_owned(),
             result: result.to_vec(),
         })
+    }
+
+    pub fn rewind(&mut self, index: usize) {
+        self.journal.rewind(index);
+    }
+
+    pub fn changes(&self) -> Vec<crate::domain::rewind::Entry> {
+        self.journal.changes()
+    }
+
+    pub fn track(&mut self, change: &super::tools::Change) -> Result<(), String> {
+        self.journal.track(change, &self.mask)
     }
 
     /// A summary can be the first change after a restart. Close outstanding Actions

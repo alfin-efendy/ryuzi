@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::keys::Key;
 use super::permissions::{AddDir, Host, Permissions, View};
+use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::view::{self, Entry};
 use super::wrap;
@@ -91,6 +92,11 @@ pub struct Conversation {
     warned_billing: Vec<&'static str>,
     running: Option<Running>,
     panel: Option<Panel>,
+    /// The prompts a restore can go back to, oldest first.
+    points: Vec<Point>,
+    /// How many prompts were started on this journal, the next [`Point::index`].
+    prompts: usize,
+    pub(super) restored_prompt: Option<String>,
     approved_command: Option<Invocation>,
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
@@ -1345,6 +1351,7 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
 
 /// What stands in the composer's place.
 enum Panel {
+    Rewind(Picker),
     Memory(super::memory::Browser),
     Effort {
         choices: Vec<String>,
@@ -1450,6 +1457,24 @@ impl Conversation {
                 })
                 .map_err(|error| failure::reason(&error).into_owned())
         });
+    }
+
+    pub fn show_rewind(&mut self) {
+        let mut all = self
+            .journal
+            .as_ref()
+            .map(|j| j.lock().unwrap_or_else(|e| e.into_inner()).changes())
+            .unwrap_or_default();
+        let changes = self
+            .points
+            .iter()
+            .map(|point| {
+                all.get_mut(point.index)
+                    .map(std::mem::take)
+                    .unwrap_or_default()
+            })
+            .collect();
+        self.panel = Some(Panel::Rewind(Picker::new(self.points.len(), changes)));
     }
 
     pub fn show_memory(&mut self) {
@@ -1560,6 +1585,9 @@ impl Conversation {
                     }
                 }
                 self.chat.compact(summary.clone());
+                // Going back to a prompt from before the summary needs its original messages
+                // again, which a restore does not fetch yet: those prompts are not offered.
+                self.points.clear();
                 transcript.push(Entry::Summary(summary));
                 result
             }
@@ -1773,6 +1801,9 @@ impl Conversation {
             warned_billing: Vec::new(),
             running: None,
             panel: None,
+            points: Vec::new(),
+            prompts: 0,
+            restored_prompt: None,
             approved_command: None,
             origin: None,
             launch_error: None,
@@ -1884,6 +1915,9 @@ impl Conversation {
                 .keep_tool_results_in(recorder.tool_results());
         }
         self.journal = Some(Arc::new(Mutex::new(recorder)));
+        // A journal counts its prompts from when it is installed.
+        self.points.clear();
+        self.prompts = 0;
     }
 
     /// Switches to a fresh journal after /clear has been recorded there.
@@ -2029,6 +2063,29 @@ impl Conversation {
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
     pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
         match &mut self.panel {
+            Some(Panel::Rewind(picker)) => match picker.key(key, self.points.len()) {
+                Decision::Stay => {}
+                Decision::Close => self.panel = None,
+                Decision::Restore(at) => {
+                    let point = &self.points[at];
+                    self.chat.restore(crate::domain::rewind::cut(
+                        self.chat.history(),
+                        point.history,
+                    ));
+                    transcript.truncate(point.transcript);
+                    self.restored_prompt = Some(point.line.clone());
+                    self.prompts = point.index;
+                    if let Some(journal) = &self.journal {
+                        journal
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .rewind(point.index);
+                    }
+                    self.points.truncate(at);
+                    self.placeholder = None;
+                    self.panel = None;
+                }
+            },
             Some(Panel::Memory(browser)) => {
                 if browser.key(key, &self.memory.files, size) {
                     self.panel = None;
@@ -2905,6 +2962,14 @@ impl Conversation {
                     journal.bind_recipient(self.recipient(true).as_deref());
                 }
                 let journal = self.journal.clone();
+                self.points.push(Point {
+                    line: line.clone(),
+                    sent: now,
+                    history: self.chat.history().len(),
+                    transcript: transcript.len(),
+                    index: self.prompts,
+                });
+                self.prompts += 1;
                 let attached = mentioned.attached.clone();
                 let mut running = start(
                     outgoing,
@@ -2944,6 +3009,9 @@ impl Conversation {
             .take()
             .is_some_and(|running| running.prompt.is_none());
         self.chat.fail();
+        // The journal did not take the prompt, so it has no number there.
+        self.prompts = self.prompts.saturating_sub(1);
+        self.points.retain(|point| point.index < self.prompts);
         if notified {
             return;
         }
@@ -2986,6 +3054,14 @@ impl Conversation {
         };
         let actions = Some(actions.clone());
         let journal = self.journal.clone();
+        self.points.push(Point {
+            line: ended.prompt.clone(),
+            sent: now,
+            history: self.chat.history().len(),
+            transcript: transcript.len() - 1,
+            index: self.prompts,
+        });
+        self.prompts += 1;
         let recorded = Message::User(ended.prompt.clone());
         let mut running = start(
             outgoing,
@@ -3066,6 +3142,9 @@ impl Conversation {
             return None;
         }
         self.chat.fail();
+        // A withdrawn prompt is back in the composer and is nothing to go back to; the journal
+        // keeps its record, and with it its number.
+        self.points.retain(|point| point.index + 1 < self.prompts);
         if let Some(at) = transcript
             .iter()
             .rposition(|entry| matches!(entry, Entry::Submitted { .. }))
@@ -3445,6 +3524,7 @@ impl Conversation {
     /// overline down.
     pub fn panel_at(&self, width: usize, height: usize) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
+            Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
             Panel::Setup {
                 focus,
@@ -3583,6 +3663,7 @@ impl Conversation {
     /// fields.
     pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         let prompt = match self.panel.as_ref()? {
+            Panel::Rewind(picker) => return picker.cursor(),
             Panel::Permission(prompt) => prompt,
             Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
             Panel::AddDir { dialog, .. } => return dialog.cursor(width),
@@ -4643,19 +4724,26 @@ fn start(
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));
         };
-        let mut record = |message: &Message| match &journal {
-            Some(journal) => journal
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .message(message),
+        let mut record = |message: &Message, change: Option<&tools::Change>| match &journal {
+            Some(journal) => {
+                let mut journal = journal
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let Some(change) = change {
+                    journal.track(change)?;
+                }
+                journal.message(message)
+            }
             None => Ok(()),
         };
         let outcome = match actions {
             None => outgoing.run(&mut delta, &ended).and_then(|reply| {
                 if !reply.content.is_empty() {
-                    record(&Message::AssistantBlocks(reply.content.clone())).map_err(|why| {
-                        TurnError::Failed(format!("the Session could not be recorded: {why}"))
-                    })?;
+                    record(&Message::AssistantBlocks(reply.content.clone()), None).map_err(
+                        |why| {
+                            TurnError::Failed(format!("the Session could not be recorded: {why}"))
+                        },
+                    )?;
                 }
                 Ok(None)
             }),

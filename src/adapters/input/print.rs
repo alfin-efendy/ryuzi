@@ -271,7 +271,7 @@ impl<P: FnOnce()> Configured<P> {
                 observe(step);
             },
             &Cancel::with_interrupt(self.interrupt.clone()),
-            record,
+            &mut |message, _| record(message),
         );
         if let Some(model) = self.chat.combo_model() {
             self.model = model;

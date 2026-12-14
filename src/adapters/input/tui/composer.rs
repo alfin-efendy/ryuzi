@@ -80,6 +80,8 @@ pub enum Effect {
         line: String,
     },
     Memory,
+    Rewind,
+    Redraw,
     Context {
         line: String,
         all: bool,
@@ -256,6 +258,7 @@ pub struct Composer {
     draft: Draft,
     exit: Option<(ExitKey, Instant)>,
     esc: Option<Instant>,
+    empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(String, Instant)>,
@@ -408,6 +411,9 @@ impl Composer {
     /// Acts on `input` at `now`, on a screen `rows` high whose draft wraps at `width` cells.
     pub fn handle(&mut self, input: Input, now: Instant, width: usize, rows: usize) -> Vec<Effect> {
         self.expire(now);
+        if input != Input::Key(Key::Esc) {
+            self.empty_esc = None;
+        }
         let lines = self.draft.lines();
         let before = self.draft.text();
         let held = std::mem::take(&mut self.typing) && matches!(input, Input::Key(Key::Char(_)));
@@ -515,7 +521,13 @@ impl Composer {
             // Esc on an empty draft draws nothing, also while a second Ctrl+C or Ctrl+D would
             // exit; on a draft typed after Ctrl+C within the Esc window it is the second press
             // (fixtures/terminal/esc-window-ctrlc-120x40.json).
-            Key::Esc if draft.is_empty() => {}
+            // rewind-picker-open-cancel-120x40.json: no hint on the first press.
+            Key::Esc if draft.is_empty() => {
+                if self.exit.is_none() && self.empty_esc.replace(now).is_some() {
+                    self.empty_esc = None;
+                    return vec![Effect::Rewind];
+                }
+            }
             Key::Esc if self.esc.is_some() => {
                 let text = draft.text();
                 draft.clear();
@@ -555,6 +567,8 @@ impl Composer {
             | Key::CtrlEnd
             | Key::PageUp
             | Key::PageDown
+            | Key::CtrlP
+            | Key::CtrlN
             | Key::CtrlO
             | Key::Meta(_) => {}
         }
@@ -1040,6 +1054,7 @@ impl Composer {
                 line: line.clone(),
             }),
             ("memory", _) => Effect::Memory,
+            ("rewind", _) => Effect::Rewind,
             ("context", args) => Effect::Context {
                 line: line.clone(),
                 all: args == "all",
@@ -1203,6 +1218,7 @@ impl Composer {
         let over = |since: Option<Instant>, period| since.filter(|since| now < *since + period);
         self.exit = self.exit.filter(|(_, since)| now < *since + EXIT_WINDOW);
         self.esc = over(self.esc, ESC_WINDOW);
+        self.empty_esc = over(self.empty_esc, ESC_WINDOW);
         self.editor_hint = over(self.editor_hint, EDITOR_HINT);
         self.paste_hint = self
             .paste_hint

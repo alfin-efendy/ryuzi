@@ -44,6 +44,247 @@ fn prompt_steps(prompt: &str, reply: &str) -> Vec<Step> {
     steps
 }
 
+/// sessions/rewind-conversation-120x40.json, launch 1. ADR 0025 omits the four
+/// auto-mode rows, so transcript rows above the composer move up four places.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rewind_conversation_keeps_files_and_branches_on_the_next_prompt() {
+    use common::mock::{text_script, tool_use_script};
+    use common::shell::{assert_drawn_cursor, assert_rows};
+    use serde_json::{json, Value};
+
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws-a");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"permissions":{"allow":["Edit","Write","Read"]}}"#);
+    let notes = ws.join("notes.txt");
+    let new = ws.join("new.txt");
+    fs::write(&notes, "line one\nline two\nline three\n").unwrap();
+    let created = "new file line 1\nnew file line 2\n";
+    let scripts = [
+        text_script("msg_1", "Alpha reply."),
+        tool_use_script(
+            "msg_2",
+            "toolu_p26_0002",
+            "Edit",
+            &json!({"file_path":notes,"old_string":"line two","new_string":"line 2 edited"})
+                .to_string(),
+        ),
+        text_script("msg_3", "Bravo reply."),
+        tool_use_script(
+            "msg_4",
+            "toolu_p26_0004",
+            "Write",
+            &json!({"file_path":new,"content":created}).to_string(),
+        ),
+        text_script("msg_5", "Charlie reply."),
+        text_script("msg_6", "Echo reply."),
+    ];
+    let dir = probe.dir("queue");
+    let mut args = Vec::new();
+    for (i, script) in scripts.iter().enumerate() {
+        let file = dir.join(format!("{i}.sse"));
+        fs::write(&file, script).unwrap();
+        args.extend([
+            "--queue-events".to_owned(),
+            file.to_string_lossy().into_owned(),
+        ]);
+    }
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+    let mut steps = vec![wait_for("composer", MODEL)];
+    for (prompt, reply) in [
+        ("Alpha topic.", "Alpha reply."),
+        ("Edit the notes.", "Bravo reply."),
+        ("Write a new file.", "Charlie reply."),
+    ] {
+        steps.extend([
+            text(prompt, prompt),
+            keys("send", &["Enter"]),
+            wait_for(reply, reply),
+        ]);
+    }
+    steps.extend([
+        text("command", "/rewind"),
+        keys("open", &["Enter"]),
+        wait_for("picker", "(current)"),
+        keys("choose", &["Up", "Enter"]),
+        wait_for("confirmation", "Restore code and conversation"),
+        keys("conversation", &["Down"]),
+        keys("restored", &["Enter"]),
+        keys("edit draft", &["Backspace"]),
+        keys("clear draft", &["Backspace"; 24]),
+        text("replacement", "After restore."),
+        keys("submit", &["Enter"]),
+        wait_for("next", "Echo reply."),
+        text("again", "/rewind"),
+        keys("reopen", &["Enter"]),
+        wait_for("new list", "(current)"),
+        keys("cancel", &["Esc"]),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &ws, SIZE, &steps, &environment(&mock));
+    assert_eq!(capture.exit_code(), 0);
+    let fixture = common::fixture("sessions/rewind-conversation-120x40.json");
+    let check = |label: &str, step: usize| {
+        let Json::Object(rows) = &fixture["launches"][0]["steps"][step]["rows"] else {
+            unreachable!()
+        };
+        let screen = capture.screen(label);
+        for (key, expected) in rows {
+            let Ok(mut at) = key.parse::<usize>() else {
+                continue;
+            };
+            let expected = expected
+                .str()
+                .replace("{topRuleFullWidth}", &"▔".repeat(120))
+                .replace("{ruleFullWidth}", &"─".repeat(120));
+            if (3..=4).contains(&step) {
+                match at {
+                    1..=3 | 39 => continue,
+                    6..=35 => at -= 4,
+                    _ => {}
+                }
+            }
+            if expected.contains("{age}") {
+                assert!(row(screen, at).starts_with("  │ ("));
+            } else if expected.contains("{verb}") {
+                assert!(row(screen, at).starts_with("✻ Worked for "));
+            } else {
+                assert_eq!(
+                    row(screen, at).replace('\u{a0}', " "),
+                    expected.replace('\u{a0}', " "),
+                    "{label}, row {at}"
+                );
+            }
+        }
+    };
+    check("confirmation", 1);
+    check("conversation", 2);
+    check("restored", 3);
+    let restored = capture.screen("restored");
+    assert!(row(restored, 1).contains(&format!("{PRODUCT} v{VERSION}")));
+    assert!(row(restored, 2).contains(MODEL));
+    assert!(row(restored, 3).ends_with(r"~\ws-a"));
+    for at in 24..36 {
+        assert_eq!(row(restored, at), "");
+    }
+    assert_drawn_cursor(restored, 37, 19, "restored draft");
+    assert_rows(
+        capture.screen("edit draft"),
+        &[(37, "❯\u{a0}Write a new file".into())],
+        "cursor at end",
+    );
+    check("next", 4);
+    check("new list", 5);
+    assert_eq!(
+        fs::read_to_string(&notes).unwrap(),
+        "line one\nline 2 edited\nline three\n"
+    );
+    assert_eq!(fs::read_to_string(&new).unwrap(), created);
+
+    let requests: Vec<Value> = mock
+        .log()
+        .iter()
+        .filter(|r| r["type"].str() == "request")
+        .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
+        .collect();
+    assert_eq!(requests.len(), 6);
+    let messages = requests[5]["messages"].as_array().unwrap();
+    let prior = requests[4]["messages"].as_array().unwrap();
+    // The fixture includes the environment system message following the first prompt.
+    assert_eq!(messages.len(), 8);
+    assert_eq!(messages[..7], prior[..7]);
+    assert_eq!(
+        messages
+            .iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "user",
+            "system",
+            "assistant",
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+            "user"
+        ]
+    );
+    for (msg, needle) in messages.iter().zip([
+        "Alpha topic.",
+        "system",
+        "Alpha reply.",
+        "Edit the notes.",
+        "toolu_p26_0002",
+        "toolu_p26_0002",
+        "Bravo reply.",
+        "After restore.",
+    ]) {
+        assert!(msg.to_string().contains(needle), "{msg}");
+    }
+    assert_eq!(messages[7]["content"][0]["text"], "After restore.");
+    assert_eq!(messages[7]["content"].as_array().unwrap().len(), 1);
+    for absent in ["Write a new file.", "toolu_p26_0004", "Charlie reply."] {
+        assert!(!requests[5]["messages"].to_string().contains(absent));
+    }
+
+    let kept = journals(&probe);
+    assert_eq!(kept.len(), 1);
+    let raw = fs::read_to_string(probe.profile.join("projects").join(&kept[0])).unwrap();
+    let records: Vec<Value> = raw
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let chain: Vec<_> = records.iter().filter(|r| r.get("uuid").is_some()).collect();
+    let removed = chain
+        .iter()
+        .position(|r| r["message"]["content"] == "Write a new file.")
+        .unwrap();
+    let parent = chain[removed - 1];
+    assert_eq!(parent["subtype"], "turn_duration");
+    assert_eq!(chain[removed]["parentUuid"], parent["uuid"]);
+    assert!(chain[removed + 1].to_string().contains("toolu_p26_0004"));
+    assert!(chain[removed + 2].to_string().contains("toolu_p26_0004"));
+    assert!(chain[removed + 3].to_string().contains("Charlie reply."));
+    assert_eq!(chain[removed + 4]["subtype"], "turn_duration");
+    let next = chain[removed + 5];
+    assert_eq!(next["message"]["content"], "After restore.");
+    assert_eq!(next["parentUuid"], parent["uuid"]);
+    assert_eq!(chain[removed + 6]["parentUuid"], next["uuid"]);
+    assert!(chain[removed + 6].to_string().contains("Echo reply."));
+    assert_eq!(chain[removed + 7]["subtype"], "turn_duration");
+    let session = next["sessionId"].as_str().unwrap();
+    let pos = records.iter().position(|r| r == next).unwrap();
+    let mut last = records[pos + 1].clone();
+    last.as_object_mut().unwrap().remove("crc");
+    assert_eq!(
+        last,
+        json!({"type":"last-prompt","leafUuid":"00000000-0000-0000-0000-000000000000",
+        "explicit":true,"sessionId":session})
+    );
+    let snapshots: Vec<_> = records
+        .iter()
+        .filter(|r| r["type"] == "file-history-snapshot")
+        .collect();
+    assert_eq!(snapshots.len(), 4);
+    assert_eq!(snapshots[3]["messageId"], next["uuid"]);
+    let files = &snapshots[3]["snapshot"]["trackedFileBackups"];
+    assert_eq!(
+        files["notes.txt"],
+        snapshots[2]["snapshot"]["trackedFileBackups"]["notes.txt"]
+    );
+    assert_eq!(files["notes.txt"]["version"], 2);
+    assert_eq!(files["new.txt"]["version"], 2);
+    let backups = probe.profile.join("file-history").join(session);
+    assert_eq!(fs::read_dir(&backups).unwrap().count(), 3);
+    assert_eq!(
+        fs::read_to_string(backups.join(files["new.txt"]["backupFileName"].as_str().unwrap()))
+            .unwrap(),
+        created
+    );
+}
+
 /// The probe's mock and Model, for each launch's environment.
 fn environment(mock: &MockProvider) -> [(&'static str, String); 2] {
     [

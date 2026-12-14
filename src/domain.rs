@@ -20,6 +20,7 @@ pub mod permission;
 pub mod plugin;
 pub mod renderer;
 pub mod retry;
+pub mod rewind;
 pub mod secret;
 pub mod session;
 pub mod turn;

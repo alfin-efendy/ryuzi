@@ -15,6 +15,7 @@ mod memory;
 mod mentions;
 mod menu;
 mod permissions;
+mod rewind;
 mod skills;
 mod terminal;
 mod view;
@@ -1008,6 +1009,11 @@ impl Shell<'_> {
                     .conversation
                     .key(key, (width, height), &mut self.transcript) =>
             {
+                if let Some(prompt) = self.conversation.restored_prompt.take() {
+                    self.composer.restore(&prompt, None);
+                    self.scroll = 0;
+                    return vec![Effect::Redraw];
+                }
                 if let Some(invocation) = self.conversation.take_approved_command() {
                     if let Some(skills) = &mut self.skills {
                         skills.check(invocation, true);
@@ -1073,6 +1079,7 @@ impl Shell<'_> {
                 | Effect::Compact { .. }
                 | Effect::Context { .. }
                 | Effect::Memory
+                | Effect::Rewind
                 | Effect::AccountCommand(_)
                 | Effect::Login { .. }
                 | Effect::Logout { .. }
@@ -1123,6 +1130,7 @@ impl Shell<'_> {
                         .context(line, all, count, &mut self.transcript)
                 }
                 Effect::Memory => self.conversation.show_memory(),
+                Effect::Rewind => self.conversation.show_rewind(),
                 Effect::AccountCommand(line) => self
                     .conversation
                     .account_command(line, &mut self.transcript),
@@ -1406,15 +1414,18 @@ impl Shell<'_> {
                                 let _ = profile::record_backslash_return();
                             }
                             Effect::Exit => return Ok(self.exit(width)),
-                            Effect::Clear(line) => {
-                                if self.clear(line) {
-                                    drawing.shown = None;
-                                    if matches!(drawing.screen, Screen::Classic(_)) {
-                                        terminal::write("\x1b[2J\x1b[H")?;
-                                        drawing =
-                                            self.open(console, Renderer::Classic, drawing.message)?;
-                                        drawing.printed = 0;
+                            Effect::Clear(_) | Effect::Redraw => {
+                                if let Effect::Clear(line) = effect {
+                                    if !self.clear(line) {
+                                        continue;
                                     }
+                                }
+                                drawing.shown = None;
+                                if matches!(drawing.screen, Screen::Classic(_)) {
+                                    terminal::write("\x1b[2J\x1b[H")?;
+                                    drawing =
+                                        self.open(console, Renderer::Classic, drawing.message)?;
+                                    drawing.printed = 0;
                                 }
                             }
                             Effect::Switch(target, command) => {
@@ -1428,6 +1439,7 @@ impl Shell<'_> {
                             | Effect::Compact { .. }
                             | Effect::Context { .. }
                             | Effect::Memory
+                            | Effect::Rewind
                             | Effect::AccountCommand(_)
                             | Effect::Export { .. }
                             | Effect::SubmitCommand(_)
