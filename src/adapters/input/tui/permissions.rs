@@ -29,6 +29,8 @@ pub trait View {
 /// The Session as the panel changes it: each change applies at once, then is saved where it
 /// belongs, and says where it could not be saved.
 pub trait Host: View {
+    /// Matching directories for the path form, as absolute paths.
+    fn directory_completions(&self, entry: &str) -> Vec<PathBuf>;
     /// Applies a `kind` rule from `source` and saves it in the file of `source`, if it has one.
     fn add_rule(&mut self, kind: Kind, rule: &Rule, source: Source) -> Result<(), NotSaved>;
     /// Stops applying a `kind` rule and removes it from the file of `source`, if it has one.
@@ -116,11 +118,7 @@ enum Step {
         source: Source,
         focus: usize,
     },
-    /// The path form, with the error its last Enter earned until the input changes.
-    AddDirectory {
-        input: String,
-        error: Option<String>,
-    },
+    AddDirectory(DirectoryForm),
     Trust {
         folder: PathBuf,
         focus: usize,
@@ -303,30 +301,13 @@ impl Permissions {
                     }
                 }
             },
-            Step::AddDirectory { mut input, error } => match key {
-                Key::Char(c) => {
-                    input.push(c);
-                    self.step = Step::AddDirectory { input, error: None };
-                }
-                Key::Backspace => {
-                    input.pop();
-                    self.step = Step::AddDirectory { input, error: None };
-                }
-                Key::Enter if input.trim().is_empty() => {
-                    self.step = Step::AddDirectory { input, error }
-                }
-                Key::Enter => match checked(input.trim(), host) {
-                    Ok(folder) => self.step = Step::Trust { folder, focus: 0 },
-                    Err(refusal) => {
-                        self.step = Step::AddDirectory {
-                            input,
-                            error: Some(refusal),
-                        }
-                    }
-                },
-                Key::Esc => self.back_to_list(0),
-                _ => self.step = Step::AddDirectory { input, error },
-            },
+            Step::AddDirectory(_) if key == Key::Esc => self.back_to_list(0),
+            Step::AddDirectory(mut form) => {
+                self.step = match form.key(key, host) {
+                    Some(folder) => Step::Trust { folder, focus: 0 },
+                    None => Step::AddDirectory(form),
+                };
+            }
             Step::Trust { folder, focus } => match key {
                 Key::Up | Key::Down => {
                     self.step = Step::Trust {
@@ -450,10 +431,7 @@ impl Permissions {
                     }
                 }
                 Some(Item::AddDirectory) => {
-                    self.step = Step::AddDirectory {
-                        input: String::new(),
-                        error: None,
-                    }
+                    self.step = Step::AddDirectory(DirectoryForm::default())
                 }
                 Some(Item::Folder(folder)) => self.step = Step::Remove { folder, focus: 1 },
                 None => {}
@@ -542,9 +520,7 @@ impl Permissions {
                 ]);
                 rows.extend(yes_no(*focus, "Yes, delete"));
             }
-            Step::AddDirectory { input, error } => {
-                rows.extend(directory_form(width, input, error.as_deref()))
-            }
+            Step::AddDirectory(form) => rows.extend(directory_form(width, form)),
             Step::Trust { folder, focus } => rows.extend(trust_question(width, folder, *focus)),
             Step::Remove { folder, focus } => {
                 rows.extend([
@@ -646,7 +622,8 @@ impl Permissions {
         let (field, typed) = match &self.step {
             Step::List if self.focus == (Focus::Field { searching: true }) => ("  ⌕ ", &self.query),
             Step::List => return None,
-            Step::AddRule { input, .. } | Step::AddDirectory { input, .. } => ("  > ", input),
+            Step::AddRule { input, .. } => ("  > ", input),
+            Step::AddDirectory(form) => ("  > ", &form.input),
             _ => return None,
         };
         field_cursor(&self.rows(width, host), field, typed)
@@ -893,27 +870,88 @@ fn source_line(source: Source) -> &'static str {
     }
 }
 
-/// The path form of /add-dir and of the Workspace tab, after the panel's rule, with the error
-/// its last Enter earned below the path (static reading of the comparator's bundle,
-/// chunk-edc31d1t.js).
-fn directory_form(width: usize, input: &str, error: Option<&str>) -> Vec<String> {
+/// The path field shared by the Workspace tab and bare /add-dir. Enter checks the
+/// typed text, even with a suggestion selected (chunk-edc31d1t.js, sTn).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct DirectoryForm {
+    input: String,
+    error: Option<String>,
+    suggestions: Vec<PathBuf>,
+    selected: usize,
+}
+
+impl DirectoryForm {
+    fn key(&mut self, key: Key, host: &dyn Host) -> Option<PathBuf> {
+        let count = self.suggestions.len();
+        match key {
+            Key::Char(c) => self.input.push(c),
+            Key::Backspace => {
+                self.input.pop();
+            }
+            Key::Tab if count > 0 => {
+                self.input = format!("{}/", self.suggestions[self.selected].display());
+            }
+            Key::Up | Key::CtrlP if count > 0 => {
+                self.selected = (self.selected + count - 1) % count;
+                return None;
+            }
+            Key::Down | Key::CtrlN if count > 0 => {
+                self.selected = (self.selected + 1) % count;
+                return None;
+            }
+            Key::Enter if !self.input.trim().is_empty() => {
+                match checked(self.input.trim(), host) {
+                    Ok(folder) => return Some(folder),
+                    Err(error) => self.error = Some(error),
+                }
+                return None;
+            }
+            _ => return None,
+        }
+        self.error = None;
+        self.selected = 0;
+        self.suggestions = host.directory_completions(&self.input);
+        None
+    }
+}
+
+fn directory_form(width: usize, form: &DirectoryForm) -> Vec<String> {
     let mut rows = vec!["  Add directory to workspace".to_owned(), String::new()];
     rows.extend(indented(&will_be_able(), width, 2));
-    let shown = match input.is_empty() {
+    let shown = match form.input.is_empty() {
         true => DIRECTORY_PLACEHOLDER,
-        false => input,
+        false => &form.input,
     };
     rows.extend([
         String::new(),
         "  Directory path".to_owned(),
         format!("  > {shown}"),
     ]);
-    rows.extend(
-        error
-            .map(|error| error_rows(error, width))
-            .unwrap_or_default(),
-    );
-    rows.extend([String::new(), "  Enter to add · Esc to cancel".to_owned()]);
+    if let Some(error) = &form.error {
+        rows.extend(error_rows(error, width));
+    }
+    let hints = if form.suggestions.is_empty() {
+        ""
+    } else {
+        let names: Vec<_> = form
+            .suggestions
+            .iter()
+            .filter_map(|path| path.file_name()?.to_str())
+            .collect();
+        let longest = names
+            .iter()
+            .map(|name| wrap::cells(name))
+            .max()
+            .unwrap_or(0);
+        for (i, name) in names.iter().enumerate() {
+            let pointer = marker(i == form.selected);
+            let pad = " ".repeat(longest - wrap::cells(name));
+            rows.push(format!("  {pointer} {name}/{pad}   directory"));
+        }
+        "↑/↓ to navigate · Tab to complete · "
+    };
+    rows.push(String::new());
+    rows.push(format!("  {hints}Enter to add · Esc to cancel"));
     rows
 }
 
@@ -965,11 +1003,7 @@ pub struct AddDir {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum AddStep {
-    /// The path form, with the error its last Enter earned until the input changes.
-    Form {
-        input: String,
-        error: Option<String>,
-    },
+    Form(DirectoryForm),
     /// `typed`: the folder came from the path form, and Yes adds it for the Session at once.
     Trust {
         folder: PathBuf,
@@ -988,10 +1022,7 @@ impl AddDir {
     pub fn start(path: &str, host: &dyn View) -> Result<AddDir, String> {
         if path.is_empty() {
             return Ok(AddDir {
-                step: AddStep::Form {
-                    input: String::new(),
-                    error: None,
-                },
+                step: AddStep::Form(DirectoryForm::default()),
             });
         }
         let folder = checked(path, host)?;
@@ -1007,29 +1038,18 @@ impl AddDir {
     /// Takes `key`; the result row once the dialogs end.
     pub fn key(&mut self, key: Key, host: &mut dyn Host) -> Option<String> {
         match &mut self.step {
-            AddStep::Form { input, error } => match key {
-                Key::Char(c) => {
-                    input.push(c);
-                    *error = None;
+            AddStep::Form(_) if key == Key::Esc => {
+                return Some("Did not add a working directory.".to_owned())
+            }
+            AddStep::Form(form) => {
+                if let Some(folder) = form.key(key, host) {
+                    self.step = AddStep::Trust {
+                        folder,
+                        focus: 0,
+                        typed: true,
+                    };
                 }
-                Key::Backspace => {
-                    input.pop();
-                    *error = None;
-                }
-                Key::Enter if input.trim().is_empty() => {}
-                Key::Enter => match checked(input.trim(), host) {
-                    Ok(folder) => {
-                        self.step = AddStep::Trust {
-                            folder,
-                            focus: 0,
-                            typed: true,
-                        }
-                    }
-                    Err(refusal) => *error = Some(refusal),
-                },
-                Key::Esc => return Some("Did not add a working directory.".to_owned()),
-                _ => {}
-            },
+            }
             AddStep::Trust {
                 folder,
                 focus,
@@ -1061,7 +1081,7 @@ impl AddDir {
     /// first and its column.
     pub fn cursor(&self, width: usize) -> Option<(usize, usize)> {
         match &self.step {
-            AddStep::Form { input, .. } => field_cursor(&self.rows(width), "  > ", input),
+            AddStep::Form(form) => field_cursor(&self.rows(width), "  > ", &form.input),
             _ => None,
         }
     }
@@ -1070,9 +1090,7 @@ impl AddDir {
     pub fn rows(&self, width: usize) -> Vec<String> {
         let mut rows = vec![UPPER_RULE.to_string().repeat(width)];
         match &self.step {
-            AddStep::Form { input, error } => {
-                rows.extend(directory_form(width, input, error.as_deref()))
-            }
+            AddStep::Form(form) => rows.extend(directory_form(width, form)),
             AddStep::Trust { folder, focus, .. } => {
                 rows.extend(trust_question(width, folder, *focus))
             }

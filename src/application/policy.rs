@@ -32,6 +32,10 @@ pub trait Files {
     fn remember_directory(&mut self, folder: &Path) -> Result<(), NotSaved>;
     fn exists(&self, path: &Path) -> bool;
     fn is_dir(&self, path: &Path) -> bool;
+    /// Immediate directory names in scan order. No matches when listing is unavailable.
+    fn directories(&self, _path: &Path) -> Box<dyn Iterator<Item = String>> {
+        Box::new(std::iter::empty())
+    }
 }
 
 /// The Session's policy and working directories as the shell shows and changes them, also while
@@ -79,6 +83,41 @@ impl Editor {
             |path| self.files.exists(path),
             |path| self.files.is_dir(path),
         )
+    }
+
+    /// The directory form completes a basename, or lists children after a separator.
+    /// Limit the scan before matching and the results after it (chunk-7efwbsvy.js,
+    /// XRo, ZRo and fCr). Listing a folder grants no access to it.
+    pub fn directory_completions(&self, entry: &str) -> Vec<PathBuf> {
+        if entry.is_empty() {
+            return Vec::new();
+        }
+        // Completion expands Git Bash drive paths on Windows (chunk-2mqctdsf.js, pat).
+        let token = entry.trim();
+        let drive_path;
+        let token = match token.as_bytes() {
+            [b'/', drive, b'/', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => {
+                drive_path = format!("{}:{}", char::from(drive.to_ascii_uppercase()), &token[2..]);
+                &drive_path
+            }
+            _ => token,
+        };
+        let path = judged(&self.judgement).places.directory(token);
+        let prefix = entry.rsplit(std::path::is_separator).next().unwrap_or("");
+        let parent = match (prefix.is_empty(), path.parent()) {
+            (true, _) => path.as_path(),
+            (false, Some(parent)) => parent,
+            (false, None) => return Vec::new(),
+        };
+        let prefix = prefix.to_lowercase();
+        self.files
+            .directories(parent)
+            .filter(|name| !name.starts_with('.'))
+            .take(5000)
+            .filter(|name| name.to_lowercase().starts_with(&prefix))
+            .take(10)
+            .map(|name| parent.join(name))
+            .collect()
     }
 
     /// Applies a `kind` rule from `source` from now on, then saves it in the file of `source`,

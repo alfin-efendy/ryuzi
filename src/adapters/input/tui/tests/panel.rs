@@ -1401,6 +1401,23 @@ impl Files for MemoryFiles {
             .iter()
             .any(|file| file.ancestors().skip(1).any(|folder| folder == path))
     }
+
+    fn directories(&self, path: &Path) -> Box<dyn Iterator<Item = String>> {
+        let mut names = Vec::new();
+        for file in &self.files {
+            let Ok(relative) = file.strip_prefix(path) else {
+                continue;
+            };
+            let mut parts = relative.iter();
+            if let (Some(name), Some(_)) = (parts.next(), parts.next()) {
+                let name = name.to_string_lossy().into_owned();
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        Box::new(names.into_iter())
+    }
 }
 
 fn rule(text: &str) -> Rule {
@@ -2375,6 +2392,137 @@ fn a_search_without_a_match_says_so_and_the_fields_draw_their_cursor() {
     assert_eq!(shell.inverse(), [(34, 10)]);
 }
 
+/// permissions-panel-flows-120x40.json (workspaceAddTyped) and
+/// add-dir-120x40-and-print.json (noArgumentTyped) both put the match on row 37.
+#[cfg(windows)]
+fn assert_extra_a_completion(shell: &Shell) {
+    let mut rows = strings(&[
+        "",
+        "  Add directory to workspace",
+        "",
+        "  Ryuzi will be able to read files in this directory and make edits when auto-accept edits is on.",
+        "",
+        "  Directory path",
+        r"  > D:\p\extraA",
+        "  ❯ extraA/   directory",
+        "",
+        "  ↑/↓ to navigate · Tab to complete · Enter to add · Esc to cancel",
+    ]);
+    rows[0] = overline();
+    assert_panel(shell, &rows);
+}
+
+/// chunk-edc31d1t.js (sTn): Enter checks the typed path. Tab takes the selected
+/// directory, clears an error and starts completion inside it.
+#[test]
+#[cfg(windows)]
+fn directory_completion_wraps_and_tab_does_not_add_the_selection() {
+    let mut boot = Boot::default();
+    let none = (Launch::default(), Vec::new());
+    let (mut shell, _, log) = panel_shell(&mut boot, Vec::new(), none, extra_files(), None);
+    shell.enter("/add-dir");
+    typed(&mut shell, "../Ex");
+    assert_eq!(
+        shell.rows(35, 37),
+        [
+            "  > ../Ex",
+            "  ❯ extraA/   directory",
+            "    extraB/   directory"
+        ]
+    );
+    shell.key(Key::Up);
+    assert_eq!(shell.screen()[37], "  ❯ extraB/   directory");
+    shell.key(Key::Down);
+    assert_eq!(shell.screen()[36], "  ❯ extraA/   directory");
+    shell.key(Key::CtrlP);
+    shell.key(Key::Enter);
+    assert_eq!(shell.screen()[35], r"  ✘ Path D:\p\Ex was not found.");
+    assert_eq!(shell.screen()[37], "  ❯ extraB/   directory");
+    shell.key(Key::Tab);
+    assert_eq!(
+        shell.rows(37, 39),
+        [r"  > D:\p\extraB/", "", "  Enter to add · Esc to cancel"]
+    );
+    shell.key(Key::Enter);
+    assert_panel(&shell, &trust_question(r"D:\p\extraB", 0));
+    shell.key(Key::Esc);
+    assert_eq!(shell.conversation.places().unwrap().working.len(), 1);
+    assert!(log.lock().unwrap().is_empty());
+}
+
+/// chunk-7efwbsvy.js (fCr, ZRo): only visible directories, in scan order, at most ten.
+#[test]
+#[cfg(windows)]
+fn directory_completion_filters_home_and_refreshes_after_an_edit() {
+    let mut boot = Boot::default();
+    let none = (Launch::default(), Vec::new());
+    let mut files = extra_files();
+    files.push((PathBuf::from(r"D:\p\.hidden\f"), vec![]));
+    for i in 0..9 {
+        files.push((PathBuf::from(format!(r"D:\p\dir{i}\f")), vec![]));
+    }
+    let (mut shell, _, _) = refusing_shell(
+        &mut boot,
+        Vec::new(),
+        none,
+        files,
+        None,
+        Vec::new(),
+        Some(PathBuf::from(r"D:\p")),
+    );
+    shell.enter("/permissions");
+    for _ in 0..3 {
+        shell.key(Key::Right);
+    }
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    typed(&mut shell, "~/");
+    assert_eq!(shell.screen()[27], "  > ~/");
+    assert_eq!(shell.screen()[28], "  ❯ extraA/   directory");
+    assert_eq!(shell.screen()[37], "    dir7/     directory");
+    shell.key(Key::CtrlN);
+    assert_eq!(shell.screen()[29], "  ❯ extraB/   directory");
+    typed(&mut shell, "dir8x");
+    assert_eq!(shell.screen()[39], "  Enter to add · Esc to cancel");
+    shell.key(Key::Backspace);
+    assert_eq!(shell.screen()[37], "  ❯ dir8/   directory");
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[37], r"  > D:\p\dir8/");
+    shell.key(Key::Esc);
+    assert_eq!(shell.screen()[37], "  ❯ Add directory…");
+    shell.key(Key::Enter);
+    // chunk-2mqctdsf.js (pat, Rq) also expands Windows drive paths for completion.
+    typed(&mut shell, "/d/p/extraA");
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[37], r"  > D:\p\extraA/");
+}
+
+#[test]
+fn directory_completion_can_descend_into_an_empty_folder_on_disk() {
+    let scratch = Scratch::new("directory-completion");
+    let root = &scratch.0;
+    std::fs::create_dir_all(root.join("parent/empty")).unwrap();
+    std::fs::create_dir(root.join("parent/.hidden")).unwrap();
+    std::fs::write(root.join("parent/file"), []).unwrap();
+    let places = Places {
+        working: vec![root.clone()],
+        home: None,
+    };
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell_in(&mut boot, vec![], Policy::default(), None, places, vec![]);
+    shell.conversation = shell
+        .conversation
+        .with_files(Box::new(SettingsFiles(root.clone())));
+    shell.enter("/add-dir");
+    typed(&mut shell, "par");
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[37], "  ❯ empty/   directory");
+    shell.key(Key::Tab);
+    let empty = root.join("parent").join("empty");
+    assert_eq!(shell.screen()[37], format!("  > {}/", empty.display()));
+    assert_eq!(shell.screen()[39], "  Enter to add · Esc to cancel");
+}
+
 /// workspace-add-remove: 'Add directory…' takes a path, the trust question asks about the folder,
 /// and Yes adds it for the Session only; Enter on it asks to remove it, and Yes removes it again.
 /// No file changes, and the transcript holds a row for each change.
@@ -2409,7 +2557,7 @@ fn the_workspace_tab_adds_and_removes_a_folder_for_the_session() {
     };
     assert_panel(&shell, &form("../other-project"));
     typed(&mut shell, r"D:\p\extraA");
-    assert_panel(&shell, &form(r"D:\p\extraA"));
+    assert_extra_a_completion(&shell);
     shell.key(Key::Enter);
     assert_panel(&shell, &trust_question(r"D:\p\extraA", 0));
     shell.key(Key::Down);
@@ -2916,6 +3064,7 @@ fn bare_add_dir_takes_a_path_or_esc() {
     );
     shell.enter("/add-dir");
     typed(&mut shell, r"D:\p\extraA");
+    assert_extra_a_completion(&shell);
     shell.key(Key::Enter);
     assert_panel(&shell, &trust_question(r"D:\p\extraA", 0));
     shell.key(Key::Down);

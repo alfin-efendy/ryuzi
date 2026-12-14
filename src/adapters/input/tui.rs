@@ -340,6 +340,16 @@ impl policy::Files for SettingsFiles {
     fn is_dir(&self, path: &Path) -> bool {
         path.is_dir()
     }
+
+    fn directories(&self, path: &Path) -> Box<dyn Iterator<Item = String>> {
+        let entries = std::fs::read_dir(path).into_iter().flatten();
+        Box::new(entries.flatten().filter_map(|entry| {
+            if !entry.file_type().ok()?.is_dir() {
+                return None;
+            }
+            entry.file_name().into_string().ok()
+        }))
+    }
 }
 
 /// What the shell does once, when the first prompt is submitted.

@@ -4066,6 +4066,13 @@ impl View for PanelHost<'_> {
 }
 
 impl Host for PanelHost<'_> {
+    fn directory_completions(&self, entry: &str) -> Vec<std::path::PathBuf> {
+        self.policy
+            .as_ref()
+            .map(|policy| policy.directory_completions(entry))
+            .unwrap_or_default()
+    }
+
     fn add_rule(
         &mut self,
         kind: permission::Kind,
