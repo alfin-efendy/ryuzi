@@ -1082,6 +1082,9 @@ impl Shell<'_> {
     /// the key panel takes it. PageUp, PageDown and Ctrl+End move the transcript.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
         if self.conversation.undrawn_prompt() {
+            if self.conversation.dropping_page_input(false) {
+                return Vec::new();
+            }
             self.conversation.defer_prompt();
         }
         if let Some(mut dialog) = self.export.take() {
@@ -1590,8 +1593,30 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        self.composer.set_typing(console.typing());
-        if console.before_prompt() {
+        self.take_console_input(
+            console.before_prompt(),
+            console.typing(),
+            input,
+            now,
+            width,
+            height,
+        )
+    }
+
+    fn take_console_input(
+        &mut self,
+        before_prompt: bool,
+        typing: bool,
+        input: Input,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Vec<Effect> {
+        self.composer.set_typing(typing);
+        if self.conversation.dropping_page_input(before_prompt) {
+            return Vec::new();
+        }
+        if before_prompt {
             self.conversation.defer_prompt();
         }
         self.input(input, now, width, height)

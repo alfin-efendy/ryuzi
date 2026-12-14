@@ -2366,6 +2366,16 @@ impl Conversation {
         }
     }
 
+    /// Keys read before a question dialog's new page has been drawn and published are dropped
+    /// instead of deferred to the composer. Ryuzi's own rule until the comparator is measured
+    /// for cross-page keys.
+    pub fn dropping_page_input(&self, before_prompt: bool) -> bool {
+        matches!(
+            &self.panel,
+            Some(Panel::Collect(dialog)) if dialog.page_changed && (!dialog.drawn || before_prompt)
+        )
+    }
+
     /// Input already read belongs to the composer. Put the question back in
     /// the waiting slot in case that input opens a panel or withdraws the Turn.
     pub fn defer_prompt(&mut self) {
@@ -2914,17 +2924,20 @@ impl Conversation {
         let _ = prompt.reply.send(answer);
     }
 
-    /// A paste while a panel is open: the key panel, and a prompt's open input, take it without
-    /// its line breaks; the others ignore it.
+    /// A paste while a panel is open: the key panel, question Other input, and a prompt's open
+    /// input take it without line breaks; the others ignore it.
     pub fn paste(&mut self, text: &str) {
-        let typed = text.chars().filter(|c| !matches!(c, '\r' | '\n'));
         match &mut self.panel {
-            Some(Panel::Key { secret, .. }) => secret.extend(typed),
-            Some(Panel::Collect(dialog)) => dialog.paste(typed),
+            Some(Panel::Collect(dialog)) => dialog.paste(text),
+            Some(Panel::Key { secret, .. }) => {
+                secret.extend(text.chars().filter(|c| !matches!(c, '\r' | '\n')));
+            }
             Some(Panel::Permission(prompt)) => {
                 let slot = prompt.slot(prompt.focus);
                 if let Some(input) = slot.and_then(|slot| prompt.amend[slot].as_mut()) {
-                    typed.for_each(|c| input.insert(c));
+                    text.chars()
+                        .filter(|c| !matches!(c, '\r' | '\n'))
+                        .for_each(|c| input.insert(c));
                 }
             }
             _ => {}

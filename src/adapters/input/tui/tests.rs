@@ -5490,7 +5490,13 @@ pub(super) fn question_shell(boot: &mut Boot) -> Shell<'_> {
         "../../../../fixtures/authorization/ask-user-question-single-and-other-120x40.json"
     ))
     .unwrap();
-    let input = fixture["cases"][0]["scriptedReplies"][0]["toolUse"]["input"].clone();
+    question_shell_with(
+        boot,
+        fixture["cases"][0]["scriptedReplies"][0]["toolUse"]["input"].clone(),
+    )
+}
+
+fn question_shell_with(boot: &mut Boot, input: serde_json::Value) -> Shell<'_> {
     let call = tool_call("q", "AskUserQuestion", input);
     let provider = anthropic().turns(vec![vec![call], text("Done.")]).shared();
     let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
@@ -5510,6 +5516,98 @@ pub(super) fn question_shell(boot: &mut Boot) -> Shell<'_> {
     shell
 }
 
+fn three_question_shell(boot: &mut Boot) -> Shell<'_> {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/authorization/ask-user-question-three-questions-120x40.json"
+    ))
+    .unwrap();
+    question_shell_with(
+        boot,
+        fixture["cases"][0]["scriptedReplies"][0]["toolUse"]["input"].clone(),
+    )
+}
+
+#[test]
+fn question_page_change_drops_keys_before_drawn() {
+    let mut boot = Boot::default();
+    let mut shell = three_question_shell(&mut boot);
+    assert!(shell.conversation.undrawn_prompt());
+    shell.conversation.drawn();
+
+    // Two Enters in one read on Q1: first selects Red and advances to Q2, second is dropped
+    // before Q2's frame is published (neither toggles A nor reaches the composer).
+    shell.key(Key::Enter);
+    assert!(shell.conversation.undrawn_prompt());
+    shell.key(Key::Enter);
+    shell.key(Key::Char('x'));
+    shell.input(Input::Paste("early".into()), Instant::now(), WIDTH, HEIGHT);
+    assert!(shell.conversation.modal());
+    assert!(shell.composer.draft().text().is_empty());
+    let q2 = shell.conversation.panel_at(WIDTH, HEIGHT).unwrap();
+    assert!(q2.iter().any(|r| r == "❯ 1. [ ] A"), "{q2:?}");
+    assert!(!q2.iter().any(|r| r.contains("early")), "{q2:?}");
+
+    // After Q2's frame is published, a single Enter acts on Q2 (toggles A).
+    shell.conversation.drawn();
+    shell.key(Key::Enter);
+    let q2 = shell.conversation.panel_at(WIDTH, HEIGHT).unwrap();
+    assert!(q2.iter().any(|r| r == "❯ 1. [✔] A"), "{q2:?}");
+
+    // Move to Q3 and publish it.
+    shell.key(Key::Right);
+    assert!(shell.conversation.undrawn_prompt());
+    shell.conversation.drawn();
+
+    // Two Enters in one read on Q3 (the last question): first selects Small and advances to
+    // Review, second is dropped so Review is shown and NOT submitted.
+    shell.key(Key::Enter);
+    assert!(shell.conversation.undrawn_prompt());
+    shell.key(Key::Enter);
+    assert!(shell.conversation.modal());
+    assert!(shell.composer.draft().text().is_empty());
+    let review = shell.conversation.panel_at(WIDTH, HEIGHT).unwrap();
+    assert!(
+        review.iter().any(|r| r == "Review your answers"),
+        "{review:?}"
+    );
+    assert!(
+        review.iter().any(|r| r == "❯ 1. Submit answers"),
+        "{review:?}"
+    );
+
+    // After Review's frame is published, a single Enter submits.
+    shell.conversation.drawn();
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell.screen().iter().any(|r| r.contains("Done.")));
+    assert!(shell.composer.draft().text().is_empty());
+}
+
+#[test]
+fn question_page_change_drops_before_prompt_after_draw() {
+    let mut boot = Boot::default();
+    let mut shell = three_question_shell(&mut boot);
+    shell.conversation.drawn();
+    // Advance Q1 -> Q2 and mark Q2 drawn, then deliver a key whose console read predated
+    // Q2's frame publication (before_prompt = true). Removing `|| before_prompt` from
+    // `dropping_page_input` lets `defer_prompt` route it to the composer draft.
+    shell.key(Key::Enter);
+    assert!(shell.conversation.undrawn_prompt());
+    shell.conversation.drawn();
+    shell.take_console_input(
+        true,
+        false,
+        Input::Key(Key::Char('x')),
+        Instant::now(),
+        WIDTH,
+        HEIGHT,
+    );
+    assert!(shell.conversation.modal());
+    assert!(shell.composer.draft().text().is_empty());
+    let q2 = shell.conversation.panel_at(WIDTH, HEIGHT).unwrap();
+    assert!(q2.iter().any(|r| r == "❯ 1. [ ] A"), "{q2:?}");
+}
+
 #[test]
 fn question_hidden_focus() {
     let mut boot = Boot::default();
@@ -5523,21 +5621,16 @@ fn question_hidden_focus() {
     shell.wait(|s| !s.conversation.busy());
 }
 
+// Reference: chunk-7efwbsvy.js Hde, chunk-mj5w9p1s.js HNo/bt (takesPasteFromOtherRows).
+// Pasting from any row on a question page focuses Other and appends to it.
 #[test]
 fn question_other_paste() {
     let mut boot = Boot::default();
     let mut shell = question_shell(&mut boot);
     shell.conversation.drawn();
-    shell.input(
-        Input::Paste("ignored".into()),
-        Instant::now(),
-        WIDTH,
-        HEIGHT,
-    );
-    shell.key(Key::Down);
-    shell.key(Key::Down);
-    shell.key(Key::Char('G'));
-    shell.input(Input::Paste("reen".into()), Instant::now(), WIDTH, HEIGHT);
+    shell.input(Input::Paste("Gr".into()), Instant::now(), WIDTH, HEIGHT);
+    assert_eq!(shell.screen()[35], "❯ 3. Gr");
+    shell.input(Input::Paste("een".into()), Instant::now(), WIDTH, HEIGHT);
     assert_eq!(shell.screen()[35], "❯ 3. Green");
     shell.key(Key::Enter);
     shell.wait(|s| !s.conversation.busy());
@@ -5545,6 +5638,27 @@ fn question_other_paste() {
         .screen()
         .iter()
         .any(|r| r.contains("Which color? → Green")));
+    assert!(shell.composer.draft().text().is_empty());
+}
+
+#[test]
+fn question_other_paste_normalizes_controls_and_keeps_long_text() {
+    let mut boot = Boot::default();
+    let mut shell = question_shell(&mut boot);
+    shell.conversation.drawn();
+    shell.input(
+        Input::Paste("a\tb\x1b[31mc\x1bd\x07e\x03f\0g\r\nh".into()),
+        Instant::now(),
+        WIDTH,
+        HEIGHT,
+    );
+    assert_eq!(shell.screen()[35], "❯ 3. a    bcdefgh");
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("Which color? → a    bcdefgh")));
     assert!(shell.composer.draft().text().is_empty());
 }
 

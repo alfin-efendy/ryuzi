@@ -1200,7 +1200,7 @@ impl Composer {
     /// the cursor after the text, with or without the hint showing
     /// (fixtures/terminal/second-paste-expand-120x40.json).
     fn paste(&mut self, text: &str, now: Instant, rows: usize) {
-        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = normalize_paste(text, true);
         let repeated = self
             .last_paste
             .as_ref()
@@ -1342,6 +1342,77 @@ fn step(at: Option<usize>, count: usize, down: bool) -> usize {
         (None, true) => 0,
         (None, false) => count - 1,
     }
+}
+
+/// Normalizes pasted text before insertion: strips ANSI/C1 escape sequences and control
+/// characters (chunk-jejvrp4j.js `eW`, chunk-v9kwstek.js `hr`/`Zl`), expands tabs to four spaces
+/// (chunk-7efwbsvy.js `NC`), and either normalizes CR/CRLF line breaks to LF (`multiline`) or
+/// removes them.
+pub(super) fn normalize_paste(text: &str, multiline: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\x1b' => match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(']' | 'P' | 'X' | '^' | '_') => {
+                    chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' {
+                            break;
+                        }
+                        if next == '\x1b' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\u{9b}' => {
+                for next in chars.by_ref() {
+                    if ('@'..='~').contains(&next) {
+                        break;
+                    }
+                }
+            }
+            '\u{90}' | '\u{98}' | '\u{9d}'..='\u{9f}' => {
+                while let Some(next) = chars.next() {
+                    if matches!(next, '\x07' | '\u{9c}') {
+                        break;
+                    }
+                    if next == '\x1b' && chars.peek() == Some(&'\\') {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                if multiline {
+                    out.push('\n');
+                }
+            }
+            '\n' => {
+                if multiline {
+                    out.push('\n');
+                }
+            }
+            '\t' => out.push_str("    "),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// The name of the editor ctrl+g would open.
@@ -3096,5 +3167,18 @@ mod tests {
         press(&mut composer, Key::CtrlHome, start);
         press(&mut composer, Key::CtrlEnd, start);
         assert_eq!(composer.draft().cursor(), 9);
+    }
+
+    #[test]
+    fn paste_normalizes_tabs_ansi_and_controls() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        composer.handle(
+            Input::Paste("a\tb\x1b[31mc\x1bd\x07e\x03f\0g\r\nh\ri".into()),
+            start,
+            WIDTH,
+            ROWS,
+        );
+        assert_eq!(composer.draft().text(), "a    bcdefg\nh\ni");
     }
 }

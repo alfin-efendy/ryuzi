@@ -368,12 +368,12 @@ pub enum Check {
     Refuse(ToolResult, Report),
     /// It needs approval.
     Ask(Question),
-    Collect(question::Item),
+    Collect(Vec<question::Item>),
 }
 
 pub enum Inquiry<'a> {
     Permission(&'a Question),
-    Collect(&'a question::Item),
+    Collect(&'a [question::Item]),
 }
 
 /// What a call that needs approval is put to the user with: why it needs approval, what the
@@ -553,8 +553,8 @@ pub enum Offer {
 /// A reply to one pending call. A selection cannot grant permission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    Selected(String),
-    Chat,
+    Selected(Vec<(String, Vec<String>)>),
+    Chat(Vec<(String, Vec<String>)>),
     /// Nobody can be asked, as in print mode: the call is denied with the reason's text.
     Unanswerable,
     /// Run it.
@@ -3018,7 +3018,7 @@ pub fn run_turn<E: Effects>(
                             directories.extend(added);
                             grant
                         }
-                        Answer::No | Answer::Selected(_) | Answer::Chat => {
+                        Answer::No | Answer::Selected(_) | Answer::Chat(_) => {
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                         }
                         Answer::NoWith(said) => {
@@ -3513,19 +3513,48 @@ mod tests {
         preview["options"][1]["preview"] = json!("");
         let mut second = item.clone();
         second["question"] = json!("Which next?");
-        for questions in [json!([item, second]), json!([many]), json!([preview])] {
-            let mut memory = Memory::default();
-            let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let single = call(
+            "q",
+            "AskUserQuestion",
+            &json!({"questions":[item]}).to_string(),
+        );
+        let Check::Collect(collected) = actions.check(&single) else {
+            panic!("expected dialog for valid single-choice question");
+        };
+        assert_eq!(collected.len(), 1);
+        assert_eq!(collected[0].question, "Which?");
+        assert_eq!(
+            collected[0].options,
+            vec![("Red".into(), "R".into()), ("Blue".into(), "B".into()),]
+        );
+        for questions in [json!([item, second]), json!([many])] {
             let q = call(
                 "q",
                 "AskUserQuestion",
                 &json!({"questions":questions}).to_string(),
             );
-            let Check::Refuse(result, Report::Refused) = actions.check(&q) else {
-                panic!("unexpected dialog: {questions}")
-            };
-            assert_eq!(result, ToolResult::not_run("q", "<tool_use_error>AskUserQuestion in this build takes one question with single-choice options and no preview. Ask again in that form.</tool_use_error>"));
+            assert!(
+                matches!(actions.check(&q), Check::Collect(_)),
+                "expected dialog: {questions}"
+            );
         }
+        let q = call(
+            "q",
+            "AskUserQuestion",
+            &json!({"questions":[preview]}).to_string(),
+        );
+        let Check::Refuse(result, Report::Refused) = actions.check(&q) else {
+            panic!("unexpected dialog for preview")
+        };
+        assert_eq!(
+            result,
+            ToolResult::not_run(
+                "q",
+                "<tool_use_error>AskUserQuestion in this build takes options with no preview. Ask again in that form.</tool_use_error>"
+            )
+        );
     }
 
     #[test]
@@ -3543,7 +3572,15 @@ mod tests {
                 "options":[{"label":"Red","description":"R"},{"label":label,"description":"B"}]}]});
             let q = call("q", "AskUserQuestion", &input.to_string());
             if label.starts_with("[no") || label.contains('\u{85}') {
-                assert!(matches!(actions.check(&q), Check::Collect(_)));
+                let Check::Collect(collected) = actions.check(&q) else {
+                    panic!("allowed label refused: {label:?}");
+                };
+                let labels: Vec<&str> = collected[0]
+                    .options
+                    .iter()
+                    .map(|(text, _)| text.as_str())
+                    .collect();
+                assert_eq!(labels, vec!["Red", label]);
             } else {
                 let Check::Refuse(result, Report::Refused) = actions.check(&q) else {
                     panic!("reserved label offered")
