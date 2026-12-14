@@ -515,6 +515,45 @@ fn print_a_quote_in_a_comment_does_not_hide_the_next_line() {
     assert!(run.workspace().is_empty());
 }
 
+/// A carriage return fails input validation even in bypassPermissions (ticket 34,
+/// 2026-12-14). The custom issue is sent as JSON (chunk-q7msxwwc.js, TW).
+#[test]
+#[cfg(windows)]
+fn print_bash_control_characters_are_refused_in_bypass() {
+    let input = bash_input("mkdir mar\rker", "Create a marker directory");
+    let argv = [
+        "-p",
+        "Run the command.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "bypassPermissions",
+    ];
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let run = ToolRun::new(&argv, &setup, |_| one_call("toolu_q", "Bash", &input));
+    assert_eq!(run.code(), Some(0));
+    assert_eq!(run.stderr(), "");
+    assert!(run.workspace().is_empty());
+    assert!(run.result()["permission_denials"].array().is_empty());
+    let result = &run.tool_results(1)[0];
+    assert!(result["is_error"].bool());
+    assert_eq!(
+        result["content"].str(),
+        r#"<tool_use_error>InputValidationError: [
+  {
+    "code": "custom",
+    "path": [
+      "command"
+    ],
+    "message": "command contains control characters that would be hidden in the approval dialog"
+  }
+]</tool_use_error>"#
+    );
+}
+
 /// authorization/bash-allowed-tools-print.json: a matching `--allowedTools` rule lets the same
 /// call run without asking. The directory is created and the model gets the command's empty
 /// result; nothing is denied.

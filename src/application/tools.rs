@@ -1324,24 +1324,24 @@ impl<E: Effects> Actions<E> {
         }
         let (aliased, _) = read_aliases(call);
         let call = &aliased;
-        // A long first sleep is refused before any permission check, unless it runs in the
-        // background (fixtures/authorization/bash-process-control-print.json).
-        let background = call.input.get("run_in_background") == Some(&Value::Bool(true));
-        if let (true, false, Some(text)) = (
-            name == "Bash",
-            background,
-            call.text("command").and_then(bash::blocked),
-        ) {
-            let text = format!("<tool_use_error>{text}</tool_use_error>");
-            return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
-        }
-        let path = call
-            .text("file_path")
-            .map(|path| self.judged().places.resolve(Path::new(path)));
         let refused = |text: String| {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
             Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
         };
+        if let ("Bash", Some(command)) = (name, call.text("command")) {
+            if command.contains(|c: char| c.is_control() && !matches!(c, '\t' | '\n')) {
+                return refused(BASH_CONTROL_ERROR.into());
+            }
+            // A long first sleep is refused unless it runs in the background
+            // (fixtures/authorization/bash-process-control-print.json).
+            let background = call.input.get("run_in_background") == Some(&Value::Bool(true));
+            if let Some(text) = bash::blocked(command).filter(|_| !background) {
+                return refused(text);
+            }
+        }
+        let path = call
+            .text("file_path")
+            .map(|path| self.judged().places.resolve(Path::new(path)));
         let denied = |denial| {
             Check::Refuse(
                 ToolResult::not_run(&call.id, denial_text(name, &denial)),
@@ -1984,6 +1984,19 @@ fn read_aliases(call: &ToolUse) -> (ToolUse, Option<String>) {
         None => (call.clone(), None),
     }
 }
+
+/// Bash's command refinement (chunk-apeq4vjx.js, "command contains control characters")
+/// rejects C0 except tab and LF, DEL and C1 (chunk-aesextkh.js, iH). TW in
+/// chunk-q7msxwwc.js returns the custom issue as indented JSON.
+const BASH_CONTROL_ERROR: &str = r#"InputValidationError: [
+  {
+    "code": "custom",
+    "path": [
+      "command"
+    ],
+    "message": "command contains control characters that would be hidden in the approval dialog"
+  }
+]"#;
 
 /// Checks a call's number inputs as the comparator's schema and checks do: Read's offset (0 or
 /// more) and limit (1 or more), and Grep's context counts, as integers, a schema error when not;
@@ -2797,6 +2810,35 @@ mod tests {
                     assert_eq!(later.prompt, bash::notification(&notice));
                 }
             }
+        }
+    }
+
+    /// The Bash command refinement in chunk-apeq4vjx.js uses iH from chunk-aesextkh.js.
+    #[test]
+    fn bash_control_characters_are_refused_before_permission() {
+        let mut memory = Memory::default();
+        let launch = Launch {
+            mode: Some(Mode::BypassPermissions),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let mut bash = call("t1", "Bash", r#"{"run_in_background":true}"#);
+        for c in ['\t', '\n', ' ', '~', '\u{a0}', 'é'] {
+            bash.input
+                .insert("command".into(), Value::String(format!("echo {c}x")));
+            assert_eq!(actions.check(&bash), Check::Run(Grant::Mode), "{c:?}");
+        }
+        for c in [
+            '\0', '\x08', '\x0b', '\x0c', '\r', '\x1f', '\x7f', '\u{80}', '\u{9f}',
+        ] {
+            bash.input
+                .insert("command".into(), Value::String(format!("echo {c}x")));
+            let check = actions.check(&bash);
+            assert!(
+                matches!(&check, Check::Refuse(result, Report::Refused)
+                    if result.content.contains("command contains control characters that would be hidden in the approval dialog")),
+                "{c:?} {check:?}"
+            );
         }
     }
 
