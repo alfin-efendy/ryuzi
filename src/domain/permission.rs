@@ -4,6 +4,10 @@
 //! tool name with its content in parentheses, such as `Bash(git *)` or `Edit(src/**)`
 //! (fixtures/settings/permission-rule-forms-print.json).
 
+mod certain;
+mod wrappers;
+
+use self::certain::certain_reading;
 use std::path::{Component, Path, PathBuf};
 
 /// A permission mode. Ryuzi offers these five, and no auto mode (ADR 0025).
@@ -497,6 +501,52 @@ impl Policy {
         }
     }
 
+    /// The decision for a Bash command: the one of its readings ([`Policy::decide_readings`]),
+    /// unless the command has a certain reading ([`certain_reading`]) that differs from it. Then
+    /// the certain reading is decided in its place, as the comparator decides the text it
+    /// rebuilds without comments, harmless redirections and literal here-document bodies
+    /// (groups 2, 3, 4 and 7 of evidence cd401afb-51a7-4f96-8bbd-8adcfd54732a). Only that can
+    /// set aside a question about text the shell does not run, and only a question no rule
+    /// asked: the answer of a rule that denies or asks always holds, whatever of the command
+    /// it matched. It may name what the certain reading leaves out, and a here-document's
+    /// body is input to a program that may run it (`sh <<'EOF'`). So Ryuzi refuses
+    /// `cat <<'EOF'`, `mkdir x`, `EOF` and `echo hi # ; mkdir x` beside the deny rule
+    /// `Bash(mkdir *)`; the comparator runs the first (group 4).
+    fn decide_bash(&self, command: &str, places: &Places) -> Decision {
+        let strict = self.decide_readings(command, command, places);
+        if matches!(
+            strict,
+            Decision::Allow(_) | Decision::Deny(_) | Decision::Ask(Ask::Rule)
+        ) {
+            return strict;
+        }
+        let Some(text) = certain_reading(command).filter(|text| text != command) else {
+            return strict;
+        };
+        let whole = command.trim();
+        let exact = |list: &[(Rule, Source)]| {
+            !has_wildcard(whole)
+                && list
+                    .iter()
+                    .any(|(rule, _)| rule.tool == "Bash" && rule.content.as_deref() == Some(whole))
+        };
+        if exact(&self.deny) {
+            return Decision::Deny(Denial::Command(whole.to_owned()));
+        }
+        if exact(&self.ask) {
+            return Decision::Ask(Ask::Rule);
+        }
+        // Nothing is left to run, as with `# only a comment`.
+        if text.trim().is_empty() {
+            return Decision::Allow(Grant::Workspace);
+        }
+        match self.decide_readings(&text, command, places) {
+            // When both readings ask, keep the original question about the written text.
+            Decision::Ask(_) => strict,
+            decision => decision,
+        }
+    }
+
     /// A command is decided as written and then in each other reading of it ([`bash_readings`]),
     /// and the strictest decision holds: a denial over a question, a question over a run. The
     /// reader of one reading is the one that judged the whole command before 2026-12-14, so a
@@ -508,22 +558,22 @@ impl Policy {
     /// stay under the limit and find a denial: the four changes added later (see
     /// [`bash_readings`]) must not turn that denial into a question. The lines of a command with
     /// a here-document are readings too ([`here_document_lines`]).
-    fn decide_bash(&self, command: &str, places: &Places) -> Decision {
-        let mut decision = self.decide_bash_reading(command, command, places);
+    fn decide_readings(&self, text: &str, command: &str, places: &Places) -> Decision {
+        let mut decision = self.decide_bash_reading(text, command, places);
         if matches!(decision, Decision::Deny(_)) {
             return decision;
         }
-        let whole = command.trim();
+        let whole = text.trim();
         let exact = matches!(decision, Decision::Allow(Grant::Rule(_)))
             && !has_wildcard(whole)
             && self
                 .allow
                 .iter()
                 .any(|(rule, _)| rule.tool == "Bash" && rule.content.as_deref() == Some(whole))
-            && split_command(command) == [whole];
-        let Some(readings) = bash_readings(command, MOST_READINGS) else {
-            let denial = readings_with(command, MOST_READINGS, &[]).and_then(|readings| {
-                let lines = here_document_lines(command, &readings);
+            && split_command(text) == [whole];
+        let Some(readings) = bash_readings(text, MOST_READINGS) else {
+            let denial = readings_with(text, MOST_READINGS, &[]).and_then(|readings| {
+                let lines = here_document_lines(text, &readings);
                 readings
                     .iter()
                     .map(String::as_str)
@@ -533,11 +583,13 @@ impl Policy {
             });
             return match (denial, decision) {
                 (Some(denial), _) => denial,
-                (None, Decision::Allow(_)) => Decision::Ask(Ask::Command(whole.to_owned())),
+                (None, Decision::Allow(_)) => {
+                    Decision::Ask(Ask::Command(command.trim().to_owned()))
+                }
                 (None, decision) => decision,
             };
         };
-        let lines = here_document_lines(command, &readings);
+        let lines = here_document_lines(text, &readings);
         for reading in readings.iter().map(String::as_str).chain(lines) {
             match self.decide_bash_reading(reading, command, places) {
                 denial @ Decision::Deny(_) => return denial,
@@ -568,7 +620,10 @@ impl Policy {
     fn decide_bash_reading(&self, reading: &str, command: &str, places: &Places) -> Decision {
         let parts = split_command(reading);
         let matching = |list: &[(Rule, Source)], part: &str| {
-            find(list, &["Bash"], |content| bash_matches(content, part))
+            let bare = std::cell::LazyCell::new(|| wrappers::bare_commands(part));
+            find(list, &["Bash"], |content| {
+                bash_matches(content, part) || bare.iter().any(|text| bash_matches(content, text))
+            })
         };
         if parts
             .iter()
@@ -586,7 +641,11 @@ impl Policy {
             .allow
             .iter()
             .any(|(rule, _)| rule.tool == "Bash" && rule.content.is_none());
-        let here_document = parts.iter().any(|part| has_here_document(part));
+        let hidden_reading = parts
+            .iter()
+            .any(|part| has_here_document(part) || digits_before_redirect(part));
+        let mut remaining = reading;
+        let check_blanks = reading.contains(unicode_blank);
         let mut grant = None;
         for part in &parts {
             // A cp or mv with an option is asked about before its paths and its rules are read
@@ -597,9 +656,11 @@ impl Policy {
             let read = lex(part).0;
             let judged = before_comment(&read);
             let target = file_command(part, &read, places);
+            let unicode = check_blanks && part_has_unicode_blank(&mut remaining, part);
             // A function definition may even start with a file command's name
             // (measured on 2026-12-14, ticket 34).
-            let hidden = here_document
+            let hidden = hidden_reading
+                || unicode
                 || judged
                     .iter()
                     .any(|(c, kind)| *kind == Read::Bare && matches!(c, '(' | ')'))
@@ -609,17 +670,8 @@ impl Policy {
             // rule with content is read (comparator runs of 2026-12-14, ticket 34's comments of
             // that date).
             if let Some((name, paths)) = target.as_ref().filter(|_| !whole_tool) {
-                let outside = paths.iter().find(|(path, _)| {
-                    path.to_str().is_some_and(|s| s.starts_with('/'))
-                        || places.holding(path).is_none()
-                });
-                if let Some((path, shown)) = outside {
-                    return Decision::Ask(Ask::ShellOutside {
-                        command: name.clone(),
-                        path: path.clone(),
-                        shown: shown.clone(),
-                        working: places.working.clone(),
-                    });
+                if let Some(ask) = outside_question(name, paths, places) {
+                    return Decision::Ask(ask);
                 }
             }
             if !whole_tool && path_needs_approval(judged) {
@@ -635,6 +687,16 @@ impl Policy {
             if !hidden && read_free(part) {
                 grant.get_or_insert(Grant::Workspace);
                 continue;
+            }
+            // Keep naming the outside path when a Unicode blank made the original
+            // reading ask before the shell's spelling of the path was available.
+            if unicode && target.is_some() {
+                let path_text = shell_blanks(part);
+                if let Some((name, paths)) = file_command(&path_text, &lex(&path_text).0, places) {
+                    if let Some(ask) = outside_question(&name, &paths, places) {
+                        return Decision::Ask(ask);
+                    }
+                }
             }
             let Some((name, paths)) = target.filter(|_| !hidden) else {
                 return Decision::Ask(Ask::Command(part.clone()));
@@ -1538,6 +1600,59 @@ fn harmless_redirection(read: &[(char, Read)], at: usize) -> bool {
     target == "/dev/null"
 }
 
+/// Unicode whitespace checked by ZOt (cd401afb-51a7-4f96-8bbd-8adcfd54732a, group 5).
+fn unicode_blank(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2000}'
+            ..='\u{200b}'
+                | '\u{a0}'
+                | '\u{1680}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
+}
+
+/// split_command trims both ends. Include any blanks it trimmed, stopping at
+/// separators so a blank in one part cannot mark another. A part that is not found as written
+/// in what remains of the reading, which holds such a blank, is marked.
+fn part_has_unicode_blank(remaining: &mut &str, part: &str) -> bool {
+    let Some((before, after)) = remaining.split_once(part) else {
+        return true;
+    };
+    *remaining = after;
+    let padding = |c: &char| *c != '\n' && c.is_whitespace();
+    part.contains(unicode_blank)
+        || before.chars().rev().take_while(padding).any(unicode_blank)
+        || after.chars().take_while(padding).any(unicode_blank)
+}
+
+/// A single digit before &> or multiple digits before a descriptor operator
+/// (cd401afb-51a7-4f96-8bbd-8adcfd54732a, group 3, chunk-pec0gqd9.js, Zt).
+fn digits_before_redirect(part: &str) -> bool {
+    if !part.contains(['<', '>']) {
+        return false;
+    }
+    let read = lex(part).0;
+    before_comment(&read).split(word_space).any(|word| {
+        let n = word
+            .iter()
+            .take_while(|(c, kind)| *kind == Read::Bare && c.is_ascii_digit())
+            .count();
+        match &word[n..] {
+            [('&', Read::Bare), ('>', Read::Bare), ..] => n == 1,
+            [('>' | '<', Read::Bare), rest @ ..] => {
+                n > 1 && !rest.starts_with(&[('(', Read::Bare)])
+            }
+            _ => false,
+        }
+    })
+}
+
 /// Whether a Bash rule's content has a wildcard, so that it may match text it does not spell out.
 fn has_wildcard(pattern: &str) -> bool {
     pattern.contains('*')
@@ -1669,6 +1784,18 @@ fn mark_home(part: &str) -> Option<String> {
         }
     }
     found.then_some(marked)
+}
+
+fn outside_question(name: &str, paths: &[(PathBuf, String)], places: &Places) -> Option<Ask> {
+    let (path, shown) = paths.iter().find(|(path, _)| {
+        path.to_str().is_some_and(|s| s.starts_with('/')) || places.holding(path).is_none()
+    })?;
+    Some(Ask::ShellOutside {
+        command: name.to_owned(),
+        path: path.clone(),
+        shown: shown.clone(),
+        working: places.working.clone(),
+    })
 }
 
 /// The name of a file command and the paths it names, when `part` is one, names at least one
@@ -2325,6 +2452,463 @@ mod tests {
         [wild, accept]
     }
 
+    /// Groups 1–5 and 7 of cd401afb-51a7-4f96-8bbd-8adcfd54732a.
+    #[test]
+    fn bash_measured_decisions() {
+        use Kind::{Ask, Deny};
+        let open = Policy::default();
+        let bypass = Policy {
+            mode: Mode::BypassPermissions,
+            ..Policy::default()
+        };
+        let [_, accept] = file_policies();
+        let mut failures = Vec::new();
+        let mut check = |policy: &Policy, command: &str, expected: &str| {
+            let decision = policy.decide(Call::Bash(command), &places());
+            let actual = match decision {
+                Decision::Allow(_) => "run",
+                Decision::Ask(_) => "ask",
+                Decision::Deny(_) => "deny",
+            };
+            if actual != expected {
+                failures.push(format!(
+                    "{command:?} in {:?}: expected {expected}, got {decision:?}",
+                    policy.mode
+                ));
+            }
+        };
+
+        for kind in [Deny, Ask] {
+            for p in restricted_policies(kind, "Bash(mkdir *)") {
+                for command in [
+                    "X=1 mkdir x",
+                    "command mkdir x",
+                    "env mkdir x",
+                    "env X=1 mkdir x",
+                    "nohup mkdir x",
+                    "timeout 5 mkdir x",
+                    "xargs mkdir <<< x",
+                    "mkdir.exe x",
+                    "/usr/bin/mkdir x",
+                    "(X=1 \"mkdir\" y)",
+                ] {
+                    check(&p, command, kind.name()); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+                }
+                for command in [
+                    "MKDIR x",
+                    "eval \"mkdir x\"",
+                    "bash -c \"mkdir x\"",
+                    "sh -c 'mkdir x'",
+                    "a=(mkdir x)",
+                ] {
+                    check(&p, command, "run");
+                }
+                check(&p, "mkdir 2&>/dev/null", kind.name());
+                // Deliberately stricter than the comparator, which runs these (group 4): a
+                // body is input to a program, and `sh <<'EOF'` runs it.
+                check(&p, "cat <<'EOF'\nmkdir x\nEOF", kind.name());
+                check(&p, "sh <<'EOF'\nmkdir x\nEOF", kind.name());
+                check(&p, "cat <<'EOF' | sh\nmkdir x\nEOF", kind.name());
+                check(&p, "echo hi # a; mkdir x", kind.name());
+            }
+        }
+        check(&bash_allow(&["Bash(env *)"]), "env X=1 npm test", "run");
+        check(&bash_allow(&["Bash(npm *)"]), "env X=1 npm test", "ask");
+        for c in [
+            '\u{a0}', '\u{1680}', '\u{2028}', '\u{2029}', '\u{202f}', '\u{205f}', '\u{3000}',
+            '\u{feff}',
+        ]
+        .into_iter()
+        .chain('\u{2000}'..='\u{200b}')
+        {
+            let command = format!("echo a{c}b");
+            check(&open, &command, "ask"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+            check(&bash_allow(&["Bash(echo *)"]), &command, "ask"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+            check(&accept, &format!("mkdir a{c}b"), "ask"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+            check(&bypass, &command, "run");
+            check(&bash_allow(&[&format!("Bash({command})")]), &command, "run");
+        }
+        let mkdir = bash_allow(&["Bash(mkdir *)"]);
+        check(&mkdir, "mkdir 2&>/dev/null", "ask"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+        check(&accept, "mkdir 2&>/dev/null", "ask");
+        for p in [&mkdir, &accept] {
+            for command in ["mkdir r1 > /dev/null", "mkdir r2 2> /dev/null"] {
+                check(p, command, "run"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+            }
+            check(p, "mkdir r3 > out.txt", "ask");
+        }
+        let npm = bash_allow(&["Bash(npm --version)"]);
+        for command in [
+            "npm --version 2>&1",
+            "npm --version 2>/dev/null",
+            "npm --version > /dev/null",
+            "npm --version >/dev/null 2>&1",
+            "npm --version \\\n",
+            "npm --version # which",
+            "npm --version #which",
+            "npm --version ; # x",
+        ] {
+            check(&npm, command, "run"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+        }
+        for command in [
+            "npm --version 2>&1 | head -1",
+            "npm --version > out.txt",
+            "npm  --version",
+        ] {
+            check(&npm, command, "ask");
+        }
+        check(&npm, "npm --version && echo ok", "run");
+        let dup = bash_allow(&["Bash(npm --version 2>&1)"]);
+        check(&dup, "npm --version 2>&1", "run");
+        check(&dup, "npm --version 2>&1 && echo ok", "ask");
+        check(&dup, "npm --version", "ask");
+        check(
+            &bash_allow(&["Bash(npm * 2>&1)"]),
+            "npm --version 2>&1",
+            "ask",
+        );
+        check(
+            &bash_allow(&["Bash(npm --version # *)"]),
+            "npm --version # all",
+            "ask",
+        );
+        for command in [
+            "echo hi # a; touch c1",
+            "echo hi # $(touch c2)",
+            "echo hi ;# note",
+            "# only a comment",
+            "# c\necho hi",
+        ] {
+            check(&open, command, "run"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+        }
+        for command in ["echo hi #no-space", "echo a#b", "echo \"a # b\" # c"] {
+            check(&open, command, "run");
+        }
+        check(&open, "echo hi # it's\ntouch c3", "ask");
+        let touch = bash_allow(&["Bash(touch *)"]);
+        check(&touch, "touch c4 # (note)", "run");
+        check(&touch, "touch c5 # a*b?", "run");
+        check(&touch, "touch c6 # ../up", "run"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+        let mut deny = bash_allow(&["Bash"]);
+        deny.add(Deny, rule("Bash(touch c7)"), Source::User);
+        check(&deny, "touch c7 # note", "deny");
+
+        let cat = bash_allow(&["Bash(cat *)"]);
+        check(&open, "cat <<'EOF'\nhello\nEOF", "ask");
+        check(&cat, "cat <<'EOF'\nhello\nEOF", "run"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+        for command in [
+            "cat <<EOF\nhello\nEOF",
+            "cat <<'EOF' > h1.txt\nhello\nEOF",
+            "cat <<'EOF'\nit's\nEOF\ntouch h2",
+        ] {
+            check(&cat, command, "ask");
+        }
+        let commit = bash_allow(&["Bash(git commit *)"]);
+        for body in ["fix: thing", "fix: thing\n$(touch s1a)", "$(touch s1a)"] {
+            let command = format!("git commit -m \"$(cat <<'EOF'\n{body}\nEOF\n)\"");
+            check(&commit, &command, "run"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+            check(&open, &command, "ask");
+            check(
+                &commit,
+                &format!("git commit -m \"$(cat <<EOF\n{body}\nEOF\n)\""),
+                "ask",
+            );
+        }
+        check(&commit, "git commit -m \"$(echo msg)\"", "ask");
+        check(
+            &bash_allow(&["Bash(echo *)"]),
+            "echo \"$(cat <<'EOF'\ntext\nEOF\n)\"",
+            "run",
+        ); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
+        for command in ["echo $HOME", "echo ~", "echo $((1 + 2))", "head -1", "cat"] {
+            check(&open, command, "ask");
+        }
+        check(&bash_allow(&["Bash"]), "(( 1 # ))", "run");
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn bash_measured_wrapper_arguments() {
+        let mut ask = bash_allow(&["Bash"]);
+        ask.add(Kind::Ask, rule("Bash(mkdir *)"), Source::User);
+        for prefix in [
+            "A+=1 B='a b' /bin/env.EXE -i -u HOME -- X=2",
+            "time -p -- nohup --",
+            "nice -n -3 --",
+            "nice -10",
+            "stdbuf -oL -e0 --",
+            "timeout --signal TERM -k2s -- 1.2m",
+            "sudo -u root -g staff --",
+            "sudo -Eu root",
+            "doas -a name -u root",
+            "pkexec --user user",
+            "watch -n 1",
+            "ionice -c 2 -n 0",
+            "setsid -f",
+            "taskset 0xff",
+            "taskset -c 0,1",
+            "chrt -f 10",
+            "strace -e trace=file -o out",
+            "ltrace -s 12",
+            "flock -w 3 file",
+            "script -O log file",
+            "unshare --root root",
+            "nsenter -t 12",
+            "sandbox-exec -f profile",
+            "exec -a name",
+            "command -p --",
+            "builtin --",
+            "noglob",
+            "nocorrect",
+            "xargs",
+            "env -S",
+            "flock file -c",
+            "script --command",
+        ] {
+            let command = format!("{prefix} /usr/bin/mkdir.ExE x");
+            for p in mkdir_policies() {
+                assert_eq!(
+                    p.decide_bash(&command, &places()),
+                    Decision::Deny(Denial::Command(command.clone())),
+                    "{command}"
+                );
+            }
+            assert_eq!(
+                ask.decide_bash(&command, &places()),
+                Decision::Ask(Ask::Rule),
+                "{command}"
+            );
+        }
+        for command in [
+            "command -v mkdir",
+            "command -pV mkdir",
+            "timeout bad mkdir x",
+            "env -u mkdir echo ok",
+            "sudo -u mkdir echo ok",
+            "not-a-name=1 mkdir x",
+        ] {
+            assert!(
+                matches!(ask.decide_bash(command, &places()), Decision::Allow(_)),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn bash_measured_unicode_blanks_at_part_edges() {
+        for command in [
+            "echo hi\u{a0}",
+            "echo hi\u{2003} ; echo ok",
+            "echo ok && echo hi\u{3000}",
+        ] {
+            assert!(
+                matches!(
+                    Policy::default().decide_bash(command, &places()),
+                    Decision::Ask(_)
+                ),
+                "{command:?}"
+            );
+        }
+        let mixed = bash_allow(&["Bash(echo hi)", "Bash(mkdir *)"]);
+        assert!(matches!(
+            mixed.decide_bash("echo hi\u{a0}; mkdir x", &places()),
+            Decision::Allow(_)
+        ));
+    }
+
+    #[test]
+    fn bash_measured_marks_and_rule_priority() {
+        for command in ["echo a\u{a0}b", "echo a\u{200b}b", "mkdir 2&>/dev/null"] {
+            let name = command.split_once(' ').unwrap().0;
+            for kind in [Kind::Ask, Kind::Deny] {
+                for p in restricted_policies(kind, &format!("Bash({name} *)")) {
+                    let expected = if kind == Kind::Deny {
+                        Decision::Deny(Denial::Command(command.into()))
+                    } else {
+                        Decision::Ask(Ask::Rule)
+                    };
+                    assert_eq!(p.decide_bash(command, &places()), expected);
+                }
+            }
+        }
+        let open = Policy::default();
+        for command in [
+            "echo 2&>/dev/null",
+            "echo 12>/dev/null",
+            "echo 23<&0",
+            "echo first; echo 10>&2",
+            "echo first && echo 3&>>/dev/null",
+        ] {
+            assert_eq!(
+                open.decide_bash(command, &places()),
+                Decision::Ask(Ask::Command(split_command(command)[0].clone())),
+                "{command}"
+            );
+        }
+        for command in [
+            "echo '2&>/dev/null'",
+            "echo x2>&1",
+            "echo 2>&1",
+            "echo a\u{202e}b",
+        ] {
+            assert!(
+                matches!(open.decide_bash(command, &places()), Decision::Allow(_)),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn bash_readings_outside_the_grammar_keep_the_strict_decision() {
+        let commands = [
+            "echo $HOME",
+            "echo \"$(date)\"",
+            "(cd sub && make)",
+            "mkdir mar\rker",
+            "mkdir mar\x0bker",
+            "a=(mkdir y)",
+            "a=($(mkdir y))",
+            "mkdir -p ..\\\n/x",
+            "cp a.txt ..>&2",
+            "mv a.txt ..>/dev/null",
+            "touch ..>&2",
+            "touch ..<&0",
+            "touch ..>&-",
+            "touch ..>>/dev/null",
+            "touch ../t.txt&>/dev/null",
+            "cp a.txt sub/../..>&2",
+            "mkdir -p in -\\- -x/../../out",
+            "mkdir -p .\r./crout",
+            "cat <<EOF\nhello\nEOF",
+            "(echo a)# note\necho b",
+            "(echo a)#'\nmkdir ../y #'",
+            "(( 1 ))#'\nmkdir ../y #'",
+            "(#'\nmkdir ../y #'\n)",
+            "cat <<E\n'\nE\nmkdir ../y\n#'",
+            "git log {a} # (x)",
+            "git log # x\ngit () (mkdir ../y)",
+            "echo () (mkdir ../y); echo hi",
+            "cat <<EOF\necho '\nEOF\nmkdir ../y\necho '",
+            "cp a.txt *",
+            "mv a.txt *",
+            "rm -f *.txt",
+            "rm -rf *",
+            "touch a?",
+            "mkdir [ab]",
+            "mk\\\ndir ../y",
+            "mk\\\ndir x>&2 # note",
+            "cp a.txt ..>out.txt",
+            "mv a.txt ..>>log.txt",
+            "touch ..<in.txt",
+            "cp a.txt ..&>out.txt",
+            "touch x2>out.txt",
+            "touch x > out.txt",
+            "echo x2>&1",
+            "echo x2 >& 2>&1",
+            "echo x2 \\#",
+            "echo x2 '\\\n'",
+            "rm \\*",
+        ];
+        for command in MKDIR_COMMANDS.iter().copied().chain(commands) {
+            if certain_reading(command).is_some() {
+                continue;
+            }
+            for p in mkdir_policies()
+                .into_iter()
+                .chain(file_policies())
+                .chain([Policy::default()])
+            {
+                assert_eq!(
+                    p.decide_bash(command, &places()),
+                    p.decide_readings(command, command, &places()),
+                    "{command:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bash_readings_respect_exact_restrictions_on_the_written_command() {
+        for command in [
+            "echo hi # note",
+            "echo hi 2>&1",
+            "# note",
+            "echo hi; # note",
+        ] {
+            let mut p = Policy::default();
+            let exact = rule(&format!("Bash({command})"));
+            p.add(Kind::Ask, exact.clone(), Source::User);
+            let padded = format!(" {command} ");
+            assert_eq!(p.decide_bash(&padded, &places()), Decision::Ask(Ask::Rule));
+            p.add(Kind::Deny, exact, Source::User);
+            assert_eq!(
+                p.decide_bash(&padded, &places()),
+                Decision::Deny(Denial::Command(command.into()))
+            );
+        }
+    }
+
+    /// A rule that denies or asks keeps its answer when the certain reading leaves out what
+    /// the rule names: a redirection in its content, or, for the whole tool, a command of
+    /// comments only. And a body line that starts with the delimiter is no certain reading:
+    /// Git Bash 5.2.37 ended the here-document there and ran the touch (2026-12-14).
+    #[test]
+    fn bash_certain_reading_keeps_rules_that_name_what_it_leaves_out() {
+        let with = |kind: Kind, content: &str| {
+            let mut p = bash_allow(&["Bash(npm *)", "Bash(echo *)"]);
+            p.add(kind, rule(content), Source::User);
+            p
+        };
+        for command in [
+            "npm test 2>&1",
+            "npm test 2>&1 # note",
+            "echo hi; npm test 2>&1 # note",
+        ] {
+            assert!(
+                matches!(
+                    with(Kind::Deny, "Bash(npm * 2>&1)").decide_bash(command, &places()),
+                    Decision::Deny(_)
+                ),
+                "{command:?}"
+            );
+            assert_eq!(
+                with(Kind::Ask, "Bash(npm * 2>&1)").decide_bash(command, &places()),
+                Decision::Ask(Ask::Rule),
+                "{command:?}"
+            );
+            assert!(
+                matches!(
+                    with(Kind::Deny, "Bash(mkdir *)").decide_bash(command, &places()),
+                    Decision::Allow(_)
+                ),
+                "{command:?}"
+            );
+        }
+        let mut asked = Policy::default();
+        asked.add(Kind::Ask, rule("Bash"), Source::User);
+        let mut denied = Policy::default();
+        denied.add(Kind::Deny, rule("Bash(*)"), Source::User);
+        for (p, runs) in [(asked, false), (denied, false), (Policy::default(), true)] {
+            assert_eq!(
+                matches!(
+                    p.decide_bash("# only a comment", &places()),
+                    Decision::Allow(_)
+                ),
+                runs
+            );
+        }
+        let echo = bash_allow(&["Bash(echo *)"]);
+        for command in [
+            "echo \"$(cat <<'EOF'\nEOF) $(touch x) \"\nEOF\n)\"",
+            "echo \"$(cat <<'EOF'\nx\nEOF)\" ; touch x ; echo \"\nEOF\n)\"",
+        ] {
+            assert!(
+                matches!(echo.decide_bash(command, &places()), Decision::Ask(_)),
+                "{command:?}"
+            );
+        }
+    }
+
     // Each creates y in Git Bash, 2026-12-14, ticket 34.
     const MKDIR_COMMANDS: &[&str] = &[
         r"echo $'\'' ; mkdir y ; echo \'",
@@ -2338,6 +2922,14 @@ mod tests {
         "true && (mkdir y)",
         "echo $(mkdir y)",
         "echo `mkdir y`",
+        // NOTES-measured.md, group 1, cd401afb-51a7-4f96-8bbd-8adcfd54732a.
+        "mkdir.exe y",
+        "X=1 mkdir y",
+        "command mkdir y",
+        "env mkdir y",
+        "nohup mkdir y",
+        "timeout 1 mkdir y",
+        "xargs mkdir y",
         r#""mkdir" y"#,
         "'mkdir' y",
         r#"mk"dir" y"#,
@@ -2345,6 +2937,10 @@ mod tests {
     ];
 
     fn mkdir_policies() -> [Policy; 2] {
+        restricted_policies(Kind::Deny, "Bash(mkdir *)")
+    }
+
+    fn restricted_policies(kind: Kind, restriction: &str) -> [Policy; 2] {
         let mut policies = [
             bash_allow(&["Bash"]),
             Policy {
@@ -2353,7 +2949,7 @@ mod tests {
             },
         ];
         for p in &mut policies {
-            p.add(Kind::Deny, rule("Bash(mkdir *)"), Source::User);
+            p.add(kind, rule(restriction), Source::User);
         }
         policies
     }
@@ -2410,13 +3006,6 @@ mod tests {
                 "echo mkdir y",
                 "git status",
                 "MKDIR y",
-                "mkdir.exe y",
-                "X=1 mkdir y",
-                "command mkdir y",
-                "env mkdir y",
-                "nohup mkdir y",
-                "timeout 1 mkdir y",
-                "xargs mkdir y",
                 "eval 'mkdir y'",
                 "bash -c 'mkdir y'",
             ] {

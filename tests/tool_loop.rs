@@ -515,6 +515,49 @@ fn print_a_quote_in_a_comment_does_not_hide_the_next_line() {
     assert!(run.workspace().is_empty());
 }
 
+/// Groups 3 and 7 of cd401afb-51a7-4f96-8bbd-8adcfd54732a, using Git Bash in the workspace.
+#[test]
+#[cfg(windows)]
+fn print_bash_certain_readings_run_under_their_allow_rules() {
+    for (command, allowed, output) in [
+        (
+            "mkdir marker 2>&1",
+            "Bash(mkdir marker)",
+            "(Bash completed with no output)",
+        ),
+        (
+            "echo \"$(cat <<'EOF'\ntext\nEOF\n)\"",
+            "Bash(echo *)",
+            "text",
+        ),
+    ] {
+        let input = bash_input(command, "Run the check");
+        let argv = [
+            "-p",
+            "Run the command.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            allowed,
+        ];
+        let setup = Setup {
+            trusted: true,
+            ..Setup::default()
+        };
+        let run = ToolRun::new(&argv, &setup, |_| one_call("toolu_q", "Bash", &input));
+        assert_eq!(run.code(), Some(0), "{command}");
+        assert_eq!(run.stderr(), "", "{command}");
+        let results = run.tool_results(1);
+        assert_eq!(results[0]["content"].str(), output, "{command}");
+        assert!(!results[0]["is_error"].bool());
+        assert!(run.result()["permission_denials"].array().is_empty());
+        assert_eq!(
+            run.dirs.workspace.join("marker").is_dir(),
+            command.starts_with("mkdir")
+        );
+    }
+}
+
 /// A carriage return fails input validation even in bypassPermissions (ticket 34,
 /// 2026-12-14). The custom issue is sent as JSON (chunk-q7msxwwc.js, TW).
 #[test]
