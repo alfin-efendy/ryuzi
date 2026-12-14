@@ -1445,6 +1445,52 @@ fn print_a_first_word_allow_rule_does_not_cover_a_path_outside() {
     }
 }
 
+/// Ticket 34, 2026-12-14, reading commands in print. Qvn and LBr in chunk-apeq4vjx.js
+/// supply the full wording of the two abbreviated messages.
+#[test]
+#[cfg(windows)]
+fn print_bash_direct_reads_outside_the_working_directories() {
+    let setup = Setup {
+        files: vec![("root/note.txt", "outside")],
+        folders: vec!["root/added"],
+        ..Setup::default()
+    };
+    let mut actual = Vec::new();
+    let mut expected = Vec::new();
+    for (name, file, action) in [
+        ("cat", "note.txt", "concatenate files from"),
+        ("ls", "added", "list files in"),
+    ] {
+        let input = bash_input(&format!("{name} ../{file}"), "Read outside");
+        let prefix = format!("Bash({name} *)");
+        for allowed in [true, false] {
+            let mut argv = vec!["-p", "Run the command.", "--output-format", "json"];
+            if allowed {
+                argv.extend(["--allowedTools", &prefix]);
+            }
+            let run = ToolRun::new(&argv, &setup, |_| one_call("toolu_read", "Bash", &input));
+            assert_eq!(run.code(), Some(0), "{argv:?}");
+            assert_eq!(run.stderr(), "", "{argv:?}");
+            let ws = &run.dirs.workspace;
+            let text = format!(
+                "{name} in '{}' was blocked. For security, Ryuzi may only {action} the allowed \
+                 working directories for this session: '{}'.",
+                run.dirs.harness().join(file).display(),
+                ws.display()
+            );
+            actual.push((
+                run.result()["permission_denials"].clone(),
+                run.tool_results(1),
+            ));
+            expected.push((
+                Json::Array(vec![denial("Bash", "toolu_read", &input, ws)]),
+                vec![failed_result("toolu_read", &text)],
+            ));
+        }
+    }
+    assert_eq!(actual, expected);
+}
+
 /// What an option with a value, an option of cp, and a home-directory word do to a file command
 /// its rule allows, as the comparator decided them in print mode on 2026-12-14 (ticket 34's
 /// second comment of that date; two runs of each): with `Bash(mkdir *)`, `mkdir --mode=755` is

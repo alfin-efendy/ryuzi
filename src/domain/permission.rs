@@ -367,9 +367,8 @@ pub enum Ask {
         shown: String,
         working: Vec<PathBuf>,
     },
-    /// A command that changes files outside every working directory: its name, the first path
-    /// it changes there, as judged and as the approval shows it, and the Session's working
-    /// directories.
+    /// A command that reads or changes files outside every working directory: its name, the
+    /// first outside path as judged and as shown, and the Session's working directories.
     ShellOutside {
         command: String,
         path: PathBuf,
@@ -498,8 +497,23 @@ impl Policy {
 
     /// The decision for `call`, made before any effect.
     pub fn decide(&self, call: Call<'_>, places: &Places) -> Decision {
+        self.decide_with_direct_reads(call, places, |_| true)
+    }
+
+    /// The application can distinguish a direct print-mode read from a path through a link.
+    pub fn decide_with_direct_reads(
+        &self,
+        call: Call<'_>,
+        places: &Places,
+        direct: impl FnOnce(&Path) -> bool,
+    ) -> Decision {
         let decision = match call {
-            Call::Bash(command) => self.decide_bash(command, places),
+            Call::Bash(command) => {
+                if let Some(ask) = self.outside_read(command, places, direct) {
+                    return Decision::Ask(ask);
+                }
+                self.decide_bash(command, places)
+            }
             Call::Edit { tool, path } => self.decide_edit(tool, path, places),
             Call::Read(path) => self.decide_read(path, places),
             Call::WebFetch(host) => self.decide_web_fetch(host),
@@ -539,6 +553,47 @@ impl Policy {
             Decision::Ask(_) if self.mode == Mode::DontAsk => Decision::Deny(Denial::DontAsk),
             decision => decision,
         }
+    }
+
+    /// Ticket 34, 2026-12-14: one literal sibling, with no rule or the first-word allow.
+    /// Inspect only the original command, never a part or a rewritten reading.
+    fn outside_read(
+        &self,
+        command: &str,
+        places: &Places,
+        direct: impl FnOnce(&Path) -> bool,
+    ) -> Option<Ask> {
+        if self.mode != Mode::Default {
+            return None;
+        }
+        let (name, file) = command.split_once(" ../")?;
+        if !matches!(name, "cat" | "ls")
+            || matches!(file, "" | "." | "..")
+            || !file
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        {
+            return None;
+        }
+        let path = places.root()?.parent()?.join(file);
+        if places.holding(&path).is_some() {
+            return None;
+        }
+        let matches = |pattern: &str| bash_matches(pattern, command);
+        let prefix = format!("{name} *");
+        if find(&self.deny, &["Bash"], matches).is_some()
+            || find(&self.ask, &["Bash"], matches).is_some()
+            || find(&self.allow, &["Bash"], |p| p != prefix && matches(p)).is_some()
+            || !direct(&path)
+        {
+            return None;
+        }
+        Some(Ask::ShellOutside {
+            command: name.into(),
+            shown: path.display().to_string(),
+            path,
+            working: places.working.clone(),
+        })
     }
 
     /// The decision for a Bash command: the one of its readings ([`Policy::decide_readings`]),
@@ -4876,6 +4931,80 @@ mod tests {
             others.decide(Call::Bash("rm ../note.txt"), &places),
             outside("rm", r"D:\p\note.txt")
         );
+    }
+
+    // Ticket 34, 2026-12-14: the two outside reads, each with and without its prefix rule.
+    #[test]
+    #[cfg(windows)]
+    fn bash_direct_reads_outside_the_working_directories() {
+        let places = places();
+        let mut decisions = Vec::new();
+        let mut expected = Vec::new();
+        for (name, file) in [("cat", "note.txt"), ("ls", "added")] {
+            let command = format!("{name} ../{file}");
+            let prefix = format!("Bash({name} *)");
+            for policy in [bash_allow(&[&prefix]), Policy::default()] {
+                decisions.push(policy.decide(Call::Bash(&command), &places));
+                let path = Path::new(r"D:\p").join(file);
+                expected.push(Decision::Ask(Ask::ShellOutside {
+                    command: name.into(),
+                    shown: path.display().to_string(),
+                    path,
+                    working: places.working.clone(),
+                }));
+            }
+        }
+        assert_eq!(decisions, expected);
+    }
+
+    #[test]
+    fn bash_direct_reads_leave_other_forms_alone() {
+        let mut places = Places {
+            working: vec![PathBuf::from("project/ws")],
+            home: None,
+        };
+        let prefix = bash_allow(&["Bash(cat *)", "Bash(ls *)", "Bash(head *)"]);
+        let granted = Decision::Allow(Grant::Rule(Source::User));
+        for command in [
+            "head ../note.txt",
+            "cat ../note.txt && echo done",
+            "cat ../note.txt > /dev/null",
+            "cat '../note.txt'",
+            "cat -n ../note.txt",
+            "cat ../note.txt other",
+            "cat note.txt",
+        ] {
+            assert_eq!(
+                prefix.decide(Call::Bash(command), &places),
+                granted,
+                "{command}"
+            );
+        }
+        let expansion = "cat $file";
+        assert_eq!(
+            prefix.decide(Call::Bash(expansion), &places),
+            Decision::Ask(Ask::Command(expansion.into()))
+        );
+        for rule in ["Bash", "Bash(cat ../note.txt)", "Bash(cat:*)"] {
+            assert_eq!(
+                bash_allow(&[rule]).decide(Call::Bash("cat ../note.txt"), &places),
+                granted
+            );
+        }
+        let command = "cat ../note.txt";
+        let mut policy = prefix.clone();
+        policy.add(Kind::Ask, rule("Bash(cat *)"), Source::Local);
+        assert_eq!(
+            policy.decide(Call::Bash(command), &places),
+            Decision::Ask(Ask::Rule)
+        );
+        policy.add(Kind::Deny, rule("Bash(cat *)"), Source::Local);
+        assert_eq!(
+            policy.decide(Call::Bash(command), &places),
+            Decision::Deny(Denial::Command(command.into()))
+        );
+        places.add(PathBuf::from("project/added"));
+        assert_eq!(prefix.decide(Call::Bash("ls ../added"), &places), granted);
     }
 
     /// What comes before and after the path check, from the same comparator runs (two each).

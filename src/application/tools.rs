@@ -1819,7 +1819,19 @@ impl<E: Effects> Actions<E> {
                 decide(Call::ToolSearch)
             }
             ("Bash", Some(command), _) => {
-                let decision = decide(Call::Bash(command));
+                let decision = judged.policy.decide_with_direct_reads(
+                    Call::Bash(command),
+                    &judged.places,
+                    |path| {
+                        !judged.interactive
+                            && self.effects.exists(path)
+                            && self.effects.resolved(path).is_none()
+                            && judged
+                                .places
+                                .root()
+                                .is_some_and(|root| self.effects.resolved(root).is_none())
+                    },
+                );
                 if decision == Decision::Allow(Grant::Workspace)
                     && permission::echoes_home(command)
                     && self.effects.shell_home().is_some_and(|home| {
@@ -2716,11 +2728,24 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             shown,
             working,
             ..
-        } => format!(
-            "{command} in '{shown}' needs approval. The path is outside the working directories \
-             for this session ({}). Allowing runs the command as written.",
-            listed(working)
-        ),
+        } => {
+            let action = match command.as_str() {
+                "cat" => "concatenate files from",
+                "ls" => "list files in",
+                _ => {
+                    return format!(
+                        "{command} in '{shown}' needs approval. The path is outside the working \
+                         directories for this session ({}). Allowing runs the command as written.",
+                        listed(working)
+                    );
+                }
+            };
+            format!(
+                "{command} in '{shown}' was blocked. For security, Ryuzi may only {action} the \
+                 allowed working directories for this session: {}.",
+                listed(working)
+            )
+        }
         Ask::ShellFlags(command) => format!(
             "{command} with flags requires manual approval to ensure path safety. For security, \
              Ryuzi cannot automatically validate {command} commands that use flags, as some \
@@ -5158,6 +5183,32 @@ mod tests {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
         assert!(matches!(actions.check(&cp), Check::Ask(_)));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn bash_direct_reads_keep_the_grant_for_links_and_interactive_calls() {
+        let mut policy = Policy::default();
+        policy.allow(Rule::parse("Bash(cat *)").unwrap(), Source::Local);
+        let file = PathBuf::from(r"D:\p\note.txt");
+        let mut memory = Memory {
+            files: HashMap::from([(file.clone(), b"outside".to_vec())]),
+            links: vec![(file, PathBuf::from(r"D:\q\other.txt"))],
+            ..Memory::default()
+        };
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        let bash = call("t1", "Bash", r#"{"command":"cat ../note.txt"}"#);
+        let grant = Check::Run(Grant::Rule(Source::Local));
+        assert_eq!(actions.check(&bash), grant);
+        actions.effects.links.clear();
+        assert!(matches!(
+            actions.check(&bash),
+            Check::Ask(Question {
+                ask: Ask::ShellOutside { .. },
+                ..
+            })
+        ));
+        assert_eq!(actions.interactive().check(&bash), grant);
     }
 
     /// An allowed call runs, a disabled tool is refused without a denial, and an interrupted call
