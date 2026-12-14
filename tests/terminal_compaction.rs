@@ -428,6 +428,7 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
         "     Reference window: 400k tokens",
         "",
         "     Deferred tools",
+        "     NotebookEdit: 0 tokens",
         "     WebFetch: 0 tokens",
         "     WebSearch: 0 tokens",
         "",
@@ -475,7 +476,7 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
         };
         counts[category] += 1;
     }
-    assert_eq!(counts, [5, 1, 3, 3]);
+    assert_eq!(counts, [5, 1, 3, 4]);
     let counted = bodies
         .iter()
         .filter_map(|body| {
@@ -485,7 +486,7 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
         })
         .collect::<Vec<_>>();
     assert!(bodies.iter().any(|body| body.contains("\"Read\"")));
-    for tool in ["WebFetch", "WebSearch"] {
+    for tool in ["NotebookEdit", "WebFetch", "WebSearch"] {
         assert_eq!(
             counted.iter().filter(|name| *name == tool).count(),
             1,
