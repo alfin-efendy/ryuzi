@@ -3,8 +3,8 @@
 
 use std::env;
 use std::fs;
-use std::io;
-use std::path::PathBuf;
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 
 use super::profile;
 
@@ -18,18 +18,42 @@ pub fn ignore_local_settings() -> io::Result<()> {
     let Some(file) = global_file() else {
         return Ok(());
     };
-    let existing = match fs::read_to_string(&file) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error),
-    };
-    let Some(text) = with_rule(&existing) else {
-        return Ok(());
-    };
+    append_rule(&file)
+}
+
+fn append_rule(file: &Path) -> io::Result<()> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(file, text)
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(file)?;
+    let mut reader = BufReader::new(&file);
+    let mut line = Vec::new();
+    let mut separator = "";
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        let content = match line.strip_suffix(b"\n") {
+            Some(text) => text.strip_suffix(b"\r").unwrap_or(text),
+            None => {
+                separator = "\n";
+                &line[..]
+            }
+        };
+        if content == LOCAL_SETTINGS_RULE.as_bytes() {
+            return Ok(());
+        }
+    }
+    let suffix = format!("{separator}{LOCAL_SETTINGS_RULE}\n");
+    if file.write(suffix.as_bytes())? != suffix.len() {
+        return Err(io::ErrorKind::WriteZero.into());
+    }
+    Ok(())
 }
 
 fn global_file() -> Option<PathBuf> {
@@ -44,43 +68,62 @@ fn global_file() -> Option<PathBuf> {
     }
 }
 
-/// The file's text with the rule and LF appended, after a LF if the text lacks a final one.
-/// `None` when a line already holds the rule.
-fn with_rule(existing: &str) -> Option<String> {
-    if existing.lines().any(|line| line == LOCAL_SETTINGS_RULE) {
-        return None;
-    }
-    let mut text = existing.to_owned();
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(LOCAL_SETTINGS_RULE);
-    text.push('\n');
-    Some(text)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+
+    fn check(name: &str, before: Option<&[u8]>, after: &[u8]) {
+        let root = Scratch::new(name);
+        let file = root.0.join("git/ignore");
+        if let Some(bytes) = before {
+            fs::create_dir(file.parent().unwrap()).unwrap();
+            fs::write(&file, bytes).unwrap();
+        }
+        append_rule(&file).unwrap();
+        assert_eq!(fs::read(file).unwrap(), after);
+    }
 
     #[test]
-    fn a_new_file_holds_the_rule_and_lf() {
-        assert_eq!(
-            with_rule("").as_deref(),
-            Some("**/.ryuzi/settings.local.json\n")
+    fn creates_missing_ignore_file_and_parent() {
+        check("ignore-new", None, b"**/.ryuzi/settings.local.json\n");
+    }
+
+    #[test]
+    fn adds_a_missing_final_lf_without_decoding_the_old_bytes() {
+        check(
+            "ignore-lf",
+            Some(b"*.log\xff"),
+            b"*.log\xff\n**/.ryuzi/settings.local.json\n",
+        );
+    }
+
+    #[test]
+    fn leaves_an_existing_rule_alone() {
+        let original = b"*.log\r\n**/.ryuzi/settings.local.json\r\nmore";
+        check("ignore-present", Some(original), original);
+        check(
+            "ignore-end",
+            Some(LOCAL_SETTINGS_RULE.as_bytes()),
+            LOCAL_SETTINGS_RULE.as_bytes(),
+        );
+    }
+
+    #[test]
+    fn keeps_crlf_lines_intact() {
+        check(
+            "ignore-crlf",
+            Some(b"a\r\nb\r\n"),
+            b"a\r\nb\r\n**/.ryuzi/settings.local.json\n",
         );
     }
 
     #[test]
     fn the_rule_is_appended_once() {
-        assert_eq!(
-            with_rule("*.log").as_deref(),
-            Some("*.log\n**/.ryuzi/settings.local.json\n")
+        check(
+            "ignore-log",
+            Some(b"*.log"),
+            b"*.log\n**/.ryuzi/settings.local.json\n",
         );
-        assert_eq!(
-            with_rule("*.log\r\n**/.ryuzi/settings.local.json\r\n"),
-            None
-        );
-        assert_eq!(with_rule("**/.ryuzi/settings.local.json"), None);
     }
 }

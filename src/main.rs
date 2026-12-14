@@ -197,9 +197,14 @@ fn main() -> ExitCode {
                 }
             };
             // Both adapters receive the Session context and the permitted tools.
-            let mut actions =
-                print_actions(&workspace, &options.permissions, trusted, &tool_sources)
-                    .with_web_search(web_search);
+            let mut actions = print_actions(
+                &workspace,
+                &options.permissions,
+                trusted,
+                &tool_sources,
+                options.persist,
+            )
+            .with_web_search(web_search);
             let offered = actions.offered();
             let offers_bash = offered.iter().any(|tool| tool.name == "Bash");
             let (context, attachments, _) = instructions::session(
@@ -213,7 +218,10 @@ fn main() -> ExitCode {
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
-            let mut launch = print::Launch::new(options, &workspace);
+            let mut launch = match print::Launch::new(options, &workspace) {
+                Ok(launch) => launch,
+                Err(code) => return code,
+            };
             let mut picked = sources.pick_for(launch.route());
             let options = &mut launch.options;
             let mut antigravity = Antigravity::new();
@@ -657,6 +665,7 @@ fn print_actions(
     launch: &Launch,
     trusted: bool,
     sources: &[(Source, SourceSettings)],
+    persist: bool,
 ) -> Actions<Local> {
     let sources: Vec<(Source, &SourceSettings)> = sources
         .iter()
@@ -670,7 +679,10 @@ fn print_actions(
         trusted,
         Path::is_dir,
     );
-    let effects = Local::new(|name| env::var(name).ok(), true);
+    let mut effects = Local::new(|name| env::var(name).ok(), true);
+    if !persist {
+        effects.discard_outputs_on_exit();
+    }
     Actions::new(Policy::new(launch, &sources, trusted), places, effects)
         .with_tool_search(|name| env::var(name).ok())
         .with_timeouts(Timeouts::from_env(|name| env::var(name).ok()))

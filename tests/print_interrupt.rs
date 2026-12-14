@@ -157,7 +157,7 @@ struct Running {
     lines: Receiver<String>,
     stdout: String,
     mock: MockProvider,
-    _dirs: FreshDirs,
+    dirs: FreshDirs,
 }
 
 impl Running {
@@ -201,7 +201,7 @@ impl Running {
             lines,
             stdout: String::new(),
             mock: provider,
-            _dirs: dirs,
+            dirs,
         }
     }
 
@@ -249,19 +249,23 @@ impl Running {
             .count()
     }
 
-    /// Waits for the process to exit and returns all of stdout, stderr and the exit status.
-    fn finish(mut self) -> (String, String, Option<i32>, Vec<Json>) {
+    fn wait_for_exit(&mut self) -> std::process::ExitStatus {
         let until = Instant::now() + Duration::from_secs(20);
-        let status = loop {
+        loop {
             if let Some(status) = self.child.try_wait().unwrap() {
-                break status;
+                return status;
             }
             if Instant::now() > until {
                 let _ = self.child.kill();
                 panic!("the process did not exit: {:?}", self.stdout);
             }
             thread::sleep(Duration::from_millis(10));
-        };
+        }
+    }
+
+    /// Waits for the process to exit and returns all of stdout, stderr and the exit status.
+    fn finish(mut self) -> (String, String, Option<i32>, Vec<Json>) {
+        let status = self.wait_for_exit();
         while let Ok(line) = self.lines.recv_timeout(Duration::from_millis(500)) {
             self.stdout.push_str(&line);
         }
@@ -275,6 +279,63 @@ impl Running {
         let log = self.mock.finish_log();
         (self.stdout, stderr, status.code(), log)
     }
+}
+
+#[test]
+fn transient_long_output_lives_until_exit_or_ctrl_c() {
+    let interrupt = ctrl_c_delivered();
+    let scripts = FreshDirs::new();
+    let file = scripts.harness().join("count.sse");
+    std::fs::write(
+        &file,
+        common::mock::tool_use_script(
+            "msg_count",
+            "toolu_count",
+            "Bash",
+            r#"{"command":"seq 1 40000"}"#,
+        ),
+    )
+    .unwrap();
+    let argv = [
+        "-p",
+        "count",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--allowedTools",
+        "Bash",
+    ];
+    let mut run = Running::start(
+        &argv,
+        &["--queue-events", file.to_str().unwrap(), "--manual-ticks"],
+    );
+    run.mock.tick(6);
+    run.wait_for_requests(2);
+    run.wait_for_line("<persisted-output>");
+    let projects = run.dirs.dir("config").join("projects");
+    assert!(projects.is_dir());
+    let lines = records(&run.stdout);
+    let content = lines.last().unwrap()["message"]["content"][0]["content"].str();
+    let path = content
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split_once("saved to: ")
+        .unwrap()
+        .1;
+    assert_eq!(std::fs::metadata(path).unwrap().len(), 228894);
+    if interrupt {
+        raise(&run.child, CTRL_C_EVENT);
+    } else {
+        eprintln!("synthetic Ctrl+C unavailable, checking ordinary exit after the held request");
+        run.mock.tick(10);
+    }
+    assert!(run.wait_for_exit().success());
+    assert!(!projects.exists());
+    let (stdout, stderr, _, _) = run.finish();
+    assert!(stderr.is_empty());
+    assert_eq!(stdout.contains("aborted_streaming"), interrupt);
 }
 
 /// The records of stream-json output.

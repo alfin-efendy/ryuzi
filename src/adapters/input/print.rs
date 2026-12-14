@@ -384,7 +384,17 @@ pub struct Launch {
 }
 
 impl Launch {
-    pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Self {
+    pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Result<Self, ExitCode> {
+        if let Err(refusal) = session::check_print_ids(&options.reopen, workspace) {
+            temporary::create_directory();
+            let message = session::refused(&refusal);
+            if let (OutputFormat::StreamJson, session::Refusal::NoSuchId(id)) =
+                (options.output, refusal)
+            {
+                records::missing_resume(&id, &message);
+            }
+            return Err(cli::refuse(&message, 1));
+        }
         let reopening = matches!(
             options.reopen.source(),
             Reopen::Continue | Reopen::Resume(_)
@@ -403,11 +413,11 @@ impl Launch {
                 None,
             ))
         });
-        Self {
+        Ok(Self {
             options,
             prompts,
             session,
-        }
+        })
     }
 
     pub fn route(&self) -> Option<&str> {
@@ -431,7 +441,8 @@ impl Launch {
 /// 3). A prompt the dispatch check refuses sends nothing. With stream-json input the prompts are
 /// the user records on stdin instead.
 ///
-/// The Session's journal records the prompt before the request and the Turn as it runs; a
+/// Explicit Session IDs have already been checked before reading input. The Session's
+/// journal records the prompt before the request and the Turn as it runs. A
 /// reopened Session first writes what it owes, and its history comes before the prompt (ADR 0010,
 /// part 4).
 pub fn run<P: FnOnce(), E: Effects>(
@@ -517,6 +528,11 @@ pub fn run<P: FnOnce(), E: Effects>(
         session.recorder.name(name);
     }
     actions.keep_tool_results_in(session.recorder.tool_results());
+    // Record and text input use the same Session for Bash output and background tasks.
+    if let (Some(data), Some(workspace)) = (profile::data_dir(), actions.places().root()) {
+        let results = journal::tool_results(&data, workspace, &session.id);
+        actions.set_session(&session.id, results);
+    }
     if options.records {
         return answer_records(
             prompts, session, run, actions, &context, plugins, started, spending, attach,
@@ -531,12 +547,6 @@ pub fn run<P: FnOnce(), E: Effects>(
     };
     if let Err(code) = record_prompt(&mut session, &mentioned.attached, prompt, &outgoing) {
         return code;
-    }
-    // A command's long output is saved with the Session's journal
-    // (fixtures/authorization/bash-failures-print.json).
-    if let (Some(data), Some(workspace)) = (profile::data_dir(), actions.places().root()) {
-        let results = journal::tool_results(&data, workspace, &session.id);
-        actions.set_session(&session.id, results);
     }
     if options.output == OutputFormat::StreamJson {
         let recorder = &mut session.recorder;
@@ -1118,7 +1128,7 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
     notices
 }
 
-/// Input and output format errors that precede opening the Session.
+/// Input and output format errors that precede opening the Session for writing.
 fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static str> {
     match (options.records, prompts) {
         (false, [text]) if text.is_empty() => Some(NO_INPUT),
@@ -1133,6 +1143,12 @@ fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static st
 fn read_prompts(options: &PrintOptions) -> Result<Vec<String>, records::Unread> {
     match (options.records, options.verbose) {
         (false, _) => Ok(vec![read_input(options.prompt.as_deref())]),
+        (true, true) if io::stdin().is_terminal() => Ok(options
+            .prompt
+            .iter()
+            .filter(|p| !p.is_empty())
+            .cloned()
+            .collect()),
         (true, true) => records::read_prompts(&read_stdin()),
         // The verbose check precedes consumption of the user-record stream (TNt).
         (true, false) => Ok(Vec::new()),

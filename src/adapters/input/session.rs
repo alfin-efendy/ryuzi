@@ -79,6 +79,16 @@ pub fn open(
     open_in(profile::data_dir(), reopen, opener, persist, cwd, recipient)
 }
 
+pub fn check_print_ids(reopen: &Reopen, cwd: &Path) -> Result<(), Refusal> {
+    let store = profile::data_dir().map(|data| Projects {
+        data,
+        workspace: cwd.to_owned(),
+        entrypoint: Entrypoint::Print,
+        recipient: None,
+    });
+    session::check_ids(store.as_ref().map(|store| store as &dyn Store), reopen)
+}
+
 pub fn open_in(
     data: Option<std::path::PathBuf>,
     reopen: &Reopen,

@@ -493,6 +493,558 @@ fn stream_json_print_options_in_either_order() {
     assert_eq!(Json::parse(&run.stdout)["result"].str(), "Hello world.");
 }
 
+/// Keep the writer open without sending any bytes. A startup refusal must not wait for EOF.
+fn refused_before_stdin(command: &mut Command) {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("Session refusal waited for input");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(child.wait().unwrap().code(), Some(1));
+}
+
+#[test]
+fn stream_json_print_missing_resume() {
+    let fixture = common::fixture("print/session-open-refusals.json");
+    for case in fixture["cases"].array() {
+        if !case["name"].str().starts_with("miss-") {
+            continue;
+        }
+        let argv = case["argv"].strings();
+        let expected = &case["expect"];
+        if case["name"].str() == "miss-empty" {
+            let dirs = FreshDirs::new();
+            let mock = MockProvider::start(dirs.harness(), "unexpected");
+            let args: Vec<_> = argv.iter().map(String::as_str).collect();
+            refused_before_stdin(command(&dirs, &args).env("ANTHROPIC_BASE_URL", mock.base_url()));
+            assert!(mock.finish().is_empty());
+        }
+        for stdin in [case["stdinUtf8"].str(), "invalid\n"] {
+            let run = Run::new(&argv, stdin, &["--reply", "unexpected"], &[]);
+            assert_eq!(run.code, Some(1), "{argv:?}");
+            assert_eq!(run.stderr, expected["stderrUtf8"].str());
+            assert!(run.requests.is_empty());
+            if expected.get("stdoutRecords").is_some() {
+                let lines = run.records();
+                assert_eq!(lines.len(), 1);
+                assert_like(&lines[0], &fixture["startupResult"], "", "", &no_extra);
+            } else {
+                assert!(run.stdout.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn stream_json_print_taken_id() {
+    let fixture = common::fixture("print/session-open-refusals.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|c| c["name"].str() == "taken-empty")
+        .unwrap();
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start(dirs.harness(), "DONE");
+    let launch = |args: &[&str], stdin| {
+        feed(
+            command(&dirs, args).env("ANTHROPIC_BASE_URL", mock.base_url()),
+            stdin,
+        )
+    };
+    let setup = case["setup"]["argv"]
+        .array()
+        .iter()
+        .map(Json::str)
+        .collect::<Vec<_>>();
+    assert!(launch(&setup, "").status.success());
+    refused_before_stdin(command(&dirs, &setup).env("ANTHROPIC_BASE_URL", mock.base_url()));
+    for format in [
+        &[][..],
+        &["--output-format", "json"],
+        &["--output-format", "stream-json", "--verbose"],
+        &[
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ],
+    ] {
+        let args = [&["-p", "--session-id", setup[3]][..], format].concat();
+        for stdin in [
+            "",
+            "invalid\n",
+            "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"there\"}}\n",
+        ] {
+            let result = launch(&args, stdin);
+            assert_eq!(result.status.code(), Some(1), "{args:?}");
+            assert_eq!(result.stderr, case["expect"]["stderrUtf8"].str().as_bytes());
+            assert!(result.stdout.is_empty());
+        }
+    }
+    assert_eq!(mock.finish().len(), 1);
+}
+
+#[test]
+fn stream_json_print_resume_with_and_without_records() {
+    let fixture = common::fixture("print/session-open-refusals.json");
+    for case in fixture["cases"].array() {
+        if !case["name"].str().starts_with("resume-") {
+            continue;
+        }
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start(dirs.harness(), "DONE");
+        let launch = |args: &[String], input| {
+            let args: Vec<_> = args.iter().map(String::as_str).collect();
+            let output = feed(
+                command(&dirs, &args).env("ANTHROPIC_BASE_URL", mock.base_url()),
+                input,
+            );
+            assert!(output.status.success(), "{output:?}");
+            assert!(output.stderr.is_empty());
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let setup = Json::parse(&launch(&case["setup"]["argv"].strings(), ""));
+        let id = setup["session_id"].str();
+        let args: Vec<_> = case["argv"]
+            .strings()
+            .iter()
+            .map(|s| s.replace("{sessionId}", id))
+            .collect();
+        let stdout = launch(&args, case["stdinUtf8"].str());
+        let requests = mock.finish();
+        let expect = &case["expect"];
+        assert_eq!(
+            requests.len() as i64,
+            1 + expect["providerRequests"].integer()
+        );
+        if let Some(history) = expect.get("requestHistory") {
+            let lines = records(&stdout);
+            assert_eq!(kinds(&lines), expect["stdoutRecords"].strings());
+            assert_one_session(&lines);
+            assert_eq!(lines[0]["session_id"].str(), id);
+            let body = Json::parse(requests[1]["bodyUtf8"].str());
+            let texts: Vec<_> = conversation(&body)
+                .into_iter()
+                .flat_map(|(_, texts)| texts)
+                .collect();
+            assert_eq!(texts, history.strings());
+        } else {
+            assert!(stdout.is_empty());
+        }
+    }
+}
+
+#[test]
+fn stream_json_print_piped_records_override_argument() {
+    let fixture = common::fixture("print/session-open-refusals.json");
+    for case in fixture["cases"].array() {
+        if !matches!(case["name"].str(), "both-pipe" | "both-empty") {
+            continue;
+        }
+        let run = Run::new(
+            &case["argv"].strings(),
+            case["stdinUtf8"].str(),
+            &["--reply", "DONE"],
+            &[],
+        );
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        assert!(run.stderr.is_empty());
+        let expect = &case["expect"];
+        assert_eq!(
+            run.requests.len() as i64,
+            expect["providerRequests"].integer()
+        );
+        if let Some(prompt) = expect.get("requestPrompt") {
+            assert_eq!(
+                conversation(&run.bodies()[0]),
+                [("user", vec![prompt.str()])]
+            );
+            assert_eq!(kinds(&run.records()), expect["stdoutRecords"].strings());
+        } else {
+            assert!(run.stdout.is_empty());
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn stream_json_print_terminal_argument() {
+    use common::shell::{wait_exit, Probe};
+    let fixture = common::fixture("print/session-open-refusals.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|c| c["name"].str() == "both-tty")
+        .unwrap();
+    let probe = Probe::new();
+    let mock = MockProvider::start(&probe.dir("mock"), "DONE");
+    let capture = probe.launch_with(
+        &case["argv"]
+            .array()
+            .iter()
+            .map(Json::str)
+            .collect::<Vec<_>>(),
+        &probe.dir("ws"),
+        (120, 40),
+        &[wait_exit("exit")],
+        &[
+            ("ANTHROPIC_API_KEY", DUMMY_KEY.into()),
+            ("ANTHROPIC_MODEL", MODEL.into()),
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    let body = Json::parse(requests[0]["bodyUtf8"].str());
+    assert_eq!(conversation(&body), [("user", vec!["hi"])]);
+    assert!(capture.transcript().join("").contains(r#""result":"DONE""#));
+}
+
+#[test]
+fn stream_json_print_long_output() {
+    let fixture = common::fixture("print/long-output-without-persistence.json");
+    for case in fixture["cases"].array() {
+        let tool = &case["toolUse"];
+        let script = common::mock::tool_use_script(
+            "msg_count",
+            tool["id"].str(),
+            "Bash",
+            &tool["input"].to_text(),
+        );
+        let run = Run::new(
+            &case["argv"].strings(),
+            "",
+            &["--queue-events", "{dir}/count.sse", "--reply", "DONE"],
+            &[("count.sse", &script)],
+        );
+        let expect = &case["expect"];
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        assert_eq!(run.stdout, expect["stdoutUtf8"].str());
+        assert_eq!(run.stderr, "");
+        assert_eq!(run.requests.len(), 2);
+        let bodies = run.bodies();
+        let result = &bodies[1]["messages"].array().last().unwrap()["content"][0];
+        let content = result["content"].str();
+        let path = content
+            .lines()
+            .nth(1)
+            .and_then(|line| line.split_once("saved to: "))
+            .unwrap_or_else(|| panic!("missing saved output: {content:.300}"))
+            .1;
+        let saved = std::path::Path::new(path);
+        let projects = run.dirs.dir("config").join("projects");
+        let parts: Vec<_> = saved.strip_prefix(&projects).unwrap().iter().collect();
+        assert_eq!(parts.len(), 4);
+        assert!(is_uuid_v4(parts[1].to_str().unwrap()));
+        assert_eq!(parts[2], "tool-results");
+        let output: String = (1..=40000).map(|i| format!("{i}\n")).collect();
+        let template = &expect["secondRequestToolResult"];
+        assert_eq!(result["tool_use_id"], template["tool_use_id"]);
+        assert!(!result["is_error"].bool());
+        let expected = template["content"]
+            .str()
+            .replace(
+                r"{profile}\projects\{projectKey}\{sessionId}\tool-results\{id9}.txt",
+                path,
+            )
+            .replace("{previewLines}", &output[..2000]);
+        assert_eq!(content, expected);
+        if case["name"].str() == "long-keep" {
+            assert_eq!(fs::read_to_string(saved).unwrap(), output);
+            assert!(saved
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .with_extension("jsonl")
+                .exists());
+        } else {
+            assert!(!projects.exists(), "{:?}", run.dirs.entries("config"));
+        }
+    }
+}
+
+#[test]
+fn stream_json_print_refusal_after_long_output() {
+    let script = common::mock::tool_use_script(
+        "msg_count",
+        "toolu_count",
+        "Bash",
+        r#"{"command":"seq 1 40000"}"#,
+    );
+    let opts = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--no-session-persistence",
+        "--allowedTools",
+        "Bash",
+    ];
+    let run = Run::new(
+        &stream_orders(&opts)[0],
+        r#"{"type":"user","message":{"role":"user","content":"count"}}"#,
+        &[
+            "--queue-events",
+            "{dir}/count.sse",
+            "--respond",
+            "reply",
+            "--respond",
+            "status:400",
+        ],
+        &[("count.sse", &script)],
+    );
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert_eq!(run.requests.len(), 2);
+    let lines = run.records();
+    let bodies = run.bodies();
+    let result = &bodies[1]["messages"].array().last().unwrap()["content"][0];
+    let saved = result["content"].str();
+    assert!(saved.starts_with("<persisted-output>"));
+    assert!(saved.contains(lines[0]["session_id"].str()));
+    assert_eq!(lines.last().unwrap()["api_error_status"].integer(), 400);
+    assert!(!run.dirs.dir("config").join("projects").exists());
+}
+
+#[test]
+fn stream_json_print_transient_resume_preserves_existing_files() {
+    let dirs = FreshDirs::new();
+    let id = "ba321abc-1aaa-4123-8812-acdef0000000";
+    let script = common::mock::tool_use_script(
+        "msg_count",
+        "toolu_count",
+        "Bash",
+        r#"{"command":"seq 1 40000"}"#,
+    );
+    let file = dirs.harness().join("count.sse");
+    fs::write(&file, script).unwrap();
+    let seed = dirs.harness().join("seed.sse");
+    fs::write(&seed, common::mock::text_script("msg_seed", "ok")).unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--queue-events",
+            seed.to_str().unwrap(),
+            "--queue-events",
+            file.to_str().unwrap(),
+        ],
+    );
+    let launch = |args: &[&str], input| {
+        feed(
+            command(&dirs, args).env("ANTHROPIC_BASE_URL", mock.base_url()),
+            input,
+        )
+    };
+    let first = launch(&["-p", "save", "--session-id", id], "");
+    assert!(first.status.success(), "{first:?}");
+    let projects = dirs.dir("config").join("projects");
+    let project = fs::read_dir(projects)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let results = project.join(id).join("tool-results");
+    fs::create_dir_all(&results).unwrap();
+    let saved = results.join("existing.txt");
+    fs::write(&saved, "keep").unwrap();
+    let journal = project.join(format!("{id}.jsonl"));
+    let history = fs::read(&journal).unwrap();
+    let before = dirs.entries("config");
+    let opts = [
+        "-p",
+        "--resume",
+        id,
+        "--no-session-persistence",
+        "--max-turns",
+        "1",
+        "--allowedTools",
+        "Bash",
+    ];
+    let next = launch(&stream_orders(&opts)[0], "again");
+    assert_eq!(next.status.code(), Some(1), "{next:?}");
+    let lines = String::from_utf8(next.stdout).unwrap();
+    assert!(lines.contains("<persisted-output>"), "{lines}");
+    assert!(lines.contains("error_max_turns"));
+    assert_eq!(dirs.entries("config"), before);
+    assert_eq!(fs::read(&saved).unwrap(), b"keep");
+    assert_eq!(fs::read(journal).unwrap(), history);
+    mock.finish();
+}
+
+#[test]
+fn stream_json_print_repeated_output_and_fork_destination() {
+    let source = "ba321abc-1aaa-4123-8812-acdef0000000";
+    let target = "ba321abc-1aaa-4123-8812-acdef0000001";
+    for order in 0..2 {
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start(dirs.harness(), "ok");
+        let launch = |args: &[&str], id| {
+            let argv = &stream_orders(args)[order];
+            let output = feed(
+                command(&dirs, argv).env("ANTHROPIC_BASE_URL", mock.base_url()),
+                "",
+            );
+            assert!(output.status.success(), "{output:?}");
+            let lines = records(std::str::from_utf8(&output.stdout).unwrap());
+            assert_eq!(
+                kinds(&lines),
+                ["system/init", "assistant", "result/success"]
+            );
+            assert_one_session(&lines);
+            assert_eq!(lines[0]["session_id"].str(), id);
+        };
+        launch(
+            &[
+                "-p",
+                "first",
+                "--output-format",
+                "stream-json",
+                "--session-id",
+                source,
+            ],
+            source,
+        );
+        launch(
+            &[
+                "-p",
+                "fork",
+                "--resume",
+                source,
+                "--fork-session",
+                "--session-id",
+                target,
+            ],
+            target,
+        );
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 2);
+        assert_body(
+            &Json::parse(requests[1]["bodyUtf8"].str()),
+            &[("user", "first"), ("assistant", "ok"), ("user", "fork")],
+        );
+    }
+}
+
+#[test]
+fn stream_json_print_named_account() {
+    let dirs = FreshDirs::new();
+    let mock = MockProvider::start(dirs.harness(), "ok");
+    for (name, key) in [("primary", "dummy-primary"), ("second", "dummy-second")] {
+        let mut login = command(&dirs, &["auth", "login", "anthropic", "--account", name]);
+        login
+            .env_remove("ANTHROPIC_API_KEY")
+            .env("ANTHROPIC_BASE_URL", mock.base_url());
+        let output = feed(&mut login, key);
+        assert!(output.status.success(), "{output:?}");
+    }
+    for args in stream_orders(&["-p", "hi", "--account", "second"]) {
+        let output = feed(
+            command(&dirs, &args).env("ANTHROPIC_BASE_URL", mock.base_url()),
+            "",
+        );
+        assert!(output.status.success(), "{output:?}");
+        let lines = records(std::str::from_utf8(&output.stdout).unwrap());
+        assert_eq!(lines[0]["apiKeySource"].str(), "saved");
+        assert_eq!(lines.last().unwrap()["result"].str(), "ok");
+    }
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        assert!(request["headers"]
+            .array()
+            .iter()
+            .any(|h| h[0].str().eq_ignore_ascii_case("x-api-key") && h[1].str() == "dummy-second"));
+    }
+}
+
+#[test]
+fn stream_json_print_permission_decisions() {
+    let write = common::mock::tool_use_script(
+        "msg_write",
+        "toolu_write",
+        "Write",
+        r#"{"file_path":"note.txt","content":"ok"}"#,
+    );
+    for (options, denied) in [
+        (&["-p", "hi", "--permission-mode", "plan"][..], true),
+        (&["-p", "hi", "--dangerously-skip-permissions"], false),
+    ] {
+        for args in stream_orders(options) {
+            let run = Run::new(
+                &args,
+                "",
+                &["--queue-events", "{dir}/write.sse"],
+                &[("write.sse", &write)],
+            );
+            assert_eq!(run.code, Some(0), "{}", run.stderr);
+            let lines = run.records();
+            let denials = lines.last().unwrap()["permission_denials"].array();
+            assert_eq!(denials.len(), usize::from(denied));
+            let note = run.dirs.workspace.join("note.txt");
+            if denied {
+                assert!(!note.exists());
+                assert_eq!(denials[0]["tool_name"].str(), "Write");
+            } else {
+                assert_eq!(fs::read_to_string(note).unwrap(), "ok");
+            }
+        }
+    }
+}
+
+#[test]
+fn stream_json_print_add_dir_access() {
+    for order in 0..2 {
+        for added in [false, true] {
+            let dirs = FreshDirs::new();
+            let outside = dirs.harness().join("outside");
+            fs::create_dir(&outside).unwrap();
+            let file = outside.join("notes.txt");
+            fs::write(&file, "outside line").unwrap();
+            let read = common::mock::tool_use_script(
+                "msg_read",
+                "toolu_read",
+                "Read",
+                &format!(r#"{{"file_path":{}}}"#, quote(file.to_str().unwrap())),
+            );
+            let script = dirs.harness().join("read.sse");
+            fs::write(&script, read).unwrap();
+            let mock = MockProvider::start_with(
+                dirs.harness(),
+                &["--queue-events", script.to_str().unwrap()],
+            );
+            let mut opts = vec!["-p", "read"];
+            if added {
+                opts.extend(["--add-dir", outside.to_str().unwrap()]);
+            }
+            let output = feed(
+                command(&dirs, &stream_orders(&opts)[order])
+                    .env("ANTHROPIC_BASE_URL", mock.base_url()),
+                "",
+            );
+            assert!(output.status.success(), "{output:?}");
+            let requests = mock.finish();
+            assert_eq!(requests.len(), 2);
+            let body = Json::parse(requests[1]["bodyUtf8"].str());
+            let result = &body["messages"].array().last().unwrap()["content"][0];
+            assert_eq!(result["content"].str().contains("outside line"), added);
+            assert_eq!(result.get("is_error").is_some_and(Json::bool), !added);
+        }
+    }
+}
+
 #[test]
 fn stream_json_print_requirements() {
     let fixture = common::fixture("print/input-and-value-errors.json");

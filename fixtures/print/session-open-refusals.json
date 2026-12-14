@@ -1,0 +1,280 @@
+{
+  "case": "session-open-refusals",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "6555a18b-b931-4130-9778-1b6b9168586d",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "conditions": ["Fresh workspace, home, profile and temporary directory per case. User setting theme=auto, project instruction discovery, telemetry and updates disabled, refusing proxy with loopback excluded.", "Dummy key and loopback mock Provider, Model claude-opus-5-5. Piped standard streams unless stated otherwise."],
+  "cases": [
+    {
+      "name": "miss-records",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--resume", "11111111-1111-4111-8111-111111111111"],
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"there\"}}\n",
+      "expect": {
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "No conversation found with session ID: 11111111-1111-4111-8111-111111111111\n",
+        "stdoutRecords": ["startupResult"],
+        "profileFilesAfterExit": "initialized"
+      }
+    },
+    {
+      "name": "miss-empty",
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--resume", "11111111-1111-4111-8111-111111111111"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "No conversation found with session ID: 11111111-1111-4111-8111-111111111111\n",
+        "stdoutRecords": ["startupResult"],
+        "profileFilesAfterExit": "initialized"
+      }
+    },
+    {
+      "name": "miss-stream",
+      "argv": ["-p", "hi", "--output-format", "stream-json", "--verbose", "--resume", "11111111-1111-4111-8111-111111111111"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "No conversation found with session ID: 11111111-1111-4111-8111-111111111111\n",
+        "stdoutRecords": ["startupResult"],
+        "profileFilesAfterExit": "initialized"
+      }
+    },
+    {
+      "name": "miss-text",
+      "argv": ["-p", "hi", "--resume", "11111111-1111-4111-8111-111111111111"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "No conversation found with session ID: 11111111-1111-4111-8111-111111111111\n",
+        "stdoutUtf8": "",
+        "profileFilesAfterExit": "initialized"
+      }
+    },
+    {
+      "name": "miss-json",
+      "argv": ["-p", "hi", "--output-format", "json", "--resume", "11111111-1111-4111-8111-111111111111"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "No conversation found with session ID: 11111111-1111-4111-8111-111111111111\n",
+        "stdoutUtf8": "",
+        "profileFilesAfterExit": "initialized"
+      }
+    },
+    {
+      "name": "taken-records",
+      "setup": {
+        "argv": ["-p", "hi", "--session-id", "22222222-2222-4222-8222-222222222222"],
+        "stdinUtf8": "",
+        "expect": {
+          "stdoutUtf8": "DONE\n",
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requestPrompt": "hi"
+        }
+      },
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--session-id", "22222222-2222-4222-8222-222222222222"],
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"there\"}}\n",
+      "expect": {
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "Error: Session ID 22222222-2222-4222-8222-222222222222 is already in use.\n",
+        "stdoutUtf8": "",
+        "profileFilesAfterExit": "answered"
+      }
+    },
+    {
+      "name": "taken-empty",
+      "setup": {
+        "argv": ["-p", "hi", "--session-id", "22222222-2222-4222-8222-222222222222"],
+        "stdinUtf8": "",
+        "expect": {
+          "stdoutUtf8": "DONE\n",
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requestPrompt": "hi"
+        }
+      },
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--session-id", "22222222-2222-4222-8222-222222222222"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "Error: Session ID 22222222-2222-4222-8222-222222222222 is already in use.\n",
+        "stdoutUtf8": "",
+        "profileFilesAfterExit": "answered"
+      }
+    },
+    {
+      "name": "taken-text",
+      "setup": {
+        "argv": ["-p", "hi", "--session-id", "22222222-2222-4222-8222-222222222222"],
+        "stdinUtf8": "",
+        "expect": {
+          "stdoutUtf8": "DONE\n",
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requestPrompt": "hi"
+        }
+      },
+      "argv": ["-p", "again", "--session-id", "22222222-2222-4222-8222-222222222222"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "Error: Session ID 22222222-2222-4222-8222-222222222222 is already in use.\n",
+        "stdoutUtf8": "",
+        "profileFilesAfterExit": "answered"
+      }
+    },
+    {
+      "name": "resume-records",
+      "setup": {
+        "argv": ["-p", "hi", "--output-format", "json"],
+        "stdinUtf8": "",
+        "expect": {
+          "stdoutJson": {
+            "type": "result",
+            "subtype": "success",
+            "session_id": "{sessionId}",
+            "result": "DONE"
+          },
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requestPrompt": "hi"
+        }
+      },
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--resume", "{sessionId}"],
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"there\"}}\n",
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 1,
+        "stderrUtf8": "",
+        "requestPrompt": "there",
+        "stdoutRecords": ["system/init", "assistant", "result/success"],
+        "result": "DONE",
+        "requestHistory": ["hi", "DONE", "there"],
+        "profileFilesAfterExit": "answered"
+      }
+    },
+    {
+      "name": "resume-empty",
+      "setup": {
+        "argv": ["-p", "hi", "--output-format", "json"],
+        "stdinUtf8": "",
+        "expect": {
+          "stdoutJson": {
+            "type": "result",
+            "subtype": "success",
+            "session_id": "{sessionId}",
+            "result": "DONE"
+          },
+          "stderrUtf8": "",
+          "exitCode": 0,
+          "requestPrompt": "hi"
+        }
+      },
+      "argv": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--resume", "{sessionId}"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 0,
+        "stderrUtf8": "",
+        "stdoutUtf8": "",
+        "profileFilesAfterExit": "answered"
+      }
+    },
+    {
+      "name": "both-pipe",
+      "argv": ["-p", "hi", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+      "stdinUtf8": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"there\"}}\n",
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 1,
+        "stderrUtf8": "",
+        "requestPrompt": "there",
+        "stdoutRecords": ["system/init", "assistant", "result/success"],
+        "result": "DONE",
+        "profileFilesAfterExit": "answered"
+      }
+    },
+    {
+      "name": "both-empty",
+      "argv": ["-p", "hi", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+      "stdinUtf8": "",
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 0,
+        "stderrUtf8": "",
+        "stdoutUtf8": "",
+        "profileFilesAfterExit": "initialized"
+      }
+    },
+    {
+      "name": "both-tty",
+      "argv": ["-p", "hi", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+      "stdin": "ConPTY, no keys before exit",
+      "expect": {
+        "exitCode": 0,
+        "providerRequests": 1,
+        "requestPrompt": "hi",
+        "terminalRecords": ["system/init", "assistant", "result/success"],
+        "result": "DONE",
+        "profileFilesAfterExit": "answered"
+      }
+    }
+  ],
+  "provider": {
+    "reply": "DONE"
+  },
+  "startupResult": {
+    "type": "result",
+    "subtype": "error_during_execution",
+    "duration_ms": 0,
+    "duration_api_ms": 0,
+    "is_error": true,
+    "num_turns": 0,
+    "stop_reason": null,
+    "session_id": "11111111-1111-4111-8111-111111111111",
+    "total_cost_usd": 0,
+    "usage": {
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {},
+    "permission_denials": [],
+    "uuid": "{uuid}",
+    "errors": ["No conversation found with session ID: 11111111-1111-4111-8111-111111111111"],
+    "startup_failure_reason": "resume_target_not_found",
+    "result_index": 0
+  },
+  "expected": {
+    "initialized": [".claude.json", "settings.json", "backups/.claude.json.backup.{ms}"],
+    "answered": "Initialized files plus plugins/store/cc-plugin-agents-md_builtin-{hex12}.json and projects/{projectKey}/{sessionId}.jsonl."
+  },
+  "normalizations": ["Each setup runs first in the same profile. Request counts exclude setup. Request history lists conversation text in order, omitting system context.", "Piped records are compact JSON lines ending in LF. startupResult gives the complete object in key order. Success records are summarized by kind and result text. ConPTY combines the streams.", "{uuid} is a fresh record UUID. {sessionId} is the generated or supplied Session ID, reused on resume. The missing and taken IDs are fixed inputs. {projectKey} encodes the workspace path, {ms} is a timestamp and {hex12} is a plugin suffix."]
+}

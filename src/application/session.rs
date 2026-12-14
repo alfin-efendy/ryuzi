@@ -185,6 +185,33 @@ pub enum Refusal {
     Unreadable { id: String, error: String },
 }
 
+/// Check explicit IDs without claiming a journal or staging a fork. Print checks them
+/// before reading stdin and opening rechecks them in case the store has changed.
+pub fn check_ids(store: Option<&dyn Store>, reopen: &Reopen) -> Result<(), Refusal> {
+    if let Reopen::Named(id) | Reopen::Fork { id: Some(id), .. } = reopen {
+        available(store, id)?;
+    }
+    if let Reopen::Resume(id) = reopen.source() {
+        if is_uuid(id) {
+            by_id(store, id)?;
+        }
+    }
+    Ok(())
+}
+
+fn available(store: Option<&dyn Store>, id: &str) -> Result<(), Refusal> {
+    if store.is_some_and(|store| store.holds(id)) {
+        return Err(Refusal::IdInUse(id.to_owned()));
+    }
+    Ok(())
+}
+
+fn by_id(store: Option<&dyn Store>, id: &str) -> Result<Saved, Refusal> {
+    store
+        .and_then(|store| store.find(id))
+        .ok_or_else(|| Refusal::NoSuchId(id.to_owned()))
+}
+
 /// Opens the Session `reopen` names for `opener` in `store`, the profile's Sessions of the working
 /// directory's project, if the profile has a location. A new Session is named by `new_id`. With
 /// `persist` false nothing is written: a reopened Session is only read, and a new one is not kept
@@ -199,9 +226,7 @@ pub fn open(
     let found = match reopen.source() {
         Reopen::New => None,
         Reopen::Named(id) => {
-            if store.is_some_and(|store| store.holds(id)) {
-                return Err(Refusal::IdInUse(id.clone()));
-            }
+            available(store, id)?;
             return Ok(fresh(store, id.clone(), persist));
         }
         Reopen::Continue => {
@@ -211,19 +236,14 @@ pub fn open(
             }
             found
         }
-        Reopen::Resume(id) if is_uuid(id) => match store.and_then(|store| store.find(id)) {
-            Some(found) => Some(found),
-            None => return Err(Refusal::NoSuchId(id.clone())),
-        },
+        Reopen::Resume(id) if is_uuid(id) => Some(by_id(store, id)?),
         Reopen::Resume(value) => Some(titled(store, value)?),
         Reopen::Pick => return Err(Refusal::NeedsValue),
         Reopen::Fork { .. } => unreachable!("the source is not a fork"),
     };
     if let Reopen::Fork { id, .. } = reopen {
         let id = id.clone().unwrap_or_else(new_id);
-        if store.is_some_and(|store| store.holds(&id)) {
-            return Err(Refusal::IdInUse(id));
-        }
+        available(store, &id)?;
         return match (store, found) {
             (Some(store), Some(saved)) => store.fork(&saved, &id, persist),
             _ => Ok(fresh(store, id, persist)),

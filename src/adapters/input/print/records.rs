@@ -641,6 +641,28 @@ fn counted(estimate: f64, delta: f64) -> (f64, Option<Count>) {
     (estimate, Some(Count { estimate, delta }))
 }
 
+/// Startup fails before system/init or any Turn (print/session-open-refusals.json).
+pub(super) fn missing_resume(id: &str, message: &str) {
+    write(&object(&[
+        ("type", string("result")),
+        ("subtype", string("error_during_execution")),
+        ("duration_ms", "0".into()),
+        ("duration_api_ms", "0".into()),
+        ("is_error", "true".into()),
+        ("num_turns", "0".into()),
+        ("stop_reason", "null".into()),
+        ("session_id", string(id)),
+        ("total_cost_usd", "0".into()),
+        ("usage", failure_usage()),
+        ("modelUsage", "{}".into()),
+        ("permission_denials", "[]".into()),
+        ("uuid", string(&uuid_v4())),
+        ("errors", format!("[{}]", string(message))),
+        ("startup_failure_reason", string("resume_target_not_found")),
+        ("result_index", "0".into()),
+    ]));
+}
+
 /// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a
 /// closed stdout is not a failure.
 fn write(record: &str) {

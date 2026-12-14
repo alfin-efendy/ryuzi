@@ -22,6 +22,9 @@ use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{bash, Cancel, Effects, ShellCommand, ShellRun, Task};
 
+mod transient;
+use transient::Transient;
+
 /// How often a running command is looked at for its end or an interrupt.
 const POLL: Duration = Duration::from_millis(10);
 /// How long a command that failed waits for a console interrupt that may have ended it.
@@ -47,6 +50,9 @@ pub struct Local {
     ended: Receiver<Ended>,
     /// The folders made for background commands' output, removed at exit.
     folders: Vec<PathBuf>,
+    /// Only for print runs without Session persistence. Separate from background tasks,
+    /// since the Session's folder can already contain another run's files.
+    transient: Option<Transient>,
 }
 
 /// A background command's ID and exit code, once it ended.
@@ -73,7 +79,12 @@ impl Local {
             ends,
             ended,
             folders: Vec::new(),
+            transient: None,
         }
+    }
+
+    pub fn discard_outputs_on_exit(&mut self) {
+        self.transient = super::profile::data_dir().map(Transient::new);
     }
 }
 
@@ -450,9 +461,13 @@ impl Effects for Local {
     /// Writes `output` to a new file `{id}.txt` in `folder`, `id` 9 random lowercase letters and
     /// digits (fixtures/authorization/bash-failures-print.json).
     fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
-        fs::create_dir_all(folder)?;
         let file = folder.join(format!("{}.txt", random_id("", 9)));
-        fs::write(&file, output)?;
+        if let Some(transient) = &mut self.transient {
+            transient.save(folder, &file, output)?;
+        } else {
+            fs::create_dir_all(folder)?;
+            fs::File::create_new(&file)?.write_all(output.as_bytes())?;
+        }
         Ok(file)
     }
 
@@ -808,6 +823,66 @@ mod interrupt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapters::output::profile::tests::Scratch;
+
+    #[test]
+    fn transient_outputs_remove_only_new_empty_directories() {
+        let root = Scratch::new("transient-folders");
+        let profile = root.0.join("profile");
+        let folder = profile.join("projects/key/session/tool-results");
+        let mut local = Local::new(|_| None, false);
+        local.transient = Some(Transient::new(profile.clone()));
+        let saved = local.save_output(&folder, "one").unwrap();
+        let mut other = Local::new(|_| None, false);
+        other.transient = Some(Transient::new(profile.clone()));
+        let second = other.save_output(&folder, "two").unwrap();
+        drop(other);
+        assert!(saved.exists());
+        assert!(!second.exists());
+        drop(local);
+        assert!(!profile.exists());
+    }
+
+    #[test]
+    fn transient_output_moved_to_another_folder_survives_exit() {
+        let root = Scratch::new("transient-moved");
+        let profile = root.0.join("profile");
+        let folder = profile.join("projects/key/session/tool-results");
+        let mut local = Local::new(|_| None, false);
+        local.transient = Some(Transient::new(profile.clone()));
+        let saved = local.save_output(&folder, "one").unwrap();
+        let kept = root.0.join("kept.txt");
+        fs::rename(&saved, &kept).unwrap();
+        drop(local);
+        assert_eq!(fs::read_to_string(kept).unwrap(), "one");
+        assert!(!saved.exists());
+        assert!(!profile.exists());
+    }
+
+    #[test]
+    fn transient_outputs_live_until_drop_and_keep_unowned_entries() {
+        let root = Scratch::new("transient-output");
+        let profile = root.0.join("profile");
+        let folder = profile.join("projects/key/session/tool-results");
+        let mut local = Local::new(|_| None, false);
+        local.transient = Some(Transient::new(profile.clone()));
+        let first = local.save_output(&folder, "one").unwrap();
+        let second = local.save_output(&folder, "two").unwrap();
+        assert_eq!(fs::read_to_string(&first).unwrap(), "one");
+        assert_eq!(fs::read_to_string(&second).unwrap(), "two");
+        fs::rename(&first, root.0.join("moved")).unwrap();
+        fs::write(&first, "replacement").unwrap();
+        drop(local);
+        assert_eq!(fs::read_to_string(&first).unwrap(), "replacement");
+        assert!(!second.exists());
+        fs::remove_file(first).unwrap();
+        let mut local = Local::new(|_| None, false);
+        local.transient = Some(Transient::new(profile));
+        let saved = local.save_output(&folder, "three").unwrap();
+        drop(local);
+        assert!(!saved.exists());
+        assert!(folder.is_dir());
+    }
 
     #[cfg(windows)]
     #[test]
