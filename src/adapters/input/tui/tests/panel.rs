@@ -1497,7 +1497,9 @@ fn refusing_shell<'a>(
         files: files.clone(),
         ended: ended.clone(),
     });
-    let actions = Arc::new(Mutex::new(Actions::new(policy, places, effects)));
+    let actions = Actions::new(policy, places, effects);
+    let judgement = actions.judgement();
+    let actions = Arc::new(Mutex::new(actions));
     let rules = Arc::new(Mutex::new(Vec::new()));
     let saved = rules.clone();
     let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
@@ -1514,6 +1516,7 @@ fn refusing_shell<'a>(
     shell.transcript.clear();
     let record = ToolRecord {
         provider,
+        judgement,
         ran,
         rules,
         files,

@@ -486,6 +486,11 @@ impl Effects for Local {
         fs::read(path)
     }
 
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn Read>)> {
+        let file = fs::File::open(path)?;
+        Ok((file.metadata()?.len(), Box::new(file)))
+    }
+
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;

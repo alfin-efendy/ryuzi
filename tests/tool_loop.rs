@@ -3128,6 +3128,152 @@ fn print_read_returns_the_measured_results() {
     }
 }
 
+/// context/read-tool-results-more-print.json: the Read fails, but the Turn continues with
+/// the error as the only block of the last message and with no permission denial.
+#[cfg(windows)]
+fn assert_read_error(name: &str, file: &str, bytes: Vec<u8>) {
+    let fixture = common::fixture("context/read-tool-results-more-print.json");
+    let case = fixture["cases"]
+        .array()
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap();
+    let argv = fixture["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let setup = Setup {
+        contents: vec![(format!("ws/{file}"), bytes)],
+        home_is_root: true,
+        ..Setup::default()
+    };
+    let input = &case["input"];
+    let run = ToolRun::new(&argv, &setup, |ws| {
+        one_call(
+            "toolu_c07read1",
+            "Read",
+            &input_text(input, &[("{ws}", ws)]),
+        )
+    });
+
+    assert_rider_result(&run, case, 2, name);
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(
+        run.echoed_input(1).to_text(),
+        input_text(input, &[("{ws}", run.dirs.workspace.as_path())])
+    );
+    let bodies = run.bodies();
+    // context/read-tool-results-more-print.json, the retry of big.txt.
+    let read = bodies[0]["tools"]
+        .array()
+        .iter()
+        .find(|tool| tool["name"].str() == "Read")
+        .unwrap();
+    let flag = &read["input_schema"]["properties"]["allow_large"];
+    assert_eq!(flag["type"].str(), "boolean");
+    assert!(!flag["description"].str().is_empty());
+    let message = bodies[1]["messages"].array().last().unwrap();
+    assert_eq!(message["role"].str(), "user");
+    let blocks = message["content"].array();
+    assert_eq!(blocks.len(), 1);
+    let result = &blocks[0];
+    let members = fixture["requestLayout"]["errorMembers"].strings();
+    let members: Vec<&str> = members.iter().map(String::as_str).collect();
+    assert_c07_result(result, &members, &case["toolResult"]["content"], name);
+    assert_eq!(result["type"].str(), "tool_result");
+    assert_eq!(result["tool_use_id"].str(), "toolu_c07read1");
+    assert_eq!(result["is_error"], case["toolResult"]["is_error"]);
+    assert_eq!(run.workspace(), [file]);
+    assert_eq!(
+        fs::read(run.dirs.workspace.join(file)).unwrap(),
+        setup.contents[0].1
+    );
+}
+
+#[test]
+#[cfg(windows)]
+fn print_read_error_for_oversized_text() {
+    let padding = "x".repeat(63);
+    let text: String = (1..=3798)
+        .map(|n| format!("big line {n:05} {padding}\n"))
+        .collect();
+    assert_eq!(text.len(), 300042);
+    assert_read_error("file over the size limit", "big.txt", text.into_bytes());
+}
+
+#[test]
+#[cfg(windows)]
+fn print_read_error_for_non_image_binary() {
+    let bytes = (0..2048).map(|i| (i * 131 + 7) as u8).collect();
+    assert_read_error("negative: a non-image binary file", "probe.bin", bytes);
+}
+
+#[test]
+#[cfg(windows)]
+fn print_read_outside_binary() {
+    for deny in [true, false] {
+        let mut setup = Setup {
+            home_is_root: true,
+            files: vec![
+                ("root/outside/archive.zip", "unread"),
+                ("root/outside/notes.txt", "private"),
+            ],
+            ..Setup::default()
+        };
+        if deny {
+            // A folder-wide deny would hide a new grant from the sibling Read.
+            setup
+                .settings
+                .push(("user", rule_file("deny", "Read(~/outside/archive.zip)")));
+        }
+        let argv = ["-p", "Read the archive.", "--output-format", "json"];
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            let notes = r#"{"file_path":"{root}\\outside\\notes.txt"}"#;
+            let archive = r#"{"file_path":"{root}\\outside\\archive.zip"}"#;
+            queued(
+                &[
+                    ("before", "Read", notes),
+                    ("archive", "Read", archive),
+                    ("after", "Read", notes),
+                ],
+                ws,
+            )
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.requests.len(), 4);
+        // Either a Read allow rule or an added working directory would let notes.txt through.
+        let before = run.tool_results(1).remove(0);
+        let after = run.tool_results(3).remove(0);
+        assert!(before["is_error"].bool());
+        assert!(before["content"].str().contains("haven't granted it yet"));
+        assert!(after["is_error"].bool());
+        assert_eq!(after["content"], before["content"]);
+        assert!(!settings_file(&run.dirs, "local").exists());
+        for (source, content) in &setup.settings {
+            let saved = fs::read_to_string(settings_file(&run.dirs, source)).unwrap();
+            assert_eq!(saved, *content);
+        }
+        let result = run.tool_results(2).remove(0);
+        assert!(result["is_error"].bool());
+        let json = run.result();
+        let denials = json["permission_denials"].array();
+        let [before, denials @ .., after] = denials else {
+            panic!("missing sibling Read denials: {denials:?}");
+        };
+        assert_eq!(before["tool_use_id"].str(), "before");
+        assert_eq!(after["tool_use_id"].str(), "after");
+        if deny {
+            assert_eq!(denials.len(), 1);
+            assert_eq!(denials[0]["tool_use_id"].str(), "archive");
+            assert_eq!(
+                result["content"],
+                common::fixture("settings/permission-rule-forms-print.json")["texts"]["pathDenied"]
+            );
+        } else {
+            assert!(denials.is_empty());
+            assert!(result["content"].str().contains("a binary .zip file"));
+        }
+    }
+}
+
 /// The modification times of grep-tool-results-print.json's files: in the order the layout writes
 /// them, a second apart, or, where a case sets them, as its conditions do.
 fn grep_times(measured: bool) -> Vec<(String, u64)> {

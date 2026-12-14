@@ -3405,6 +3405,11 @@ impl Effects for MemoryEffects {
         file(&self.files, path).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        let bytes = self.read(path)?;
+        Ok((bytes.len() as u64, Box::new(io::Cursor::new(bytes))))
+    }
+
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
         put_file(&self.files, path, content);
         Ok(())
@@ -3491,6 +3496,7 @@ fn put_file(files: &Files, path: &Path, content: &[u8]) {
 /// and where the test ends its background commands.
 struct ToolRecord {
     provider: Arc<Recording>,
+    judgement: crate::application::tools::SharedJudgement,
     ran: Arc<Mutex<Vec<String>>>,
     rules: Arc<Mutex<Vec<String>>>,
     files: Files,
@@ -3753,7 +3759,9 @@ fn tool_shell_in<'a>(
         files: files.clone(),
         ended: ended.clone(),
     });
-    let actions = Arc::new(Mutex::new(Actions::new(policy, places, effects)));
+    let actions = Actions::new(policy, places, effects);
+    let judgement = actions.judgement();
+    let actions = Arc::new(Mutex::new(actions));
     let rules = Arc::new(Mutex::new(Vec::new()));
     let saved = rules.clone();
     let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
@@ -3764,6 +3772,7 @@ fn tool_shell_in<'a>(
         shell,
         ToolRecord {
             provider,
+            judgement,
             ran,
             rules,
             files,
@@ -6234,6 +6243,39 @@ const OUTSIDE_CHOICES: [&str; 3] = [
     "Yes, allow reading from /d/p/outside during this session",
     "No",
 ];
+
+#[test]
+#[cfg(windows)]
+fn read_outside_binary_never_asks() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\outside\archive.zip";
+    let turns = vec![vec![read_call("binary", path)], text("Done.")];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        vec![(PathBuf::from(path), b"text".to_vec())],
+    );
+    let before = record.judgement.lock().unwrap().clone();
+    shell.enter("Read the archive.");
+    shell.wait(|shell| {
+        assert!(shell.conversation.panel_at(WIDTH, HEIGHT).is_none());
+        !shell.conversation.busy()
+    });
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 2);
+    let Message::UserBlocks(blocks) = &requests[1].messages[2] else {
+        panic!()
+    };
+    assert!(matches!(&blocks[0], Content::ToolResult(result)
+        if result.content.contains("a binary .zip file")));
+    let after = record.judgement.lock().unwrap();
+    assert_eq!(after.policy, before.policy);
+    assert_eq!(after.places, before.places);
+    assert!(record.rules().is_empty());
+}
 
 /// fixtures/authorization/read-outside-prompt-120x40.json, its steps: a Read outside the working
 /// directories asks. The running rows name the file under '~', the prompt names the full path and

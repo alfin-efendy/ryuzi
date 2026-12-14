@@ -77,7 +77,7 @@ pub const TOOLS: [ToolSpec; 11] = [
         name: "Read",
         description: "Reads a file and returns its lines, each numbered from 1, or a picture as \
                       an image. Give offset and limit to read part of a long file.",
-        schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"offset":{"type":"integer","minimum":0,"description":"The first line to read, counted from 1"},"limit":{"type":"integer","exclusiveMinimum":0,"description":"How many lines to read"}},"required":["file_path"],"additionalProperties":false}"#,
+        schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"offset":{"type":"integer","minimum":0,"description":"The first line to read, counted from 1"},"limit":{"type":"integer","exclusiveMinimum":0,"description":"How many lines to read"},"allow_large":{"type":"boolean","description":"Raise the size limit when you need the entire text file"}},"required":["file_path"],"additionalProperties":false}"#,
     },
     ToolSpec {
         name: "WebFetch",
@@ -272,6 +272,8 @@ pub trait Effects {
     }
     /// The bytes of the file at `path`.
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>>;
+    /// The size and reader for the same open file, for a bounded Read.
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)>;
     /// Writes `content` to `path`, making its folder if it is missing.
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()>;
     /// Create a new file without overwriting a concurrent creation.
@@ -594,6 +596,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         (**self).read(path)
+    }
+
+    fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+        (**self).open_read(path)
     }
 
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
@@ -1815,7 +1821,17 @@ impl<E: Effects> Actions<E> {
                     decision => decision,
                 }
             }
-            ("Read", _, Some(path)) => self.file_read(&judged, path),
+            ("Read", _, Some(path)) => {
+                let decision = self.file_read(&judged, path);
+                // validateInput honors a deny rule before rejecting a binary suffix.
+                // No other permission decision may turn this refusal into a question.
+                if decision != Decision::Deny(Denial::Path) {
+                    if let Some(text) = read::binary_error(path) {
+                        return Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused);
+                    }
+                }
+                decision
+            }
             ("WebSearch", ..) if web_search::Search::parse(call).is_some() => {
                 decide(Call::WebSearch)
             }
@@ -2277,10 +2293,13 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Runs a Read of the file at `path`: its lines from `offset` for `limit`, or the picture it
-    /// holds; a folder or a missing file gives the comparator's error texts
-    /// (fixtures/context/read-tool-results-print.json).
+    /// holds. Failed Reads leave the Session's earlier file state alone
+    /// (fixtures/context/read-tool-results-print.json and read-tool-results-more-print.json).
     fn run_read(&mut self, call: &ToolUse, path: &Path, grant: Grant) -> (ToolResult, Report) {
         let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
+        if let Some(text) = read::binary_error(path) {
+            return failed(text);
+        }
         // Whatever the case of its extension, where NotebookEdit takes '.ipynb' only
         // (fixtures/authorization/notebook-edit-more-print.json, paths, UPPER.IPYNB).
         let is_notebook = path
@@ -2297,15 +2316,23 @@ impl<E: Effects> Actions<E> {
                 ),
             });
         }
-        let bytes = match self.effects.read(path) {
+        let number = |key| search::number(&call.input, key).and_then(Result::ok);
+        let (offset, limit) = (number("offset"), number("limit"));
+        let allow_large = call.input.get("allow_large") == Some(&Value::Bool(true));
+        let loaded = if let Some(cap) = read::byte_limit(path, limit, allow_large) {
+            self.effects
+                .open_read(path)
+                .and_then(|(size, file)| read::load(file, size, cap))
+        } else {
+            self.effects.read(path)
+        };
+        let bytes = match loaded {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 return failed(format!("{MISSING_FILE} {}.", self.cwd().display()))
             }
             Err(error) => return failed(error.to_string()),
         };
-        let number = |key| search::number(&call.input, key).and_then(Result::ok);
-        let (offset, limit) = (number("offset"), number("limit"));
         // A limited Read counts as complete only if it stopped short of the limit (static
         // reading of the comparator's bundle, chunk-951pchen.js, function HG).
         let complete = offset.unwrap_or(1) <= 1
@@ -3333,7 +3360,13 @@ mod tests {
                 .unwrap();
             let value: serde_json::Value = serde_json::from_str(definition).unwrap();
             assert_eq!(value["name"], "Read");
-            assert!(value["parameters"].is_object());
+            // fixtures/context/read-tool-results-more-print.json, retry of big.txt.
+            let schema = &value["parameters"];
+            let flag = &schema["properties"]["allow_large"];
+            assert_eq!(flag["type"], "boolean");
+            assert!(!flag["description"].as_str().unwrap().is_empty());
+            assert_eq!(schema["required"], serde_json::json!(["file_path"]));
+            assert_eq!(schema["additionalProperties"], false);
             assert_eq!(actions.offered(), before);
             assert!(actions.judged().discovery.loaded.is_empty());
         }
@@ -4121,6 +4154,11 @@ mod tests {
                 .find(|(file, _)| permission::same_path(file, path))
                 .map(|(_, bytes)| bytes.clone())
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        }
+
+        fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+            let bytes = self.read(path)?;
+            Ok((bytes.len() as u64, Box::new(io::Cursor::new(bytes))))
         }
 
         fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
@@ -6920,6 +6958,179 @@ mod tests {
             actions.check(&read),
             Check::Refuse(result, Report::Refused) if result.content.contains("InputValidationError")
         ));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn read_allow_large_has_a_ceiling() {
+        let mut memory = Memory::default();
+        let file = Path::new(r"D:\p\ws\large.txt");
+        // c3o floors the room to 116,899 tokens before xzi converts it to bytes.
+        let cap = read::byte_limit(file, None, true).unwrap();
+        assert_eq!(cap, 1_052_091);
+        let mut bytes = vec![b'x'; cap as usize];
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let read = call(
+            "r",
+            "Read",
+            r#"{"file_path":"large.txt","allow_large":true}"#,
+        );
+        actions.effects.write(file, &bytes).unwrap();
+        let cancel = Cancel::default();
+        assert_eq!(
+            actions
+                .run(&read, Grant::Workspace, &cancel)
+                .0
+                .content
+                .len(),
+            bytes.len() + 2
+        );
+        bytes.push(b'x');
+        actions.effects.write(file, &bytes).unwrap();
+        let (result, report) = actions.run(&read, Grant::Workspace, &cancel);
+        assert_eq!(report, Report::Refused);
+        assert!(result
+            .content
+            .starts_with("File content (1MB) exceeds maximum allowed size (1MB)."));
+        assert!(result.content.contains("Even with allow_large"));
+        assert!(!result.content.contains("call Read again"));
+    }
+
+    /// On Windows an exclusive file lock permits querying the size but blocks data reads.
+    #[test]
+    #[cfg(windows)]
+    fn read_checks_size_before_loading() {
+        use crate::adapters::output::profile::tests::Scratch;
+        use crate::adapters::output::tools::Local;
+        let root = Scratch::new("read-size");
+        let path = root.0.join("big.txt");
+        let file = std::fs::File::create_new(&path).unwrap();
+        file.set_len(300_042).unwrap();
+        file.try_lock().unwrap();
+        let effects: Box<dyn Effects + Send> = Box::new(Local::new(|_| None, false));
+        let mut actions = Actions::new(Policy::default(), places(), effects);
+        let input = serde_json::json!({"file_path": path});
+        let read = call("r", "Read", &input.to_string());
+        let (result, report) = actions.run(&read, Grant::Workspace, &Cancel::default());
+        assert_eq!(report, Report::Refused);
+        assert!(
+            result.content.starts_with("File content (293KB) exceeds"),
+            "{result:?}"
+        );
+    }
+
+    /// Outside the Workspace, Edit and Write require a prior Read. Approve a single
+    /// Read at a time so the folder itself stays outside the Session's grants.
+    #[test]
+    #[cfg(windows)]
+    fn read_refusals_preserve_edit_and_write_state() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        for name in ["large.txt", "image.bmp"] {
+            let path = Path::new(r"D:\p\outside").join(name);
+            let mut bytes = b"first\n".to_vec();
+            if name == "large.txt" {
+                bytes.resize(256 * 1024 + 1, b'x');
+            }
+            actions.effects.write(&path, &bytes).unwrap();
+            let read = call(
+                "r",
+                "Read",
+                &serde_json::json!({"file_path": path}).to_string(),
+            );
+            let changes = [
+                call(
+                    "e",
+                    "Edit",
+                    &serde_json::json!({
+                        "file_path": path, "old_string": "first", "new_string": "last"
+                    })
+                    .to_string(),
+                ),
+                call(
+                    "w",
+                    "Write",
+                    &serde_json::json!({"file_path": path, "content": "new"}).to_string(),
+                ),
+            ];
+            let once = Grant::Rule(Source::Session);
+            let cancel = Cancel::default();
+            let before = actions.judged().clone();
+            let (result, report) = match actions.check(&read) {
+                Check::Ask(_) => actions.run(&read, once, &cancel),
+                Check::Refuse(result, report) => (result, report),
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(report, Report::Refused, "{name}");
+            assert_eq!(*actions.judged(), before, "{name}");
+            assert!(result.content.contains(if name == "large.txt" {
+                "exceeds maximum allowed size"
+            } else {
+                "a binary .bmp file"
+            }));
+            for change in &changes {
+                assert_eq!(
+                    actions.check(change),
+                    Check::Refuse(
+                        ToolResult::not_run(
+                            &change.id,
+                            format!("<tool_use_error>{NOT_READ}</tool_use_error>")
+                        ),
+                        Report::Refused,
+                    )
+                );
+            }
+            if name == "large.txt" {
+                let mut retry = read.clone();
+                retry.input.insert("limit".into(), 1.into());
+                assert_eq!(actions.run(&retry, once, &cancel).0.content, "1\tfirst");
+                assert_eq!(actions.run(&read, once, &cancel).1, Report::Refused);
+                for change in &changes {
+                    assert!(matches!(actions.check(change), Check::Ask(_)));
+                }
+                bytes.push(b'y');
+                actions.effects.write(&path, &bytes).unwrap();
+                assert_eq!(actions.run(&read, once, &cancel).1, Report::Refused);
+                for change in &changes {
+                    assert!(
+                        matches!(actions.check(change), Check::Refuse(result, Report::Refused)
+                        if result.content.contains(CHANGED_SINCE_READ))
+                    );
+                }
+            }
+        }
+    }
+
+    /// Read's validateInput checks the extension, and J2t passes the byte cap to iht only
+    /// without a line limit. Neither error reaches J2t's readFileState update
+    /// (chunk-apeq4vjx.js, chunk-z262zky7.js CW and chunk-m10az2rm.js).
+    #[test]
+    #[cfg(windows)]
+    fn read_errors_leave_the_file_unread() {
+        let mut memory = Memory::default();
+        let large = PathBuf::from(r"D:\p\ws\large.txt");
+        let binary = PathBuf::from(r"D:\p\ws\archive.ZIP");
+        let mut bytes = vec![b'x'; 256 * 1024 + 1];
+        bytes[..2].copy_from_slice(b"a\n");
+        memory.files.insert(large.clone(), bytes);
+        memory.files.insert(binary.clone(), b"text".to_vec());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut run = |input| {
+            let read = call("t1", "Read", input);
+            actions.run(&read, Grant::Workspace, &Cancel::default())
+        };
+        let (result, report) = run(r#"{"file_path":"archive.ZIP"}"#);
+        assert_eq!(report, Report::Refused);
+        assert!(result.content.contains("a binary .zip file"));
+        let (result, report) = run(r#"{"file_path":"large.txt","offset":2}"#);
+        assert_eq!(report, Report::Refused);
+        assert!(result.content.starts_with("File content (256KB) exceeds"));
+        assert!(!actions.was_read(&binary));
+        assert!(!actions.was_read(&large));
+
+        let read = call("t1", "Read", r#"{"file_path":"large.txt","limit":1}"#);
+        let (result, _) = actions.run(&read, Grant::Workspace, &Cancel::default());
+        assert_eq!(result, ToolResult::ran("t1", "1\ta", None));
     }
 
     /// A Read of a folder or of a missing file gives the comparator's texts as error results,
