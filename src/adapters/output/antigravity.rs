@@ -28,8 +28,9 @@ use crate::domain::{
 
 const BASE_URL: &str = "https://daily-cloudcode-pa.googleapis.com";
 const LOAD_BASE_URL: &str = "https://cloudcode-pa.googleapis.com";
-const USER_AGENT: &str = "antigravity/hub/2.33.0 darwin/arm64";
-const CLIENT_VERSION: &str = "2.33.0";
+/// The installed Antigravity CLI (`agy`) build. Bump it with the CLI; the
+/// `cl` changelist is omitted because it is not derivable from the version.
+const CLI_VERSION: &str = "1.5.30";
 const MAX_OUTPUT_TOKENS: u64 = 64000;
 const DEFAULT_SYSTEM: &str = "You are Antigravity Agent, a powerful agentic AI coding assistant designed by the Google engineering team.\nYou are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.\nThe USER will send you requests, which you must always prioritize addressing. User requests are enclosed within <USER_REQUEST> tags.";
 const DEFAULT_THINKING_SIGNATURE: &str = "EuwGCukGAXLI2nxwZIq54WWSoL/YN0P3TsDZ7zRnLi8g0S4aVr2HUGxvaHKySuY6HAVzcE0GPGjXrytLIldxthSvfxgUlJh6Qa9Z+Oj5QZBlYdg6HaJ6yuY5R7waE6rdwBsRf7Ft2j3DJ9rMi9qhWFqApewYtPhls3VHtuvND3l8Rm09+lbAXQs6KKWEWrxNLKTBkfpMgXhRERc/TQRMZu1twAablm6/Zk1tsYRvfWKLsNbeKF+CCojJdXJKvnR/8Ouuoa+Y2Ti20hcW7aZIIjZDFYPU//k6Ybmhg69J/imbFai2ckhfLaisqdDkdoIiBJScTOUvYqP6AE9d4MsydSC+UlhIMk4hoP76R8vUSCZRMkjOaDXstf/QoVZKbt94wyRZgAJ1G0BqI8L5ow86kLpA4wJEtxsRGymOE4bKUvApveBakYDNM9APkf+LbtbzWSseGjoZcSlycF9iN8Q2XNYKRrHbv3Lr5Y8JjdH/5y/6SHkNehTEZugaeGnSPSyCTWto1kQgHpxdWmhkLfJGNUGLmue7Mesj4TSms4J33mRpYVhNB/J333FCqIP0hr/E7BkkjEn7yZ4X7SQlh+xKPurapsnHRwiKmtsilmEFrnTE9iQr+pMr6M29qqFNv1tr5yumbaJw8JW9sB15tNsRv+dW6BjNanbsKz7HCgKUBc8tGy+7YuhXzAfViyRefcjK7eZW0Fbyt7AbybJTKz78W8NH7ye6LAwzOebXpeZ4D43fNIt8bKh26qgduSQv/7o+pAflkuqHZ99YWgHQ8h8OkZFi3eOiSYjsjhdZ/czWOdoPI/OnqIldzMPF5YlrKBLFX8VhRKVmqgsmWf5PHGulHhMkVlS+XG2UIseGy69ARa93D78Gsa+1n1kJr7EEB7Rh+27vUMxVYLdz1yMSvE5nalTAlg/ZeG8+XQ0cHuAI3KbQpHW2Q++RdXfm5JzD5WdJZUU+Zn8t8UUn85BH4RxZLeE0qJikgSsKoYVBc6YhiMjhPgkR95ReimY4Z0xCJdRo1gjexOFeODZMpQF6Yxnoic7IrdgsFA3iePTbFnPp3IAM1fAThWhXJUn3QInUOTd5o1qmTmn6REbL15g/JQNl+dqUoPkhleeb2V3kjqp1okmO3wMZbPknR3S1LZNmlS72/iBQUm+n2b/RCn4PjmM2";
@@ -55,6 +56,30 @@ impl Antigravity {
             effort: super::catalog::Effort::default(),
         }
     }
+}
+
+/// The CLI's User-Agent, with the real host OS and architecture in the Go
+/// client's dialect (the shipped `agy` reports `windows`/`amd64`, not Node's
+/// `win32`/`x64`). The CLI is the shipped first-party client, so Ryuzi
+/// presents the same shape instead of the IDE/hub identity.
+pub(super) fn cli_user_agent() -> &'static str {
+    static AGENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        let os = match std::env::consts::OS {
+            "macos" => "darwin",
+            other => other,
+        };
+        let arch = match std::env::consts::ARCH {
+            "x86_64" => "amd64",
+            "aarch64" => "arm64",
+            "x86" => "386",
+            other => other,
+        };
+        format!(
+            "antigravity/cli/{CLI_VERSION} (aidev_client; os_type={os}; arch={arch}; \
+             auth_method=consumer)"
+        )
+    })
 }
 
 impl Provider for Antigravity {
@@ -223,7 +248,7 @@ fn exchange(
     let mut headers = vec![
         ("Content-Type", "application/json"),
         ("Authorization", authorization.as_str()),
-        ("User-Agent", USER_AGENT),
+        ("User-Agent", cli_user_agent()),
     ];
     if streaming {
         headers.push(("Accept", "text/event-stream"));
@@ -302,6 +327,111 @@ fn redact(mut error: TurnError, token: &str) -> TurnError {
     error
 }
 
+/// The official appeal page Google names for a disabled Antigravity account.
+const APPEAL_URL: &str = "https://antigravity.google.com/appeal";
+
+/// A 403 that disables the account or challenges its owner. Google puts the
+/// reason in `error.details` and may put the unlock/appeal link in the same
+/// body; only https links on Google hosts are surfaced. The sign-in is still
+/// valid, so this is not a token or project failure.
+fn account_refusal(json: &Value) -> Option<String> {
+    let error = &json["error"];
+    let message = error["message"].as_str().unwrap_or("");
+    let lowered = message.to_ascii_lowercase();
+    let details = error["details"].as_array();
+    let has_reason = |reason: &str| {
+        details.is_some_and(|details| {
+            details.iter().any(|detail| {
+                detail["reason"].as_str() == Some(reason)
+                    && detail["domain"].as_str() == Some("cloudcode-pa.googleapis.com")
+            })
+        })
+    };
+    let banned = has_reason("TOS_VIOLATION")
+        || lowered.contains("this service has been disabled in this account for violation");
+    let verify = !banned
+        && (has_reason("VALIDATION_REQUIRED")
+            || lowered.contains("verify your account to continue"));
+    if !banned && !verify {
+        return None;
+    }
+    let link = account_link(json);
+    let body = if banned {
+        "Antigravity disabled this Google account for a Terms of Service violation. The sign-in is valid; inference is blocked until Google restores the account."
+    } else {
+        "Google requires this Antigravity account to be verified before it can be used."
+    };
+    Some(match link {
+        Some(link) => format!("{body} Continue here: {link}"),
+        None if banned => format!("{body} Submit an appeal: {APPEAL_URL}"),
+        None => body.to_owned(),
+    })
+}
+
+/// The first Google verification or appeal link in the response: the
+/// `metadata.appeal_url` / `validation_url` fields Google uses, a top-level
+/// `validationUrl`, or a `links[].url` on the error details.
+fn account_link(json: &Value) -> Option<String> {
+    let mut candidates: Vec<&str> = Vec::new();
+    for tier in json["ineligibleTiers"].as_array().into_iter().flatten() {
+        for key in ["validationUrl", "validation_url", "appeal_url"] {
+            candidates.extend(tier[key].as_str());
+        }
+    }
+    for detail in json["error"]["details"].as_array().into_iter().flatten() {
+        for key in ["validation_url", "validationUrl", "appeal_url", "appealUrl"] {
+            candidates.extend(detail["metadata"][key].as_str());
+        }
+        for link in detail["links"].as_array().into_iter().flatten() {
+            candidates.extend(link["url"].as_str());
+        }
+    }
+    candidates.into_iter().find_map(google_link)
+}
+
+/// A link is surfaced only when it is the official Google challenge or appeal
+/// page: an upstream body is untrusted, and a lookalike URL would be worse
+/// than no URL at all.
+fn google_link(raw: &str) -> Option<String> {
+    let normalized = raw.replace("\\/", "/");
+    let parsed = url::Url::parse(&normalized).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    match parsed.host_str()? {
+        "antigravity.google.com" | "accounts.google.com" | "forms.gle" => Some(parsed.to_string()),
+        "docs.google.com" if parsed.path().starts_with("/forms/") => Some(parsed.to_string()),
+        _ => None,
+    }
+}
+
+/// A one-line, bounded copy of an upstream message for a failed catalog call.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(300)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn catalog_failure(status: u16, json: &Value, what: &str) -> String {
+    if status == 403 {
+        if let Some(refusal) = account_refusal(json) {
+            return format!("{what} failed (HTTP {status}): {refusal}");
+        }
+    }
+    let message = json["error"]["message"]
+        .as_str()
+        .or_else(|| json["message"].as_str())
+        .map(one_line)
+        .filter(|message| !message.is_empty());
+    match message {
+        Some(message) => format!("{what} failed (HTTP {status}): {message}"),
+        None => format!("{what} failed (HTTP {status})."),
+    }
+}
+
 fn answered(response: http::Response, request_id: Option<String>, token: &str) -> TurnError {
     let status = response.status;
     let retry_after = response.header("retry-after").map(str::to_owned);
@@ -309,11 +439,18 @@ fn answered(response: http::Response, request_id: Option<String>, token: &str) -
     let mut text = String::new();
     let _ = response.body().take(64 * 1024).read_to_string(&mut text);
     let json: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-    let message = json["error"]["message"]
-        .as_str()
-        .or_else(|| json["message"].as_str())
-        .unwrap_or("Antigravity request failed.")
-        .to_owned();
+    let message = if status == 403 {
+        account_refusal(&json)
+    } else {
+        None
+    }
+    .unwrap_or_else(|| {
+        json["error"]["message"]
+            .as_str()
+            .or_else(|| json["message"].as_str())
+            .unwrap_or("Antigravity request failed.")
+            .to_owned()
+    });
     let kind = json["error"]["status"].as_str().map(str::to_owned);
     let mut answer = Answer {
         status,
@@ -1215,22 +1352,9 @@ fn discovery_post(
 }
 
 fn client_metadata() -> Value {
-    json!({
-        "ideType": 9,
-        "platform": platform_enum(),
-        "pluginType": 2,
-    })
-}
-
-fn platform_enum() -> u64 {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => 2,
-        ("macos", _) => 1,
-        ("linux", "aarch64") => 4,
-        ("linux", _) => 3,
-        ("windows", _) => 5,
-        _ => 0,
-    }
+    // The Go CLI sends the bare string form; the IDE's numeric enums belong
+    // to a different client identity, so the whole shape follows the CLI.
+    json!({"ideType": "ANTIGRAVITY"})
 }
 
 fn project_from(data: &Value) -> String {
@@ -1268,7 +1392,7 @@ pub(super) fn load_project(
         &[
             ("Authorization", authorization.as_str()),
             ("Content-Type", "application/json"),
-            ("User-Agent", USER_AGENT),
+            ("User-Agent", cli_user_agent()),
             ("x-request-source", "local"),
         ],
         body.as_bytes(),
@@ -1298,7 +1422,7 @@ fn onboard_project(token: &str, tier: &str, interrupt: Option<&Interrupt>) -> Op
         &[
             ("Authorization", authorization.as_str()),
             ("Content-Type", "application/json"),
-            ("User-Agent", USER_AGENT),
+            ("User-Agent", cli_user_agent()),
             ("x-request-source", "local"),
         ],
         body.as_bytes(),
@@ -1337,6 +1461,7 @@ pub(super) fn bootstrap(grant: &mut Value, stop: &Interrupt) -> Result<(), Strin
             "/oauth2/v1/userinfo?alt=json",
             &[
                 ("Authorization", authorization.as_str()),
+                ("User-Agent", cli_user_agent()),
                 ("x-request-source", "local"),
             ],
             None,
@@ -1469,9 +1594,7 @@ fn models_request(
         &[
             ("Content-Type", "application/json"),
             ("Authorization", authorization.as_str()),
-            ("User-Agent", USER_AGENT),
-            ("X-Client-Name", "antigravity"),
-            ("X-Client-Version", CLIENT_VERSION),
+            ("User-Agent", cli_user_agent()),
         ],
         body.as_bytes(),
         Some(interrupt),
@@ -1494,7 +1617,7 @@ fn read_json(response: http::Response) -> Result<(u16, Value), String> {
 pub(super) fn models(token: &str, project: &str, stop: &Interrupt) -> Result<Vec<String>, String> {
     let (status, data) = read_json(models_request(token, project, stop)?)?;
     if status != 200 {
-        return Err(format!("Model listing failed (HTTP {status})."));
+        return Err(catalog_failure(status, &data, "Model listing"));
     }
     let ids = parse_models(&data);
     if ids.is_empty() {
@@ -1529,7 +1652,7 @@ pub(super) fn probe(
         &[
             ("Content-Type", "application/json"),
             ("Authorization", authorization.as_str()),
-            ("User-Agent", USER_AGENT),
+            ("User-Agent", cli_user_agent()),
         ],
         body.as_bytes(),
         Some(stop),
@@ -1537,7 +1660,7 @@ pub(super) fn probe(
     .map_err(|error| format!("{error:?}"))?;
     let (status, data) = read_json(response)?;
     if status != 200 {
-        return Err(format!("Antigravity model test failed (HTTP {status})."));
+        return Err(catalog_failure(status, &data, "Antigravity model test"));
     }
     let response = data.get("response").cloned().unwrap_or(data);
     let has_text = response["candidates"].as_array().is_some_and(|candidates| {
@@ -1608,9 +1731,7 @@ pub(crate) fn quota_report(
         &[
             ("Content-Type", "application/json"),
             ("Authorization", authorization.as_str()),
-            ("User-Agent", USER_AGENT),
-            ("X-Client-Name", "antigravity"),
-            ("X-Client-Version", CLIENT_VERSION),
+            ("User-Agent", cli_user_agent()),
         ],
         body.as_bytes(),
         Some(stop),
@@ -2052,5 +2173,99 @@ mod tests {
         let converted = numeric_session_id("abc-def");
         assert!(converted.starts_with('-') && converted[1..].bytes().all(|b| b.is_ascii_digit()));
         assert_eq!(converted, numeric_session_id("abc-def"));
+    }
+
+    fn tos_body(appeal: &str) -> Value {
+        json!({"error": {
+            "code": 403,
+            "message": "This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.",
+            "status": "PERMISSION_DENIED",
+            "details": [{
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                "reason": "TOS_VIOLATION",
+                "domain": "cloudcode-pa.googleapis.com",
+                "metadata": {
+                    "uiMessage": "true",
+                    "appeal_url": appeal,
+                    "appeal_url_link_text": "Submit Appeal"
+                }
+            }]
+        }})
+    }
+
+    #[test]
+    fn a_tos_violation_names_the_google_appeal() {
+        let notice =
+            account_refusal(&tos_body("https:\\/\\/antigravity.google.com\\/appeal")).unwrap();
+        assert!(notice.contains("Terms of Service"), "{notice}");
+        assert!(notice.contains("sign-in is valid"), "{notice}");
+        assert!(
+            notice.contains("https://antigravity.google.com/appeal"),
+            "{notice}"
+        );
+    }
+
+    #[test]
+    fn a_lookalike_tos_violation_from_another_domain_is_not_an_account_ban() {
+        let mut body = tos_body("https://antigravity.google.com/appeal");
+        body["error"]["details"][0]["domain"] = json!("example.com");
+        body["error"]["message"] = json!("A prompt mentioned tos_violation");
+        assert!(account_refusal(&body).is_none());
+    }
+
+    #[test]
+    fn only_google_links_are_surfaced_for_a_disabled_account() {
+        let notice = account_refusal(&tos_body("https://evil.example/appeal")).unwrap();
+        assert!(!notice.contains("evil.example"), "{notice}");
+        assert!(
+            notice.contains("https://antigravity.google.com/appeal"),
+            "{notice}"
+        );
+    }
+
+    #[test]
+    fn a_verification_challenge_names_the_google_link() {
+        let body = json!({"error": {
+            "code": 403,
+            "message": "Verify your account to continue.",
+            "status": "PERMISSION_DENIED",
+            "details": [{
+                "reason": "VALIDATION_REQUIRED",
+                "domain": "cloudcode-pa.googleapis.com",
+                "metadata": {"validation_url": "https://accounts.google.com/signin/continue"}
+            }]
+        }});
+        let notice = account_refusal(&body).unwrap();
+        assert!(notice.contains("verified"), "{notice}");
+        assert!(
+            notice.contains("https://accounts.google.com/signin/continue"),
+            "{notice}"
+        );
+    }
+
+    #[test]
+    fn a_failed_test_names_the_account_refusal() {
+        let error = catalog_failure(
+            403,
+            &tos_body("https://antigravity.google.com/appeal"),
+            "Antigravity model test",
+        );
+        assert!(
+            error.starts_with("Antigravity model test failed (HTTP 403): "),
+            "{error}"
+        );
+        assert!(error.contains("Terms of Service"), "{error}");
+    }
+
+    #[test]
+    fn the_cli_identity_uses_the_go_client_dialect() {
+        let agent = cli_user_agent();
+        assert!(
+            agent.starts_with("antigravity/cli/1.5.30 (aidev_client; os_type="),
+            "{agent}"
+        );
+        assert!(agent.contains("; arch="), "{agent}");
+        assert!(agent.ends_with("; auth_method=consumer)"), "{agent}");
+        assert_eq!(client_metadata(), json!({"ideType": "ANTIGRAVITY"}));
     }
 }
