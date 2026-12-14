@@ -130,7 +130,7 @@ The live check stops at "login succeeds and one prompt gets a reply".
 
 ### Not deliverable
 
-OpenCode Free refused a client that named itself honestly (measured 2026-12-06: `429 FreeUsageLimitError` on the first request), and ADR 0017 forbids imitating another client.
+OpenCode Free refused a client that named itself honestly (measured 2026-12-06: `429 FreeUsageLimitError` on the first request); ADR 0017's amendment of 2026-12-13 directs the fingerprint the lane requires.
 
 ## What wave 9 left open in this area
 
@@ -213,7 +213,7 @@ OpenCode Free refused a client that named itself honestly (measured 2026-12-06: 
 
 - English for all repository content. No reference binaries, machine paths, raw captures or keys in version control (`CONTRIBUTING.md`).
 - Provider I/O stays in adapters (`AGENTS.md`). No test-only flags (ADR 0008).
-- Ryuzi sends its own identity and never imitates another client (ADR 0017 and ADR 0037).
+- Ryuzi's provider identity follows ADR 0017: its own identity by default, and the first-party subscription identity where the owner's amendment allows it (ADR 0037 covers the naming).
 - Ryuzi never reads, copies or refreshes the credentials that Claude Code or Codex CLI store (ADR 0014).
 - A ticket keeps `Clearance: pending` until the owner accepts each entry, and `Integrated: pending` until the checks pass and the owner integrates (`docs/agents/issue-tracker.md`). You are the owner, so you record both yourself.
 
