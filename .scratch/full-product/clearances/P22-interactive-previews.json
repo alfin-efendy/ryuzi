@@ -46,7 +46,7 @@
     "src/adapters/input/print/records.rs"
   ],
   "narrowed": {
-    "shiftTab": "choice 2 leaves out ' (shift+tab)', as P20's prompts do (the key is not offered yet). Restated 2026-12-14: the file prompts draw ' · Tab to amend' on main at 71ff09e (seen in the parity re-pass 1430dc4f-2ba0-476b-9d15-da9b1d5fc4ef). In acceptEdits the comparator's choice 2 with ' (shift+tab)' wraps onto a row of its own, so its Create prompt starts one row higher than Ryuzi's (case accept-switch).",
+    "shiftTab": "Write and Edit show ' (shift+tab)' on an offered Session choice. Shift+Tab closes an open amendment first and selects the Session choice when no amendment is open (fixtures/authorization/turn-keys-120x40.json, fixtures/authorization/plan-mode-questions-120x40.json and a static reading of the comparator for the amendment order). The Write cases exercise the shortcut. The exact wrapping in accept-switch and corresponding Edit layouts remain unverified.",
     "modeFooter": "the footer '  ⏸ manual mode on · ? for shortcuts' is not drawn (P20, ADR 0025).",
     "styles": "the diff's colours (the removed and added rows' backgrounds and their fill to the row's end) and the dimmed rows of a rejection are not drawn: Ryuzi's transcript rows carry no styles yet. The rows' text is compared.",
     "fileHistory": "file-history backups belong to P26; their place is undecided."
