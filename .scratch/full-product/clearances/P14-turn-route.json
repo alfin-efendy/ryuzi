@@ -1,6 +1,6 @@
 {
   "ticket": "P14",
-  "entry": "The Provider-qualified Model of each Turn in the journal, so that a reopened Session keeps its route restrictions (ADR 0008, ADR 0036); narrowed where it would change Model resolution, which is the owner's: recorded and restored through the existing selector parse only.",
+  "entry": "The Provider-qualified Model of each Turn in the journal, so that a reopened Session keeps its route restrictions (ADR 0008, ADR 0036).",
   "seam": "S4 with S1 and S3",
   "conditions": "Each prompt record carries the Provider-qualified Model its checked request went to, 'model':'provider::id', in print mode and in the shell, written by the domain's ModelRef::qualified; a reopened Session's route is the last one, read with SelectedModel::parse. The domain judges a headless reopen (Session::reopen) and the chat refuses it as it refuses a headless selection that needs consent: a print run whose Active Model belongs to another Provider than that route, with history to send, is refused with ADR 0010 part 3's line 'Error: Sending this conversation to {name} ({provider}::{id}) needs your confirmation, which a non-interactive run cannot give. Nothing was sent.', exit 1, no request and no journal change. A print run without an Active Model, whose Model's Provider has no access, is not judged by the route: the dispatch check refuses its prompt as before. With -c or --resume <id> in text output that run writes 'Not logged in · Please run /login' and LF on stdout and nothing on stderr, exits 1 and sends no request, as the comparator does (evidence 7621a1ab-e30c-4593-88f2-1d66b36df0a3, print/noaccess steps 2 and 4). What the refused prompt leaves in the Session, and the same refusal in JSON output, are not claimed (unverified.refusedPromptJournal and unverified.refusedPromptJson). Prompt records without a Model, as P13 wrote them, read back as before.",
   "evidence": {
@@ -41,7 +41,7 @@
   ],
   "builtOn": "main at 83ec7f1 (P13 integrated at 0337d40); tests first at 70c72c1, implementation at 112f27e, and the fix of the Standards review of f6f8ee7: its test at d839bdf, the domain's headless reopen, judged only with an Active Model, and ModelRef::qualified at 10d83da, on p14/w10-p14-named-sessions-resume-picker. The no-access sentence was narrowed after the parity check of f91085f (evidence 7621a1ab-e30c-4593-88f2-1d66b36df0a3), records only.",
   "narrowed": {
-    "shellRoute": "the shell does not act on a reopened route: its launch keeps its own selection, and asking for consent or reselecting the recorded Model at launch would change Model resolution under ADR 0036. No open decision covers it; it is raised for Decide in the ticket's wave 10 comment."
+    "shellRoute": "On --continue and --resume, the shell and print choose --model, then ANTHROPIC_MODEL, then the available Model of the last recorded prompt, then ordinary settings. A recorded Model that is unavailable falls back to the launch selection. Recipient consent still applies. The comparator's order was read statically; its alias, entitlement and retirement handling remain outside these checks (tests/terminal_sessions.rs and tests/sessions.rs)."
   },
   "unverified": {
     "comparator": "no fixture records a route across Providers; the comparator has one Provider. Checked by tests only.",

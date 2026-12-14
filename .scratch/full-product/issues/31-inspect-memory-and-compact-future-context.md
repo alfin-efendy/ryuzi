@@ -54,3 +54,4 @@ The read-only viewer now scrolls. The report uses real sections and a measured r
 ### 2026-12-13 recheck of 7e2ccc4
 
 The [recheck](../waves/p15-p17-p25-p29-recheck.md) covers R2, R3 and the unanswered-prompt case of R7. The [P17 results](../evidence/P17.md) include a home-relative selector row under a long test root, the reference scale, deferred counts and the new journal assertion.
+- 2026-12-14, The context report counts offered tool definitions and lists still-deferred tools. Compaction keeps the discovered tools and records earlier tool calls in the summary in sorted, unique order, as exercised by `fixtures/context/tool-search-persistence-120x40.json` and `fixtures/context/tool-search-120x40.json`. Live Provider counts remain unverified. Ryuzi drops discoveries on `/clear` as for a new Session. That behavior was not measured on the comparator.

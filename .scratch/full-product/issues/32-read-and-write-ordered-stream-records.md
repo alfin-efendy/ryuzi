@@ -30,3 +30,7 @@ Contract tracks: [C01](01-characterize-cli-arguments-and-pipes.md), [C11](11-cha
 Additional prerequisites: [P14](28-continue-a-named-session-or-keep-it-transient.md), [P05](20-read-and-emit-a-single-print-result.md).
 
 See the [acceptance specification](../spec.md) and [compatibility register](../../../plans/compatibility-register.md).
+
+## Comments
+
+- 2026-12-14, Record input uses print's Session setup with the parsed stream-json options. Ryuzi reads the input to EOF before the first Turn. Exact replay of `fixtures/print/stream-json-input-batching.json` is due for batches of three and five, blank lines, CRLF, slash commands, arrivals during a reply and late malformed input. A positional prompt on terminal stdin is dropped. `--include-partial-messages` is still refused, and its partial and interrupted output fixtures await replay.

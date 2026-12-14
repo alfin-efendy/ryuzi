@@ -1,5 +1,7 @@
 # Offer deferred tools directly until ToolSearch exists
 
+Amended on 2026-12-14 by [ADR 0058](0058-load-deferred-tools-through-tool-search-in-a-form-every-provider-accepts.md), which supersedes this decision except for the last paragraph on checking the tool inventory from a real launch.
+
 The owner decided this on 2026-12-14 after a live test on three Providers. The comparator keeps the NotebookEdit, WebFetch and WebSearch schemas out of an ordinary request and loads them through ToolSearch; the [network tool](../../fixtures/authorization/web-tools-print.json) and [notebook](../../fixtures/authorization/notebook-edit-print.json) contracts record the deferred schemas. Ryuzi followed the first half without the second. [P53](../../.scratch/full-product/issues/67-discover-deferred-tools-with-tool-search.md) is not delivered, so a Model never saw the three tools. Asked to change a notebook cell, it edited the file as JSON through other tools.
 
 Until P53 is delivered, send the three schemas with the other tools whenever the tool is available to the Session. For that time this replaces the sentence of [ADR 0053](0053-require-explicit-permission-for-anthropic-web-search.md) that keeps the WebSearch schema deferred in ordinary requests. Nothing else in ADR 0053 changes: WebSearch still needs its explicit grant, and it still serves only the Anthropic account and Model that asked. The context report counts the three with the other tools and lists no deferred tools.
