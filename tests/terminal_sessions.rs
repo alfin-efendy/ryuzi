@@ -660,6 +660,61 @@ fn session_id_names_a_new_shell_session_and_its_refusals_leave_the_console_named
     probe.assert_no_provider_request();
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn reopening_uses_the_launch_model_then_the_saved_default_then_the_last_prompt_model() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:First reply.",
+            "--respond",
+            "reply:Second reply.",
+            "--respond",
+            "reply:Third reply.",
+            "--respond",
+            "reply:Fourth reply.",
+        ],
+    );
+    let launch = |args: &[&str], prompt, reply, model| {
+        let capture = probe.launch_with(
+            args,
+            &ws,
+            SIZE,
+            &prompt_steps(prompt, reply),
+            &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        );
+        assert_eq!(capture.exit_code(), 0);
+        assert_eq!(
+            row(capture.screen("composer"), 2),
+            format!("  █▀█      {model} · API Usage Billing")
+        );
+        capture
+    };
+    let first = launch(
+        &["--model", "anthropic::original"],
+        "First.",
+        "First reply.",
+        "original",
+    );
+    let hint = (0..SIZE.1)
+        .map(|i| row(first.screen("after-exit"), i))
+        .find(|line| line.starts_with("ryuzi --model "))
+        .unwrap();
+    let args: Vec<_> = hint.split_whitespace().skip(1).collect();
+    launch(&["--continue"], "Second.", "Second reply.", "original");
+    probe.write_settings(r#"{"model":"anthropic::saved"}"#);
+    launch(&args[2..], "Third.", "Third reply.", "saved");
+    launch(&args, "Fourth.", "Fourth reply.", "original");
+    assert_eq!(
+        requested(&mock),
+        ["original", "original", "saved", "original"]
+    );
+}
+
 /// The exit's resume command repeats the launch's options before `--resume`, as typed, and none
 /// of them once a value would need quoting (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c,
 /// batch r: the comparator after `--permission-mode default --allowedTools Bash` and after a

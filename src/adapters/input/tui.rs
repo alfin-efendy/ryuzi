@@ -497,12 +497,18 @@ fn session<P: Profile>(
     }
     let opened = launch.opened;
     let mentioned = workspace.clone();
-    let mut conversation = conversation(chat, launch.models, &workspace, save)
-        .with_actions(actions, rule_saver(&workspace))
-        .with_attach(Box::new(move |prompt| {
-            files::attachments(prompt, &mentioned)
-        }))
-        .with_files(Box::new(SettingsFiles(workspace.clone())));
+    let mut conversation = conversation(
+        chat,
+        launch.models,
+        &workspace,
+        opened.reopened.route.as_deref(),
+        save,
+    )
+    .with_actions(actions, rule_saver(&workspace))
+    .with_attach(Box::new(move |prompt| {
+        files::attachments(prompt, &mentioned)
+    }))
+    .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation.memory = memory::Memory::new(&workspace, sources);
     if let Some(provider) = conversation.transfer_target(&opened.reopened) {
         match ask(console, &Dialog::Transfer(provider))? {
@@ -540,8 +546,14 @@ fn session<P: Profile>(
 }
 
 /// The conversation at launch, with the Model `--model`, `ANTHROPIC_MODEL` or the settings files
-/// of `workspace` name.
-fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Conversation {
+/// of `workspace` name, falling back to the last recorded prompt's route.
+fn conversation(
+    chat: Chat,
+    models: Models,
+    workspace: &Path,
+    route: Option<&str>,
+    save: Save,
+) -> Conversation {
     let settings = settings::model_settings(workspace);
     let pin = pin(&settings);
     let sources = ModelSources {
@@ -549,7 +561,7 @@ fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Con
         environment: models.environment,
         settings,
     };
-    launched(chat, sources, pin, save).with_effort(models.effort)
+    launched(chat, sources, pin, route, save).with_effort(models.effort)
 }
 
 /// The conversation at launch: the Model `sources` name, selected in the empty Session by the one
@@ -557,9 +569,27 @@ fn conversation(chat: Chat, models: Models, workspace: &Path, save: Save) -> Con
 /// so (fixtures/terminal/model-origin-display.json); the comparator shows none for `--model` or
 /// `ANTHROPIC_MODEL` (fixtures/selection/env-model-120x40.json). A source that names no Model
 /// leaves it unset, and the shell still opens: a prompt is refused with why (ADR 0036).
-fn launched(mut chat: Chat, sources: ModelSources, pin: Option<Pin>, save: Save) -> Conversation {
-    let (origin, error) = match sources.pick() {
-        None => (None, None),
+fn launched(
+    mut chat: Chat,
+    sources: ModelSources,
+    pin: Option<Pin>,
+    route: Option<&str>,
+    save: Save,
+) -> Conversation {
+    let picked = sources.pick();
+    let selector = picked.as_ref().map(|(id, _)| id.as_str()).or(route);
+    if selector.is_some_and(|id| id.starts_with("opencode-free::")) {
+        chat.register_public(std::sync::Arc::new(
+            crate::adapters::output::opencode::OpenCode,
+        ));
+    }
+    let (origin, error) = match picked {
+        None => {
+            if let Some(route) = route {
+                chat.choose_recorded(route);
+            }
+            (None, None)
+        }
         Some((selected, origin)) if selected.starts_with("combo::") => {
             let route = crate::adapters::input::combos::resolve(&selected[7..]).and_then(
                 |(combo, keys)| {
@@ -580,17 +610,10 @@ fn launched(mut chat: Chat, sources: ModelSources, pin: Option<Pin>, save: Save)
                 Err(message) => (None, Some(message)),
             }
         }
-        Some((selected, origin)) => {
-            if selected.starts_with("opencode-free::") {
-                chat.register_public(std::sync::Arc::new(
-                    crate::adapters::output::opencode::OpenCode,
-                ));
-            }
-            match chat.choose_headless(&selected) {
-                Ok(_) => (Some(origin), None),
-                Err(refused) => (None, Some(selection::refused(&refused))),
-            }
-        }
+        Some((selected, origin)) => match chat.choose_headless(&selected) {
+            Ok(_) => (Some(origin), None),
+            Err(refused) => (None, Some(selection::refused(&refused))),
+        },
     };
     let conversation = Conversation::new(chat, pin, save).with_launch_error(error);
     match origin {

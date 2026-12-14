@@ -1101,7 +1101,7 @@ fn a_configured_model_without_access_is_shown_and_a_prompt_to_it_sends_nothing()
             environment: None,
             settings: [None, project.map(str::to_owned), None],
         };
-        launched(chat, sources, None, saving(None).0)
+        launched(chat, sources, None, None, saving(None).0)
     };
     {
         let mut boot = Boot::default();
@@ -1155,7 +1155,7 @@ fn configured_from_project(providers: &[Arc<Recording>]) -> Conversation {
         environment: None,
         settings: [None, Some("claude-haiku-4-5".into()), None],
     };
-    launched(chat(providers), sources, None, saving(None).0)
+    launched(chat(providers), sources, None, None, saving(None).0)
 }
 
 /// ADR 0036's login rule in the shell: the launch-configured Model without access stays when the
@@ -1247,7 +1247,7 @@ fn a_launch_selector_that_names_no_model_opens_the_shell_and_refuses_a_prompt() 
             environment: None,
             settings: [None, None, None],
         };
-        launched(chat, sources, None, saving(None).0)
+        launched(chat, sources, None, None, saving(None).0)
     };
     // Two connected Providers serve it and none is active yet.
     let first = Recording::new("anthropic", "Anthropic", &["org/model"], None).shared();
@@ -1441,6 +1441,47 @@ fn a_reply_of_two_lines_takes_two_rows() {
     let screen = shell.screen();
     assert_eq!(screen[8..=10], ["● Hello", "  world.", ""]);
     assert!(screen[11].starts_with("✻ Worked for "), "{:?}", screen[11]);
+}
+
+#[test]
+fn reopened_launch_shows_the_option_then_the_saved_default_then_the_last_prompt_model() {
+    let reopened = journal::reopen(vec![
+        routed("First."),
+        Record::Prompt {
+            message: user("Last."),
+            model: "anthropic::last".into(),
+        },
+    ]);
+    let route = reopened.route.as_deref();
+    for (option, saved, recorded, expected) in [
+        (
+            Some("anthropic::flag"),
+            Some("anthropic::saved"),
+            route,
+            Some("flag"),
+        ),
+        (None, Some("anthropic::saved"), route, Some("saved")),
+        (None, None, route, Some("last")),
+        (None, None, Some("anthropic::removed"), None),
+        (None, None, Some("missing::last"), None),
+    ] {
+        let provider = Recording::new("anthropic", "Anthropic", &["flag", "saved", "last"], None);
+        let mut chat = chat(&[provider.shared()]);
+        assert!(chat.login_all().is_empty());
+        let sources = ModelSources {
+            option: option.map(str::to_owned),
+            environment: None,
+            settings: [None, None, saved.map(str::to_owned)],
+        };
+        let conversation = launched(chat, sources, None, recorded, saving(None).0);
+        let mut boot = Boot::default();
+        let shell = shell(&mut boot, conversation);
+        let header = match expected {
+            Some(id) => model_row(&format!("{id} · API Usage Billing")),
+            None => "  █▀█".to_owned(),
+        };
+        assert_eq!(shell.screen()[2], header);
+    }
 }
 
 /// A Provider without a Default Model whose catalog lists two Models.
@@ -4443,7 +4484,17 @@ fn a_bash_call_that_needs_approval_asks_and_esc_or_no_denies_it() {
                 .iter()
                 .map(|tool| tool.name)
                 .collect::<Vec<_>>(),
-            ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]
+            [
+                "Bash",
+                "Edit",
+                "Glob",
+                "Grep",
+                "Read",
+                "WebFetch",
+                "WebSearch",
+                "Write",
+                "NotebookEdit"
+            ]
         );
     }
 }
@@ -4977,6 +5028,33 @@ fn the_exit_names_how_to_resume_a_kept_session() {
         ["Resume this session with:", "ryuzi --resume session"]
     );
     assert!(!ending.spare_row);
+}
+
+#[test]
+fn reopened_launch_accepts_the_exit_hint_and_either_order_of_model_and_session_options() {
+    use crate::application::session::Reopen;
+    let id = "3b9c2f4e-5619-4000-8000-123456789abc";
+    let model = "anthropic::some-model";
+    let flags = cli::resume_flags(&["--model".into(), model.into()]);
+    let hint = resume_hint(id, &flags, WIDTH).remove(1);
+    let resume = || Reopen::Resume(id.into());
+    for (args, expected) in [
+        (
+            hint.split_whitespace().skip(1).collect::<Vec<_>>(),
+            resume(),
+        ),
+        (vec!["--resume", id, "--model", model], resume()),
+        (vec!["--model", model, "--continue"], Reopen::Continue),
+        (vec!["--continue", "--model", model], Reopen::Continue),
+    ] {
+        let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
+        assert!(
+            matches!(cli::parse(&args), Ok(cli::Invocation::Interactive {
+            model: Some(selected), reopen, ..
+        }) if selected == model && reopen == expected),
+            "{args:?}"
+        );
+    }
 }
 
 /// The exit's resume command repeats the launch's options before `--resume`, however wide the

@@ -41,7 +41,7 @@ pub struct ToolSpec {
     pub schema: &'static str,
 }
 
-/// The tools Ryuzi runs, in the comparator's order (fixtures/authorization/bash-default-deny-print.json).
+/// The tools Ryuzi runs, in request order.
 pub const TOOLS: [ToolSpec; 9] = [
     ToolSpec {
         name: "Bash",
@@ -90,7 +90,7 @@ pub const TOOLS: [ToolSpec; 9] = [
         description: "Writes a file with the given content, creating it if it does not exist.",
         schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"content":{"type":"string","description":"The file's whole content"}},"required":["file_path","content"],"additionalProperties":false}"#,
     },
-    // Never offered, so it stands last and the tools before it keep their places
+    // NotebookEdit stands last so the tools before it keep their places
     // (chunk-gdz2eg6a.js, "Edit a cell in a Jupyter notebook" and "notebook_path").
     ToolSpec {
         name: "NotebookEdit",
@@ -804,8 +804,11 @@ pub fn is_web_tool(name: &str) -> bool {
     matches!(name, "WebFetch" | "WebSearch")
 }
 
+/// Owner decision of 2026-12-14: offer these schemas directly until ToolSearch (P53)
+/// can load them. Enabling discovery here also restores separate /context counts.
 fn deferred(name: &str) -> bool {
-    name == "NotebookEdit" || is_web_tool(name)
+    const TOOL_SEARCH_AVAILABLE: bool = false;
+    TOOL_SEARCH_AVAILABLE && (name == "NotebookEdit" || is_web_tool(name))
 }
 
 /// The edit a NotebookEdit call asks for, or none for an input the comparator's schema refuses:
@@ -2656,13 +2659,14 @@ mod tests {
     use std::collections::HashMap;
     use std::time::Instant;
 
-    /// fixtures/authorization/notebook-edit-print.json, toolsOffered and the input of case 1.
+    /// Until P53 the schema is offered directly. Input checks follow case 1 of
+    /// fixtures/authorization/notebook-edit-print.json.
     #[test]
-    fn notebook_edit_is_deferred_and_checks_its_input() {
+    fn notebook_edit_is_offered_and_checks_its_input() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
-        assert!(actions.deferred().iter().any(|t| t.name == "NotebookEdit"));
-        assert!(!actions.offered().iter().any(|t| t.name == "NotebookEdit"));
+        assert!(actions.deferred().is_empty());
+        assert!(actions.offered().iter().any(|t| t.name == "NotebookEdit"));
         for input in [
             r#"{"cell_id":"c1","new_source":"x"}"#,
             r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":1}"#,

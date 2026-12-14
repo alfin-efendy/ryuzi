@@ -34,10 +34,8 @@ pub enum Invocation {
         verbose: bool,
     },
     Help,
-    /// No arguments, only `--disable-slash-commands`, only `--model` and its value, only
-    /// `--continue` or `--resume <id>`, or only `--plugin-dir` options: the interactive shell,
-    /// with or without its commands, the Model the option names, the Session it opens and the
-    /// plugin folders it loads.
+    /// The interactive shell, its commands, the Model the option names, the Session it opens
+    /// and the plugin folders it loads.
     Interactive {
         slash_commands: bool,
         model: Option<String>,
@@ -272,17 +270,17 @@ impl fmt::Display for UsageError {
 pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let version = |verbose| Ok(Invocation::Version { verbose });
-    let shell = |reopen| {
+    let shell = |reopen, model| {
         Ok(Invocation::Interactive {
             slash_commands: true,
-            model: None,
+            model,
             permissions: Launch::default(),
             reopen,
             plugin_dirs: Vec::new(),
         })
     };
     match args.as_deref() {
-        Some([]) => shell(Reopen::New),
+        Some(args) if let Some((reopen, model)) = interactive_session(args) => shell(reopen, model),
         Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {
             slash_commands: false,
             model: None,
@@ -299,17 +297,15 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                 plugin_dirs,
             })
         }
-        Some(["--continue" | "-c"]) => shell(Reopen::Continue),
-        Some(["--resume" | "-r", id]) if !id.is_empty() && !id.starts_with('-') => {
-            shell(Reopen::Resume(id.to_string()))
+        Some(["--session-id", id]) if session::is_uuid(id) => {
+            shell(Reopen::Named(id.to_string()), None)
         }
-        Some(["--session-id", id]) if session::is_uuid(id) => shell(Reopen::Named(id.to_string())),
         // The comparator checks a `--session-id` value in every mode (chunk-8wnzpmd9.js, static
         // reading); without `-p`, Ryuzi refuses it only where the shell would run.
         Some(["--session-id", id]) if !id.starts_with('-') => shell_refused(INVALID_SESSION_ID),
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
         Some(args) if let Some(fork) = interactive_fork(args) => match fork {
-            Ok(reopen) => shell(reopen),
+            Ok(reopen) => shell(reopen, None),
             Err(message) => shell_refused(message),
         },
         // On the shell's command line only the default mode is accepted. The shell does start
@@ -333,15 +329,6 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         },
         Some(args) if interactive_launch(args).is_some() => {
             interactive_launch(args).expect("an interactive launch")
-        }
-        Some(["--model", model]) if !model.is_empty() && !model.starts_with('-') => {
-            Ok(Invocation::Interactive {
-                slash_commands: true,
-                model: Some(model.to_string()),
-                permissions: Launch::default(),
-                reopen: Reopen::New,
-                plugin_dirs: Vec::new(),
-            })
         }
         Some(["--version" | "-v" | "-V"]) => version(false),
         // Only a version flag followed by --verbose adds the commit; the reverse order does not.
@@ -435,6 +422,27 @@ fn unknown_option(option: &str) -> UsageError {
 /// `--input-format stream-json` without `--output-format stream-json`, refused at start-up.
 const STREAM_JSON_INPUT: &str =
     "Error: --input-format=stream-json requires output-format=stream-json.";
+
+/// A fresh or reopened Session, with an optional Model before or after the Session option.
+fn interactive_session(args: &[&str]) -> Option<(Reopen, Option<String>)> {
+    let (rest, model) = match args {
+        ["--model", value, rest @ ..] | [rest @ .., "--model", value]
+            if !value.is_empty() && !value.starts_with('-') =>
+        {
+            (rest, Some(value.to_string()))
+        }
+        _ => (args, None),
+    };
+    let reopen = match rest {
+        [] => Reopen::New,
+        ["--continue" | "-c"] => Reopen::Continue,
+        ["--resume" | "-r", id] if !id.is_empty() && !id.starts_with('-') => {
+            Reopen::Resume(id.to_string())
+        }
+        _ => return None,
+    };
+    Some((reopen, model))
+}
 
 fn fork_session(source: Reopen, id: Option<&str>) -> Reopen {
     Reopen::Fork {
@@ -1687,8 +1695,8 @@ mod tests {
 
     /// fixtures/sessions/print-continue.json, print-resume.json, print-resume-by-title.json and
     /// print-session-id.json: `-c`, `--resume <value>`, `--resume` without a value and
-    /// `--session-id <id>` join the print lists in any position, once; interactive `--continue`,
-    /// `--resume <id>` and `--session-id <id>` stand alone. Both of `-c` and `--resume`, or either
+    /// `--session-id <id>` join the print lists in any position, once. Interactive `--continue`
+    /// and `--resume <id>` can also take `--model`. Both of `-c` and `--resume`, or either
     /// twice, are not implemented yet; the interactive picker is not either.
     #[test]
     fn print_session_options_parse_in_the_print_lists() {

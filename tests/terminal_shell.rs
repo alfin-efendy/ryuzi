@@ -1455,10 +1455,12 @@ fn notebook_edit_preview_reject_retry_and_accept_edits() {
         .collect();
     assert_eq!(bodies.len(), 8);
     for body in &bodies {
-        assert!(body["tools"]
+        let names: Vec<_> = body["tools"]
             .array()
             .iter()
-            .all(|tool| tool["name"].str() != "NotebookEdit"));
+            .map(|tool| tool["name"].str())
+            .collect();
+        assert_eq!(names, common::OFFERED);
     }
     let retry = bodies[2]["messages"].to_text();
     assert!(retry.contains("STOP what you are doing"));

@@ -24,15 +24,12 @@ use std::time::{Duration, SystemTime};
 use common::fetch::FetchReceiver;
 use common::json::{quote, Json};
 use common::mock::{tool_use_script, MockProvider};
-use common::FreshDirs;
+use common::{FreshDirs, OFFERED};
 
 /// The dummy key the adapter is given.
 const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
 /// The Model the fixtures' requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
 const MODEL: &str = "claude-opus-5-5";
-/// The tools Ryuzi offers in print mode, in the comparator's order (ADR 0025). The comparator's
-/// other eight belong to later tickets and are not offered until they run.
-const OFFERED: [&str; 6] = ["Bash", "Edit", "Glob", "Grep", "Read", "Write"];
 /// The rejection a call the user refused or interrupted gets (ADR 0025).
 #[allow(dead_code)] // Its checks are Windows-only; unused elsewhere.
 const REJECTED: &str = "The user doesn't want to proceed with this tool use. The tool use was \
@@ -383,13 +380,18 @@ fn names(object: &Json) -> Vec<&str> {
     }
 }
 
-/// The tool names a fixture records as offered, narrowed to the tools Ryuzi offers.
+/// The comparator defers three tools in bash-default-deny-print.json and
+/// disallowed-tools-and-plan-print.json. Include them in request order until P53.
 fn offered_of(names: &Json) -> Vec<String> {
-    names
+    let mut offered: Vec<_> = names
         .strings()
         .into_iter()
         .filter(|name| OFFERED.contains(&name.as_str()))
-        .collect()
+        .collect();
+    let write = offered.iter().position(|name| name == "Write").unwrap();
+    offered.splice(write..write, ["WebFetch".into(), "WebSearch".into()]);
+    offered.push("NotebookEdit".into());
+    offered
 }
 
 /// A permission denial as the JSON result lists it, with the run's workspace.
@@ -3844,7 +3846,7 @@ fn assert_p22_case(run: &ToolRun, expect: &Json, from: usize, requests: usize, n
 }
 
 /// authorization/notebook-edit-print.json. Compare the results in order, including the
-/// inserted ID shared with the file, and check that the deferred schema stays off the list.
+/// inserted ID shared with the file. Until P53 each request carries the schemas directly.
 #[cfg(windows)]
 fn notebook_case(index: usize) {
     use serde_json::json;
@@ -3909,13 +3911,8 @@ fn notebook_case(index: usize) {
         }
     }
     assert!(run.bodies().iter().all(|body| body["model"].str() == MODEL));
-    // The schema stays off every request's tool list (toolsOffered); naming the deferred tools
-    // to the model belongs to their discovery, which ADR 0053 tracks apart.
-    for body in run.bodies() {
-        assert!(body["tools"]
-            .array()
-            .iter()
-            .all(|tool| tool["name"].str() != "NotebookEdit"));
+    for offered in run.offered() {
+        assert_eq!(offered, OFFERED);
     }
     let read = "<cell id=\"c1\">print('one')</cell id=\"c1\">\n<cell id=\"c2\"><cell_type>markdown</cell_type># Two</cell id=\"c2\">";
     // ToolResult currently carries the notebook text as a string. Check its exact contents

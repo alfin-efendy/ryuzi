@@ -273,8 +273,7 @@ fn assert_like(
                 // Print mode offers the tools Ryuzi runs (P20 and P21, ADR 0025), and no
                 // commands, agents, skills, plugins or capabilities yet.
                 "{builtInInventory}" if path == "tools" => {
-                    let tools = ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]
-                        .map(|name| Json::String(name.to_owned()));
+                    let tools = common::OFFERED.map(|name| Json::String(name.to_owned()));
                     assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
                 }
                 "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),

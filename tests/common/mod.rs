@@ -19,6 +19,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use json::Json;
 
+/// The ordinary request's tools, including the three offered directly until P53.
+pub const OFFERED: [&str; 9] = [
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "WebFetch",
+    "WebSearch",
+    "Write",
+    "NotebookEdit",
+];
+
 /// The observed directories, in the order `FreshDirs` keeps them.
 pub const OBSERVED: [&str; 6] = ["workspace", "home", "config", "local", "roaming", "temp"];
 

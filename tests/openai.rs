@@ -207,7 +207,7 @@ fn assert_chat_request(request: &Json, model: &str, workspace: &Path, prompt: &s
             assert!(schema["properties"].get(required.str()).is_some());
         }
     }
-    assert_eq!(names, ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]);
+    assert_eq!(names, common::OFFERED);
     let headers: Vec<(&str, &str)> = request["headers"]
         .array()
         .iter()

@@ -427,11 +427,6 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
     let expected = [
         "     Reference window: 400k tokens",
         "",
-        "     Deferred tools",
-        "     NotebookEdit: 0 tokens",
-        "     WebFetch: 0 tokens",
-        "     WebSearch: 0 tokens",
-        "",
         "     Memory files · /memory",
         r"     ├ ~\profile\AGENTS.md: 12 tokens",
         r"     ├ ~\project\AGENTS.md: 12 tokens",
@@ -467,32 +462,24 @@ fn context_counts_only_loaded_files_without_entering_a_turn() {
         assert_eq!(request["model"], "claude-opus-5-5");
         assert_eq!(request["messages"].as_array().unwrap().len(), 1);
         assert_eq!(request["messages"][0]["role"], "user");
-        let tools = request["tools"].as_array().map_or(0, Vec::len);
-        let category = match tools {
+        let tools = request["tools"].as_array();
+        let category = match tools.map_or(0, Vec::len) {
             0 if sources.iter().any(|(_, s)| body.contains(s)) => 0,
             0 if body.contains("foo") => 1,
             0 => 2,
-            _ => 3,
+            _ => {
+                let names: Vec<_> = tools
+                    .unwrap()
+                    .iter()
+                    .map(|tool| tool["name"].as_str().unwrap())
+                    .collect();
+                assert_eq!(names, common::OFFERED);
+                3
+            }
         };
         counts[category] += 1;
     }
-    assert_eq!(counts, [5, 1, 3, 4]);
-    let counted = bodies
-        .iter()
-        .filter_map(|body| {
-            let request: serde_json::Value = serde_json::from_str(body).unwrap();
-            let tools = request["tools"].as_array()?;
-            (tools.len() == 1).then(|| tools[0]["name"].as_str().unwrap().to_owned())
-        })
-        .collect::<Vec<_>>();
-    assert!(bodies.iter().any(|body| body.contains("\"Read\"")));
-    for tool in ["NotebookEdit", "WebFetch", "WebSearch"] {
-        assert_eq!(
-            counted.iter().filter(|name| *name == tool).count(),
-            1,
-            "{counted:?}"
-        );
-    }
+    assert_eq!(counts, [5, 1, 3, 1]);
     for excluded in ["Child only.", "Closed memory", "/memory", "/context all"] {
         assert!(!bodies.iter().any(|b| b.contains(excluded)), "{excluded}");
     }
