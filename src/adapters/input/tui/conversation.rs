@@ -374,7 +374,6 @@ impl Running {
     /// under the rows before it, with no blank row between.
     fn answered(
         &mut self,
-        chat: &Chat,
         id: &str,
         report: &Report,
         content: &str,
@@ -397,10 +396,10 @@ impl Running {
         }
         let header = call.header();
         match (report, header) {
-            (Report::Ran { change, .. }, Some(header)) => {
+            (Report::Ran { change, grant, .. }, Some(header)) => {
                 let mut rows = vec![format!("● {header}")];
                 if let Some(change) = change {
-                    if chat.is_plan_file(&change.path) {
+                    if *grant == permission::Grant::PlanFile {
                         rows = vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
                     } else {
                         rows.extend(call.done(change));
@@ -2289,16 +2288,34 @@ impl Conversation {
 
     /// Input already read belongs to the composer. Put the question back in
     /// the waiting slot in case that input opens a panel or withdraws the Turn.
-    pub fn defer_undrawn_prompt(&mut self) {
-        if self.undrawn_prompt() {
+    pub fn defer_prompt(&mut self) {
+        if matches!(self.panel, Some(Panel::Permission(_) | Panel::Collect(_))) {
             if let (Some(running), Some(prompt)) = (&mut self.running, self.panel.take()) {
                 running.waiting = Some(prompt);
             }
         }
     }
 
+    /// A /tui command read before the old frame may have deferred its question.
+    pub fn renderer_changed(&mut self) {
+        Self::clear_drawn(self.panel.as_mut());
+        Self::clear_drawn(self.running.as_mut().and_then(|r| r.waiting.as_mut()));
+    }
+
+    fn clear_drawn(panel: Option<&mut Panel>) {
+        match panel {
+            Some(Panel::Permission(prompt)) => prompt.drawn = false,
+            Some(Panel::Collect(dialog)) => dialog.drawn = false,
+            _ => {}
+        }
+    }
+
     pub fn show_waiting_prompt(&mut self) {
-        if self.panel.is_none() {
+        if self.panel.is_some() {
+            // Earlier input can open a panel over an already drawn question.
+            // Once it closes, the question needs a new frame to take keys.
+            Self::clear_drawn(self.running.as_mut().and_then(|r| r.waiting.as_mut()));
+        } else {
             self.panel = self
                 .running
                 .as_mut()
@@ -2555,6 +2572,14 @@ impl Conversation {
             // Backspace acts at the cursor. Esc is a plain No inside an input too (the comparator
             // measured on the Bash prompt, 2026-12-14, ticket 34).
             Some(Panel::Permission(prompt)) => {
+                // IGt in chunk-7efwbsvy.js closes Yes, then No, before
+                // considering the session choice, even if focus moved.
+                if key == Key::BackTab && matches!(prompt.call.name.as_str(), "Write" | "Edit") {
+                    if let Some(open) = prompt.amend.iter_mut().find(|field| field.is_some()) {
+                        *open = None;
+                        return true;
+                    }
+                }
                 // On a Bash question Shift+Tab toggles the same field as Tab.
                 let key = match key {
                     Key::BackTab if prompt.call.name == "Bash" => Key::Tab,
@@ -2591,11 +2616,7 @@ impl Conversation {
                     Key::Up => prompt.focus_on((prompt.focus + count - 1) % count),
                     Key::Down if prompt.focus + 1 == count => prompt.past += 1,
                     Key::Down => prompt.focus_on(prompt.focus + 1),
-                    Key::BackTab
-                        if prompt.file_shortcut() && prompt.amend.iter().all(Option::is_none) =>
-                    {
-                        self.answer(1);
-                    }
+                    Key::BackTab if prompt.file_shortcut() => self.answer(1),
                     Key::Tab => {
                         if let Some(slot) = slot {
                             prompt.amend[slot] = Some(Amend::default());
@@ -2808,11 +2829,6 @@ impl Conversation {
         if let Some(running) = self.running.as_mut() {
             if let Answer::YesWith(words) = &answer {
                 running.said = Some(words.clone());
-            }
-            if let Some(call) = running.call.as_mut() {
-                if !matches!(answer, Answer::No | Answer::NoWith(_)) {
-                    call.phase = Phase::Running;
-                }
             }
         }
         let _ = prompt.reply.send(answer);
@@ -3641,7 +3657,7 @@ impl Conversation {
                     report,
                     content,
                     failed,
-                } => running.answered(&self.chat, &id, &report, &content, failed, transcript),
+                } => running.answered(&id, &report, &content, failed, transcript),
                 Event::Loaded(id, files) => {
                     if let Some(call) = running.select(&id, transcript) {
                         call.loaded.extend(files);

@@ -4316,13 +4316,84 @@ fn turn_keys_file_shortcut() {
         shell.key(Key::Tab);
         shell.key(Key::BackTab);
         assert!(shell.conversation.panel(WIDTH).is_some());
-        shell.key(Key::Tab);
         shell.key(Key::BackTab);
         assert!(shell.conversation.panel(WIDTH).is_none());
         shell.wait(|s| !s.conversation.busy());
         assert_eq!(record.file(path).as_deref(), Some("new"));
         assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
     }
+}
+
+#[test]
+fn turn_keys_close_amend() {
+    let path = r"D:\p\ws\a.txt";
+    for call in [
+        write_call("w", path, "new"),
+        edit_call("e", path, "old", "new", None),
+    ] {
+        let mut boot = Boot::default();
+        let (mut shell, record) = tool_shell(
+            &mut boot,
+            vec![vec![call], text("Done.")],
+            Policy::default(),
+            None,
+        );
+        put_file(&record.files, Path::new(path), b"old");
+        shell.enter("Change.");
+        shell.wait(|s| s.conversation.panel(WIDTH).is_some());
+        for _ in 0..2 {
+            let before = shell.conversation.panel(WIDTH).unwrap();
+            shell.key(Key::Tab);
+            assert_ne!(shell.conversation.panel(WIDTH).as_ref(), Some(&before));
+            shell.key(Key::BackTab);
+            assert_eq!(shell.conversation.panel(WIDTH), Some(before));
+            assert_eq!(record.file(path).as_deref(), Some("old"));
+            shell.key(Key::Up);
+        }
+        shell.key(Key::BackTab);
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(record.file(path).as_deref(), Some("new"));
+    }
+}
+
+#[test]
+fn turn_keys_plan_row_after_cycle() {
+    let mut boot = Boot::default();
+    let files = Files::default();
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: files.clone(),
+        ended: Default::default(),
+    });
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    let actions = Actions::new(policy, read_places(), effects).interactive();
+    let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+    let provider = anthropic()
+        .turns(vec![
+            vec![write_call("w", path.to_str().unwrap(), "plan")],
+            text("Done."),
+        ])
+        .shared();
+    let conversation = talk(chat(&[provider]))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut shell = shell(&mut boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("Plan it.");
+    // Let the worker write, then cycle before polling its result.
+    let until = Instant::now() + Duration::from_secs(5);
+    while file(&files, &path).is_none() {
+        assert!(Instant::now() < until);
+        thread::sleep(Duration::from_millis(2));
+    }
+    shell.key(Key::BackTab);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Updated plan")));
 }
 
 #[test]
@@ -4991,6 +5062,13 @@ fn ping_turns(after: &str) -> Vec<Vec<Content>> {
         "Ping the loopback address once",
     );
     vec![vec![ping], text(after)]
+}
+
+pub(super) fn permission_shell(boot: &mut Boot) -> Shell<'_> {
+    let (mut shell, _) = tool_shell(boot, ping_turns("Done."), Policy::default(), None);
+    shell.enter("Ping it.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell
 }
 
 pub(super) fn question_shell(boot: &mut Boot) -> Shell<'_> {

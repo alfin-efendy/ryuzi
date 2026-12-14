@@ -144,13 +144,23 @@ impl Parser {
         self.holding() || (self.paste.is_some() && !self.discard_paste)
     }
 
-    /// A missing paste terminator must not hide an interrupt from the shell.
+    pub fn pasting(&self) -> bool {
+        // A lone ESC still gets its normal hold. Once the CSI starts,
+        // keep a possible paste opener intact across the draw timeout.
+        self.paste.is_some() || (self.pending.len() > 1 && PASTE_START.starts_with(&self.pending))
+    }
+
+    /// An interrupt breaks a held key sequence, but is literal inside a paste.
     pub fn push_waiting(&mut self, text: &str) -> Vec<Input> {
         let mut parts = text.split('\x03');
         let mut inputs = self.push(parts.next().unwrap());
         for rest in parts {
-            *self = Self::default();
-            inputs.push(Input::Key(Key::CtrlC));
+            if self.paste.is_some() {
+                self.push("\x03");
+            } else {
+                *self = Self::default();
+                inputs.push(Input::Key(Key::CtrlC));
+            }
             inputs.extend(self.push(rest));
         }
         inputs

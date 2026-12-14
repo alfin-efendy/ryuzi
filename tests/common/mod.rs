@@ -45,6 +45,10 @@ pub fn select_all() -> String {
 /// fixtures/context/tool-search-select-print.json. Ryuzi sends text definitions instead
 /// of references, then ordinary complete tools without a loading flag.
 pub fn check_discovery(requests: &[Json]) {
+    check_discovery_with(requests, &OFFERED);
+}
+
+pub fn check_discovery_with(requests: &[Json], offered: &[&str]) {
     let body = |index: usize| {
         serde_json::from_str::<serde_json::Value>(requests[index]["bodyUtf8"].str()).unwrap()
     };
@@ -58,7 +62,15 @@ pub fn check_discovery(requests: &[Json]) {
             .map(|t| t["name"].as_str().unwrap().to_owned())
             .collect::<Vec<_>>()
     };
-    assert_eq!(names(&first), OFFERED);
+    assert_eq!(names(&first), offered);
+    fn definition<'a>(body: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+        body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap()
+    }
     for request in [&first, &second] {
         let environment = &request["messages"][1];
         assert_eq!(environment["role"], "system");
@@ -78,31 +90,20 @@ pub fn check_discovery(requests: &[Json]) {
     let fixture = fixture("context/tool-search-select-print.json");
     let schema = &fixture["cases"][0]["observed"]["definitions"]["ToolSearch"]["input_schema"];
     assert_eq!(
-        first["tools"][5]["input_schema"],
+        definition(&first, "ToolSearch")["input_schema"],
         serde_json::from_str::<serde_json::Value>(&schema.to_text()).unwrap()
     );
-    assert_eq!(
-        names(&second),
-        [
-            "Bash",
-            "Edit",
-            "Glob",
-            "Grep",
-            "NotebookEdit",
-            "Read",
-            "ToolSearch",
-            "WebFetch",
-            "WebSearch",
-            "Write"
-        ]
-    );
+    let mut loaded = offered.to_vec();
+    loaded.extend(["NotebookEdit", "WebFetch", "WebSearch"]);
+    loaded.sort_unstable();
+    assert_eq!(names(&second), loaded);
     let result = &second["messages"].as_array().unwrap().last().unwrap()["content"][0];
     assert_eq!(result["tool_use_id"], "select");
     assert!(result.get("is_error").is_none());
     let mut lines = result["content"].as_str().unwrap().lines();
     assert_eq!(lines.next(), Some("<functions>"));
-    for index in [8, 7, 4] {
-        let tool = &second["tools"][index];
+    for name in ["WebSearch", "WebFetch", "NotebookEdit"] {
+        let tool = definition(&second, name);
         let line = lines
             .next()
             .unwrap()

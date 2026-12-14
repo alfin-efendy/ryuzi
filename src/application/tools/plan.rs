@@ -29,6 +29,7 @@ impl Plan {
         self.path.as_deref().filter(|_| self.active)
     }
 
+    #[cfg(test)]
     pub fn owns(&self, path: &Path) -> bool {
         self.owned.is_some() && self.file() == Some(path)
     }
@@ -103,7 +104,7 @@ impl<E: Effects> Actions<E> {
             return self.effects.write(path, &change.after);
         }
         if !self.plan_file(plan, path, true) {
-            if grant == Grant::Mode {
+            if grant == Grant::PlanFile {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
             return self.effects.write(path, &change.after);

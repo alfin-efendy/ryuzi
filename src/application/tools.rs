@@ -1810,7 +1810,7 @@ impl<E: Effects> Actions<E> {
                     Decision::Ask(Ask::Edit(_))
                         if name != "NotebookEdit" && self.plan_file(&judged.plan, path, true) =>
                     {
-                        Decision::Allow(Grant::Mode)
+                        Decision::Allow(Grant::PlanFile)
                     }
                     decision => decision,
                 }
@@ -2179,7 +2179,7 @@ impl<E: Effects> Actions<E> {
     fn file_read(&self, judged: &Judgement, path: &Path) -> Decision {
         match self.read_decision(judged, path) {
             Decision::Ask(Ask::Read(_)) if self.plan_file(&judged.plan, path, false) => {
-                Decision::Allow(Grant::Mode)
+                Decision::Allow(Grant::PlanFile)
             }
             decision => decision,
         }
@@ -2910,9 +2910,9 @@ pub fn run_turn<E: Effects>(
                         }
                     },
                 };
-                observe(Step::Running(&call.id));
-                // Dispatch under this mode. Keep the plan's identity checks
-                // in force for the whole write without locking across I/O.
+                // A call starts under the mode in force at this last check.
+                // A change after it reaches the next call. Keep the plan
+                // snapshot for the write without holding the lock across I/O.
                 let plan = {
                     let judged = actions.judged();
                     if automatic && judged.mode_revision != revision {
@@ -2920,6 +2920,7 @@ pub fn run_turn<E: Effects>(
                     }
                     judged.plan.clone()
                 };
+                observe(Step::Running(&call.id));
                 break if call.name == "ToolSearch" && cancel.is_cancelled() {
                     (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                 } else if call.name == "ToolSearch" {
@@ -4233,6 +4234,7 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
+    // plan-ctrlg-and-names-120x40.json grants the Session's own file in these plan cases.
     fn plan_first_write_requires_exclusive_creation() {
         use crate::adapters::output::{profile::tests::Scratch, tools::Local};
         let scratch = Scratch::new("plan-create");
@@ -4251,13 +4253,13 @@ mod tests {
                 serde_json::json!({"file_path":file, "old_string":"", "new_string":"ours"})
             };
             let change = call("w", tool, &input.to_string());
-            assert_eq!(actions.check(&change), Check::Run(Grant::Mode));
+            assert_eq!(actions.check(&change), Check::Run(Grant::PlanFile));
             // Both Sessions checked a free name. The other created it first.
             let input = serde_json::json!({"file_path":file, "content":""});
             let first = call("first", "Write", &input.to_string());
-            assert_eq!(other.check(&first), Check::Run(Grant::Mode));
-            other.run(&first, Grant::Mode, &Cancel::default());
-            let (_, report) = actions.run(&change, Grant::Mode, &Cancel::default());
+            assert_eq!(other.check(&first), Check::Run(Grant::PlanFile));
+            other.run(&first, Grant::PlanFile, &Cancel::default());
+            let (_, report) = actions.run(&change, Grant::PlanFile, &Cancel::default());
             assert_eq!(report, Report::Refused);
             assert!(std::fs::read(file).unwrap().is_empty());
         }
@@ -4277,9 +4279,9 @@ mod tests {
         let write = call("w", "Write", &input.to_string());
         let input = serde_json::json!({"file_path":file});
         let read = call("r", "Read", &input.to_string());
-        assert_eq!(actions.check(&write), Check::Run(Grant::Mode));
-        actions.run(&write, Grant::Mode, &Cancel::default());
-        assert_eq!(actions.check(&read), Check::Run(Grant::Mode));
+        assert_eq!(actions.check(&write), Check::Run(Grant::PlanFile));
+        actions.run(&write, Grant::PlanFile, &Cancel::default());
+        assert_eq!(actions.check(&read), Check::Run(Grant::PlanFile));
         let folder = file.parent().unwrap();
         let name = file.file_name().unwrap().to_str().unwrap();
         let read_at = |path: PathBuf| {
@@ -4287,7 +4289,7 @@ mod tests {
             call("r", "Read", &input.to_string())
         };
         let alias = folder.join("other").join("..").join(name);
-        assert_eq!(actions.check(&read_at(alias)), Check::Run(Grant::Mode));
+        assert_eq!(actions.check(&read_at(alias)), Check::Run(Grant::PlanFile));
         for other in [
             folder.join(name.to_uppercase()),
             folder.join(format!("{name}.bak")),
@@ -4325,7 +4327,7 @@ mod tests {
             actions.effects.links.clear();
         }
         assert!(matches!(actions.check(&read), Check::Ask(_)));
-        assert_eq!(actions.check(&write), Check::Run(Grant::Mode));
+        assert_eq!(actions.check(&write), Check::Run(Grant::PlanFile));
 
         // A missing plans directory must not hide a junction higher up.
         use crate::adapters::output::{profile::tests::Scratch, tools::Local};
@@ -4371,14 +4373,14 @@ mod tests {
             call("w", "Write", &input.to_string())
         };
         actions.effects.files.insert(path.into(), Vec::new());
-        let run = Check::Run(Grant::Mode);
+        let run = Check::Run(Grant::PlanFile);
         assert_eq!(actions.check(&write(path)), run);
-        let (result, _) = actions.run(&write(path), Grant::Mode, &Cancel::default());
+        let (result, _) = actions.run(&write(path), Grant::PlanFile, &Cancel::default());
         assert!(result.content.starts_with("File created successfully at:"));
         let edit = serde_json::json!({"file_path":path, "old_string":"draft", "new_string":"plan"});
         let edit = call("e", "Edit", &edit.to_string());
         assert_eq!(actions.check(&edit), run);
-        actions.run(&edit, Grant::Mode, &Cancel::default());
+        actions.run(&edit, Grant::PlanFile, &Cancel::default());
         assert_eq!(actions.effects.files[path], b"plan");
         let read = serde_json::json!({"file_path":path});
         assert_eq!(actions.check(&call("r", "Read", &read.to_string())), run);
@@ -4562,11 +4564,88 @@ mod tests {
     }
 
     #[test]
-    fn turn_keys_recheck_before_dispatch() {
+    fn turn_keys_manual_plan_path() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan.");
+        let file = actions.judged().plan.file().unwrap().to_owned();
+        let input = serde_json::json!({"file_path":file, "content":"ours"});
+        let write = call("w", "Write", &input.to_string());
+        let Check::Run(automatic) = actions.check(&write) else {
+            panic!("expected a plan grant");
+        };
+        actions
+            .effects
+            .files
+            .insert(file.clone(), b"theirs".to_vec());
+        let input = serde_json::json!({"file_path":file});
+        let read = call("r", "Read", &input.to_string());
+        actions.set_shell_mode(Mode::Default);
+        actions.run(&read, Grant::Rule(Source::Session), &Cancel::default());
+        let Check::Ask(question) = actions.check(&write) else {
+            panic!("expected an outside Write question");
+        };
+        assert!(matches!(question.offer, Offer::AcceptEditsIn(_)));
+        let (manual, _) = actions.judged().accept(&question.offer);
+        actions.set_shell_mode(Mode::Plan);
+        let (_, report) = actions.run(&write, automatic, &Cancel::default());
+        assert_eq!(report, Report::Refused);
+        assert_eq!(actions.effects.files[&file], b"theirs");
+        let (_, report) = actions.run(&write, manual, &Cancel::default());
+        assert!(matches!(report, Report::Ran { .. }), "{report:?}");
+        assert_eq!(actions.effects.files[&file], b"ours");
+        assert_ne!(automatic, manual);
+    }
+
+    #[test]
+    fn turn_keys_running_starts_call() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         actions.set_shell_mode(Mode::AcceptEdits);
         let shared = actions.judgement();
+        let mut pending = vec![reply(
+            vec![
+                Content::ToolUse(call("a", "Write", r#"{"file_path":"a","content":"a"}"#)),
+                Content::ToolUse(call("b", "Write", r#"{"file_path":"b","content":"b"}"#)),
+            ],
+            "tool_use",
+        )];
+        let mut asked = Vec::new();
+        let mut started = Vec::new();
+        run_turn(
+            &mut actions,
+            &[],
+            &mut |_| Ok(pending.pop().unwrap()),
+            &mut |call, _| {
+                asked.push(call.id.clone());
+                Answer::No
+            },
+            &mut |step| {
+                if let Step::Running(id) = step {
+                    started.push(id.to_owned());
+                    judged(&shared).cycle_to(Mode::Plan);
+                }
+            },
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(started, ["a"]);
+        assert_eq!(asked, ["b"]);
+        assert_eq!(memory.files.len(), 1);
+    }
+
+    #[test]
+    fn turn_keys_recheck_before_dispatch() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.set_shell_mode(Mode::AcceptEdits);
+        // Change mode during the preview, before the last check.
+        actions
+            .effects
+            .leave_on_probe
+            .set(Some(actions.judgement()));
         let mut pending = vec![
             reply(vec![Content::Text("Done.".into())], "end_turn"),
             reply(
@@ -4583,11 +4662,7 @@ mod tests {
             &[],
             &mut |_| Ok(pending.pop().unwrap()),
             &mut |_, _| Answer::No,
-            &mut |step| {
-                if let Step::Running("w") = step {
-                    judged(&shared).cycle_to(Mode::Plan);
-                }
-            },
+            &mut |step| assert!(!matches!(step, Step::Running(_))),
             &Cancel::default(),
             &mut |_| Ok(()),
         )
@@ -4596,6 +4671,7 @@ mod tests {
     }
 
     #[test]
+    // plan-ctrlg-and-names-120x40.json, the Session's plan file.
     fn turn_keys_plan_ownership_during_write() {
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -4604,14 +4680,14 @@ mod tests {
         let file = actions.judged().plan.file().unwrap().to_owned();
         let input = serde_json::json!({"file_path":file, "content":"ours"});
         let write = call("w", "Write", &input.to_string());
-        assert_eq!(actions.check(&write), Check::Run(Grant::Mode));
+        assert_eq!(actions.check(&write), Check::Run(Grant::PlanFile));
         // Once dispatch has started, leaving plan must not skip its path
         // checks, exclusive creation or ownership record.
         actions
             .effects
             .leave_on_probe
             .set(Some(actions.judgement()));
-        actions.run(&write, Grant::Mode, &Cancel::default());
+        actions.run(&write, Grant::PlanFile, &Cancel::default());
         assert!(!actions.judged().plan.active);
         actions.set_shell_mode(Mode::Plan);
         assert!(actions.judged().plan.owns(&file));

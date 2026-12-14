@@ -589,7 +589,7 @@ fn decision(grant: Grant) -> String {
     let (source, reason) = match grant {
         Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
         Grant::Rule(Source::CliArg | Source::Session) => ("user_temporary", "rule"),
-        Grant::Mode | Grant::Workspace => ("config", "mode"),
+        Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
     };
     object(&[
         ("decision", string("accept")),

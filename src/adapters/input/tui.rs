@@ -1039,7 +1039,9 @@ impl Shell<'_> {
     /// transcript take keys before the composer, and a paste does not reach the draft they hide:
     /// the key panel takes it. PageUp, PageDown and Ctrl+End move the transcript.
     fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
-        self.conversation.defer_undrawn_prompt();
+        if self.conversation.undrawn_prompt() {
+            self.conversation.defer_prompt();
+        }
         if let Some(mut dialog) = self.export.take() {
             match dialog.input(input, &self.workspace) {
                 None => self.export = Some(dialog),
@@ -1177,6 +1179,12 @@ impl Shell<'_> {
                     self.housekeep();
                     self.conversation
                         .add_directory(&path, line, &mut self.transcript)
+                }
+                Effect::Switch(target, command) => {
+                    if self.composer.set_renderer(target) {
+                        self.conversation.renderer_changed();
+                    }
+                    effects.push(Effect::Switch(target, command));
                 }
                 effect => effects.push(effect),
             }
@@ -1467,6 +1475,21 @@ impl Shell<'_> {
         }
     }
 
+    fn console_input(
+        &mut self,
+        console: &Console,
+        input: Input,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Vec<Effect> {
+        self.composer.set_typing(console.typing());
+        if console.before_prompt() {
+            self.conversation.defer_prompt();
+        }
+        self.input(input, now, width, height)
+    }
+
     /// Runs the composer until it exits.
     fn run(
         &mut self,
@@ -1488,8 +1511,14 @@ impl Shell<'_> {
             // last: the menu a '/' would open is not drawn for a whole command line, and a
             // permission prompt the Turn opens during the batch takes none of its keys.
             self.conversation.show_waiting_prompt();
-            if self.conversation.undrawn_prompt() {
-                console.draw_prompt(|| self.draw(&mut drawing))?;
+            if self.export.is_none() && self.conversation.undrawn_prompt() {
+                if console.draw_prompt(|| {
+                    // A covering panel may have opened and closed within one batch.
+                    drawing.shown = None;
+                    self.draw(&mut drawing)
+                })? {
+                    self.conversation.drawn();
+                }
             } else {
                 console.cancel_prompt_wait();
                 if first || !console.queued() {
@@ -1515,19 +1544,9 @@ impl Shell<'_> {
             match event {
                 None => self.composer.expire(now),
                 Some(Event::Resize) => drawing.shown = None,
-                Some(Event::ComposerChar(c)) => {
-                    let (width, height) = size()?;
-                    self.composer.handle(
-                        Input::Key(Key::Char(c)),
-                        now,
-                        view::text_width(width),
-                        height,
-                    );
-                }
                 Some(Event::Input(input)) => {
                     let (width, height) = size()?;
-                    self.composer.set_typing(console.typing());
-                    for effect in self.input(input, now, width, height) {
+                    for effect in self.console_input(console, input, now, width, height) {
                         match effect {
                             Effect::History(text) => {
                                 let _ = history::append(&text, &self.workspace, &self.session);
@@ -1551,7 +1570,6 @@ impl Shell<'_> {
                                 }
                             }
                             Effect::Switch(target, command) => {
-                                self.composer.set_renderer(target);
                                 drawing = self.switch(console, drawing, target, &command)?;
                             }
                             // The shell's own effects were taken in `input`.
@@ -1773,7 +1791,6 @@ impl Shell<'_> {
         let (width, height) = size()?;
         let (shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
-            self.conversation.drawn();
             return Ok(());
         }
         match &mut drawing.screen {
@@ -1798,7 +1815,6 @@ impl Shell<'_> {
             }
         }
         drawing.shown = Some(shown);
-        self.conversation.drawn();
         Ok(())
     }
 }

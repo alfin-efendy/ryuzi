@@ -147,6 +147,19 @@ fn grep_glob_default_mode() {
     }
 }
 
+// fixtures/authorization/ask-user-question-single-and-other-120x40.json
+// includes AskUserQuestion from the first interactive request.
+const SHELL_TOOLS: [&str; 8] = [
+    "AskUserQuestion",
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "Read",
+    "ToolSearch",
+    "Write",
+];
+
 /// fixtures/context/tool-search-120x40.json and tool-search-persistence-120x40.json.
 /// Ryuzi returns text and keeps ordinary definitions across the summary boundary.
 #[test]
@@ -235,7 +248,7 @@ fn tool_search_shell() {
         .into_iter()
         .filter(|r| Json::parse(r["bodyUtf8"].str())["model"].str() == model)
         .partition(|r| r["path"].str().ends_with("/count_tokens"));
-    common::check_discovery(&requests);
+    common::check_discovery_with(&requests, &SHELL_TOOLS);
     assert_eq!(requests.len(), 8);
     let counted = counts
         .iter()
@@ -257,7 +270,7 @@ fn tool_search_shell() {
     assert_eq!(error["content"].str(),"<tool_use_error>InputValidationError: ToolSearch failed due to the following issue:\nThe required parameter `query` is missing</tool_use_error>");
     for (i, r) in requests.iter().enumerate().skip(2) {
         let body = Json::parse(r["bodyUtf8"].str());
-        assert_eq!(body["tools"].array().len(), 10);
+        assert_eq!(body["tools"].array().len(), SHELL_TOOLS.len() + 3);
         let messages = body["messages"].to_text();
         assert_eq!(messages.matches("available via ToolSearch").count(), 1);
         assert_eq!(messages.contains("tools were loaded earlier"), i >= 6);
@@ -1708,7 +1721,7 @@ fn notebook_edit_preview_reject_retry_and_accept_edits() {
             .iter()
             .map(|tool| tool["name"].str())
             .collect();
-        assert_eq!(names, common::OFFERED);
+        assert_eq!(names, SHELL_TOOLS);
     }
     let retry = bodies[2]["messages"].to_text();
     assert!(retry.contains("STOP what you are doing"));

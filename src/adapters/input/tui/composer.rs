@@ -408,12 +408,14 @@ impl Composer {
         }
     }
 
-    /// Offers the commands of `renderer`.
-    pub fn set_renderer(&mut self, renderer: Renderer) {
+    /// Offers the commands of `renderer` and reports whether the renderer changed.
+    pub fn set_renderer(&mut self, renderer: Renderer) -> bool {
+        let previous = self.classic;
         self.classic = renderer == Renderer::Classic;
         self.catalog.set_classic(self.classic);
         self.column = listed_column(&self.catalog);
         self.list = None;
+        self.classic != previous
     }
 
     /// Whether more characters typed in the same write follow the next key. Text typed in one

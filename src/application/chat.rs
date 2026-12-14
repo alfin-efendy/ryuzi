@@ -571,12 +571,6 @@ impl Chat {
         context
     }
 
-    pub fn is_plan_file(&self, path: &Path) -> bool {
-        self.inventory
-            .as_ref()
-            .is_some_and(|i| tools::judged(&i.judgement).plan.owns(path))
-    }
-
     pub fn register_public(&mut self, provider: Arc<dyn Provider>) {
         let id = provider.id().to_owned();
         if self.provider(&id).is_none() {

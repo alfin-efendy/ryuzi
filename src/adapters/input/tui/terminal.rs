@@ -23,6 +23,7 @@ const MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 const RESET_MOUSE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
 /// A key read longer than this after the previous read is preceded by `RESUMED_MODES`.
 const RESUME_AFTER: Duration = Duration::from_secs(5);
+const PASTE_IDLE: Duration = Duration::from_secs(1);
 /// Leaves one blank row below the cursor, scrolling the screen when the cursor is on its last row.
 pub const SPARE_ROW: &str = "\n\x1b[A";
 
@@ -30,19 +31,34 @@ pub const SPARE_ROW: &str = "\n\x1b[A";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Input(Input),
-    /// A character begun before the question but completed after its timeout.
-    ComposerChar(char),
     Resize,
 }
 
 /// What the reader thread sends.
 enum Received {
-    /// Screen, complete characters and whether the decoder retained a prefix.
-    Text(u64, String, bool),
+    Text(u64, String, Read),
     Boundary,
     Resize,
     Wake,
     Closed,
+}
+
+struct Read {
+    at: Instant,
+    partial: bool,
+    /// Check for a lone new unit before decoding. A retained prefix can
+    /// produce a replacement character ahead of an interrupt.
+    lone_interrupt: bool,
+}
+
+impl Read {
+    fn new(partial: bool, lone_interrupt: bool) -> Self {
+        Self {
+            at: Instant::now(),
+            partial,
+            lone_interrupt,
+        }
+    }
 }
 
 /// Count input still at the OS boundary while excluding reads. A batch already
@@ -51,6 +67,7 @@ enum Received {
 struct Reader {
     frame: u64,
     pending: usize,
+    reset_decoder: bool,
 }
 
 impl Reader {
@@ -77,13 +94,16 @@ pub struct Console {
     following: Option<Received>,
     prompt_deadline: Option<Instant>,
     partial_char: bool,
-    late_char: bool,
     wake: Sender<Received>,
     parser: Parser,
     /// When a held ESC becomes the Escape key.
     held: Option<Instant>,
     inputs: VecDeque<Input>,
     reader: Arc<Mutex<Reader>>,
+    available: fn() -> io::Result<usize>,
+    /// Startup screens discard older reads. A Turn prompt keeps them for the composer.
+    discard_before: u64,
+    input_frame: u64,
     frame: u64,
     last_read: Instant,
 }
@@ -107,12 +127,14 @@ impl Console {
             following: None,
             prompt_deadline: None,
             partial_char: false,
-            late_char: false,
             wake,
             parser: Parser::default(),
             held: None,
             inputs: VecDeque::new(),
             reader,
+            available: reader::available,
+            discard_before: 0,
+            input_frame: 0,
             frame: 0,
             last_read: Instant::now(),
         };
@@ -136,23 +158,15 @@ impl Console {
                 return Ok(Some(Event::Input(input)));
             }
             let completing = self.prompt_deadline.is_some() && self.buffered.is_empty();
-            if completing {
-                if self.ready_to_draw() {
-                    return Ok(None);
-                }
-                if self.queued() {
-                    continue;
-                }
+            if completing && self.ready_to_draw() {
+                return Ok(None);
             }
             let deadline = if completing {
                 deadline.into_iter().chain(self.prompt_deadline).min()
             } else {
                 deadline
             };
-            let until = match (self.held, deadline) {
-                (Some(hold), Some(deadline)) => Some(hold.min(deadline)),
-                (hold, deadline) => hold.or(deadline),
-            };
+            let until = self.held.into_iter().chain(deadline).min();
             let received = match (
                 self.buffered.pop_front().or_else(|| self.following.take()),
                 until,
@@ -169,52 +183,71 @@ impl Console {
             };
             match received {
                 Ok(Received::Boundary) => unreachable!("consumed when the question arrived"),
-                Ok(Received::Text(frame, mut text, partial)) => {
-                    if frame != self.frame {
+                Ok(Received::Text(frame, mut text, read)) => {
+                    let at = read.at;
+                    let partial = read.partial;
+                    let gap = at.saturating_duration_since(self.last_read);
+                    self.last_read = at;
+                    // Only a lone interrupt after silence can abandon a paste.
+                    // The interrupt itself belongs to this read, even across a frame.
+                    if gap >= PASTE_IDLE && self.parser.pasting() && read.lone_interrupt {
+                        self.parser = Parser::default();
+                        self.partial_char = false;
+                        if text.starts_with(char::REPLACEMENT_CHARACTER) {
+                            text.remove(0);
+                        }
+                    }
+                    if frame < self.discard_before {
                         self.parser.push(&text);
                         self.parser.discard();
                         continue;
                     }
-                    let now = Instant::now();
-                    if now.duration_since(self.last_read) > RESUME_AFTER {
+                    if gap > RESUME_AFTER {
                         self.resume()?;
                     }
-                    self.last_read = now;
-                    if self.late_char && !text.is_empty() {
-                        self.late_char = false;
-                        let c = text.remove(0);
-                        self.buffered
-                            .push_front(Received::Text(frame, text, partial));
-                        return Ok(Some(Event::ComposerChar(c)));
+                    // A split input belongs to its first read. Keep the rest
+                    // of the completing read with its own frame, in order.
+                    let crossing =
+                        self.input_frame < frame && (self.partial_char || self.parser.incomplete());
+                    if !crossing {
+                        self.input_frame = frame;
                     }
-                    if completing {
-                        // Only finish the pending key or paste. Even the rest
-                        // of this same read belongs to the new question.
+                    if completing || crossing {
                         let mut used = 0;
                         for c in text.chars() {
                             used += c.len_utf8();
-                            self.inputs
-                                .extend(self.parser.push_waiting(c.encode_utf8(&mut [0; 4])));
-                            self.partial_char = false;
+                            let mut bytes = [0; 4];
+                            let c = c.encode_utf8(&mut bytes);
+                            self.inputs.extend(if crossing {
+                                self.parser.push(c)
+                            } else {
+                                self.parser.push_waiting(c)
+                            });
                             if !self.parser.incomplete()
                                 || self.prompt_deadline.is_some_and(|d| Instant::now() >= d)
                             {
                                 break;
                             }
                         }
-                        if used < text.len() || (partial && !self.parser.incomplete() && used > 0) {
+                        let split =
+                            used < text.len() || (partial && !self.parser.incomplete() && used > 0);
+                        self.partial_char = partial && !split;
+                        if split {
                             self.following =
-                                Some(Received::Text(frame, text.split_off(used), partial));
+                                Some(Received::Text(frame, text.split_off(used), read));
                         }
                     } else {
                         self.partial_char = partial;
-                        self.inputs.extend(if self.prompt_deadline.is_some() {
-                            self.parser.push_waiting(&text)
-                        } else {
-                            self.parser.push(&text)
-                        });
+                        self.inputs.extend(
+                            if self.prompt_deadline.is_some() || self.before_prompt() {
+                                self.parser.push_waiting(&text)
+                            } else {
+                                self.parser.push(&text)
+                            },
+                        );
                     }
-                    self.held = self.parser.holding().then(|| now + ESCAPE_HOLD);
+                    self.held =
+                        (self.parser.holding() && !self.parser.pasting()).then(|| at + ESCAPE_HOLD);
                     // Let the shell poll for a question even when continuous
                     // paste fragments keep recv_timeout from timing out.
                     if !self.queued() && deadline.is_some_and(|d| Instant::now() >= d) {
@@ -239,20 +272,39 @@ impl Console {
         }
     }
 
+    /// All queued inputs share a read, including a split input's first read.
+    pub fn before_prompt(&self) -> bool {
+        self.input_frame < self.frame
+    }
+
     /// Only input arriving after the first frame may act on this screen.
     pub fn first_frame(&mut self) -> io::Result<()> {
-        self.cutoff(reader::available)
+        self.cutoff(self.available)
     }
 
     fn cutoff(&mut self, available: impl FnOnce() -> io::Result<usize>) -> io::Result<()> {
-        let mut reader = self.reader.lock().unwrap();
-        reader.pending = available()?;
-        reader.frame += 1;
-        self.frame = reader.frame;
+        self.publish(available, true)?;
+        self.discard_before = self.frame;
         self.inputs.clear();
         self.parser.discard();
         self.partial_char = false;
         self.held = None;
+        Ok(())
+    }
+
+    /// Publish immediately after output, under the same lock as both OS readers.
+    /// Unread records stay on the previous side. Only a screen that discards
+    /// that input also discards a character split across the boundary.
+    fn publish(
+        &mut self,
+        available: impl FnOnce() -> io::Result<usize>,
+        reset_decoder: bool,
+    ) -> io::Result<()> {
+        let mut reader = self.reader.lock().unwrap();
+        reader.pending = available()?;
+        reader.reset_decoder |= reset_decoder;
+        reader.frame += 1;
+        self.frame = reader.frame;
         Ok(())
     }
 
@@ -262,9 +314,8 @@ impl Console {
         !self.inputs.is_empty()
     }
 
-    /// Mark the end of the reads already sent, under the reader lock. Later
-    /// reads cannot extend this batch or restart the incomplete-input timeout.
-    pub fn draw_prompt(&mut self, draw: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    /// Bound the initial drain at arrival. Only publication after draw transfers focus.
+    pub fn draw_prompt(&mut self, draw: impl FnOnce() -> io::Result<()>) -> io::Result<bool> {
         if self.prompt_deadline.is_none() {
             self.prompt_deadline = Some(Instant::now() + ESCAPE_HOLD);
             self.buffered.extend(self.following.take());
@@ -281,22 +332,19 @@ impl Console {
                 self.buffered.push_back(batch);
             }
         }
-        if !self.queued() && self.buffered.is_empty() && self.ready_to_draw() {
-            self.prompt_deadline = None;
-            draw()?;
+        if !self.buffered.is_empty() || !self.ready_to_draw() {
+            return Ok(false);
         }
-        Ok(())
+        self.prompt_deadline = None;
+        draw()?;
+        self.publish(self.available, false)?;
+        Ok(true)
     }
 
-    fn ready_to_draw(&mut self) -> bool {
-        if self.prompt_deadline.is_some_and(|d| Instant::now() >= d) {
-            self.late_char |= self.partial_char;
-            self.partial_char = false;
-            self.inputs.extend(self.parser.flush());
-            self.parser = Parser::default();
-            self.held = None;
-        }
-        !self.queued() && !self.partial_char && !self.parser.incomplete()
+    fn ready_to_draw(&self) -> bool {
+        !self.queued()
+            && ((!self.partial_char && !self.parser.incomplete())
+                || self.prompt_deadline.is_some_and(|d| Instant::now() >= d))
     }
 
     pub fn cancel_prompt_wait(&mut self) {
@@ -458,6 +506,7 @@ mod mode {
     #[cfg(test)]
     mod tests {
         use super::super::*;
+        use crate::adapters::input::tui::{Effect, Shell};
 
         fn console() -> Console {
             let (wake, received) = mpsc::channel();
@@ -473,12 +522,14 @@ mod mode {
                 following: None,
                 prompt_deadline: None,
                 partial_char: false,
-                late_char: false,
                 wake,
                 parser: Parser::default(),
                 held: None,
                 inputs: VecDeque::new(),
                 reader: Arc::default(),
+                available: || Ok(0),
+                discard_before: 0,
+                input_frame: 0,
                 frame: 0,
                 last_read: Instant::now(),
             }
@@ -493,7 +544,7 @@ mod mode {
                 let mut batch = remaining[..count].to_vec();
                 remaining = &remaining[count..];
                 reader.consumed(count);
-                assert!(reader::send_text(&mut batch, &console.wake, frame));
+                assert!(reader::send_text(&mut batch, &console.wake, frame, 0));
             }
         }
 
@@ -544,6 +595,434 @@ mod mode {
         }
 
         #[test]
+        fn turn_keys_split_paste_start() {
+            let mut console = console();
+            deliver(&console, "\x1b[20");
+            console.draw_prompt(|| panic!("early")).unwrap();
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.prompt_deadline = Some(Instant::now());
+            console.draw_prompt(|| Ok(())).unwrap();
+            assert_eq!(
+                console
+                    .next(Some(Instant::now() + ESCAPE_HOLD * 2))
+                    .unwrap(),
+                None
+            );
+            deliver(&console, "0~1\x1b[201~2");
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Paste("1".into())))
+            );
+            assert!(console.before_prompt());
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('2'))))
+            );
+            assert!(!console.before_prompt());
+        }
+
+        #[test]
+        fn turn_keys_idle_prefix() {
+            let mut console = console();
+            let mut units: Vec<_> = "\x1b[200~a".encode_utf16().collect();
+            units.push(0xd83d);
+            assert!(reader::send_text(&mut units, &console.wake, 0, 0));
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.last_read -= Duration::from_secs(1);
+            units.push(0xde00);
+            units.extend("\x1b[201~1".encode_utf16());
+            assert!(reader::send_text(&mut units, &console.wake, 0, 1));
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Paste("a😀".into())))
+            );
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('1'))))
+            );
+        }
+
+        #[test]
+        fn turn_keys_paste_idle() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~unfinished");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.last_read -= Duration::from_secs(1);
+            deliver(&console, "2");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.last_read -= PASTE_IDLE;
+            deliver(&console, "\x032");
+            // As in fixtures/authorization/turn-keys-120x40.json (k-early-paste),
+            // the digit belongs to the paste. This read restarts the idle interval.
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            deliver(&console, "\x03");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            deliver(&console, "\x1b[201~");
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Paste("unfinished2\x032\x03".into())))
+            );
+        }
+
+        fn stalled_paste_interrupt(console: &mut Console) -> Input {
+            console.last_read -= PASTE_IDLE;
+            deliver(console, "\x031");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            assert!(console.parser.pasting());
+            console.last_read -= PASTE_IDLE;
+            deliver(console, "\x03");
+            let Some(Event::Input(input)) = console.next(Some(Instant::now())).unwrap() else {
+                panic!("expected an interrupt");
+            };
+            assert_eq!(input, Input::Key(Key::CtrlC));
+            assert!(!console.parser.pasting());
+            assert!(!console.before_prompt());
+            input
+        }
+
+        #[test]
+        fn turn_keys_permission_stalled_paste() {
+            use crate::adapters::input::tui::{tests::permission_shell, Boot};
+            let mut boot = Boot::default();
+            let mut shell = permission_shell(&mut boot);
+            let mut console = console();
+            assert!(console.draw_prompt(|| Ok(())).unwrap());
+            shell.conversation.drawn();
+            deliver(&console, "\x1b[200~unfinished");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            let interrupt = stalled_paste_interrupt(&mut console);
+            shell.console_input(&console, interrupt, Instant::now(), 120, 40);
+            assert!(shell.conversation.modal());
+            deliver(&console, "1");
+            take(&mut console, &mut shell);
+            assert!(!shell.conversation.modal());
+        }
+
+        #[test]
+        fn turn_keys_picker_stalled_paste() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~unfinished");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.first_frame().unwrap();
+            stalled_paste_interrupt(&mut console);
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+        }
+
+        #[test]
+        fn turn_keys_late_paste() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~before");
+            console.draw_prompt(|| panic!("early")).unwrap();
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.prompt_deadline = Some(Instant::now());
+            let mut drawn = false;
+            console
+                .draw_prompt(|| {
+                    drawn = true;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(drawn);
+            deliver(&console, "1\r\x1b[20");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            deliver(&console, "1~2");
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Paste("before1\r".into())))
+            );
+            assert!(console.before_prompt());
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('2'))))
+            );
+            assert!(!console.before_prompt());
+        }
+
+        fn take(console: &mut Console, shell: &mut Shell<'_>) -> Vec<Effect> {
+            shell.conversation.show_waiting_prompt();
+            let Some(Event::Input(input)) = console.next(None).unwrap() else {
+                panic!("expected input");
+            };
+            shell.console_input(console, input, Instant::now(), 120, 40)
+        }
+
+        #[test]
+        fn turn_keys_boundary_partial_interrupt() {
+            let mut console = console();
+            let mut units: Vec<_> = "\x1b[200~a".encode_utf16().collect();
+            units.push(0xd83d);
+            assert!(reader::send_text(&mut units, &console.wake, 0, 0));
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.last_read -= PASTE_IDLE;
+            units.push(3);
+            assert!(reader::send_text(&mut units, &console.wake, 0, 1));
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(Key::CtrlC)))
+            );
+        }
+
+        #[test]
+        fn turn_keys_boundary_literal_interrupt() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~a\x03b\x1b[201~");
+            console.draw_prompt(|| panic!("early")).unwrap();
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Paste("a\x03b".into())))
+            );
+        }
+
+        #[test]
+        fn turn_keys_boundary_idle_paste() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~before");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.prompt_deadline = Some(Instant::now());
+            assert!(console.draw_prompt(|| Ok(())).unwrap());
+            console.last_read -= PASTE_IDLE * 2;
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            deliver(&console, "1\r\x03\x1b[20");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.last_read -= PASTE_IDLE;
+            deliver(&console, "1~2");
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Paste("before1\r\x03".into())))
+            );
+            assert!(console.before_prompt());
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('2'))))
+            );
+            assert!(!console.before_prompt());
+        }
+
+        #[test]
+        fn turn_keys_boundary_picker_paste() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~before");
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.cutoff(|| Ok(0)).unwrap();
+            console.last_read -= PASTE_IDLE;
+            deliver(&console, "\r\x1b[201~x");
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('x'))))
+            );
+        }
+
+        #[test]
+        fn turn_keys_boundary_refocus() {
+            use crate::adapters::input::tui::{tests::*, Boot};
+            for make_shell in [permission_shell, question_shell] {
+                let mut boot = Boot::default();
+                let mut shell = make_shell(&mut boot);
+                let mut console = console();
+                let send = console.wake.clone();
+                let command = "/permissions\r";
+                assert!(console
+                    .draw_prompt(|| {
+                        send.send(Received::Text(0, command.into(), Read::new(false, false)))
+                            .unwrap();
+                        Ok(())
+                    })
+                    .unwrap());
+                shell.conversation.drawn();
+                for _ in command.chars() {
+                    take(&mut console, &mut shell);
+                }
+                assert!(shell
+                    .conversation
+                    .panel_at(120, 40)
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.contains("Permissions")));
+                // Close the panel and press Enter in the same batch.
+                console.input_frame = console.frame;
+                console
+                    .inputs
+                    .extend([Input::Key(Key::Esc), Input::Key(Key::Enter)]);
+                take(&mut console, &mut shell);
+                shell.conversation.show_waiting_prompt();
+                assert!(shell.conversation.undrawn_prompt());
+                assert!(!console.draw_prompt(|| panic!("queued Enter")).unwrap());
+                take(&mut console, &mut shell);
+                shell.conversation.show_waiting_prompt();
+                assert!(shell.conversation.undrawn_prompt());
+                assert!(console.draw_prompt(|| Ok(())).unwrap());
+                shell.conversation.drawn();
+                deliver(&console, "\r");
+                take(&mut console, &mut shell);
+                assert!(!shell.conversation.modal());
+            }
+        }
+
+        #[test]
+        fn turn_keys_renderer_switch() {
+            use crate::adapters::input::tui::{tests::*, Boot, Renderer};
+            for make_shell in [permission_shell, question_shell] {
+                for (from, command, to) in [
+                    (Renderer::Fullscreen, "/tui classic", Renderer::Classic),
+                    (Renderer::Classic, "/tui fullscreen", Renderer::Fullscreen),
+                ] {
+                    let mut boot = Boot::default();
+                    let mut shell = make_shell(&mut boot);
+                    shell.composer.set_renderer(from);
+                    let mut console = console();
+                    deliver(&console, &format!("{command}\r"));
+                    console.publish(|| Ok(0), false).unwrap();
+                    shell.conversation.drawn();
+                    for _ in command.chars() {
+                        take(&mut console, &mut shell);
+                    }
+                    assert!(take(&mut console, &mut shell)
+                        .contains(&Effect::Switch(to, command.into())));
+                    // Enter was read after the old frame, before its replacement.
+                    deliver(&console, "\r");
+                    take(&mut console, &mut shell);
+                    shell.conversation.show_waiting_prompt();
+                    assert!(shell.conversation.undrawn_prompt());
+                    // A key pending at publication still belongs to the composer.
+                    console.available = || Ok(1);
+                    assert!(console.draw_prompt(|| Ok(())).unwrap());
+                    shell.conversation.drawn();
+                    deliver(&console, "1\r");
+                    take(&mut console, &mut shell);
+                    assert_eq!(shell.composer.draft().text(), "1");
+                    take(&mut console, &mut shell);
+                    assert!(!shell.conversation.modal());
+                }
+            }
+        }
+
+        #[test]
+        fn turn_keys_boundary_pending() {
+            use crate::adapters::input::tui::{tests::*, Boot};
+            for make_shell in [permission_shell, question_shell] {
+                let mut boot = Boot::default();
+                let mut shell = make_shell(&mut boot);
+                let mut console = console();
+                console.available = || Ok(1);
+                assert!(console.draw_prompt(|| Ok(())).unwrap());
+                shell.conversation.drawn();
+                // The OS held the first record at publication. Read both together.
+                deliver(&console, "1\r");
+                take(&mut console, &mut shell);
+                assert_eq!(shell.composer.draft().text(), "1");
+                assert!(console.before_prompt());
+                take(&mut console, &mut shell);
+                assert!(!console.before_prompt());
+                assert!(!shell.conversation.modal());
+            }
+        }
+
+        #[test]
+        fn turn_keys_permission_batch() {
+            use crate::adapters::input::tui::{tests::permission_shell, Boot};
+            let mut boot = Boot::default();
+            let mut shell = permission_shell(&mut boot);
+            let mut console = console();
+            let send = console.wake.clone();
+            assert!(console
+                .draw_prompt(|| {
+                    send.send(Received::Text(0, "1".into(), Read::new(false, false)))
+                        .unwrap();
+                    Ok(())
+                })
+                .unwrap());
+            shell.conversation.drawn();
+            deliver(&console, "\x031\r");
+            take(&mut console, &mut shell);
+            assert_eq!(shell.composer.draft().text(), "1");
+            take(&mut console, &mut shell);
+            assert!(shell.conversation.modal());
+            take(&mut console, &mut shell);
+            assert!(!shell.conversation.modal());
+            assert_eq!(
+                take(&mut console, &mut shell),
+                [Effect::History("1".into())]
+            );
+        }
+
+        #[test]
+        fn turn_keys_during_draw() {
+            use crate::adapters::input::tui::{tests::question_shell, Boot};
+            let mut boot = Boot::default();
+            let mut shell = question_shell(&mut boot);
+            let mut console = console();
+            let send = console.wake.clone();
+            assert!(console
+                .draw_prompt(|| {
+                    for text in ["1", "2"] {
+                        send.send(Received::Text(0, text.into(), Read::new(false, false)))
+                            .unwrap();
+                    }
+                    Ok(())
+                })
+                .unwrap());
+            shell.conversation.drawn();
+            deliver(&console, "\r");
+            for expected in ["1", "12"] {
+                take(&mut console, &mut shell);
+                assert_eq!(shell.composer.draft().text(), expected);
+            }
+            take(&mut console, &mut shell);
+            assert!(!shell.conversation.modal());
+        }
+
+        #[test]
+        fn turn_keys_paste_partial_char() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~");
+            console.draw_prompt(|| panic!("early")).unwrap();
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            let mut units = vec![97, 0xd83d];
+            assert!(reader::send_text(&mut units, &console.wake, 0, 0));
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            assert!(console.partial_char);
+            console.prompt_deadline = Some(Instant::now());
+            console.draw_prompt(|| Ok(())).unwrap();
+            units.push(0xde00);
+            units.extend("\x1b[201~1".encode_utf16());
+            let frame = console.reader.lock().unwrap().frame;
+            assert!(reader::send_text(&mut units, &console.wake, frame, 1));
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Paste("a😀".into())))
+            );
+            assert!(console.before_prompt());
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('1'))))
+            );
+        }
+
+        #[test]
+        fn turn_keys_interrupt_at_timeout() {
+            let mut console = console();
+            deliver(&console, "\x1b[200~a");
+            console.draw_prompt(|| panic!("early")).unwrap();
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.last_read -= PASTE_IDLE;
+            deliver(&console, "\x03");
+            console.prompt_deadline = Some(Instant::now());
+            console.draw_prompt(|| Ok(())).unwrap();
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(Key::CtrlC)))
+            );
+            assert!(console.before_prompt());
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            deliver(&console, "1\x1b[201~");
+            assert_eq!(
+                console.next(Some(Instant::now())).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('1'))))
+            );
+            assert!(!console.before_prompt());
+        }
+
+        #[test]
         fn turn_keys_finite_reads() {
             let mut console = console();
             deliver(&console, "a");
@@ -585,11 +1064,17 @@ mod mode {
                 })
                 .unwrap();
             assert!(drawn);
-            deliver(&console, "\r");
+            console.last_read -= PASTE_IDLE;
+            deliver(&console, "\x03\r");
+            // Keep the early paste on the composer side (fixtures/authorization/
+            // turn-keys-120x40.json, k-early-paste), including the embedded Enter.
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            deliver(&console, "\x1b[201~");
             assert_eq!(
                 console.next(Some(Instant::now())).unwrap(),
-                Some(Event::Input(Input::Key(Key::Enter)))
+                Some(Event::Input(Input::Paste("unfinished\x03\r".into())))
             );
+            assert!(console.before_prompt());
         }
 
         #[test]
@@ -597,6 +1082,8 @@ mod mode {
             let mut console = console();
             deliver(&console, "\x1b[200~unfinished");
             console.draw_prompt(|| panic!("early")).unwrap();
+            assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+            console.last_read -= PASTE_IDLE;
             deliver(&console, "\x03");
             assert_eq!(
                 console.next(Some(Instant::now() + ESCAPE_HOLD)).unwrap(),
@@ -609,10 +1096,13 @@ mod mode {
             let mut console = console();
             // A UTF-8 character can need more than one continuation read.
             let send = console.wake.clone();
-            send.send(Received::Text(0, String::new(), true)).unwrap();
+            send.send(Received::Text(0, String::new(), Read::new(true, false)))
+                .unwrap();
             console.draw_prompt(|| panic!("early")).unwrap();
-            send.send(Received::Text(0, String::new(), true)).unwrap();
-            send.send(Received::Text(0, "😀1".into(), false)).unwrap();
+            send.send(Received::Text(0, String::new(), Read::new(true, false)))
+                .unwrap();
+            send.send(Received::Text(0, "😀1".into(), Read::new(false, false)))
+                .unwrap();
             assert_eq!(
                 console.next(None).unwrap(),
                 Some(Event::Input(Input::Key(Key::Char('😀'))))
@@ -623,7 +1113,7 @@ mod mode {
         fn turn_keys_late_character() {
             let mut console = console();
             let mut units = vec![0xd83d];
-            assert!(reader::send_text(&mut units, &console.wake, 0));
+            assert!(reader::send_text(&mut units, &console.wake, 0, 0));
             console.draw_prompt(|| panic!("early")).unwrap();
             assert_eq!(console.next(None).unwrap(), None);
             let mut drawn = false;
@@ -635,24 +1125,34 @@ mod mode {
                 .unwrap();
             assert!(drawn);
             units.extend([0xde00, 49]);
-            assert!(reader::send_text(&mut units, &console.wake, 0));
-            assert_eq!(console.next(None).unwrap(), Some(Event::ComposerChar('😀')));
+            assert!(reader::send_text(
+                &mut units,
+                &console.wake,
+                console.frame,
+                1
+            ));
+            assert_eq!(
+                console.next(None).unwrap(),
+                Some(Event::Input(Input::Key(Key::Char('😀'))))
+            );
+            assert!(console.before_prompt());
             assert_eq!(
                 console.next(None).unwrap(),
                 Some(Event::Input(Input::Key(Key::Char('1'))))
             );
+            assert!(!console.before_prompt());
         }
 
         #[test]
         fn turn_keys_split_character() {
             let mut console = console();
             let mut units = vec![0xd83d];
-            assert!(reader::send_text(&mut units, &console.wake, 0));
+            assert!(reader::send_text(&mut units, &console.wake, 0, 0));
             console
                 .draw_prompt(|| panic!("high surrogate belongs to the composer"))
                 .unwrap();
             units.extend([0xde00, 49]);
-            assert!(reader::send_text(&mut units, &console.wake, 0));
+            assert!(reader::send_text(&mut units, &console.wake, 0, 1));
             assert_eq!(
                 console.next(None).unwrap(),
                 Some(Event::Input(Input::Key(Key::Char('😀'))))
@@ -712,7 +1212,7 @@ mod mode {
             let (frame, _) = console.reader.lock().unwrap().batch(pending.len());
             // Two further records are still in the console at draw time.
             console.cutoff(|| Ok(2)).unwrap();
-            assert!(reader::send_text(&mut pending, &console.wake, frame));
+            assert!(reader::send_text(&mut pending, &console.wake, frame, 0));
             deliver(&console, "a\rx\r");
             assert_eq!(
                 console.next(None).unwrap(),
@@ -851,7 +1351,6 @@ mod reader {
         let mut records = [InputRecord::default(); 128];
         // A high surrogate whose low half has not arrived yet.
         let mut units: Vec<u16> = Vec::new();
-        let mut previous = 0;
         loop {
             // SAFETY: `console` is the process's console input handle.
             if unsafe { WaitForSingleObject(console, INFINITE) } != WAIT_OBJECT_0 {
@@ -860,10 +1359,10 @@ mod reader {
             let mut state = reader.lock().unwrap();
             let Ok(count) = available() else { return };
             let (frame, mut remaining) = state.batch(count);
-            if frame != previous {
+            if frame == state.frame && std::mem::take(&mut state.reset_decoder) {
                 units.clear();
-                previous = frame;
             }
+            let mut prefix = units.len();
             while remaining > 0 {
                 let mut read = 0;
                 let length = remaining.min(records.len()) as u32;
@@ -885,8 +1384,9 @@ mod reader {
                             units.extend(std::iter::repeat_n(record.unit, repeat));
                         }
                         WINDOW_BUFFER_SIZE_EVENT => {
-                            let sent = send_text(&mut units, sender, frame)
+                            let sent = send_text(&mut units, sender, frame, prefix)
                                 && sender.send(Received::Resize).is_ok();
+                            prefix = units.len();
                             if !sent {
                                 return;
                             }
@@ -895,7 +1395,7 @@ mod reader {
                     }
                 }
             }
-            if !send_text(&mut units, sender, frame) {
+            if !send_text(&mut units, sender, frame, prefix) {
                 return;
             }
         }
@@ -903,20 +1403,61 @@ mod reader {
 
     /// Sends the complete characters of `units` and keeps a trailing high surrogate. `false`
     /// once nobody receives.
-    pub(super) fn send_text(units: &mut Vec<u16>, sender: &Sender<Received>, frame: u64) -> bool {
+    pub(super) fn send_text(
+        units: &mut Vec<u16>,
+        sender: &Sender<Received>,
+        frame: u64,
+        prefix: usize,
+    ) -> bool {
         let keep = match units.last() {
             Some(unit) if (0xD800..0xDC00).contains(unit) => units.len() - 1,
             _ => units.len(),
         };
-        if units.is_empty() {
+        if units.len() == prefix {
             return true;
         }
+        let lone_interrupt = units[prefix..] == [3];
         let text = String::from_utf16_lossy(&units[..keep]);
         units.drain(..keep);
         sender
-            .send(Received::Text(frame, text, !units.is_empty()))
+            .send(Received::Text(
+                frame,
+                text,
+                super::Read::new(!units.is_empty(), lone_interrupt),
+            ))
             .is_ok()
     }
+}
+
+#[cfg(any(not(windows), test))]
+fn decode_utf8(pending: &mut Vec<u8>) -> String {
+    // Only an incomplete suffix can become valid on the next read.
+    let mut end = 0;
+    loop {
+        let Err(error) = std::str::from_utf8(&pending[end..]) else {
+            end = pending.len();
+            break;
+        };
+        end += error.valid_up_to();
+        let Some(invalid) = error.error_len() else {
+            break;
+        };
+        end += invalid;
+    }
+    let text = String::from_utf8_lossy(&pending[..end]).into_owned();
+    pending.drain(..end);
+    text
+}
+
+#[test]
+fn turn_keys_invalid_utf8() {
+    let mut pending = vec![0xf0, 0x9f];
+    assert_eq!(decode_utf8(&mut pending), "");
+    pending.extend([3, b'1', 0xe2]);
+    assert!(decode_utf8(&mut pending).ends_with("\x031"));
+    assert_eq!(pending, [0xe2]);
+    pending.extend([0x82, 0xac]);
+    assert_eq!(decode_utf8(&mut pending), "€");
 }
 
 #[cfg(not(windows))]
@@ -946,7 +1487,6 @@ mod reader {
     fn read(sender: &Sender<Received>, reader: &Mutex<Reader>) {
         let mut buffer = [0u8; 1024];
         let mut pending = Vec::new();
-        let mut previous = 0;
         let mut stdin = libc::pollfd {
             fd: libc::STDIN_FILENO,
             events: libc::POLLIN,
@@ -969,19 +1509,17 @@ mod reader {
                 return;
             }
             state.consumed(read as usize);
-            if frame != previous {
+            if frame == state.frame && std::mem::take(&mut state.reset_decoder) {
                 pending.clear();
-                previous = frame;
             }
             pending.extend_from_slice(&buffer[..read as usize]);
-            let valid = match std::str::from_utf8(&pending) {
-                Ok(text) => text.len(),
-                Err(error) => error.valid_up_to(),
-            };
-            let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
-            pending.drain(..valid);
+            let text = super::decode_utf8(&mut pending);
             if sender
-                .send(Received::Text(frame, text, !pending.is_empty()))
+                .send(Received::Text(
+                    frame,
+                    text,
+                    super::Read::new(!pending.is_empty(), read == 1 && buffer[0] == 3),
+                ))
                 .is_err()
             {
                 return;

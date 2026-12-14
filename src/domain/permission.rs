@@ -324,6 +324,8 @@ pub enum Grant {
     Rule(Source),
     /// The permission mode.
     Mode,
+    /// The interactive Session's own plan file.
+    PlanFile,
     /// A read inside a working directory.
     Workspace,
 }
