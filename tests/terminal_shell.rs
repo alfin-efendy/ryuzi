@@ -1945,6 +1945,277 @@ fn notebook_edit_more_prompts_and_rows() {
     }
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bash_denied_redirection_never_asks() {
+    // bash-shapes-follow-ups-120x40.json gives both the shell rows and the result.
+    for case in bash_follow_ups("d-deny-") {
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        fs::create_dir(ws.join(".ryuzi")).unwrap();
+        fs::write(
+            ws.join(".ryuzi/settings.local.json"),
+            format!(r#"{{"permissions":{}}}"#, case["rules"].to_text()),
+        )
+        .unwrap();
+        fs::write(ws.join("notes.txt"), "line 1\nline 2\nline 3\n").unwrap();
+        let before = tree(&ws);
+        let root = probe.dir("mock");
+        let queue = root.join("queue.sse");
+        let input = format!(
+            r#"{{"command":{},"description":"Run it"}}"#,
+            case["command"].to_text()
+        );
+        fs::write(
+            &queue,
+            tool_use_script("msg_redirect", "toolu_redirect", "Bash", &input),
+        )
+        .unwrap();
+        let done = root.join("done.sse");
+        fs::write(&done, text_script("msg_done", "DONE")).unwrap();
+        let model = "claude-opus-5-5";
+        let mock = MockProvider::start_with(
+            &root,
+            &[
+                "--target-model",
+                model,
+                "--queue-events",
+                &queue.to_string_lossy(),
+                "--queue-events",
+                &done.to_string_lossy(),
+            ],
+        );
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", "Run it."),
+            keys("send", &["Enter"]),
+            wait_for("done", "DONE"),
+            sleep("settled", 500),
+        ];
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(
+            &["--permission-mode", case["mode"].str()],
+            &ws,
+            SIZE,
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", model.to_owned()),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0);
+        assert!(capture.screens().all(|screen| !screen["rows"]
+            .strings()
+            .iter()
+            .any(|line| line.contains("Do you want to proceed?"))));
+        let requests = mock.finish();
+        let body = requests
+            .iter()
+            .map(|request| Json::parse(request["bodyUtf8"].str()))
+            .filter(|body| body["model"].str() == model)
+            .nth(1)
+            .unwrap();
+        let result = &body["messages"].array().last().unwrap()["content"].array()[0];
+        assert!(result["is_error"].bool());
+        assert_eq!(result["content"], case["result"]);
+        for (at, expected) in fixture_rows(&case["afterSubmit"], SIZE.0, "") {
+            assert_eq!(
+                row(capture.screen("settled"), at)
+                    .replace('\u{a0}', " ")
+                    .trim_end(),
+                expected,
+                "row {at}"
+            );
+        }
+        assert_eq!(tree(&ws), before);
+    }
+}
+
+fn bash_follow_ups(prefix: &str) -> Vec<Json> {
+    common::fixture("authorization/bash-shapes-follow-ups-120x40.json")["cases"]
+        .array()
+        .iter()
+        .filter(|case| case["id"].str().starts_with(prefix))
+        .cloned()
+        .collect()
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bash_trailing_dot_choices() {
+    for case in bash_follow_ups("h-") {
+        let probe = Probe::new();
+        let ws = probe.dir_of_length(60);
+        probe.seed_profile(&[&ws]);
+        let model = "claude-opus-5-5";
+        probe.write_settings(&format!(r#"{{"model":"{model}"}}"#));
+        let settings = probe.settings();
+        let state = probe.global_state();
+        let root = probe.dir("mock");
+        let mut args = vec!["--target-model".to_owned(), model.to_owned()];
+        for label in ["first", "second"] {
+            let file = root.join(format!("{label}.sse"));
+            let input = format!(
+                r#"{{"command":{},"description":{}}}"#,
+                case[label]["command"].to_text(),
+                case[label]["description"].to_text()
+            );
+            fs::write(
+                &file,
+                tool_use_script(&format!("msg_{label}"), label, "Bash", &input),
+            )
+            .unwrap();
+            args.extend(["--queue-events".to_owned(), file.display().to_string()]);
+        }
+        let mock =
+            MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", "Run it."),
+            keys("send", &["Enter"]),
+            wait_for("first", "Do you want to proceed?"),
+            text("answer", case["choice"].str()),
+            wait_for("second", " Run second"),
+            keys("esc", &["Escape"]),
+            wait_for("interrupted", "What should Ryuzi do instead?"),
+        ];
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(
+            &["--permission-mode", case["mode"].str()],
+            &ws,
+            SIZE,
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", model.to_owned()),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0);
+        for label in ["first", "second"] {
+            for (at, expected) in fixture_rows(&case[label]["question"], SIZE.0, "") {
+                let expected = expected
+                    .replace("{ws}", &ws.display().to_string())
+                    .replace("{dashedRuleFullWidth}", &"╌".repeat(SIZE.0));
+                assert_eq!(
+                    row(capture.screen(label), at).trim_end(),
+                    expected,
+                    "{label} row {at}"
+                );
+            }
+        }
+        let bodies: Vec<_> = mock
+            .finish()
+            .iter()
+            .map(|request| Json::parse(request["bodyUtf8"].str()))
+            .filter(|body| body["model"].str() == model)
+            .collect();
+        assert_eq!(bodies.len(), 2);
+        let messages = &bodies[1]["messages"];
+        assert_eq!(messages.find("tool_use_id").str(), "first");
+        assert_eq!(!messages.find("is_error").bool(), case["approved"].bool());
+        let entries = tree(&ws);
+        assert!(entries == ["o1"] || entries == ["o1."], "{entries:?}");
+        assert_eq!(probe.settings(), settings);
+        assert_eq!(probe.global_state()["projects"], state["projects"]);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn bash_shapes_questions_and_escape() {
+    let shapes = common::fixture("authorization/bash-shapes-questions-120x40.json");
+    let plain = bash_follow_ups("d-plain-");
+    for case in shapes["cases"].array().iter().chain(&plain) {
+        let probe = Probe::new();
+        let ws = if case["id"].str() == "d-plain-default-tty" {
+            let ws = probe.dir_of_length(73);
+            fs::write(ws.join("notes.txt"), "line 1\nline 2\nline 3\n").unwrap();
+            ws
+        } else {
+            probe.dir_of_length(60)
+        };
+        probe.seed_profile(&[&ws]);
+        let id = case["id"].str();
+        let rules = case["rules"].to_text();
+        if rules != "{}" {
+            fs::create_dir(ws.join(".ryuzi")).unwrap();
+            fs::write(
+                ws.join(".ryuzi/settings.local.json"),
+                format!(r#"{{"permissions":{rules}}}"#),
+            )
+            .unwrap();
+        }
+        let before = tree(&ws);
+        let root = probe.dir("mock");
+        let queue = root.join("queue.sse");
+        let input = format!(
+            r#"{{"command":{},"description":"Run it"}}"#,
+            case["command"].to_text()
+        );
+        fs::write(
+            &queue,
+            tool_use_script("msg_a8", "toolu_a8", "Bash", &input),
+        )
+        .unwrap();
+        let model = "claude-opus-5-5";
+        let mock = MockProvider::start_with(
+            &root,
+            &[
+                "--target-model",
+                model,
+                "--queue-events",
+                &queue.to_string_lossy(),
+            ],
+        );
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", "Run it."),
+            keys("send", &["Enter"]),
+            wait_for("question", "Do you want to proceed?"),
+            keys("esc", &["Escape"]),
+            wait_for("afterEscape", "What should Ryuzi do instead?"),
+        ];
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(
+            &["--permission-mode", case["mode"].str()],
+            &ws,
+            SIZE,
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", model.to_owned()),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0, "{id}");
+        assert_eq!(tree(&ws), before, "{id}");
+        for label in ["question", "afterEscape"] {
+            let screen = capture.screen(label);
+            for (at, expected) in fixture_rows(&case[label], SIZE.0, "") {
+                // ADR 0025 leaves the default shortcuts footer blank. ADR 0003
+                // shortens the first reason by six cells at 120 columns.
+                let expected = expected
+                    .replace("  ⏸ manual mode on · ? for shortcuts", "")
+                    .replace("dangerous removal.", "dangerous removal. Read the")
+                    .replace("│ Read the command,", "│ command,")
+                    .replace("{ws}", &ws.display().to_string())
+                    .replace("{dashedRuleFullWidth}", &"╌".repeat(SIZE.0));
+                let mut actual = row(screen, at).replace('\u{a0}', " ");
+                if label == "question" && at == 8 {
+                    actual = actual.replacen('●', " ", 1);
+                }
+                assert_eq!(actual.trim_end(), expected, "{id} {label} row {at}");
+            }
+        }
+        let sent = mock
+            .finish()
+            .iter()
+            .filter(|request| Json::parse(request["bodyUtf8"].str())["model"].str() == model)
+            .count();
+        assert_eq!(sent, 1, "{id}");
+    }
+}
+
 /// fixtures/authorization/bash-prompt-deny-120x40.json's prompt through the shell's own loop on a
 /// console: a call that needs approval draws the prompt in the composer's place, bottom-anchored,
 /// and a key typed once it is drawn answers it, 1 running the call once; the next request carries

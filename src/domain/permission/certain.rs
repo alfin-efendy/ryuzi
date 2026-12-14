@@ -1,6 +1,18 @@
 //! The subset of Bash for which comments, continuations and literal input can be
 //! removed without guessing. Groups 2, 3, 4 and 7 of cd401afb-51a7-4f96-8bbd-8adcfd54732a.
 
+/// A single literal input to cat. Require the terminator to end the entire command.
+pub(super) fn literal_cat(input: &str) -> Option<()> {
+    let rest = input.strip_prefix("cat")?.strip_prefix([' ', '\t'])?;
+    let (end, rest) = delimiter(rest.trim_start_matches([' ', '\t']).strip_prefix("<<")?)?;
+    let (message, tail) = body(rest.strip_prefix('\n')?, end)?;
+    let line = message.strip_suffix('\n')?;
+    (tail.is_empty()
+        && !line.is_empty()
+        && line.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' '))
+    .then_some(())
+}
+
 /// The text the shell certainly runs for `input`, or none for anything outside the grammar.
 /// Keep ordinary words and separators verbatim, including spacing in exact rules.
 /// A pending here-document starts only after the rest of its command line.
@@ -150,6 +162,42 @@ fn delimiter(input: &str) -> Option<(&str, &str)> {
     let quote = input.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
     let (word, rest) = input[1..].split_once(quote)?;
     Some((valid_delimiter(word)?, rest))
+}
+
+/// Keep file redirections but omit literal input. Quotes in a body must not
+/// hide a redirection on a later command line from the deny rules.
+pub(super) fn without_literal_bodies(mut input: &str) -> String {
+    use super::{lex, without_comments, Read};
+
+    let mut text = String::new();
+    while let Some((line, rest)) = input.split_once('\n') {
+        text.push_str(line);
+        text.push('\n');
+        input = rest;
+        if !line.contains("<<") {
+            continue;
+        }
+        let line = without_comments(line);
+        let (read, closed) = lex(&line);
+        if !closed {
+            continue;
+        }
+        for ((at, _), pair) in line.char_indices().zip(read.windows(2)) {
+            if pair != [('<', Read::Bare); 2] || line[..at].ends_with('<') {
+                continue;
+            }
+            let target = line[at + 2..].trim_start_matches([' ', '\t']);
+            let Some((end, _)) = delimiter(target).filter(|(_, tail)| boundary(tail).is_some())
+            else {
+                continue;
+            };
+            if let Some((_, after)) = body(input, end) {
+                input = after;
+            }
+        }
+    }
+    text.push_str(input);
+    text
 }
 
 /// Stop at the first exact closing line. The body is never parsed as shell text. A body line

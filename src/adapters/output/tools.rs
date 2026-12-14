@@ -33,6 +33,7 @@ const TIMED_OUT: i32 = 143;
 /// The local machine's shell and files, and the background commands it runs.
 pub struct Local {
     bash: Option<PathBuf>,
+    shell_home: Option<String>,
     pages: Pages,
     /// Whether a console interrupt (Ctrl+C) stops a running command, as in print mode.
     console_interrupts: bool,
@@ -64,6 +65,7 @@ impl Local {
         let (ends, ended) = mpsc::channel();
         Local {
             pages: Pages::new(var("SSL_CERT_FILE").map(PathBuf::from)),
+            shell_home: var("HOME"),
             bash: find_bash(var),
             console_interrupts,
             temporary: temporary::directory(),
@@ -185,6 +187,7 @@ mod background {
 /// of becoming that command (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch s).
 fn spawn(
     bash: &Path,
+    home: Option<&str>,
     command: &str,
     cwd: &Path,
     job: &job::Job,
@@ -193,7 +196,11 @@ fn spawn(
     let (reader, writer) = io::pipe().map_err(failed)?;
     let errors = writer.try_clone().map_err(failed)?;
     // The command, which holds the pipe's writing ends, is dropped once the child has them.
-    let mut child = job::suspended(Command::new(bash).arg("-c").arg(evaluated(command)))
+    let mut process = Command::new(bash);
+    if let Some(home) = home {
+        process.env("HOME", home);
+    }
+    let mut child = job::suspended(process.arg("-c").arg(evaluated(command)))
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(writer)
@@ -307,6 +314,10 @@ pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 }
 
 impl Effects for Local {
+    fn shell_home(&self) -> Option<&str> {
+        self.shell_home.as_deref()
+    }
+
     fn web_search(
         &mut self,
         search: &Search<'_>,
@@ -333,7 +344,7 @@ impl Effects for Local {
         let _interrupts = self
             .console_interrupts
             .then(|| interrupt::Guard::install(cancel.clone(), &job));
-        let (mut child, pipe) = spawn(bash, shell.command, shell.cwd, &job)?;
+        let (mut child, pipe) = spawn(bash, self.shell_home(), shell.command, shell.cwd, &job)?;
         let output = read_all(pipe);
         let started = Instant::now();
         let (code, interrupted, timed_out) = loop {
@@ -396,7 +407,8 @@ impl Effects for Local {
         let file = folder.join(format!("{id}.output"));
         let mut out = fs::File::create(&file).map_err(|error| error.to_string())?;
         let job = Arc::new(job::Job::new());
-        let (mut child, mut pipe) = spawn(&bash, shell.command, shell.cwd, &job)?;
+        let (mut child, mut pipe) =
+            spawn(&bash, self.shell_home(), shell.command, shell.cwd, &job)?;
         background::keep_job(job.handle());
         let ended = self.ends.clone();
         let (task, waiting) = (id.clone(), job.clone());
@@ -457,6 +469,13 @@ impl Effects for Local {
 
     fn exists(&self, path: &Path) -> bool {
         path.exists()
+    }
+
+    fn missing_or_regular_file(&self, path: &Path) -> bool {
+        match fs::symlink_metadata(path) {
+            Ok(entry) => entry.is_file(),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        }
     }
 
     fn is_dir(&self, path: &Path) -> bool {

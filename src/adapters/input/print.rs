@@ -259,7 +259,9 @@ impl<P: FnOnce()> Configured<P> {
             &mut |_, _| Answer::Unanswerable,
             &mut |step| {
                 if bounded {
-                    if let Step::Answered(call, _, Report::Denied) = step {
+                    if let Step::Answered(call, _, Report::Denied | Report::RedirectionDenied(_)) =
+                        step
+                    {
                         denials.push(call.clone());
                     }
                 }

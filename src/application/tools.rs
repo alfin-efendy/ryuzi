@@ -244,6 +244,10 @@ pub struct Task {
 pub trait Effects {
     /// Whether the shell the Bash tool runs is available.
     fn has_shell(&self) -> bool;
+    /// The explicit HOME the shell will start with, if known.
+    fn shell_home(&self) -> Option<&str> {
+        None
+    }
     /// Runs `command` in the shell until it ends, until its timeout passes or until `cancel` is
     /// set, when its whole process tree is ended.
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String>;
@@ -268,6 +272,10 @@ pub trait Effects {
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()>;
     /// Whether something exists at `path`.
     fn exists(&self, path: &Path) -> bool;
+    /// Check the output entry itself, without following even a dangling link.
+    fn missing_or_regular_file(&self, _path: &Path) -> bool {
+        false
+    }
     /// Whether `path` is an existing directory.
     fn is_dir(&self, path: &Path) -> bool;
     /// The place an existing `path` leads to through links and junctions, when it differs.
@@ -324,6 +332,8 @@ pub enum Report {
     },
     /// The call was denied: it is listed among the run's permission denials.
     Denied,
+    /// A redirection denial also names the source of the file rule in the shell.
+    RedirectionDenied(Source),
     /// The call was refused before any permission check: an unknown or disabled tool, or input
     /// the tool cannot take.
     Refused,
@@ -537,6 +547,10 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).has_shell()
     }
 
+    fn shell_home(&self) -> Option<&str> {
+        (**self).shell_home()
+    }
+
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         (**self).bash(command, cancel)
     }
@@ -563,6 +577,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn exists(&self, path: &Path) -> bool {
         (**self).exists(path)
+    }
+
+    fn missing_or_regular_file(&self, path: &Path) -> bool {
+        (**self).missing_or_regular_file(path)
     }
 
     fn is_dir(&self, path: &Path) -> bool {
@@ -1398,6 +1416,18 @@ impl<E: Effects> Actions<E> {
         };
         let reading = matches!(call.name.as_str(), "Read" | "Glob" | "Grep");
         let offer = match (&ask, call.name.as_str()) {
+            (Ask::SuspiciousPath(path), _) => Offer::Directory(folder(path)),
+            // bash-shapes-follow-ups-120x40.json, d-plain-default-tty.
+            (Ask::Command(part), "Bash")
+                if self.mode() == Mode::Default
+                    && call.text("command") == Some(part.as_str())
+                    && permission::mkdir_output(part).is_some() =>
+            {
+                self.judged()
+                    .places
+                    .root()
+                    .map_or(Offer::Nothing, |root| Offer::Directory(root.to_owned()))
+            }
             (Ask::ShellPath { path, command, .. } | Ask::ShellOutside { path, command, .. }, _) => {
                 let folder = folder(path);
                 match folder.display().to_string().chars().count() > FOLDER_CHOICE_CAP {
@@ -1597,7 +1627,10 @@ impl<E: Effects> Actions<E> {
         let denied = |denial| {
             Check::Refuse(
                 ToolResult::not_run(&call.id, denial_text(name, &denial)),
-                Report::Denied,
+                match denial {
+                    Denial::Redirection { source, .. } => Report::RedirectionDenied(source),
+                    _ => Report::Denied,
+                },
             )
         };
         let change = match (name, &path) {
@@ -1636,7 +1669,29 @@ impl<E: Effects> Actions<E> {
                 }
                 decide(Call::ToolSearch)
             }
-            ("Bash", Some(command), _) => decide(Call::Bash(command)),
+            ("Bash", Some(command), _) => {
+                let decision = decide(Call::Bash(command));
+                if decision == Decision::Allow(Grant::Workspace)
+                    && permission::echoes_home(command)
+                    && self.effects.shell_home()
+                        != self.judged().places.home.as_deref().and_then(Path::to_str)
+                {
+                    return Check::Ask(self.question(call, Ask::Command(command.into()), None));
+                }
+                if decision == Decision::Allow(Grant::Mode) && self.mode() == Mode::AcceptEdits {
+                    if let Some((_, file)) = permission::mkdir_output(command) {
+                        let path = self.judged().places.resolve(Path::new(file));
+                        if !self.effects.missing_or_regular_file(&path) {
+                            return Check::Ask(self.question(
+                                call,
+                                Ask::Command(command.into()),
+                                None,
+                            ));
+                        }
+                    }
+                }
+                decision
+            }
             ("Write" | "Edit" | "NotebookEdit", _, Some(path)) => {
                 decide(Call::Edit { tool: name, path })
             }
@@ -2378,7 +2433,7 @@ fn permission_tool(tool: &str) -> std::borrow::Cow<'_, str> {
 /// The text a denial gives the Model.
 fn denial_text(tool: &str, denial: &Denial) -> String {
     match denial {
-        Denial::Command(command) => {
+        Denial::Command(command) | Denial::Redirection { command, .. } => {
             format!("Permission to use Bash with command {command} has been denied.")
         }
         Denial::Domain(host) => format!("WebFetch denied access to domain:{host}."),
@@ -2406,6 +2461,9 @@ fn denial_text(tool: &str, denial: &Denial) -> String {
     }
 }
 
+pub const UNCLEAR_ARITHMETIC: &str = "Ryuzi can't be sure it read this command the way the shell \
+    will, so it can't rule out a dangerous removal.";
+
 /// The text a call that needs approval gets where nobody can be asked: print mode denies it
 /// (fixtures/authorization/bash-default-deny-print.json, write-default-and-accept-edits-print.json
 /// and settings/permission-ask-rules-print.json).
@@ -2421,6 +2479,17 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
         working.join(", ")
     };
     match ask {
+        Ask::UnclearArithmetic => format!(
+            "{UNCLEAR_ARITHMETIC} This requires explicit approval. A command that deletes \
+             nothing can be sent again in plain syntax that bash and zsh both read, and that \
+             is not a workaround. A command that deletes anything, by rm or any other means, \
+             needs the user: do not send that part again."
+        ),
+        Ask::SuspiciousPath(path) => format!(
+            "Ryuzi requested permissions to write to {}, which contains a suspicious Windows \
+             path pattern that requires manual approval.",
+            path.display()
+        ),
         Ask::ShellPath {
             command,
             shown,
@@ -2698,7 +2767,7 @@ pub fn run_turn<E: Effects>(
                 record(&result(&answered), change)?;
                 (answered, report)
             };
-            if report == Report::Denied {
+            if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                 denials.push(call.clone());
             }
             observe(Step::Answered(call, &answered, &report));

@@ -279,7 +279,7 @@ impl Records {
                 string("User rejected tool use"),
                 entry(("non_execution_kind", string("user-rejected"))),
             ),
-            Report::Denied => (
+            Report::Denied | Report::RedirectionDenied(_) => (
                 string(&format!("Error: {}", result.content)),
                 entry(("non_execution_kind", string("permission-denied"))),
             ),

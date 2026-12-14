@@ -533,6 +533,22 @@ impl Running {
                 call.declined.get_or_insert((target, 0)).1 += 1;
                 call.phase = Phase::Declined;
             }
+            // bash-shapes-follow-ups-120x40.json, d-deny-edit-tty and d-deny-read-tty.
+            Report::RedirectionDenied(source) => {
+                let mut rows = match call.command.as_deref() {
+                    Some(command) if command.starts_with("cat < ") => {
+                        vec!["  Read 1 file".to_owned()]
+                    }
+                    _ => call.not_run(),
+                };
+                rows.push(format!(
+                    "  ⎿ \u{a0}Not run · permission denied · rule from {}",
+                    rule_source(*source)
+                ));
+                rows.push(format!("     │ Reason: {content}"));
+                transcript.push(Entry::Rows(rows));
+                self.call = None;
+            }
             Report::Denied | Report::Refused => {
                 transcript.push(Entry::Rows(call.not_run()));
                 self.call = None;
@@ -4627,6 +4643,22 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
                 format!(" {}", text("command")),
                 "╌".repeat(width),
             ]);
+            let reason = match &prompt.question.ask {
+                Ask::UnclearArithmetic => Some(format!(
+                    "{} Read the command, and don't go ahead if you can't tell what it does.",
+                    tools::UNCLEAR_ARITHMETIC
+                )),
+                ask @ Ask::SuspiciousPath(_) => Some(tools::unanswered_text("Bash", ask)),
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                rows.push(String::new());
+                rows.extend(
+                    wrap::words(&reason, width.saturating_sub(4).max(1))
+                        .into_iter()
+                        .map(|line| format!(" │ {line}")),
+                );
+            }
             "Do you want to proceed?".to_owned()
         }
         // fixtures/authorization/notebook-edit-120x40.json, steps 0 and 3. Only the
@@ -4706,14 +4738,18 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     rows
 }
 
-fn ask_rule_rows(rule: &Rule, source: permission::Source) -> [String; 2] {
-    let source = match source {
+fn rule_source(source: permission::Source) -> &'static str {
+    match source {
         permission::Source::CliArg => "the command line",
         permission::Source::User => "user settings",
         permission::Source::Project => "project settings",
         permission::Source::Local => "project local settings",
         permission::Source::Session => "the Session",
-    };
+    }
+}
+
+fn ask_rule_rows(rule: &Rule, source: permission::Source) -> [String; 2] {
+    let source = rule_source(source);
     let text = rule.text();
     let rule = web_permission_text(&text, false);
     [
@@ -5111,7 +5147,9 @@ fn start(
                                 report: report.clone(),
                                 // Only refusals and denied notebooks use the result text.
                                 content: match report {
-                                    Report::Refused | Report::Denied => result.content.clone(),
+                                    Report::Refused
+                                    | Report::Denied
+                                    | Report::RedirectionDenied(_) => result.content.clone(),
                                     _ => String::new(),
                                 },
                                 failed: result.outcome == Outcome::Ran(Some(true)),

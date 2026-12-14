@@ -638,6 +638,237 @@ fn print_a_quote_in_a_comment_does_not_hide_the_next_line() {
     assert!(run.workspace().is_empty());
 }
 
+#[test]
+#[cfg(windows)]
+fn print_bash_shapes() {
+    for case in common::fixture("authorization/bash-shapes-print.json")["cases"].array() {
+        check_bash_shape(case);
+    }
+}
+
+#[cfg(windows)]
+fn check_bash_shape(case: &Json) {
+    let id = case["id"].str();
+    let command = case["command"].str();
+    let input = bash_input(command, "Run it");
+    let tool = if id.contains('-') {
+        format!("toolu_f_{}", id.replace('-', "_"))
+    } else {
+        format!("toolu_a8_p_{id}")
+    };
+    let mut setup = Setup {
+        trusted: true,
+        home_is_root: true,
+        ..Setup::default()
+    };
+    if id.starts_with("d-") {
+        setup
+            .files
+            .push(("ws/notes.txt", "line 1\nline 2\nline 3\n"));
+    }
+    if id == "d-exists" {
+        setup.files.push(("ws/out.txt", "old\n"));
+    }
+    let rules = case["rules"].to_text();
+    if rules != "{}" {
+        let source = if id.starts_with("u-") {
+            "user"
+        } else {
+            "local"
+        };
+        setup
+            .settings
+            .push((source, format!(r#"{{"permissions":{rules}}}"#)));
+    }
+    let argv = [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        case["mode"].str(),
+    ];
+    let run = ToolRun::new(&argv, &setup, |_| one_call(&tool, "Bash", &input));
+    assert_eq!(run.code(), Some(0), "{id}: {}", run.stderr());
+    let ws = &run.dirs.workspace;
+    let expect = &case["expect"];
+    let result = &run.tool_results(1)[0];
+    assert_eq!(result["tool_use_id"].str(), tool);
+    // Deliberately stricter for a1, b1 and b2: body and comment rules still apply.
+    let mut denials = expect["permission_denials"].clone();
+    let mut ran = expect["ran"].bool();
+    let output = if matches!(id, "a1" | "b1" | "b2") {
+        ran = false;
+        denials = Json::Array(vec![denial("Bash", &tool, &input, ws)]);
+        if id == "b2" {
+            "Ryuzi requested permissions to use Bash, but you haven't granted it yet.".into()
+        } else {
+            format!("Permission to use Bash with command {command} has been denied.")
+        }
+    } else {
+        expect["result"]
+            .str()
+            .replace("{home}", &git_bash_path(run.dirs.harness()))
+            .replace("{ws}", &ws.to_string_lossy())
+            .replace("{productName}", "Ryuzi")
+            .replace("{assistantName}", "Ryuzi")
+    };
+    // Git Bash can mount the test root as /tmp. Compare the same home under either spelling.
+    let home = run.dirs.harness();
+    let mounted = format!("/tmp/{}", home.file_name().unwrap().to_string_lossy());
+    let actual = result["content"]
+        .str()
+        .replace(&mounted, &git_bash_path(home));
+    assert_eq!(actual, output, "{id}");
+    assert_eq!(result["is_error"].bool(), !ran, "{id}");
+    assert_eq!(run.result()["permission_denials"], denials, "{id}");
+    let mut entries = run.workspace();
+    entries.retain(|name| !matches!(name.as_str(), ".ryuzi/" | ".ryuzi/settings.local.json"));
+    assert_eq!(entries, expect["created"].strings(), "{id}");
+    if id == "d-exists" {
+        assert_eq!(
+            fs::metadata(ws.join("out.txt")).unwrap().len() as i64,
+            expect["outputBytes"].integer()
+        );
+    }
+}
+
+#[cfg(windows)]
+fn bash_follow_ups(prefix: &str) {
+    for case in common::fixture("authorization/bash-shapes-follow-ups-print.json")["cases"].array()
+    {
+        if case["id"].str().starts_with(prefix) {
+            check_bash_shape(case);
+        }
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn print_bash_unrelated_rules() {
+    bash_follow_ups("u-");
+}
+
+#[test]
+#[cfg(windows)]
+fn print_bash_existing_output() {
+    bash_follow_ups("d-exists");
+}
+
+#[test]
+#[cfg(windows)]
+fn print_bash_denied_targets() {
+    bash_follow_ups("d-deny-");
+}
+
+#[test]
+fn print_bash_denies_redirection_targets() {
+    // bash-shapes-follow-ups-print.json uses the whole command for both directions.
+    for (mode, command, deny, allow) in [
+        ("acceptEdits", "mkdir r3a > out.txt", "Edit", false),
+        ("default", "mkdir r3a > out.txt", "Write", false),
+        ("default", "cat < out.txt", "Read", true),
+        ("default", "echo hi >>out.txt", "Read", true),
+    ] {
+        let allow = if allow { r#""Bash""# } else { "" };
+        let setup = Setup {
+            trusted: true,
+            settings: vec![(
+                "user",
+                format!(r#"{{"permissions":{{"allow":[{allow}],"deny":["{deny}(out.txt)"]}}}}"#),
+            )],
+            ..Setup::default()
+        };
+        let input = bash_input(command, "Run it");
+        let argv = [
+            "-p",
+            "Run it.",
+            "--output-format",
+            "json",
+            "--permission-mode",
+            mode,
+        ];
+        let run = ToolRun::new(&argv, &setup, |_| {
+            one_call("toolu_redirect", "Bash", &input)
+        });
+        let result = &run.tool_results(1)[0];
+        assert_eq!(
+            result["content"].str(),
+            format!("Permission to use Bash with command {command} has been denied."),
+            "{command}"
+        );
+        assert!(result["is_error"].bool());
+        assert_eq!(run.result()["permission_denials"].array().len(), 1);
+        assert!(run.workspace().is_empty());
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn print_bash_home_must_match_the_profile() {
+    for home in ["other", "*", ""] {
+        let setup = Setup {
+            trusted: true,
+            home_is_root: true,
+            env: vec![("HOME", home.into())],
+            ..Setup::default()
+        };
+        let input = bash_input("echo $HOME", "Run it");
+        let run = ToolRun::new(
+            &["-p", "Run it.", "--output-format", "json"],
+            &setup,
+            |_| one_call("toolu_home", "Bash", &input),
+        );
+        assert_eq!(
+            run.tool_results(1)[0]["content"].str(),
+            "Ryuzi requested permissions to use Bash, but you haven't granted it yet.",
+            "HOME={home:?}"
+        );
+        assert_eq!(run.result()["permission_denials"].array().len(), 1);
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn print_bash_non_regular_output_still_asks() {
+    // bash-shapes-follow-ups-print.json d-exists permits replacing a regular file.
+    let setup = Setup {
+        trusted: true,
+        folders: vec!["ws/out.txt"],
+        files: vec![("ws/target", "keep")],
+        ..Setup::default()
+    };
+    let argv = [
+        "-p",
+        "Run it.",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "acceptEdits",
+    ];
+    let run = ToolRun::new(&argv, &setup, |ws| {
+        use std::os::windows::fs::symlink_file;
+        symlink_file(ws.join("target"), ws.join("link.txt")).unwrap();
+        symlink_file(ws.join("missing"), ws.join("dangling.txt")).unwrap();
+        ["out", "link", "dangling"]
+            .into_iter()
+            .map(|name| {
+                let input = bash_input(&format!("mkdir leaf > {name}.txt"), "Run it");
+                tool_use_script(&format!("msg_{name}"), name, "Bash", &input)
+            })
+            .collect()
+    });
+    assert_eq!(run.result()["permission_denials"].array().len(), 3);
+    assert_eq!(
+        run.workspace(),
+        ["dangling.txt", "link.txt", "out.txt/", "target"]
+    );
+    assert_eq!(
+        fs::read(run.dirs.workspace.join("target")).unwrap(),
+        b"keep"
+    );
+}
+
 /// Groups 3 and 7 of cd401afb-51a7-4f96-8bbd-8adcfd54732a, using Git Bash in the workspace.
 #[test]
 #[cfg(windows)]

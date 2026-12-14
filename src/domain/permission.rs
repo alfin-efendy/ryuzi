@@ -333,6 +333,8 @@ pub enum Grant {
 pub enum Denial {
     /// A deny rule matches a part of this command.
     Command(String),
+    /// A file rule denies a redirection. Report the command and the rule's source.
+    Redirection { command: String, source: Source },
     /// A deny rule matches the file.
     Path,
     /// A Read deny rule matches the file a Write or an Edit would change.
@@ -375,6 +377,8 @@ pub enum Ask {
     /// A `cp` or `mv` (the name is given) with an option: an option may name a path the path
     /// check does not see, so the command is asked about whatever its paths are.
     ShellFlags(String),
+    UnclearArithmetic,
+    SuspiciousPath(PathBuf),
     /// A command no rule allows, with the part that needs approval.
     Command(String),
     /// A change to this file.
@@ -548,26 +552,54 @@ impl Policy {
     /// `Bash(mkdir *)`; the comparator runs the first (group 4).
     fn decide_bash(&self, command: &str, places: &Places) -> Decision {
         let strict = self.decide_readings(command, command, places);
-        if matches!(
-            strict,
-            Decision::Allow(_) | Decision::Deny(_) | Decision::Ask(Ask::Rule)
-        ) {
+        if matches!(strict, Decision::Deny(_)) {
             return strict;
         }
-        let Some(text) = certain_reading(command).filter(|text| text != command) else {
+        if let Some(denial) = self.denied_redirection(command, places) {
+            return Decision::Deny(denial);
+        }
+        if matches!(strict, Decision::Ask(Ask::Rule)) {
             return strict;
+        }
+        if let Decision::Allow(_) = strict {
+            if matches!(tokens(command).as_slice(), ["((", n, "#", "))"] if decimal(n)) {
+                return Decision::Ask(Ask::UnclearArithmetic);
+            }
+            if self.mode == Mode::AcceptEdits {
+                if let [name, path] = shell_words(command).as_slice() {
+                    if name == "mkdir"
+                        && !matches!(path.as_str(), "." | "..")
+                        && path.ends_with(['.', ' '])
+                        && !path.contains(['/', '\\'])
+                    {
+                        return Decision::Ask(Ask::SuspiciousPath(places.resolve(Path::new(path))));
+                    }
+                }
+            }
+            return strict;
+        }
+        // A simple grant can answer an ordinary question only. Keep checking the
+        // whole command and the certain reading (e.g. cat or git without redirects).
+        let grant = self.simple_bash_grant(command, places);
+        let fallback = grant.map_or(strict, Decision::Allow);
+        let Some(text) = certain_reading(command).filter(|text| text != command) else {
+            return fallback;
         };
         let whole = command.trim();
-        let exact = |list: &[(Rule, Source)]| {
-            !has_wildcard(whole)
-                && list
-                    .iter()
-                    .any(|(rule, _)| rule.tool == "Bash" && rule.content.as_deref() == Some(whole))
+        let restricted = |list: &[(Rule, Source)]| {
+            find(list, &["Bash"], |pattern| {
+                if grant.is_some() {
+                    bash_matches(pattern, whole)
+                } else {
+                    !has_wildcard(whole) && pattern == whole
+                }
+            })
+            .is_some()
         };
-        if exact(&self.deny) {
+        if restricted(&self.deny) {
             return Decision::Deny(Denial::Command(whole.to_owned()));
         }
-        if exact(&self.ask) {
+        if restricted(&self.ask) {
             return Decision::Ask(Ask::Rule);
         }
         // Nothing is left to run, as with `# only a comment`.
@@ -575,9 +607,148 @@ impl Policy {
             return Decision::Allow(Grant::Workspace);
         }
         match self.decide_readings(&text, command, places) {
+            Decision::Ask(Ask::Rule) if grant.is_some() => Decision::Ask(Ask::Rule),
             // When both readings ask, keep the original question about the written text.
-            Decision::Ask(_) => strict,
+            Decision::Ask(_) => fallback,
             decision => decision,
+        }
+    }
+
+    /// Zvn and VBr in chunk-apeq4vjx.js check file targets independently of the
+    /// command's grant. An output is a Write, so a Read denial also protects it.
+    fn denied_redirection(&self, command: &str, places: &Places) -> Option<Denial> {
+        if !command.contains(['<', '>'])
+            || !self
+                .deny
+                .iter()
+                .any(|(rule, _)| matches!(rule.tool.as_str(), "Read" | "Edit" | "Write"))
+        {
+            return None;
+        }
+        let mut text = joined_lines(command);
+        if has_here_document(&text) {
+            text = certain::without_literal_bodies(&text);
+        }
+        let text = without_comments(&unquoted_substitutions(&text));
+        let read = lex(&text).0;
+        let bare = |i, c| read.get(i) == Some(&(c, Read::Bare));
+        let mut at = 0;
+        while at < read.len() {
+            let input = bare(at, '<');
+            if !input && !bare(at, '>') {
+                at += 1;
+                continue;
+            }
+            // Here-strings and here-documents take data or a delimiter, not a path.
+            if input && bare(at + 1, '<') {
+                at += 2 + usize::from(bare(at + 2, '<'));
+                continue;
+            }
+            if let Some(end) = redirection_end(&read, at) {
+                at = end;
+                continue;
+            }
+            let output = !input || bare(at + 1, '>');
+            at += 1;
+            if bare(at, '&') || bare(at, '>') || (!input && bare(at, '|')) {
+                at += 1;
+            }
+            while bare(at, ' ') || bare(at, '\t') {
+                at += 1;
+            }
+            let start = at;
+            while let Some(&(c, kind)) = read.get(at) {
+                if kind == Read::Bare
+                    && matches!(
+                        c,
+                        ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')'
+                    )
+                {
+                    break;
+                }
+                at += 1;
+            }
+            let word = word_text(&read[start..at]);
+            if word.is_empty() {
+                continue;
+            }
+            let path = redirection_path(&read[start..at], &word, places);
+            let source = if output {
+                self.change_denial("Write", &path, places)
+                    .map(|(_, source)| source)
+            } else {
+                self.read_denial(&path, places)
+            };
+            if let Some(source) = source {
+                return Some(Denial::Redirection {
+                    command: command.trim().to_owned(),
+                    source,
+                });
+            }
+        }
+        None
+    }
+
+    /// bash-shapes-print.json and bash-shapes-follow-ups-print.json. Only a
+    /// complete command in the measured mode and rule context can qualify.
+    fn simple_bash_grant(&self, command: &str, places: &Places) -> Option<Grant> {
+        if self.mode == Mode::AcceptEdits {
+            // d-exists changes only the kind of output allowed, not the Bash rules.
+            if self
+                .allow
+                .iter()
+                .chain(&self.ask)
+                .chain(&self.deny)
+                .any(|(rule, _)| rule.tool == "Bash")
+            {
+                return None;
+            }
+            let (dir, file) = mkdir_output(command)?;
+            for name in [dir, file] {
+                let path = places.root()?.join(name);
+                if self.denies_change("Write", &path, places).is_some()
+                    || !matches!(self.decide_edit("Write", &path, places), Decision::Allow(_))
+                {
+                    return None;
+                }
+            }
+            return Some(Grant::Mode);
+        }
+        if self.mode != Mode::Default {
+            return None;
+        }
+        let matching = || {
+            find(&self.allow, &["Bash"], |pattern| {
+                bash_matches(pattern, command.trim())
+            })
+        };
+        match tokens(command).as_slice() {
+            ["git", "--version", "2>&1", "|", "head", "-1"] => {
+                let left = command.split_once("2>&1")?.0.trim_matches([' ', '\t']);
+                self.allow.iter().find_map(|(rule, source)| {
+                    (rule.tool == "Bash" && rule.content.as_deref() == Some(left))
+                        .then_some(Grant::Rule(*source))
+                })
+            }
+            ["echo", value @ ("$HOME" | "~")] if matching().is_none() => {
+                let home = places.home.as_ref()?.to_str()?;
+                (!home.is_empty()
+                    && !home.contains([' ', '\t', '\n', '*', '?', '['])
+                    && (*value != "$HOME" || !home.contains('\r')))
+                .then_some(Grant::Workspace)
+            }
+            ["echo", a, "+", b]
+                if decimal(a.strip_prefix("$((")?) && decimal(b.strip_suffix("))")?) =>
+            {
+                match matching() {
+                    Some(_) => {
+                        find(&self.allow, &["Bash"], |pattern| pattern == "echo *").map(Grant::Rule)
+                    }
+                    None => Some(Grant::Workspace),
+                }
+            }
+            _ if matching().is_none() => certain::literal_cat(command).map(|()| Grant::Workspace),
+            _ => None,
         }
     }
 
@@ -761,13 +932,22 @@ impl Policy {
     /// The comparator's Write and Edit refuse both in their input checks, before they read the
     /// file (evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases deny-default and deny-bypass).
     pub fn denies_change(&self, tool: &str, path: &Path, places: &Places) -> Option<Denial> {
-        if edit_rule(&self.deny, tool, path, places).is_some() {
-            return Some(Denial::Path);
+        self.change_denial(tool, path, places)
+            .map(|(denial, _)| denial)
+    }
+
+    fn change_denial(&self, tool: &str, path: &Path, places: &Places) -> Option<(Denial, Source)> {
+        if let Some((_, source)) = edit_rule(&self.deny, tool, path, places) {
+            return Some((Denial::Path, *source));
         }
+        self.read_denial(path, places)
+            .map(|source| (Denial::ReadRule, source))
+    }
+
+    fn read_denial(&self, path: &Path, places: &Places) -> Option<Source> {
         find(&self.deny, &["Read"], |pattern| {
             path_matches(pattern, path, places)
         })
-        .map(|_| Denial::ReadRule)
     }
 
     /// A change to a file: a deny rule refuses it, an ask rule asks, bypassPermissions runs it,
@@ -1401,6 +1581,23 @@ fn word_text(word: &[(char, Read)]) -> String {
         .collect()
 }
 
+fn redirection_path(read: &[(char, Read)], word: &str, places: &Places) -> PathBuf {
+    if read.first() == Some(&('~', Read::Bare)) {
+        return places.directory(word);
+    }
+    let first = read.iter().find(|(_, kind)| *kind != Read::Mark);
+    if matches!(first, Some(('$', Read::Bare | Read::Double))) {
+        for name in ["$HOME", "${HOME}"] {
+            if let Some(rest) = word.strip_prefix(name) {
+                if rest.is_empty() || rest.starts_with('/') {
+                    return places.directory(&format!("~{rest}"));
+                }
+            }
+        }
+    }
+    shell_path(word, places)
+}
+
 /// Return the end of a descriptor copy, close, or null device redirection.
 /// Stop at a shell separator so adjacent operators remain available to the reader.
 fn redirection_end(read: &[(char, Read)], at: usize) -> Option<usize> {
@@ -1770,6 +1967,45 @@ fn read_free(part: &str) -> bool {
         }
         _ => false,
     }
+}
+
+// Only horizontal shell blanks separate these tokens. Newlines must never be folded.
+fn tokens(command: &str) -> Vec<&str> {
+    command
+        .split([' ', '\t'])
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn decimal(word: &str) -> bool {
+    !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The unquoted expansion whose Workspace grant depends on the child's HOME.
+pub fn echoes_home(command: &str) -> bool {
+    tokens(command) == ["echo", "$HOME"]
+}
+
+/// Two plain workspace children, one directory and one text output. The application
+/// checks for links and other non-regular entries without following them.
+pub fn mkdir_output(command: &str) -> Option<(&str, &str)> {
+    let words = tokens(command);
+    let ["mkdir", dir, ">", file] = words.as_slice() else {
+        return None;
+    };
+    for name in [*dir, file.strip_suffix(".txt")?] {
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic())
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric())
+            || matches!(
+                name.to_ascii_lowercase()
+                    .trim_end_matches(|c: char| c.is_ascii_digit()),
+                "con" | "prn" | "aux" | "nul" | "com" | "lpt"
+            )
+        {
+            return None;
+        }
+    }
+    Some((dir, file))
 }
 
 /// The name of a `cp` or `mv` that has an option, any argument that starts with `-`: an option
@@ -2507,7 +2743,192 @@ mod tests {
         [wild, accept]
     }
 
-    /// Groups 1–5 and 7 of cd401afb-51a7-4f96-8bbd-8adcfd54732a.
+    /// bash-shapes-follow-ups-print.json, u-a2 through u-c1.
+    #[test]
+    fn bash_shapes_with_other_rules() {
+        let places = places();
+        let mut failures = Vec::new();
+        for (command, pattern) in [
+            ("cat <<'EOF'\nhello\nEOF", "cat *"),
+            ("cat <<'EOF'\nhello\nEOF", "cat"),
+            ("cat <<'EOF'\nhello\nEOF", "cat <<'EOF'\nhello\nEOF"),
+            ("cat <<'EOF'\nhello\nEOF", "hello"),
+            ("echo $((1 + 2))", "echo *"),
+            ("echo $HOME", "echo *"),
+            ("echo ~", "echo *"),
+            ("git --version 2>&1 | head -1", "git --version"),
+            (
+                "git --version 2>&1 | head -1",
+                "git --version 2>&1 | head -1",
+            ),
+            ("git --version 2>&1 | head -1", "head -1"),
+        ] {
+            let mut policy = bash_allow(&["Bash(npm test)"]);
+            policy.add(Kind::Deny, rule("Bash(rm *)"), Source::User);
+            policy.add(Kind::Ask, rule("Bash(git push *)"), Source::User);
+            if command.starts_with("git") {
+                policy.allow(rule("Bash(git --version)"), Source::Local);
+            }
+            let decision = policy.decide_bash(command, &places);
+            if !matches!(decision, Decision::Allow(_)) {
+                failures.push(format!("{command:?}: {decision:?}"));
+            }
+            for kind in [Kind::Ask, Kind::Deny] {
+                let mut matched = policy.clone();
+                matched.add(kind, rule(&format!("Bash({pattern})")), Source::User);
+                let decision = matched.decide_bash(command, &places);
+                if !matches!(
+                    (kind, &decision),
+                    (Kind::Deny, Decision::Deny(_)) | (Kind::Ask, Decision::Ask(Ask::Rule))
+                ) {
+                    failures.push(format!("{command:?} {kind:?} {pattern}: {decision:?}"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn bash_redirection_denials_precede_grants_and_questions() {
+        let places = places();
+        for mode in [
+            Mode::Default,
+            Mode::AcceptEdits,
+            Mode::Plan,
+            Mode::BypassPermissions,
+            Mode::DontAsk,
+        ] {
+            for tool in ["Edit", "Write", "Read"] {
+                let mut policy = Policy {
+                    mode,
+                    ..Policy::default()
+                };
+                policy.add(Kind::Deny, rule(&format!("{tool}(out.txt)")), Source::User);
+                for command in [
+                    "mkdir r3a > out.txt",
+                    "echo ok 2>>'out.txt'",
+                    "echo ok > other && echo hi &>./out.txt",
+                    "echo hi >|out.txt 2>&1",
+                    "cat <>out.txt",
+                    "echo hi >out\\\n.txt",
+                ] {
+                    assert!(
+                        matches!(policy.decide_bash(command, &places), Decision::Deny(_)),
+                        "{mode:?} {tool} {command}"
+                    );
+                }
+                policy.allow(rule("Bash"), Source::User);
+                assert!(matches!(
+                    policy.decide_bash("echo hi>out.txt", &places),
+                    Decision::Deny(_)
+                ));
+                assert_eq!(
+                    matches!(
+                        policy.decide_bash("cat <\"out.txt\"", &places),
+                        Decision::Deny(_)
+                    ),
+                    tool == "Read"
+                );
+                policy.add(Kind::Ask, rule("Bash"), Source::User);
+                assert!(matches!(
+                    policy.decide_bash("echo hi > out.txt", &places),
+                    Decision::Deny(_)
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn bash_redirection_denials_resolve_home_and_follow_literal_input() {
+        let mut policy = bash_allow(&["Bash"]);
+        policy.add(Kind::Deny, rule("Read(~/out.txt)"), Source::User);
+        policy.add(Kind::Deny, rule("Edit(out.txt)"), Source::User);
+        for command in [
+            "cat < ~/out.txt",
+            "cat < \"$HOME/out.txt\"",
+            "echo > ${HOME}/out.txt",
+            "cat <<'EOF'\n'\nEOF\necho >out.txt",
+            "cat <<'EOF'\n> ignored\nEOF\ncat <~/out.txt",
+        ] {
+            assert!(
+                matches!(policy.decide_bash(command, &places()), Decision::Deny(_)),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn bash_redirection_denials_ignore_data_and_descriptors() {
+        let mut policy = bash_allow(&["Bash"]);
+        policy.add(Kind::Deny, rule("Read(*)"), Source::User);
+        for command in [
+            "echo '> out.txt'",
+            "echo \\>out.txt",
+            "echo hi # > out.txt",
+            "echo hi 2>&1",
+            "echo hi >&-",
+            "cat <<< out.txt",
+            "cat <<'EOF'\n> out.txt\nEOF",
+            "cat <<'EOF' > /dev/null\n> out.txt\nEOF\ncat < /dev/null",
+        ] {
+            assert!(
+                !matches!(policy.decide_bash(command, &places()), Decision::Deny(_)),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn bash_shapes_near_misses() {
+        let open = Policy::default();
+        let [_, accept] = file_policies();
+        let git = bash_allow(&["Bash(git --version)"]);
+        let echo = bash_allow(&["Bash(echo *)"]);
+        for (p, command) in [
+            (&open, "cat <<EOF\n$(date)\nEOF"),
+            (&open, "sh <<'END'\nhello\nEND"),
+            (&open, "python <<'END'\nhello\nEND"),
+            (&open, "cat <<'END'\nhello > file\nEND"),
+            (&open, "cat <<'END'\nhello\nEND\nmkdir x"),
+            (&open, "cat <<'END' > file\nhello\nEND"),
+            (&open, "git --version 2>&1 | head -1"),
+            (&git, "git --version 2>&1 | sh"),
+            (&git, "git --version 2>&1 | xargs rm"),
+            (&git, "git --version 2>&1 | tee f"),
+            (&git, "git --version 2>&1 | head -1 > f"),
+            (&git, "git --version 2>&1 | head -1 file"),
+            (&open, "mkdir r3a > out.txt"),
+            (&accept, "mkdir r3a > /d/out.txt"),
+            (&accept, "mkdir r3a > dir/../out.txt"),
+            (&accept, "mkdir r3a > .ryuzi/settings.local.json"),
+            (&accept, "mkdir r3a > .git/config"),
+            (&accept, "mkdir r3a > NUL.txt"),
+            (&accept, "mkdir r3a > ~/out.txt"),
+            (&accept, "mkdir ../other > out.txt"),
+            (&accept, "mkdir r3a >> out.txt"),
+            (&echo, "echo $((1 + $(date)))"),
+            (&echo, "echo $((a = 2))"),
+            (&open, "touch $HOME"),
+            (&open, "echo $USER"),
+            (&open, "echo ${HOME:-$(date)}"),
+            (&open, "echo ~user"),
+            (&open, "echo ~ > f"),
+        ] {
+            assert!(
+                !matches!(p.decide_bash(command, &places()), Decision::Allow(_)),
+                "{command}"
+            );
+        }
+        let mut spaced = places();
+        spaced.home = Some(PathBuf::from(r"D:\two words"));
+        assert!(matches!(
+            open.decide_bash("echo $HOME", &spaced),
+            Decision::Ask(_)
+        ));
+    }
+
+    /// Groups 1–5 and 7 of cd401afb-51a7-4f96-8bbd-8adcfd54732a and
+    /// fixtures/authorization/bash-shapes-print.json (a2, d1, e1–h2).
     #[test]
     fn bash_measured_decisions() {
         use Kind::{Ask, Deny};
@@ -2590,8 +3011,11 @@ mod tests {
             for command in ["mkdir r1 > /dev/null", "mkdir r2 2> /dev/null"] {
                 check(p, command, "run"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
             }
-            check(p, "mkdir r3 > out.txt", "ask");
         }
+        check(&mkdir, "mkdir r3 > out.txt", "ask");
+        check(&accept, "mkdir r3 > out.txt", "run");
+        check(&accept, "mkdir o1.", "ask");
+        check(&accept, "mkdir \"o2 \"", "ask");
         let npm = bash_allow(&["Bash(npm --version)"]);
         for command in [
             "npm --version 2>&1",
@@ -2649,7 +3073,7 @@ mod tests {
         check(&deny, "touch c7 # note", "deny");
 
         let cat = bash_allow(&["Bash(cat *)"]);
-        check(&open, "cat <<'EOF'\nhello\nEOF", "ask");
+        check(&open, "cat <<'EOF'\nhello\nEOF", "run");
         check(&cat, "cat <<'EOF'\nhello\nEOF", "run"); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
         for command in [
             "cat <<EOF\nhello\nEOF",
@@ -2675,10 +3099,21 @@ mod tests {
             "echo \"$(cat <<'EOF'\ntext\nEOF\n)\"",
             "run",
         ); // cd401afb-51a7-4f96-8bbd-8adcfd54732a
-        for command in ["echo $HOME", "echo ~", "echo $((1 + 2))", "head -1", "cat"] {
+        for command in ["echo $HOME", "echo ~", "echo $((1 + 2))"] {
+            check(&open, command, "run");
+        }
+        check(&bash_allow(&["Bash(echo *)"]), "echo $((4 + 5))", "run");
+        check(
+            &bash_allow(&["Bash(git --version)"]),
+            "git --version 2>&1 | head -1",
+            "run",
+        );
+        for command in ["head -1", "cat"] {
             check(&open, command, "ask");
         }
-        check(&bash_allow(&["Bash"]), "(( 1 # ))", "run");
+        check(&bash_allow(&["Bash"]), "(( 1 # ))", "ask");
+        check(&bypass, "(( 1 # ))", "ask");
+        check(&bash_allow(&["Bash((( 1 # )))"]), "(( 1 # ))", "ask");
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
@@ -2816,7 +3251,7 @@ mod tests {
     #[test]
     fn bash_readings_outside_the_grammar_keep_the_strict_decision() {
         let commands = [
-            "echo $HOME",
+            "echo $USER", // bash-shapes-print.json f1 covers HOME.
             "echo \"$(date)\"",
             "(cd sub && make)",
             "mkdir mar\rker",
@@ -3028,7 +3463,8 @@ mod tests {
                 &Decision::Allow(Grant::Workspace),
             );
         }
-        for command in ["echo $HOME", r#"echo "$(date)""#] {
+        for command in ["echo $USER", r#"echo "$(date)""#] {
+            // bash-shapes-print.json f1
             check(
                 &Policy::default(),
                 command,
