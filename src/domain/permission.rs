@@ -504,8 +504,10 @@ impl Policy {
     /// same kind the written command's holds. An allow rule without a wildcard whose content is
     /// the whole command answers the questions of the other readings, so that a command the user
     /// chose not to be asked about again stays so, but no denial and no ask rule. A command with
-    /// more readings than [`MOST_READINGS`] is asked about. The lines of a command with a
-    /// here-document are readings too ([`here_document_lines`]).
+    /// more readings than [`MOST_READINGS`] is asked about, unless the first seven changes alone
+    /// stay under the limit and find a denial: the four changes added later (see
+    /// [`bash_readings`]) must not turn that denial into a question. The lines of a command with
+    /// a here-document are readings too ([`here_document_lines`]).
     fn decide_bash(&self, command: &str, places: &Places) -> Decision {
         let mut decision = self.decide_bash_reading(command, command, places);
         if matches!(decision, Decision::Deny(_)) {
@@ -520,9 +522,19 @@ impl Policy {
                 .any(|(rule, _)| rule.tool == "Bash" && rule.content.as_deref() == Some(whole))
             && split_command(command) == [whole];
         let Some(readings) = bash_readings(command, MOST_READINGS) else {
-            return match decision {
-                Decision::Allow(_) => Decision::Ask(Ask::Command(whole.to_owned())),
-                decision => decision,
+            let denial = readings_with(command, MOST_READINGS, &[]).and_then(|readings| {
+                let lines = here_document_lines(command, &readings);
+                readings
+                    .iter()
+                    .map(String::as_str)
+                    .chain(lines)
+                    .map(|reading| self.decide_bash_reading(reading, command, places))
+                    .find(|decision| matches!(decision, Decision::Deny(_)))
+            });
+            return match (denial, decision) {
+                (Some(denial), _) => denial,
+                (None, Decision::Allow(_)) => Decision::Ask(Ask::Command(whole.to_owned())),
+                (None, decision) => decision,
             };
         };
         let lines = here_document_lines(command, &readings);
@@ -908,8 +920,26 @@ const MOST_READINGS: usize = 256;
 /// (measured on 2026-12-14, ticket 34). No single order of the changes is the shell's: it joins
 /// lines before it reads a comment, and it ends a comment at its line break whatever stands
 /// before that, so `echo a \` with `#'` on the next line needs the lines joined first, and
-/// `echo a # note \` needs the comment removed first.
+/// `echo a # note \` needs the comment removed first. Four more changes let the rules see a
+/// command the reader hides: behind a dollar-quoted string or a substitution inside double
+/// quotes (where the reader's quote ends elsewhere than the shell's), inside a group, a
+/// substitution or after a reserved word, and under a quoted command name. The comparator
+/// denies each of these beside a deny rule for the command (evidence
+/// cd401afb-51a7-4f96-8bbd-8adcfd54732a, group 1).
 fn bash_readings(command: &str, most: usize) -> Option<Vec<String>> {
+    readings_with(
+        command,
+        most,
+        &[
+            dollar_quotes,
+            unquoted_substitutions,
+            opened_groups,
+            plain_command_words,
+        ],
+    )
+}
+
+fn readings_with(command: &str, most: usize, extra: &[fn(&str) -> String]) -> Option<Vec<String>> {
     let changes = [
         without_comments as fn(&str) -> String,
         without_comments_after_parentheses,
@@ -922,19 +952,218 @@ fn bash_readings(command: &str, most: usize) -> Option<Vec<String>> {
     let mut texts = vec![command.to_owned()];
     let mut at = 0;
     while at < texts.len() {
-        for change in changes {
+        for change in changes.iter().chain(extra) {
             let text = change(&texts[at]);
             if !texts.contains(&text) {
                 texts.push(text);
             }
         }
-        if texts.len() > most + 1 {
+        if texts.len() - 1 > most {
             return None;
         }
         at += 1;
     }
     texts.remove(0);
     Some(texts)
+}
+
+/// In a dollar-quoted string a backslash takes even a quote with it (Git Bash,
+/// 2026-12-14, ticket 34). Keep the boundaries without interpreting the escapes.
+fn dollar_quotes(command: &str) -> String {
+    if !command.contains("$'") {
+        return command.to_owned();
+    }
+    let mut text = String::new();
+    let mut chars = command.chars().peekable();
+    let mut quote = None;
+    while let Some(c) = chars.next() {
+        if quote.is_none() && c == '$' && chars.next_if_eq(&'\'').is_some() {
+            text.push('\'');
+            while let Some(c) = chars.next() {
+                match c {
+                    '\'' => {
+                        text.push(c);
+                        break;
+                    }
+                    '\\' => {
+                        text.push('\u{fffd}');
+                        if chars.next().is_some() {
+                            text.push('\u{fffd}');
+                        }
+                    }
+                    _ => text.push(c),
+                }
+            }
+            continue;
+        }
+        text.push(c);
+        match (quote, c) {
+            (Some(open), _) if open == c => quote = None,
+            (None, '\'' | '"') => quote = Some(c),
+            (None | Some('"'), '\\') => text.extend(chars.next()),
+            _ => {}
+        }
+    }
+    text
+}
+
+/// A substitution has its own quotes even inside double quotes (Git Bash, 2026-12-14,
+/// ticket 34). Save the surrounding quote at each parenthesis instead of recursing.
+/// Only commit the inserted quotes once the outer substitution closes.
+fn unquoted_substitutions(command: &str) -> String {
+    if !command.contains('"') || !(command.contains("$(") || command.contains('`')) {
+        return command.to_owned();
+    }
+    let mut chars = command.char_indices().peekable();
+    let mut double = false;
+    let mut stack = Vec::new();
+    let mut quotes = Vec::new();
+    let mut complete = 0;
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '\'' if !double => {
+                chars.find(|&(_, c)| c == '\'');
+            }
+            '"' => double = !double,
+            '`' => {
+                while let Some((end, c)) = chars.next() {
+                    if c == '\\' {
+                        chars.next();
+                    } else if c == '`' {
+                        if double {
+                            quotes.extend([at, end + 1]);
+                        }
+                        break;
+                    }
+                }
+            }
+            '$' if double && chars.next_if(|&(_, c)| c == '(').is_some() => {
+                quotes.push(at);
+                stack.push(true);
+                double = false;
+            }
+            '(' if !double && !stack.is_empty() => stack.push(false),
+            ')' if !double && !stack.is_empty() => {
+                double = stack.pop().unwrap();
+                if double {
+                    quotes.push(at + 1);
+                }
+            }
+            _ => {}
+        }
+        if stack.is_empty() {
+            complete = quotes.len();
+        }
+    }
+    let mut text = String::with_capacity(command.len() + complete);
+    let mut start = 0;
+    for &at in &quotes[..complete] {
+        text.push_str(&command[start..at]);
+        text.push('"');
+        start = at;
+    }
+    text.push_str(&command[start..]);
+    text
+}
+
+/// Rewrite the parts the rule matcher will see, keeping their original separators.
+fn rewrite_parts(command: &str, change: impl Fn(&str) -> String) -> String {
+    let mut text = String::new();
+    let mut rest = command;
+    for part in split_command(command) {
+        let Some((before, after)) = rest.split_once(&part) else {
+            return command.to_owned();
+        };
+        text.push_str(before);
+        text.push_str(&change(&part));
+        rest = after;
+    }
+    text.push_str(rest);
+    text
+}
+
+/// A group or a substitution can start another command, as can a leading reserved
+/// word (Git Bash, 2026-12-14, ticket 34). Leave a part's comment alone.
+fn opened_groups(command: &str) -> String {
+    let opened = if command.contains(['(', ')', '`', '{', '}']) {
+        rewrite_parts(command, |part| {
+            let read = lex(part).0;
+            let judged = before_comment(&read);
+            let boundary = |at: usize| match read.get(at) {
+                None => true,
+                Some((c, Read::Bare)) => {
+                    c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>' | '`')
+                }
+                _ => false,
+            };
+            let mut text = String::new();
+            // The parentheses of an array assignment hold words, not commands: the comparator
+            // does not deny `a=(mkdir y)` beside a deny rule for mkdir (measured on 2026-12-14,
+            // ticket 34).
+            let mut array = false;
+            for (at, &(c, kind)) in read.iter().enumerate() {
+                let bare = at < judged.len() && kind == Read::Bare;
+                let opens = c == '(' && at > 0 && read[at - 1] == ('=', Read::Bare);
+                if bare && (opens || (array && c == ')')) {
+                    array = opens;
+                    text.push(c);
+                    continue;
+                }
+                let group = matches!(c, '(' | ')' | '`')
+                    || (matches!(c, '{' | '}')
+                        && (at == 0 || boundary(at - 1))
+                        && boundary(at + 1));
+                if at < judged.len() && kind == Read::Bare && group {
+                    text.push_str(" ; ");
+                } else {
+                    text.push(c);
+                }
+            }
+            text
+        })
+    } else {
+        command.to_owned()
+    };
+    rewrite_parts(&opened, |mut part| {
+        while let Some(word) = part.split_whitespace().next() {
+            if !matches!(
+                word,
+                "!" | "time" | "if" | "then" | "elif" | "else" | "while" | "until" | "do"
+            ) {
+                break;
+            }
+            part = part[word.len()..].trim_start();
+        }
+        part.to_owned()
+    })
+}
+
+/// Quotes and escapes can spell an ordinary command name (Git Bash, 2026-12-14,
+/// ticket 34). Leave arguments and names with shell syntax as written.
+fn plain_command_words(command: &str) -> String {
+    if !command.contains(['\'', '"', '\\']) {
+        return command.to_owned();
+    }
+    rewrite_parts(command, |part| {
+        let read = lex(part).0;
+        let first = read.split(word_space).next().unwrap();
+        if !first.iter().any(|(_, kind)| *kind == Read::Mark) {
+            return part.to_owned();
+        }
+        let mut word = word_text(first);
+        if word.is_empty()
+            || !word
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
+        {
+            return part.to_owned();
+        }
+        word.extend(read[first.len()..].iter().map(|(c, _)| c));
+        word
+    })
 }
 
 fn joined_lines(command: &str) -> String {
@@ -2094,6 +2323,213 @@ mod tests {
             ..Policy::default()
         };
         [wild, accept]
+    }
+
+    // Each creates y in Git Bash, 2026-12-14, ticket 34.
+    const MKDIR_COMMANDS: &[&str] = &[
+        r"echo $'\'' ; mkdir y ; echo \'",
+        r#"echo "$(echo '"')" ; mkdir y ; echo '"'"#,
+        r#"echo "x `mkdir y` z""#,
+        r#"echo "$(mkdir y)""#,
+        "(mkdir y)",
+        "{ mkdir y; }",
+        "if true; then mkdir y; fi",
+        "for i in 1; do mkdir y; done",
+        "true && (mkdir y)",
+        "echo $(mkdir y)",
+        "echo `mkdir y`",
+        r#""mkdir" y"#,
+        "'mkdir' y",
+        r#"mk"dir" y"#,
+        r"\mkdir y",
+    ];
+
+    fn mkdir_policies() -> [Policy; 2] {
+        let mut policies = [
+            bash_allow(&["Bash"]),
+            Policy {
+                mode: Mode::BypassPermissions,
+                ..Policy::default()
+            },
+        ];
+        for p in &mut policies {
+            p.add(Kind::Deny, rule("Bash(mkdir *)"), Source::User);
+        }
+        policies
+    }
+
+    #[test]
+    fn bash_readings_command_table() {
+        let [_, accept] = file_policies();
+        let by_rule = Decision::Allow(Grant::Rule(Source::User));
+        let by_mode = Decision::Allow(Grant::Mode);
+        let check = |p: &Policy, command: &str, expected: &Decision| {
+            assert_eq!(
+                &p.decide(Call::Bash(command), &places()),
+                expected,
+                "{command:?}"
+            );
+        };
+        for command in [r#"echo "a (b)""#, "echo 'x; y'", r#"echo "it's""#] {
+            check(
+                &Policy::default(),
+                command,
+                &Decision::Allow(Grant::Workspace),
+            );
+        }
+        for command in ["echo $HOME", r#"echo "$(date)""#] {
+            check(
+                &Policy::default(),
+                command,
+                &Decision::Ask(Ask::Command(command.into())),
+            );
+        }
+        for command in [
+            "git status",
+            r#"git log --format="%h (%an)""#,
+            r#"git commit -m "fix (scope): it's done""#,
+        ] {
+            check(&bash_allow(&["Bash(git *)"]), command, &by_rule);
+        }
+        check(&bash_allow(&["Bash(npm *)"]), "npm run build", &by_rule);
+        for command in ["mkdir -p a/b", r#"touch "a (1).txt""#] {
+            check(&accept, command, &by_mode);
+        }
+        let group = "(cd sub && make)";
+        check(
+            &bash_allow(&[&format!("Bash({group})")]),
+            group,
+            &Decision::Ask(Ask::Command("(cd sub".into())),
+        );
+        let date = r#"echo "$(date)""#;
+        check(&bash_allow(&[&format!("Bash({date})")]), date, &by_rule);
+        for (p, expected) in mkdir_policies().iter().zip([&by_rule, &by_mode]) {
+            for command in [
+                r#"echo "(mkdir y)""#,
+                "echo 'mkdir y'",
+                "echo mkdir y",
+                "git status",
+                "MKDIR y",
+                "mkdir.exe y",
+                "X=1 mkdir y",
+                "command mkdir y",
+                "env mkdir y",
+                "nohup mkdir y",
+                "timeout 1 mkdir y",
+                "xargs mkdir y",
+                "eval 'mkdir y'",
+                "bash -c 'mkdir y'",
+            ] {
+                check(p, command, expected);
+            }
+        }
+        // The tool rejects these before they reach the policy.
+        let bypass = Policy {
+            mode: Mode::BypassPermissions,
+            ..Policy::default()
+        };
+        for command in ["mkdir mar\rker", "mkdir mar\x0bker"] {
+            check(&bash_allow(&["Bash"]), command, &by_rule);
+            check(&bypass, command, &by_mode);
+        }
+    }
+
+    #[test]
+    fn bash_readings_apply_rules_to_mkdir() {
+        let mut ask = bash_allow(&["Bash"]);
+        ask.add(Kind::Ask, rule("Bash(mkdir *)"), Source::User);
+        for &command in MKDIR_COMMANDS {
+            for p in mkdir_policies() {
+                assert_eq!(
+                    p.decide(Call::Bash(command), &places()),
+                    Decision::Deny(Denial::Command(command.into())),
+                    "{command:?} {:?}",
+                    p.mode
+                );
+            }
+            assert_eq!(
+                ask.decide(Call::Bash(command), &places()),
+                Decision::Ask(Ask::Rule),
+                "{command:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bash_readings_keep_a_denial_when_new_readings_exceed_the_limit() {
+        let command = "echo mark # note\necho a\\\nb; echo x\r; echo hi >/dev/null; \
+                       mkdir -- -x; echo \"$(date)\"; echo $'a'; 'echo' b";
+        let mut p = bash_allow(&["Bash"]);
+        assert_eq!(bash_readings(command, usize::MAX).unwrap().len(), 575);
+        assert!(bash_readings(command, MOST_READINGS).is_none());
+        assert!(matches!(
+            p.decide(Call::Bash(command), &places()),
+            Decision::Ask(_)
+        ));
+        p.add(Kind::Deny, rule("Bash(echo mark)"), Source::User);
+        assert_eq!(
+            p.decide(Call::Bash(command), &places()),
+            Decision::Deny(Denial::Command(command.into()))
+        );
+    }
+
+    #[test]
+    fn bash_readings_respect_quote_boundaries() {
+        assert_eq!(
+            dollar_quotes(r#"echo $'a\'b\\' "$'x'" 'a$' "#),
+            "echo 'a\u{fffd}\u{fffd}b\u{fffd}\u{fffd}' \"$'x'\" 'a$' "
+        );
+        assert_eq!(
+            unquoted_substitutions(r#"echo "a $(echo ')' \) "$(date)") c""#),
+            r#"echo "a "$(echo ')' \) ""$(date)"")" c""#
+        );
+        assert_eq!(
+            unquoted_substitutions(r#"echo "a `echo \`` b $(open""#),
+            r#"echo "a "`echo \``" b $(open""#
+        );
+        for command in [
+            r#"echo "\$(date)""#,
+            r#"echo "a $(echo "$(date)"""#,
+            r#"echo "a `date""#,
+            r#"echo '$(' "text" '`date`'"#,
+        ] {
+            assert_eq!(unquoted_substitutions(command), command);
+        }
+    }
+
+    #[test]
+    fn bash_readings_open_only_bare_groups_and_plain_names() {
+        assert_eq!(
+            opened_groups("if true; then mkdir y; fi"),
+            "true; mkdir y; fi"
+        );
+        assert_eq!(opened_groups("echo $(mkdir y)"), "echo $ ; mkdir y ; ");
+        assert_eq!(
+            opened_groups("if true; then\nmkdir y\nfi"),
+            "true; \nmkdir y\nfi"
+        );
+        assert_eq!(
+            opened_groups("! time while until if then elif else do mkdir y"),
+            "mkdir y"
+        );
+        let literal = r#"echo {a,b} \{ x\} "(y)" '`z`'"#;
+        assert_eq!(opened_groups(literal), literal);
+        assert_eq!(opened_groups("a=(mkdir y)"), "a=(mkdir y)");
+        assert_eq!(opened_groups("a=($(mkdir y))"), "a=($ ; mkdir y) ; ");
+        for p in mkdir_policies() {
+            assert!(matches!(
+                p.decide(Call::Bash("a=(mkdir y)"), &places()),
+                Decision::Allow(_)
+            ));
+            assert!(matches!(
+                p.decide(Call::Bash("a=($(mkdir y))"), &places()),
+                Decision::Deny(_)
+            ));
+        }
+        assert_eq!(
+            plain_command_words(r#""./x-1_y" a && mk'dir' "y"; "a b" x; "a$z" x"#),
+            r#"./x-1_y a && mkdir "y"; "a b" x; "a$z" x"#
+        );
     }
 
     /// Decisions of the original reader, including the questions that must stay questions.
