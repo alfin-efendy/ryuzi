@@ -1,0 +1,3522 @@
+{
+ "case": "task-tools-offer-by-model",
+ "family": "F04",
+ "status": "characterized",
+ "evidenceId": "42837aea-c0a6-4970-a233-0eb59a22d155",
+ "platform": "Windows",
+ "host": "print cases: none: stdin, stdout and stderr piped; the process runs in a hidden console; tty cases: conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set, 120 columns by 40 rows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+ "conditions": [
+  "fresh profile, home, application-data and temporary folders per run; the profile's .claude.json trusts the workspace (interactive runs also carry completed onboarding and the approved key tail, and user settings {\"theme\": \"auto\"})",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, ANTHROPIC_API_KEY={dummyKey}; a case's own variables are listed under its environment",
+  "the mock Provider answers the case's mockTargetModel from scriptedReplies in order and every other request (other Models, count_tokens) with a short default; an entry with status is answered as that HTTP error with that JSON body",
+  "one run per case; no MCP server is configured, so the deferred pool holds built-in tools only"
+ ],
+ "summary": "Which task-tool family (TodoWrite, or TaskCreate/TaskGet/TaskList/TaskUpdate, or neither) a Session is offered, per Model, in print and interactive mode, with the two switches unset and set, and after a resume.",
+ "expected": {
+  "method": "every case scripts one ToolSearch call 'select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate' and then a text reply; request 1 shows the tools array and the announcement, request 2 the result and the definitions loaded. No task is created.",
+  "claude-sonnet-4-6": "print and interactive: neither family is in the tools array; TaskCreate, TaskGet, TaskList and TaskUpdate are deferred (named in the announcement) and the selection loads the four with defer_loading. TodoWrite is not available.",
+  "claude-opus-5-5": "print and interactive, switches unset: neither family; the announcement names none of the five and the selection returns 'No matching deferred tools found'.",
+  "gpt-4o": "as claude-opus-5-5: neither family, in print and interactive mode.",
+  "CLAUDE_CODE_ENABLE_TODO_TOOLS=true": "claude-opus-5-5, print: the four Task tools become available as deferred tools (loaded by the selection); TodoWrite does not.",
+  "CLAUDE_CODE_ENABLE_TODO_TOOLS=true with CLAUDE_CODE_ENABLE_TASKS=false": "claude-opus-5-5, print: TodoWrite alone is available, deferred, and loaded by the selection.",
+  "resume": "claude-opus-5-5, print, switches unset, the Session resumed once with --resume: still neither family (14 entries, selection finds nothing). The resume alone does not bring the four tools.",
+  "definitions": "the schemas as sent are under each case's observed.definitions (TaskCreate, TaskGet, TaskList, TaskUpdate, TodoWrite)."
+ },
+ "normalizations": [
+  "{root} is the run folder (also HOME and USERPROFILE), {ws} its workspace, {profile} the configuration folder; 127.0.0.1:{mockPort} is the mock Provider.",
+  "observed.launches[].requests lists the requests that carry a tool list (and any request answered with an error), in order. tools gives the names in the order sent; '(defer_loading)' marks an entry sent with defer_loading:true. newMessages holds the messages after the prefix shared with the request before (cache_control ignored in that comparison, shown where sent).",
+  "A text longer than 700 characters is given as textStart, length, sha256 and keptParagraphs: the paragraphs (split at blank lines, numbered from 0) that name deferred tools, ToolSearch or the task and question tools, in full.",
+  "observed.definitions holds the complete entries, as sent, of ToolSearch, DeferredToolPlaceholder and every entry sent with defer_loading; the other entries are named with the sha256 of their JSON (sorted keys) under otherDefinitionsSha256.",
+  "Interactive steps give the keys and text sent since the step before and the screen rows with trailing blanks and trailing empty rows removed. Clock times and the spinner verb on a 'done' row vary between runs."
+ ],
+ "coverage": "One run per case. Only the comparator is recorded.",
+ "cases": [
+  {
+   "name": "print-sonnet-4-6",
+   "environment": {},
+   "mockTargetModel": "claude-sonnet-4-6",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_t1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Hi.",
+       "--model",
+       "claude-sonnet-4-6",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "TASK-DONE",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-sonnet-4-6",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 1,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\n# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n",
+             "length": 787,
+             "sha256": "32cec4baa8f4644dbec8d6f12511cc218a541825570bb64f97d535e7bc3b1a62",
+             "paragraphs": 1
+            }
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nYou are powered by the model named Sonnet 4.6. The exact model ID is claude-sonnet-4-6. Assistant knowledge cutoff is August 2025.\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\nAvailable agent types for the Agent tool:\n- claude: Catch-all for any task that doesn't fit a more spe",
+             "length": 1880,
+             "sha256": "b75d507ab14aed5d45864feca848889bf3d3d5202f9acb824c360a4f5453fd29",
+             "paragraphs": 2
+            }
+           },
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- dataviz: Use this skill whenever yo",
+             "length": 6325,
+             "sha256": "cd0d0fa3d48b5fca7fe7882c214815d2c6f1c668cf7422221d8f4b9ece5b2126",
+             "paragraphs": 2
+            }
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>15000000 tokens left</total_tokens>\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nToday's date is 2026-12-14.\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-sonnet-4-6",
+        "toolCount": 18,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "TaskCreate (defer_loading)",
+         "TaskGet (defer_loading)",
+         "TaskList (defer_loading)",
+         "TaskUpdate (defer_loading)",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 3,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\n# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n",
+             "length": 787,
+             "sha256": "32cec4baa8f4644dbec8d6f12511cc218a541825570bb64f97d535e7bc3b1a62",
+             "paragraphs": 1
+            }
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nYou are powered by the model named Sonnet 4.6. The exact model ID is claude-sonnet-4-6. Assistant knowledge cutoff is August 2025.\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\nAvailable agent types for the Agent tool:\n- claude: Catch-all for any task that doesn't fit a more spe",
+             "length": 1880,
+             "sha256": "b75d507ab14aed5d45864feca848889bf3d3d5202f9acb824c360a4f5453fd29",
+             "paragraphs": 2
+            }
+           },
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- dataviz: Use this skill whenever yo",
+             "length": 6325,
+             "sha256": "cd0d0fa3d48b5fca7fe7882c214815d2c6f1c668cf7422221d8f4b9ece5b2126",
+             "paragraphs": 2
+            }
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>15000000 tokens left</total_tokens>\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nToday's date is 2026-12-14.\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 2,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskCreate"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskGet"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskList"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskUpdate"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded."
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <system-reminder> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "TaskCreate": {
+      "name": "TaskCreate",
+      "description": "Use this tool to create a structured task list for your current coding session. This helps you track progress, organize complex tasks, and demonstrate thoroughness to the user.\nIt also helps the user understand the progress of the task and overall progress of their requests.\n\n## When to Use This Tool\n\nUse this tool proactively in these scenarios:\n\n- Complex multi-step tasks - When a task requires 3 or more distinct steps or actions\n- Non-trivial and complex tasks - Tasks that require careful planning or multiple operations\n- Plan mode - When using plan mode, create a task list to track the work\n- User explicitly requests todo list - When the user directly asks you to use the todo list\n- User provides multiple tasks - When users provide a list of things to be done (numbered or comma-separated)\n- After receiving new instructions - Immediately capture user requirements as tasks\n- When you start working on a task - Mark it as in_progress BEFORE beginning work\n- After completing a task - Mark it as completed and add any new follow-up tasks discovered during implementation\n\n## When NOT to Use This Tool\n\nSkip using this tool when:\n- There is only a single, straightforward task\n- The task is trivial and tracking it provides no organizational benefit\n- The task can be completed in less than 3 trivial steps\n- The task is purely conversational or informational\n\nNOTE that you should not use this tool if there is only one trivial task to do. In this case you are better off just doing the task directly.\n\n## Task Fields\n\n- **subject**: A brief, actionable title in imperative form (e.g., \"Fix authentication bug in login flow\")\n- **description**: What needs to be done\n- **activeForm** (optional): Present continuous form shown in the spinner when the task is in_progress (e.g., \"Fixing authentication bug\"). If omitted, the spinner shows the subject instead.\n\nAll tasks are created with status `pending`.\n\n## Tips\n\n- Create tasks with clear, specific subjects that describe the outcome\n- After creating tasks, use TaskUpdate to set up dependencies (blocks/blockedBy) if needed\n- Check TaskList first to avoid creating duplicate tasks\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "subject": {
+         "description": "A brief title for the task",
+         "type": "string"
+        },
+        "description": {
+         "description": "What needs to be done",
+         "type": "string"
+        },
+        "activeForm": {
+         "description": "Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")",
+         "type": "string"
+        },
+        "metadata": {
+         "description": "Arbitrary metadata to attach to the task",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "subject",
+        "description"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskGet": {
+      "name": "TaskGet",
+      "description": "Use this tool to retrieve a task by its ID from the task list.\n\n## When to Use This Tool\n\n- When you need the full description and context before starting work on a task\n- To understand task dependencies (what it blocks, what blocks it)\n- After being assigned a task, to get complete requirements\n\n## Output\n\nReturns full task details:\n- **subject**: Task title\n- **description**: Detailed requirements and context\n- **status**: 'pending', 'in_progress', or 'completed'\n- **blocks**: Tasks waiting on this one to complete\n- **blockedBy**: Tasks that must complete before this one can start\n\n## Tips\n\n- After fetching a task, verify its blockedBy list is empty before beginning work.\n- Use TaskList to see all tasks in summary form.\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "taskId": {
+         "description": "The ID of the task to retrieve",
+         "type": "string"
+        }
+       },
+       "required": [
+        "taskId"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskList": {
+      "name": "TaskList",
+      "description": "Use this tool to list all tasks in the task list.\n\n## When to Use This Tool\n\n- To see what tasks are available to work on (status: 'pending', no owner, not blocked)\n- To check overall progress on the project\n- To find tasks that are blocked and need dependencies resolved\n- After completing a task, to check for newly unblocked work or claim the next available task\n- **Prefer working on tasks in ID order** (lowest ID first) when multiple tasks are available, as earlier tasks often set up context for later ones\n\n## Output\n\nReturns a summary of each task:\n- **id**: Task identifier (use with TaskGet, TaskUpdate)\n- **subject**: Brief description of the task\n- **status**: 'pending', 'in_progress', or 'completed'\n- **owner**: Agent ID if assigned, empty if available\n- **blockedBy**: List of open task IDs that must be resolved first (tasks with blockedBy cannot be claimed until dependencies resolve)\n\nUse TaskGet with a specific task ID to view full details including description and comments.\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskUpdate": {
+      "name": "TaskUpdate",
+      "description": "Use this tool to update a task in the task list.\n\n## When to Use This Tool\n\n**Mark tasks as resolved:**\n- When you have completed the work described in a task\n- When a task is no longer needed or has been superseded\n- IMPORTANT: Always mark your assigned tasks as resolved when you finish them\n- After resolving, call TaskList to find your next task\n\n- ONLY mark a task as completed when you have FULLY accomplished it\n- If you encounter errors, blockers, or cannot finish, keep the task as in_progress\n- When blocked, create a new task describing what needs to be resolved\n- Never mark a task as completed if:\n  - Tests are failing\n  - Implementation is partial\n  - You encountered unresolved errors\n  - You couldn't find necessary files or dependencies\n\n**Delete tasks:**\n- When a task is no longer relevant or was created in error\n- Setting status to `deleted` permanently removes the task\n\n**Update task details:**\n- When requirements change or become clearer\n- When establishing dependencies between tasks\n\n## Fields You Can Update\n\n- **status**: The task status (see Status Workflow below)\n- **subject**: Change the task title (imperative form, e.g., \"Run tests\")\n- **description**: Change the task description\n- **activeForm**: Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")\n- **owner**: Change the task owner (agent name)\n- **metadata**: Merge metadata keys into the task (set a key to null to delete it)\n- **addBlocks**: Mark tasks that cannot start until this one completes\n- **addBlockedBy**: Mark tasks that must complete before this one can start\n\n## Status Workflow\n\nStatus progresses: `pending` → `in_progress` → `completed`\n\nUse `deleted` to permanently remove a task.\n\n## Staleness\n\nMake sure to read a task's latest state using `TaskGet` before updating it.\n\n## Examples\n\nMark task as in progress when starting work:\n```json\n{\"taskId\": \"1\", \"status\": \"in_progress\"}\n```\n\nMark task as completed after finishing work:\n```json\n{\"taskId\": \"1\", \"status\": \"completed\"}\n```\n\nDelete a task:\n```json\n{\"taskId\": \"1\", \"status\": \"deleted\"}\n```\n\nClaim a task by setting owner:\n```json\n{\"taskId\": \"1\", \"owner\": \"my-name\"}\n```\n\nSet up task dependencies:\n```json\n{\"taskId\": \"2\", \"addBlockedBy\": [\"1\"]}\n```\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "taskId": {
+         "description": "The ID of the task to update",
+         "type": "string"
+        },
+        "subject": {
+         "description": "New subject for the task",
+         "type": "string"
+        },
+        "description": {
+         "description": "New description for the task",
+         "type": "string"
+        },
+        "activeForm": {
+         "description": "Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")",
+         "type": "string"
+        },
+        "status": {
+         "description": "New status for the task",
+         "anyOf": [
+          {
+           "type": "string",
+           "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+           ]
+          },
+          {
+           "type": "string",
+           "const": "deleted"
+          }
+         ]
+        },
+        "addBlocks": {
+         "description": "Task IDs that this task blocks",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "addBlockedBy": {
+         "description": "Task IDs that block this task",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "owner": {
+         "description": "New owner for the task",
+         "type": "string"
+        },
+        "metadata": {
+         "description": "Metadata keys to merge into the task. Set a key to null to delete it.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "taskId"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "2be736fc095acef6be190a6404a750ba3bdc98ae20793a387112c19462addf9b",
+     "Bash": "6e7600d998278f896950a8e38f3fde0b7da1ce861cd043381281c7e7bc910bac",
+     "Edit": "6bdcd43fc4984c136eacb21107fbd40ab685c5f37d619e651434117c55cb65c0",
+     "Glob": "bb909074f5d0c6a63d0aeb717caa41c3e7a40b28cfd2bcb48ae54c9b8db2db2d",
+     "Grep": "ec4432827a10cafac6c47c628a9043f5ac98e1a0da4c2e08a7c9181401465a99",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "1a54febf0aa9ee17827c4b9ce59d98f685f7ad97aa281aeff5a58d69560ceea7",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "ae55a19bd4a6cf3da8304e3062909f195b74a934929363525d7b80b16df08179",
+     "Workflow": "1728e96d9ef9cf8ef5f673bfc6d423e0e7077fca082b4204a4a10b6b4a8f1c67",
+     "Write": "734ee76b5f91e9b8789f5a01a1e99dc66101355e79d8514b1f4294eb821bccd9"
+    }
+   }
+  },
+  {
+   "name": "print-opus-5-5",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_t1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Hi.",
+       "--model",
+       "claude-opus-5-5",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "TASK-DONE",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 14,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t1",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "print-gpt-4o",
+   "environment": {},
+   "mockTargetModel": "gpt-4o",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_t1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Hi.",
+       "--model",
+       "gpt-4o",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "TASK-DONE",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"gpt-4o\",\"query_source\":\"sdk\"}\n",
+      "requests": [
+       {
+        "n": 1,
+        "model": "gpt-4o",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9114,
+             "sha256": "a456360b78a907c82517ef0dd1f00f9ff5d2bdaf99c278819ba236bdb2a2b49d",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "gpt-4o",
+        "toolCount": 14,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9114,
+           "sha256": "a456360b78a907c82517ef0dd1f00f9ff5d2bdaf99c278819ba236bdb2a2b49d",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t1",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "tty-sonnet-4-6",
+   "environment": {},
+   "mockTargetModel": "claude-sonnet-4-6",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_t2",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--model",
+       "claude-sonnet-4-6",
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Sonnet 4.6 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                      ● high · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ]
+       },
+       {
+        "label": "hi",
+        "input": [
+         {
+          "text": "Hi."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Sonnet 4.6 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Hi.",
+         "",
+         "● TASK-DONE",
+         "",
+         "✻ Baked for 0s · done 2:46 PM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                      ● high · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ]
+       }
+      ],
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-sonnet-4-6",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24",
+         "thinking-display-updates-2026-08-18"
+        ],
+        "toolCount": 15,
+        "tools": [
+         "Agent",
+         "AskUserQuestion",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 1,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\n# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n",
+             "length": 787,
+             "sha256": "32cec4baa8f4644dbec8d6f12511cc218a541825570bb64f97d535e7bc3b1a62",
+             "paragraphs": 1
+            }
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nYou are powered by the model named Sonnet 4.6. The exact model ID is claude-sonnet-4-6. Assistant knowledge cutoff is August 2025.\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\nAvailable agent types for the Agent tool:\n- claude: Catch-all for any task that doesn't fit a more spe",
+             "length": 2953,
+             "sha256": "996437c1b17fb11bdd90548139c7494b588d29ff2324bcea32791fbf7101c34c",
+             "paragraphs": 2
+            }
+           },
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- dataviz: Use this skill whenever yo",
+             "length": 6325,
+             "sha256": "cd0d0fa3d48b5fca7fe7882c214815d2c6f1c668cf7422221d8f4b9ece5b2126",
+             "paragraphs": 2
+            }
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>15000000 tokens left</total_tokens>\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nToday's date is 2026-12-14.\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-sonnet-4-6",
+        "toolCount": 19,
+        "tools": [
+         "Agent",
+         "AskUserQuestion",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "TaskCreate (defer_loading)",
+         "TaskGet (defer_loading)",
+         "TaskList (defer_loading)",
+         "TaskUpdate (defer_loading)",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 3,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\n# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n",
+             "length": 787,
+             "sha256": "32cec4baa8f4644dbec8d6f12511cc218a541825570bb64f97d535e7bc3b1a62",
+             "paragraphs": 1
+            }
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nYou are powered by the model named Sonnet 4.6. The exact model ID is claude-sonnet-4-6. Assistant knowledge cutoff is August 2025.\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\nAvailable agent types for the Agent tool:\n- claude: Catch-all for any task that doesn't fit a more spe",
+             "length": 2953,
+             "sha256": "996437c1b17fb11bdd90548139c7494b588d29ff2324bcea32791fbf7101c34c",
+             "paragraphs": 2
+            }
+           },
+           {
+            "type": "text",
+            "text": {
+             "textStart": "<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- dataviz: Use this skill whenever yo",
+             "length": 6325,
+             "sha256": "cd0d0fa3d48b5fca7fe7882c214815d2c6f1c668cf7422221d8f4b9ece5b2126",
+             "paragraphs": 2
+            }
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>15000000 tokens left</total_tokens>\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nToday's date is 2026-12-14.\n</system-reminder>"
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t2",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 2,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t2",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskCreate"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskGet"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskList"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskUpdate"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded."
+           },
+           {
+            "type": "text",
+            "text": "<system-reminder>\n<total_tokens>14999983 tokens left</total_tokens>\n</system-reminder>",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "description": "Use this tool only when you are blocked on a decision that is genuinely the user's to make: one you cannot resolve from the request, the code, or sensible defaults.\n\nUsage notes:\n- Users will always be able to select \"Other\" to provide custom text input\n- Use multiSelect: true to allow multiple answers to be selected for a question\n- If you recommend a specific option, make that the first option in the list and add \"(Recommended)\" at the end of the label\n\nPlan mode note: To switch into plan mode, use EnterPlanMode (not this tool). Once in plan mode, use this tool to clarify requirements or choose between approaches BEFORE finalizing your plan. Do NOT use this tool to ask \"Is my plan ready?\", \"Should I proceed?\", or otherwise reference \"the plan\" in questions — the user cannot see the plan until you call ExitPlanMode for approval.\n\nThe user may see only the question dialog: tool results and text you wrote earlier in this turn may not be on their screen while it is open. Make each question stand on its own: if it depends on something you found, say so briefly, and name the items you are asking about in the question itself.\n\nPreview feature:\nUse the optional `preview` field on options when presenting concrete artifacts that users need to visually compare:\n- ASCII mockups of UI layouts or components\n- Code snippets showing different implementations\n- Diagram variations\n- Configuration examples\n\nPreview content is rendered as markdown in a monospace box. Multi-line text with newlines is supported. When any option has a preview, the UI switches to a side-by-side layout with a vertical option list on the left and preview on the right. Do not use previews for simple preference questions where labels and descriptions suffice. Note: previews are only supported for single-select questions (not multiSelect).\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <system-reminder> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "TaskCreate": {
+      "name": "TaskCreate",
+      "description": "Use this tool to create a structured task list for your current coding session. This helps you track progress, organize complex tasks, and demonstrate thoroughness to the user.\nIt also helps the user understand the progress of the task and overall progress of their requests.\n\n## When to Use This Tool\n\nUse this tool proactively in these scenarios:\n\n- Complex multi-step tasks - When a task requires 3 or more distinct steps or actions\n- Non-trivial and complex tasks - Tasks that require careful planning or multiple operations\n- Plan mode - When using plan mode, create a task list to track the work\n- User explicitly requests todo list - When the user directly asks you to use the todo list\n- User provides multiple tasks - When users provide a list of things to be done (numbered or comma-separated)\n- After receiving new instructions - Immediately capture user requirements as tasks\n- When you start working on a task - Mark it as in_progress BEFORE beginning work\n- After completing a task - Mark it as completed and add any new follow-up tasks discovered during implementation\n\n## When NOT to Use This Tool\n\nSkip using this tool when:\n- There is only a single, straightforward task\n- The task is trivial and tracking it provides no organizational benefit\n- The task can be completed in less than 3 trivial steps\n- The task is purely conversational or informational\n\nNOTE that you should not use this tool if there is only one trivial task to do. In this case you are better off just doing the task directly.\n\n## Task Fields\n\n- **subject**: A brief, actionable title in imperative form (e.g., \"Fix authentication bug in login flow\")\n- **description**: What needs to be done\n- **activeForm** (optional): Present continuous form shown in the spinner when the task is in_progress (e.g., \"Fixing authentication bug\"). If omitted, the spinner shows the subject instead.\n\nAll tasks are created with status `pending`.\n\n## Tips\n\n- Create tasks with clear, specific subjects that describe the outcome\n- After creating tasks, use TaskUpdate to set up dependencies (blocks/blockedBy) if needed\n- Check TaskList first to avoid creating duplicate tasks\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "subject": {
+         "description": "A brief title for the task",
+         "type": "string"
+        },
+        "description": {
+         "description": "What needs to be done",
+         "type": "string"
+        },
+        "activeForm": {
+         "description": "Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")",
+         "type": "string"
+        },
+        "metadata": {
+         "description": "Arbitrary metadata to attach to the task",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "subject",
+        "description"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskGet": {
+      "name": "TaskGet",
+      "description": "Use this tool to retrieve a task by its ID from the task list.\n\n## When to Use This Tool\n\n- When you need the full description and context before starting work on a task\n- To understand task dependencies (what it blocks, what blocks it)\n- After being assigned a task, to get complete requirements\n\n## Output\n\nReturns full task details:\n- **subject**: Task title\n- **description**: Detailed requirements and context\n- **status**: 'pending', 'in_progress', or 'completed'\n- **blocks**: Tasks waiting on this one to complete\n- **blockedBy**: Tasks that must complete before this one can start\n\n## Tips\n\n- After fetching a task, verify its blockedBy list is empty before beginning work.\n- Use TaskList to see all tasks in summary form.\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "taskId": {
+         "description": "The ID of the task to retrieve",
+         "type": "string"
+        }
+       },
+       "required": [
+        "taskId"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskList": {
+      "name": "TaskList",
+      "description": "Use this tool to list all tasks in the task list.\n\n## When to Use This Tool\n\n- To see what tasks are available to work on (status: 'pending', no owner, not blocked)\n- To check overall progress on the project\n- To find tasks that are blocked and need dependencies resolved\n- After completing a task, to check for newly unblocked work or claim the next available task\n- **Prefer working on tasks in ID order** (lowest ID first) when multiple tasks are available, as earlier tasks often set up context for later ones\n\n## Output\n\nReturns a summary of each task:\n- **id**: Task identifier (use with TaskGet, TaskUpdate)\n- **subject**: Brief description of the task\n- **status**: 'pending', 'in_progress', or 'completed'\n- **owner**: Agent ID if assigned, empty if available\n- **blockedBy**: List of open task IDs that must be resolved first (tasks with blockedBy cannot be claimed until dependencies resolve)\n\nUse TaskGet with a specific task ID to view full details including description and comments.\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskUpdate": {
+      "name": "TaskUpdate",
+      "description": "Use this tool to update a task in the task list.\n\n## When to Use This Tool\n\n**Mark tasks as resolved:**\n- When you have completed the work described in a task\n- When a task is no longer needed or has been superseded\n- IMPORTANT: Always mark your assigned tasks as resolved when you finish them\n- After resolving, call TaskList to find your next task\n\n- ONLY mark a task as completed when you have FULLY accomplished it\n- If you encounter errors, blockers, or cannot finish, keep the task as in_progress\n- When blocked, create a new task describing what needs to be resolved\n- Never mark a task as completed if:\n  - Tests are failing\n  - Implementation is partial\n  - You encountered unresolved errors\n  - You couldn't find necessary files or dependencies\n\n**Delete tasks:**\n- When a task is no longer relevant or was created in error\n- Setting status to `deleted` permanently removes the task\n\n**Update task details:**\n- When requirements change or become clearer\n- When establishing dependencies between tasks\n\n## Fields You Can Update\n\n- **status**: The task status (see Status Workflow below)\n- **subject**: Change the task title (imperative form, e.g., \"Run tests\")\n- **description**: Change the task description\n- **activeForm**: Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")\n- **owner**: Change the task owner (agent name)\n- **metadata**: Merge metadata keys into the task (set a key to null to delete it)\n- **addBlocks**: Mark tasks that cannot start until this one completes\n- **addBlockedBy**: Mark tasks that must complete before this one can start\n\n## Status Workflow\n\nStatus progresses: `pending` → `in_progress` → `completed`\n\nUse `deleted` to permanently remove a task.\n\n## Staleness\n\nMake sure to read a task's latest state using `TaskGet` before updating it.\n\n## Examples\n\nMark task as in progress when starting work:\n```json\n{\"taskId\": \"1\", \"status\": \"in_progress\"}\n```\n\nMark task as completed after finishing work:\n```json\n{\"taskId\": \"1\", \"status\": \"completed\"}\n```\n\nDelete a task:\n```json\n{\"taskId\": \"1\", \"status\": \"deleted\"}\n```\n\nClaim a task by setting owner:\n```json\n{\"taskId\": \"1\", \"owner\": \"my-name\"}\n```\n\nSet up task dependencies:\n```json\n{\"taskId\": \"2\", \"addBlockedBy\": [\"1\"]}\n```\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "taskId": {
+         "description": "The ID of the task to update",
+         "type": "string"
+        },
+        "subject": {
+         "description": "New subject for the task",
+         "type": "string"
+        },
+        "description": {
+         "description": "New description for the task",
+         "type": "string"
+        },
+        "activeForm": {
+         "description": "Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")",
+         "type": "string"
+        },
+        "status": {
+         "description": "New status for the task",
+         "anyOf": [
+          {
+           "type": "string",
+           "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+           ]
+          },
+          {
+           "type": "string",
+           "const": "deleted"
+          }
+         ]
+        },
+        "addBlocks": {
+         "description": "Task IDs that this task blocks",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "addBlockedBy": {
+         "description": "Task IDs that block this task",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "owner": {
+         "description": "New owner for the task",
+         "type": "string"
+        },
+        "metadata": {
+         "description": "Metadata keys to merge into the task. Set a key to null to delete it.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "taskId"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "e22f4698e12c6bedf71bf2525dc90784dc3158f3505e1d9838794511ee48abce",
+     "Bash": "f44abe3001d7b4ff91afaf1e8c1def977c9d2051dbbaf0e209a72dd2a890fbef",
+     "Edit": "6bdcd43fc4984c136eacb21107fbd40ab685c5f37d619e651434117c55cb65c0",
+     "Glob": "bb909074f5d0c6a63d0aeb717caa41c3e7a40b28cfd2bcb48ae54c9b8db2db2d",
+     "Grep": "ec4432827a10cafac6c47c628a9043f5ac98e1a0da4c2e08a7c9181401465a99",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "1a54febf0aa9ee17827c4b9ce59d98f685f7ad97aa281aeff5a58d69560ceea7",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "ae55a19bd4a6cf3da8304e3062909f195b74a934929363525d7b80b16df08179",
+     "Workflow": "1728e96d9ef9cf8ef5f673bfc6d423e0e7077fca082b4204a4a10b6b4a8f1c67",
+     "Write": "734ee76b5f91e9b8789f5a01a1e99dc66101355e79d8514b1f4294eb821bccd9"
+    }
+   }
+  },
+  {
+   "name": "tty-opus-5-5",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_t2",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--model",
+       "claude-opus-5-5",
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ]
+       },
+       {
+        "label": "hi",
+        "input": [
+         {
+          "text": "Hi."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  Opus 5.5 · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "",
+         "❯ Hi.",
+         "",
+         "● TASK-DONE",
+         "",
+         "✻ Cooked for 0s · done 2:46 PM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                    ◐ medium · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ]
+       }
+      ],
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24",
+         "thinking-display-updates-2026-08-18"
+        ],
+        "toolCount": 15,
+        "tools": [
+         "Agent",
+         "AskUserQuestion",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 10302,
+             "sha256": "f3ec44f6fd6eddb286d7746847c9af2fff7c6db84f93c10f5e93982180174701",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 15,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 10302,
+           "sha256": "f3ec44f6fd6eddb286d7746847c9af2fff7c6db84f93c10f5e93982180174701",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t2",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t2",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "description": "Use this tool only when you are blocked on a decision that is genuinely the user's to make: one you cannot resolve from the request, the code, or sensible defaults.\n\nUsage notes:\n- Users will always be able to select \"Other\" to provide custom text input\n- Use multiSelect: true to allow multiple answers to be selected for a question\n- If you recommend a specific option, make that the first option in the list and add \"(Recommended)\" at the end of the label\n\nPlan mode note: To switch into plan mode, use EnterPlanMode (not this tool). Once in plan mode, use this tool to clarify requirements or choose between approaches BEFORE finalizing your plan. Do NOT use this tool to ask \"Is my plan ready?\", \"Should I proceed?\", or otherwise reference \"the plan\" in questions — the user cannot see the plan until you call ExitPlanMode for approval.\n\nReserve this for decisions where the user's answer changes what you do next — not for choices with a conventional default or facts you can verify in the codebase yourself. In those cases pick the obvious option, mention it in your response, and proceed.\n\nThe user may see only the question dialog: tool results and text you wrote earlier in this turn may not be on their screen while it is open. Make each question stand on its own: if it depends on something you found, say so briefly, and name the items you are asking about in the question itself.\n\nPreview feature:\nUse the optional `preview` field on options when presenting concrete artifacts that users need to visually compare:\n- ASCII mockups of UI layouts or components\n- Code snippets showing different implementations\n- Diagram variations\n- Configuration examples\n\nPreview content is rendered as markdown in a monospace box. Multi-line text with newlines is supported. When any option has a preview, the UI switches to a side-by-side layout with a vertical option list on the left and preview on the right. Do not use previews for simple preference questions where labels and descriptions suffice. Note: previews are only supported for single-select questions (not multiSelect).\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "f5d477692a4f596f9e1f8edd7885d4c4b5952800ef778d2a4fa231134a467e19",
+     "Bash": "88a8497a52223b872b7b17596f00532e6fd2e1886e569c7f75f8a8125eda0e90",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "tty-gpt-4o",
+   "environment": {},
+   "mockTargetModel": "gpt-4o",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_t2",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "--model",
+       "gpt-4o",
+       "--permission-mode",
+       "default"
+      ],
+      "exit": {
+       "code": 0,
+       "stepFailures": []
+      },
+      "steps": [
+       {
+        "label": "start",
+        "input": [],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  gpt-4o · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "⚠ Model \"gpt-4o\" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                      ● high · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ]
+       },
+       {
+        "label": "hi",
+        "input": [
+         {
+          "text": "Hi."
+         },
+         {
+          "keys": [
+           "Enter"
+          ]
+         }
+        ],
+        "rows": [
+         "",
+         " ▐▛███▛█   Claude Code v2.1.337",
+         "▝▜██████▀  gpt-4o · API Usage Billing",
+         " ▝▝   ▝▝   ~\\ws",
+         "",
+         "⚠ Model \"gpt-4o\" isn't recognized · context assumed to be 1m tokens · update Claude Code, or see the docs",
+         "",
+         "❯ Hi.",
+         "",
+         "● TASK-DONE",
+         "",
+         "✻ Churned for 0s · done 2:46 PM",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "",
+         "                                                                                                      ● high · /effort",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "❯",
+         "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+         "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+        ]
+       }
+      ],
+      "requests": [
+       {
+        "n": 1,
+        "model": "gpt-4o",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24",
+         "thinking-display-updates-2026-08-18"
+        ],
+        "toolCount": 15,
+        "tools": [
+         "Agent",
+         "AskUserQuestion",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 10214,
+             "sha256": "f3e15f21c912a67b41c5e28c8b4784e9ea60db963cd1814cae7f22ca89b0bbc4",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "gpt-4o",
+        "toolCount": 15,
+        "tools": "as in the request before",
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 10214,
+           "sha256": "f3e15f21c912a67b41c5e28c8b4784e9ea60db963cd1814cae7f22ca89b0bbc4",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterPlanMode\nEnterWorktree\nExitPlanMode\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t2",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t2",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "AskUserQuestion": {
+      "name": "AskUserQuestion",
+      "description": "Use this tool only when you are blocked on a decision that is genuinely the user's to make: one you cannot resolve from the request, the code, or sensible defaults.\n\nUsage notes:\n- Users will always be able to select \"Other\" to provide custom text input\n- Use multiSelect: true to allow multiple answers to be selected for a question\n- If you recommend a specific option, make that the first option in the list and add \"(Recommended)\" at the end of the label\n\nPlan mode note: To switch into plan mode, use EnterPlanMode (not this tool). Once in plan mode, use this tool to clarify requirements or choose between approaches BEFORE finalizing your plan. Do NOT use this tool to ask \"Is my plan ready?\", \"Should I proceed?\", or otherwise reference \"the plan\" in questions — the user cannot see the plan until you call ExitPlanMode for approval.\n\nReserve this for decisions where the user's answer changes what you do next — not for choices with a conventional default or facts you can verify in the codebase yourself. In those cases pick the obvious option, mention it in your response, and proceed.\n\nThe user may see only the question dialog: tool results and text you wrote earlier in this turn may not be on their screen while it is open. Make each question stand on its own: if it depends on something you found, say so briefly, and name the items you are asking about in the question itself.\n\nPreview feature:\nUse the optional `preview` field on options when presenting concrete artifacts that users need to visually compare:\n- ASCII mockups of UI layouts or components\n- Code snippets showing different implementations\n- Diagram variations\n- Configuration examples\n\nPreview content is rendered as markdown in a monospace box. Multi-line text with newlines is supported. When any option has a preview, the UI switches to a side-by-side layout with a vertical option list on the left and preview on the right. Do not use previews for simple preference questions where labels and descriptions suffice. Note: previews are only supported for single-select questions (not multiSelect).\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "questions": {
+         "description": "Questions to ask the user (1-4 questions)",
+         "minItems": 1,
+         "maxItems": 4,
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "question": {
+            "description": "The complete question to ask the user. Should be clear, specific, and end with a question mark. Example: \"Which library should we use for date formatting?\" If multiSelect is true, phrase it accordingly, e.g. \"Which features do you want to enable?\"",
+            "type": "string"
+           },
+           "header": {
+            "description": "Very short label displayed as a chip/tag (max 12 chars). Examples: \"Auth method\", \"Library\", \"Approach\".",
+            "type": "string"
+           },
+           "options": {
+            "description": "The available choices for this question. Must have 2-4 options. Each option should be a distinct, mutually exclusive choice (unless multiSelect is enabled). There should be no 'Other' option, that will be provided automatically.",
+            "minItems": 2,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "label": {
+               "description": "The display text for this option that the user will see and select. Should be concise (1-5 words) and clearly describe the choice.",
+               "type": "string"
+              },
+              "description": {
+               "description": "Explanation of what this option means or what will happen if chosen. Useful for providing context about trade-offs or implications.",
+               "type": "string"
+              },
+              "preview": {
+               "description": "Optional preview content rendered when this option is focused. Use for mockups, code snippets, or visual comparisons that help users compare options. See the tool description for the expected content format.",
+               "type": "string"
+              }
+             },
+             "required": [
+              "label",
+              "description"
+             ],
+             "additionalProperties": false
+            }
+           },
+           "multiSelect": {
+            "description": "Set to true to allow the user to select multiple options instead of just one. Use when choices are not mutually exclusive.",
+            "default": false,
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "question",
+           "header",
+           "options",
+           "multiSelect"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "answers": {
+         "description": "User answers collected by the permission component",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "annotations": {
+         "description": "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "preview": {
+            "description": "The preview content of the selected option, if the question used previews.",
+            "type": "string"
+           },
+           "notes": {
+            "description": "Free-text notes the user added to their selection.",
+            "type": "string"
+           }
+          },
+          "additionalProperties": false
+         }
+        },
+        "metadata": {
+         "description": "Optional metadata for tracking and analytics purposes. Not displayed to user.",
+         "type": "object",
+         "properties": {
+          "source": {
+           "description": "Optional identifier for the source of this question (e.g., \"remember\" for /remember command). Used for analytics tracking.",
+           "type": "string"
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "questions"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "f5d477692a4f596f9e1f8edd7885d4c4b5952800ef778d2a4fa231134a467e19",
+     "Bash": "88a8497a52223b872b7b17596f00532e6fd2e1886e569c7f75f8a8125eda0e90",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "print-opus-todo-tools",
+   "environment": {
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true"
+   },
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_t1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Hi.",
+       "--model",
+       "claude-opus-5-5",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "TASK-DONE",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9241,
+             "sha256": "f8156c3534e4c5bc3fb14c8810622ea502d9ddce5a4562f032acd36aa8fbeea7",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 18,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "TaskCreate (defer_loading)",
+         "TaskGet (defer_loading)",
+         "TaskList (defer_loading)",
+         "TaskUpdate (defer_loading)",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9241,
+           "sha256": "f8156c3534e4c5bc3fb14c8810622ea502d9ddce5a4562f032acd36aa8fbeea7",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskCreate\nTaskGet\nTaskList\nTaskStop\nTaskUpdate\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskCreate"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskGet"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskList"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "TaskUpdate"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "TaskCreate": {
+      "name": "TaskCreate",
+      "description": "Use this tool to create a structured task list for your current coding session. This helps you track progress, organize complex tasks, and demonstrate thoroughness to the user.\nIt also helps the user understand the progress of the task and overall progress of their requests.\n\n## When to Use This Tool\n\nUse this tool proactively in these scenarios:\n\n- Complex multi-step tasks - When a task requires 3 or more distinct steps or actions\n- Non-trivial and complex tasks - Tasks that require careful planning or multiple operations\n- Plan mode - When using plan mode, create a task list to track the work\n- User explicitly requests todo list - When the user directly asks you to use the todo list\n- User provides multiple tasks - When users provide a list of things to be done (numbered or comma-separated)\n- After receiving new instructions - Immediately capture user requirements as tasks\n- When you start working on a task - Mark it as in_progress BEFORE beginning work\n- After completing a task - Mark it as completed and add any new follow-up tasks discovered during implementation\n\n## When NOT to Use This Tool\n\nSkip using this tool when:\n- There is only a single, straightforward task\n- The task is trivial and tracking it provides no organizational benefit\n- The task can be completed in less than 3 trivial steps\n- The task is purely conversational or informational\n\nNOTE that you should not use this tool if there is only one trivial task to do. In this case you are better off just doing the task directly.\n\n## Task Fields\n\n- **subject**: A brief, actionable title in imperative form (e.g., \"Fix authentication bug in login flow\")\n- **description**: What needs to be done\n- **activeForm** (optional): Present continuous form shown in the spinner when the task is in_progress (e.g., \"Fixing authentication bug\"). If omitted, the spinner shows the subject instead.\n\nAll tasks are created with status `pending`.\n\n## Tips\n\n- Create tasks with clear, specific subjects that describe the outcome\n- After creating tasks, use TaskUpdate to set up dependencies (blocks/blockedBy) if needed\n- Check TaskList first to avoid creating duplicate tasks\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "subject": {
+         "description": "A brief title for the task",
+         "type": "string"
+        },
+        "description": {
+         "description": "What needs to be done",
+         "type": "string"
+        },
+        "activeForm": {
+         "description": "Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")",
+         "type": "string"
+        },
+        "metadata": {
+         "description": "Arbitrary metadata to attach to the task",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "subject",
+        "description"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskGet": {
+      "name": "TaskGet",
+      "description": "Use this tool to retrieve a task by its ID from the task list.\n\n## When to Use This Tool\n\n- When you need the full description and context before starting work on a task\n- To understand task dependencies (what it blocks, what blocks it)\n- After being assigned a task, to get complete requirements\n\n## Output\n\nReturns full task details:\n- **subject**: Task title\n- **description**: Detailed requirements and context\n- **status**: 'pending', 'in_progress', or 'completed'\n- **blocks**: Tasks waiting on this one to complete\n- **blockedBy**: Tasks that must complete before this one can start\n\n## Tips\n\n- After fetching a task, verify its blockedBy list is empty before beginning work.\n- Use TaskList to see all tasks in summary form.\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "taskId": {
+         "description": "The ID of the task to retrieve",
+         "type": "string"
+        }
+       },
+       "required": [
+        "taskId"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskList": {
+      "name": "TaskList",
+      "description": "Use this tool to list all tasks in the task list.\n\n## When to Use This Tool\n\n- To see what tasks are available to work on (status: 'pending', no owner, not blocked)\n- To check overall progress on the project\n- To find tasks that are blocked and need dependencies resolved\n- After completing a task, to check for newly unblocked work or claim the next available task\n- **Prefer working on tasks in ID order** (lowest ID first) when multiple tasks are available, as earlier tasks often set up context for later ones\n\n## Output\n\nReturns a summary of each task:\n- **id**: Task identifier (use with TaskGet, TaskUpdate)\n- **subject**: Brief description of the task\n- **status**: 'pending', 'in_progress', or 'completed'\n- **owner**: Agent ID if assigned, empty if available\n- **blockedBy**: List of open task IDs that must be resolved first (tasks with blockedBy cannot be claimed until dependencies resolve)\n\nUse TaskGet with a specific task ID to view full details including description and comments.\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {},
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "TaskUpdate": {
+      "name": "TaskUpdate",
+      "description": "Use this tool to update a task in the task list.\n\n## When to Use This Tool\n\n**Mark tasks as resolved:**\n- When you have completed the work described in a task\n- When a task is no longer needed or has been superseded\n- IMPORTANT: Always mark your assigned tasks as resolved when you finish them\n- After resolving, call TaskList to find your next task\n\n- ONLY mark a task as completed when you have FULLY accomplished it\n- If you encounter errors, blockers, or cannot finish, keep the task as in_progress\n- When blocked, create a new task describing what needs to be resolved\n- Never mark a task as completed if:\n  - Tests are failing\n  - Implementation is partial\n  - You encountered unresolved errors\n  - You couldn't find necessary files or dependencies\n\n**Delete tasks:**\n- When a task is no longer relevant or was created in error\n- Setting status to `deleted` permanently removes the task\n\n**Update task details:**\n- When requirements change or become clearer\n- When establishing dependencies between tasks\n\n## Fields You Can Update\n\n- **status**: The task status (see Status Workflow below)\n- **subject**: Change the task title (imperative form, e.g., \"Run tests\")\n- **description**: Change the task description\n- **activeForm**: Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")\n- **owner**: Change the task owner (agent name)\n- **metadata**: Merge metadata keys into the task (set a key to null to delete it)\n- **addBlocks**: Mark tasks that cannot start until this one completes\n- **addBlockedBy**: Mark tasks that must complete before this one can start\n\n## Status Workflow\n\nStatus progresses: `pending` → `in_progress` → `completed`\n\nUse `deleted` to permanently remove a task.\n\n## Staleness\n\nMake sure to read a task's latest state using `TaskGet` before updating it.\n\n## Examples\n\nMark task as in progress when starting work:\n```json\n{\"taskId\": \"1\", \"status\": \"in_progress\"}\n```\n\nMark task as completed after finishing work:\n```json\n{\"taskId\": \"1\", \"status\": \"completed\"}\n```\n\nDelete a task:\n```json\n{\"taskId\": \"1\", \"status\": \"deleted\"}\n```\n\nClaim a task by setting owner:\n```json\n{\"taskId\": \"1\", \"owner\": \"my-name\"}\n```\n\nSet up task dependencies:\n```json\n{\"taskId\": \"2\", \"addBlockedBy\": [\"1\"]}\n```\n",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "taskId": {
+         "description": "The ID of the task to update",
+         "type": "string"
+        },
+        "subject": {
+         "description": "New subject for the task",
+         "type": "string"
+        },
+        "description": {
+         "description": "New description for the task",
+         "type": "string"
+        },
+        "activeForm": {
+         "description": "Present continuous form shown in spinner when in_progress (e.g., \"Running tests\")",
+         "type": "string"
+        },
+        "status": {
+         "description": "New status for the task",
+         "anyOf": [
+          {
+           "type": "string",
+           "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+           ]
+          },
+          {
+           "type": "string",
+           "const": "deleted"
+          }
+         ]
+        },
+        "addBlocks": {
+         "description": "Task IDs that this task blocks",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "addBlockedBy": {
+         "description": "Task IDs that block this task",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "owner": {
+         "description": "New owner for the task",
+         "type": "string"
+        },
+        "metadata": {
+         "description": "Metadata keys to merge into the task. Set a key to null to delete it.",
+         "type": "object",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {}
+        }
+       },
+       "required": [
+        "taskId"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "print-opus-todo-tools-tasks-off",
+   "environment": {
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS": "true",
+    "CLAUDE_CODE_ENABLE_TASKS": "false"
+   },
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_t1",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Hi.",
+       "--model",
+       "claude-opus-5-5",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "TASK-DONE",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9212,
+             "sha256": "fda39890ae020857a1ef127d468eb201522a8574e7de93a5f4143b263f2b2bd2",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nTodoWrite\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 15,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "TodoWrite (defer_loading)",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9212,
+           "sha256": "fda39890ae020857a1ef127d468eb201522a8574e7de93a5f4143b263f2b2bd2",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nTodoWrite\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t1",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t1",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "TodoWrite"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "TodoWrite": {
+      "name": "TodoWrite",
+      "description": "Create and update a task list for the current session. The list is rendered to the user as your working plan.\n\n- Each todo has `content`, `status` (\"pending\" | \"in_progress\" | \"completed\"), and `activeForm` (present-tense label shown while in progress).\n- Send the full list each call; it replaces the previous one.\n- Keep one item `in_progress` at a time and mark it `completed` when done.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "todos": {
+         "description": "The updated todo list",
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "content": {
+            "type": "string",
+            "minLength": 1
+           },
+           "status": {
+            "type": "string",
+            "enum": [
+             "pending",
+             "in_progress",
+             "completed"
+            ]
+           },
+           "activeForm": {
+            "type": "string",
+            "minLength": 1
+           }
+          },
+          "required": [
+           "content",
+           "status",
+           "activeForm"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "todos"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  },
+  {
+   "name": "print-opus-resume",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "text": "First."
+    },
+    {
+     "toolUse": {
+      "id": "toolu_b2_t3",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+      }
+     }
+    },
+    {
+     "text": "TASK-DONE"
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Hi.",
+       "--model",
+       "claude-opus-5-5",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 1,
+        "result": "First.",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "argv": [
+       "-p",
+       "Again.",
+       "--resume",
+       "44e454d0-2b24-4600-841b-ffe4881e4b95",
+       "--model",
+       "claude-opus-5-5",
+       "--output-format",
+       "json"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 2,
+        "result": "TASK-DONE",
+        "stop_reason": "end_turn",
+        "permission_denials": []
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Hi."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "text",
+            "text": "First."
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "Again.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 14,
+        "tools": "as in the request before",
+        "messageCount": 6,
+        "messagesKeptFromTheRequestBefore": 3,
+        "newMessages": [
+         {
+          "index": 3,
+          "role": "user",
+          "content": "Again."
+         },
+         {
+          "index": 4,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_t3",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:TodoWrite,TaskCreate,TaskGet,TaskList,TaskUpdate"
+            }
+           }
+          ]
+         },
+         {
+          "index": 5,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_t3",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  }
+ ]
+}
