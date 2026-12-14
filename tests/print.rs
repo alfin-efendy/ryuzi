@@ -1410,10 +1410,9 @@ fn print_invalid_formats_are_rejected_while_parsing() {
 }
 
 /// Print invocations beside the cleared entries that stay uncleared (P05-uncleared-boundaries.json):
-/// the stream-json formats themselves, which P08 owns (ADR 0028), and stream-json in other forms;
-/// the forms the fixtures leave out (`--print` repeated or with `-p`, the long name with JSON, two
-/// different output formats, a repeated input format, `--option=value`, the `--` separator, two
-/// prompt arguments, a prompt spelled like a command); a format value that starts with `-`; the
+/// verbose text and JSON, unimplemented options, two different output formats, a repeated input
+/// format, `--option=value`, the `--` separator, two prompt arguments, a prompt spelled like a
+/// command, a format value that starts with `-`, the
 /// `--model` forms this cycle leaves out, and unsupported or malformed base URLs. Each must
 /// fail with `ryuzi: unsupported invocation` and exit 1, with no request, nothing on stdout and no
 /// entry in any observed directory. None of them is a parity claim. A Model on a Provider print
@@ -1446,19 +1445,21 @@ fn print_boundaries_stay_non_successful_without_a_request() {
         run.dirs.assert_untouched();
     }
 
-    // P08 delivers -p [prompt] --output-format stream-json --verbose and
-    // -p --input-format stream-json --output-format stream-json --verbose (tests/stream_json.rs).
+    // tests/stream_json.rs covers the aliases and orders from print-long-name-and-repeat.json,
+    // option-orders-and-repeats.json, stream-json-two-deltas.json and input-and-value-errors.json.
+    let stream = &["-p", output, "stream-json", "--verbose"][..];
+    let partial = [stream, &["--include-partial-messages"]].concat();
+    let safe = [stream, &["--safe-mode"]].concat();
+    let mixed = [stream, &[output, "json"]].concat();
+    let repeated = [stream, &[input, "text", input, "text"]].concat();
     let lists: [(&[&str], &str); 16] = [
-        (
-            &["-p", output, "stream-json", "--verbose", "--verbose"],
-            line,
-        ),
-        (&["-p", "--verbose", output, "stream-json"], line),
-        (&[output, "stream-json", "-p"], line),
-        (&["-p", prompt, output, "stream-json"], ""),
-        (&["--print", "--print"], line),
-        (&["--print", "-p"], line),
-        (&["--print", prompt, output, "json"], ""),
+        (&["-p", "--verbose"], line),
+        (&["-p", output, "text", "--verbose"], line),
+        (&["-p", output, "json", "--verbose"], line),
+        (&partial, line),
+        (&safe, line),
+        (&mixed, line),
+        (&repeated, line),
         (&["-p", prompt, output, "json", output, "text"], ""),
         (&["-p", input, "text", input, "text"], line),
         (&["-p", "--output-format=json", prompt], ""),

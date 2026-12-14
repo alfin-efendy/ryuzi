@@ -420,10 +420,13 @@ fn conversation(body: &Json) -> Vec<(&str, Vec<&str>)> {
 #[test]
 fn stream_json_writes_init_one_assistant_record_per_block_and_the_result() {
     let fixture = common::fixture("print/stream-json-two-deltas.json");
-    let expected = &fixture["expected"];
     let mock = ["--target-model", MODEL, "--respond", "reply:Hello world."];
     let run = Run::new(&fixture["argv"].strings(), "", &mock, &[]);
+    assert_two_deltas(&run, &fixture["expected"]);
+    run.assert_entries();
+}
 
+fn assert_two_deltas(run: &Run, expected: &Json) {
     assert_eq!(run.stderr, expected["stderrUtf8"].str());
     assert_eq!(run.code, Some(0), "{}", run.stdout);
     let records = run.records();
@@ -436,7 +439,243 @@ fn stream_json_writes_init_one_assistant_record_per_block_and_the_result() {
     assert_one_session(&records);
     assert_eq!(run.requests.len(), 1);
     assert_body(&run.bodies()[0], &[("user", "Say hello.")]);
-    run.assert_entries();
+}
+
+fn stream_orders<'a>(options: &[&'a str]) -> [Vec<&'a str>; 2] {
+    let format = &["--output-format", "stream-json", "--verbose"][..];
+    [[options, format].concat(), [format, options].concat()]
+}
+
+#[test]
+fn stream_json_print_options_in_either_order() {
+    let fixture = common::fixture("print/stream-json-two-deltas.json");
+    let mock = ["--target-model", MODEL, "--respond", "reply:Hello world."];
+    let prompt = fixture["argv"].array()[1].str();
+    let input = common::fixture("print/stream-json-input.json");
+    let user = variant(&input, "two-user-records")["stdinUtf8"]
+        .str()
+        .lines()
+        .next()
+        .unwrap();
+    for (flag, format, stdin) in [("--print", "text", prompt), ("-p", "stream-json", user)] {
+        for args in stream_orders(&[flag, "--input-format", format, "--no-session-persistence"]) {
+            let run = Run::new(&args, stdin, &mock, &[]);
+            assert_two_deltas(&run, &fixture["expected"]);
+            assert!(run.dirs.entries("config").is_empty(), "{args:?}");
+        }
+    }
+    let args = [
+        "--verbose",
+        prompt,
+        "--print",
+        "--output-format",
+        "stream-json",
+    ];
+    assert_two_deltas(&Run::new(&args, "", &mock, &[]), &fixture["expected"]);
+    let repeated = [
+        "-p",
+        "--verbose",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ];
+    assert_two_deltas(
+        &Run::new(&repeated, prompt, &mock, &[]),
+        &fixture["expected"],
+    );
+    for args in [&["--print", "--print"][..], &["--print", "-p"]] {
+        let run = Run::new(args, prompt, &mock, &[]);
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        assert_eq!(run.stdout, "Hello world.\n");
+    }
+    let json = ["--print", "--output-format", "json"];
+    let run = Run::new(&json, prompt, &mock, &[]);
+    assert_eq!(Json::parse(&run.stdout)["result"].str(), "Hello world.");
+}
+
+#[test]
+fn stream_json_print_requirements() {
+    let fixture = common::fixture("print/input-and-value-errors.json");
+    let output = &["--output-format", "stream-json"][..];
+    let input = &["--input-format", "stream-json"][..];
+    for (args, case) in [
+        ([output, &["-p", "hello"]].concat(), 4),
+        ([input, &["--print"], output].concat(), 4),
+        ([input, &["--model", MODEL, "--print"]].concat(), 6),
+    ] {
+        let expected = &fixture["cases"][case]["expect"];
+        let run = Run::new(&args, "", &["--reply", "unexpected"], &[]);
+        assert_eq!(run.stderr, expected["stderrUtf8"].str(), "{args:?}");
+        assert_eq!(run.code, Some(1));
+        assert!(run.stdout.is_empty() && run.requests.is_empty());
+    }
+}
+
+#[test]
+fn stream_json_print_session_options() {
+    let id = "5f9277c2-cadb-47e3-bffe-9ffb23fd1f8d";
+    let input = common::fixture("print/stream-json-input.json");
+    let stdin = variant(&input, "two-user-records")["stdinUtf8"].str();
+    let aliases = [("--name", "--resume", "--continue"), ("-n", "-r", "-c")];
+    for (name, reopen, last) in aliases {
+        for order in 0..2 {
+            let dirs = FreshDirs::new();
+            let mock = MockProvider::start(dirs.harness(), "ok");
+            let launch = |options: &[&str], stdin| {
+                let args = &stream_orders(options)[order];
+                let result = feed(
+                    command(&dirs, args).env("ANTHROPIC_BASE_URL", mock.base_url()),
+                    stdin,
+                );
+                assert!(result.status.success(), "{args:?}: {result:?}");
+                let lines = records(std::str::from_utf8(&result.stdout).unwrap());
+                assert_one_session(&lines);
+                assert_eq!(lines.last().unwrap()["subtype"].str(), "success");
+                lines[0]["session_id"].str().to_owned()
+            };
+            let first = ["-p", "first", "--session-id", id, name, "named"];
+            let resume = ["-p", reopen, "named", "--input-format", "stream-json"];
+            let fork = ["--print", "fork", last, "--fork-session"];
+            assert_eq!(launch(&first, ""), id);
+            assert_eq!(launch(&resume, stdin), id);
+            assert_ne!(launch(&fork, ""), id);
+            let requests = mock.finish();
+            assert_eq!(requests.len(), 4);
+            let body = Json::parse(requests[3]["bodyUtf8"].str());
+            let prompts: Vec<_> = conversation(&body)
+                .into_iter()
+                .filter(|(role, _)| *role == "user")
+                .map(|(_, text)| text[0])
+                .collect();
+            assert_eq!(prompts, ["first", "Say hello.", "Say goodbye.", "fork"]);
+        }
+    }
+}
+
+#[test]
+fn stream_json_print_model_and_limits() {
+    let settings = r#"{
+        "modelSettings":{"anthropic::primary":{"effortLevels":["low","high"],"defaultEffort":"high"}},
+        "modelPricing":{"anthropic::primary":{"inputUsdPerMillion":4,"outputUsdPerMillion":20}}
+    }"#;
+    let model = ["--model", "primary", "--effort", "low", "--betas", "sample"];
+    let opts = [&["-p", "hi", "--max-budget-usd", "0.000148"][..], &model].concat();
+    for args in stream_orders(&opts) {
+        let files = [("config/settings.json", settings)];
+        let run = Run::new(&args, "", &["--reply", "ok"], &files);
+        assert_eq!(run.stderr, "", "{args:?}");
+        assert_eq!(run.code, Some(1));
+        assert_eq!(run.requests.len(), 1);
+        assert_eq!(run.records()[2]["subtype"].str(), "error_max_budget_usd");
+        let body = &run.bodies()[0];
+        assert_eq!(body["model"].str(), "primary");
+        assert_eq!(body["output_config"]["effort"].str(), "low");
+        assert!(run.requests[0]["headers"]
+            .array()
+            .iter()
+            .any(|pair| pair[0].str().eq_ignore_ascii_case("anthropic-beta")
+                && pair[1].str() == "sample"));
+    }
+    for args in stream_orders(&["-p", "hi", "--fallback-model", "backup"]) {
+        let mock = ["--respond", "status:529"].repeat(3);
+        let run = Run::new(&args, "", &mock, &[]);
+        assert_eq!(run.code, Some(0), "{}", run.stderr);
+        assert_eq!(run.bodies()[3]["model"].str(), "backup");
+        assert_eq!(run.records().last().unwrap()["subtype"].str(), "success");
+    }
+    // A named account must never silently use the environment key.
+    for args in stream_orders(&["-p", "hi", "--account", "missing"]) {
+        let run = Run::new(&args, "", &["--reply", "unexpected"], &[]);
+        assert_eq!(run.code, Some(1));
+        let message = "No saved account named missing for anthropic.";
+        assert!(run.stderr.contains(message), "{}", run.stderr);
+        assert!(run.requests.is_empty());
+    }
+}
+
+#[test]
+fn stream_json_print_permissions_and_max_turns() {
+    let script = common::mock::tool_use_script(
+        "msg_write",
+        "toolu_write",
+        "Write",
+        r#"{"file_path":"note.txt","content":"ok"}"#,
+    );
+    for (allow, deny) in [
+        ("--allowedTools", "--disallowedTools"),
+        ("--allowed-tools", "--disallowed-tools"),
+    ] {
+        let options = ["-p", allow, "Write", deny, "Bash", "--max-turns", "1"];
+        for args in stream_orders(&options) {
+            let mock = ["--queue-events", "{dir}/write.sse"];
+            let run = Run::new(&args, "write", &mock, &[("write.sse", &script)]);
+            assert_eq!(run.stderr, "", "{args:?}");
+            assert_eq!(run.code, Some(1));
+            let lines = run.records();
+            let tools = lines[0]["tools"].strings();
+            assert!(!tools.iter().any(|name| name == "Bash"));
+            assert_eq!(lines.last().unwrap()["subtype"].str(), "error_max_turns");
+            assert_eq!(run.requests.len(), 1);
+            let note = run.dirs.workspace.join("note.txt");
+            assert_eq!(fs::read_to_string(note).unwrap(), "ok");
+        }
+    }
+    for (options, mode) in [
+        (&["-p", "hi", "--permission-mode", "plan"][..], "plan"),
+        (
+            &["-p", "hi", "--dangerously-skip-permissions"],
+            "bypassPermissions",
+        ),
+    ] {
+        for args in stream_orders(options) {
+            let run = Run::new(&args, "", &["--reply", "ok"], &[]);
+            assert_eq!(run.code, Some(0), "{}", run.stderr);
+            assert_eq!(run.records()[0]["permissionMode"].str(), mode);
+        }
+    }
+}
+
+#[test]
+fn stream_json_print_context_and_plugins() {
+    let options = [
+        "-p",
+        "hi",
+        "--system-prompt",
+        "replace",
+        "--system-prompt-file",
+        "base.txt",
+        "--append-system-prompt",
+        "append",
+        "--append-system-prompt-file",
+        "tail.txt",
+        "--add-dir",
+        "../home",
+        "--plugin-dir",
+        "./c10-plugin",
+    ];
+    for args in stream_orders(&options) {
+        let dirs = FreshDirs::new();
+        common::plugin::write_plugin(&dirs.workspace.join("c10-plugin"), "valid");
+        fs::write(dirs.workspace.join("base.txt"), "base").unwrap();
+        fs::write(dirs.workspace.join("tail.txt"), "tail").unwrap();
+        let mock = MockProvider::start(dirs.harness(), "ok");
+        let output = feed(
+            command(&dirs, &args).env("ANTHROPIC_BASE_URL", mock.base_url()),
+            "",
+        );
+        assert!(output.status.success(), "{output:?}");
+        let lines = records(std::str::from_utf8(&output.stdout).unwrap());
+        assert_eq!(lines[0]["plugins"][0]["source"].str(), "c10-plugin@inline");
+        let requests = mock.finish();
+        let body = Json::parse(requests[0]["bodyUtf8"].str());
+        assert_eq!(
+            body["system"][2]["text"].str(),
+            "base\n\nreplace\n\ntail\n\nappend"
+        );
+        assert!(requests[0]["bodyUtf8"]
+            .str()
+            .contains("Additional working directories:"));
+    }
 }
 
 const OPENAI_MODEL: &str = "gpt-mock";

@@ -377,20 +377,20 @@ fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
 /// after the usual consent checks. Fresh launches still open after configuration.
 pub struct Launch {
     pub options: PrintOptions,
-    prompt: Option<String>,
+    prompts: Option<Result<Vec<String>, records::Unread>>,
     session: Option<Result<Opened, String>>,
 }
 
 impl Launch {
     pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Self {
-        let reopening = !options.records
-            && matches!(
-                options.reopen.source(),
-                Reopen::Continue | Reopen::Resume(_)
-            );
-        let prompt = reopening.then(|| read_input(options.prompt.as_deref()));
-        let session = prompt.as_deref().and_then(|text| {
-            if input_error(&options, text).is_some() || is_add_dir(&options, text) {
+        let reopening = matches!(
+            options.reopen.source(),
+            Reopen::Continue | Reopen::Resume(_)
+        );
+        let prompts = reopening.then(|| read_prompts(&options));
+        let session = prompts.as_ref().and_then(|input| {
+            let prompts = input.as_ref().ok()?;
+            if input_error(&options, prompts).is_some() || is_add_dir(&options, prompts.first()?) {
                 return None;
             }
             Some(session::open(
@@ -403,7 +403,7 @@ impl Launch {
         });
         Self {
             options,
-            prompt,
+            prompts,
             session,
         }
     }
@@ -443,27 +443,26 @@ pub fn run<P: FnOnce(), E: Effects>(
 ) -> ExitCode {
     let Launch {
         options,
-        prompt,
+        prompts,
         session,
     } = launch;
     let started = Instant::now();
-    if options.records {
-        return answer_records(
-            notices,
-            configured,
-            actions,
-            &context,
-            plugins,
-            started,
-            &options.limits,
-            attach,
-        );
-    }
-    let prompt = prompt.unwrap_or_else(|| read_input(options.prompt.as_deref()));
-    if let Some(message) = input_error(&options, &prompt) {
+    let prompts = match prompts.unwrap_or_else(|| read_prompts(&options)) {
+        Ok(prompts) => prompts,
+        Err(records::Unread::Malformed(message)) => {
+            temporary::create_directory();
+            return cli::refuse(&message, 1);
+        }
+        Err(records::Unread::Unsupported) => return cli::unsupported(),
+    };
+    if let Some(message) = input_error(&options, &prompts) {
         temporary::create_directory();
         return cli::refuse(message, 1);
     }
+    let Some(prompt) = prompts.first() else {
+        temporary::create_directory();
+        return ExitCode::SUCCESS;
+    };
     let mut spending = match Spending::load(&options.limits, configured.as_ref().ok()) {
         Ok(spending) => spending,
         Err(reason) => return cli::refuse(reason, 1),
@@ -473,7 +472,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     // creating the temporary directory as the comparator does (evidence
     // 2536c73b-9e09-4414-b880-6b397057026d). A reader that has gone ends it quietly, as a root
     // query's does.
-    if is_add_dir(&options, &prompt) {
+    if is_add_dir(&options, prompt) {
         temporary::create_directory();
         return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
     }
@@ -516,14 +515,19 @@ pub fn run<P: FnOnce(), E: Effects>(
         session.recorder.name(name);
     }
     actions.keep_tool_results_in(session.recorder.tool_results());
-    let mentioned = attach(&prompt);
+    if options.records {
+        return answer_records(
+            prompts, session, run, actions, &context, plugins, started, spending, attach,
+        );
+    }
+    let mentioned = attach(prompt);
     let (attached, oversized) = (mentioned.attached.clone(), mentioned.notices.clone());
     run.chat.set_context(context.with_notices(&oversized));
-    let outgoing = match run.submit(&prompt, attached) {
+    let outgoing = match run.submit(prompt, attached) {
         Ok(outgoing) => outgoing,
         Err(denied) => return refused(&denied, options.output),
     };
-    if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt, &outgoing) {
+    if let Err(code) = record_prompt(&mut session, &mentioned.attached, prompt, &outgoing) {
         return code;
     }
     // A command's long output is saved with the Session's journal
@@ -884,46 +888,16 @@ fn failure_usage() -> String {
 /// `attach` reads them, as for a prompt argument (measured 2026-12-14; ticket 30).
 #[allow(clippy::too_many_arguments)]
 fn answer_records<P: FnOnce(), E: Effects>(
-    notices: &[String],
-    configured: Result<Configured<P>, Unconfigured>,
+    prompts: Vec<String>,
+    mut session: Opened,
+    mut run: Configured<P>,
     mut actions: Actions<E>,
     context: &Context,
     plugins: &Inventory,
     started: Instant,
-    limits: &cli::TurnOptions,
+    mut spending: Spending,
     attach: &Attach<'_>,
 ) -> ExitCode {
-    let prompts = match records::read_prompts(&read_stdin()) {
-        Ok(prompts) => prompts,
-        Err(records::Unread::Malformed(message)) => {
-            temporary::create_directory();
-            return cli::refuse(&message, 1);
-        }
-        Err(records::Unread::Unsupported) => return cli::unsupported(),
-    };
-    if prompts.is_empty() {
-        temporary::create_directory();
-        return ExitCode::SUCCESS;
-    }
-    let mut spending = match Spending::load(limits, configured.as_ref().ok()) {
-        Ok(spending) => spending,
-        Err(reason) => return cli::refuse(reason, 1),
-    };
-    let mut session = match open(&Reopen::New, true, configured.as_ref().ok()) {
-        Ok(session) => session,
-        Err(refusal) => {
-            temporary::create_directory();
-            return cli::refuse(&refusal, 1);
-        }
-    };
-    let Some(mut run) = set_up(configured, notices) else {
-        return ExitCode::FAILURE;
-    };
-    run.chat.set_context(context.clone());
-    session.recorder.protect(run.chat.credential_mask());
-    let recipient = writable_recipient(&run);
-    session.recorder.bind_recipient(recipient.as_deref());
-    actions.keep_tool_results_in(session.recorder.tool_results());
     let mut records = Records::new(
         run.model.clone(),
         actions.mode(),
@@ -1143,15 +1117,23 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
 }
 
 /// Input and output format errors that precede opening the Session.
-fn input_error(options: &PrintOptions, prompt: &str) -> Option<&'static str> {
-    if prompt.is_empty() {
-        Some(NO_INPUT)
-    } else if is_blank(prompt) {
-        Some(WHITESPACE_ONLY)
-    } else if options.output == OutputFormat::StreamJson && !options.verbose {
-        Some(STREAM_JSON_NEEDS_VERBOSE)
-    } else {
-        None
+fn input_error(options: &PrintOptions, prompts: &[String]) -> Option<&'static str> {
+    match (options.records, prompts) {
+        (false, [text]) if text.is_empty() => Some(NO_INPUT),
+        (false, [text]) if is_blank(text) => Some(WHITESPACE_ONLY),
+        _ if options.output == OutputFormat::StreamJson && !options.verbose => {
+            Some(STREAM_JSON_NEEDS_VERBOSE)
+        }
+        _ => None,
+    }
+}
+
+fn read_prompts(options: &PrintOptions) -> Result<Vec<String>, records::Unread> {
+    match (options.records, options.verbose) {
+        (false, _) => Ok(vec![read_input(options.prompt.as_deref())]),
+        (true, true) => records::read_prompts(&read_stdin()),
+        // The verbose check precedes consumption of the user-record stream (TNt).
+        (true, false) => Ok(Vec::new()),
     }
 }
 

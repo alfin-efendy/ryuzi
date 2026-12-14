@@ -576,23 +576,9 @@ pub fn resume_flags(args: &[OsString]) -> String {
     kept.join(" ")
 }
 
-/// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
-/// `--print` once, at most one prompt argument, `--model` with a value, `-c` or `--resume` with a
-/// value once (fixtures/sessions/print-continue.json, print-resume.json), and `--output-format`
-/// and `--input-format` with a value each, in any order. Each format value is checked against its
-/// choices as it is read, so the first invalid one is reported before the rest of the list is
-/// looked at.
-///
-/// The stream-json lists are those the fixtures measure: `-p`, an optional prompt argument,
-/// `--output-format stream-json` and `--verbose`; `-p --input-format stream-json --output-format
-/// stream-json --verbose`; and the two without `--verbose` that are refused for it.
-///
-/// The forms the print fixtures leave out are not implemented yet: `--print` repeated, with `-p`
-/// or with an output format other than text; two different output formats; a repeated input
-/// format; stream-json or `--verbose` in any other list; `--model` repeated or with an empty
-/// value; any other option, a value that looks like an option, more than one prompt argument,
-/// and a prompt spelled like a command name, which the comparator's parser may hand to that
-/// command.
+/// Print options may come before or after the prompt. The comparator registers `-p, --print`
+/// as one option (chunk-ht86dyvc.js, EAl and ekt.parseOptions). Check format values as they
+/// arrive, then check their combination once all options, including `--verbose`, are known.
 fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut limits = TurnOptions::default();
     let refuse_option = |message: String| Invocation::Refused {
@@ -600,7 +586,8 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         status: 1,
         set_up: false,
     };
-    let (mut flags, mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![], vec![]);
+    let mut print = false;
+    let (mut prompts, mut outputs, mut inputs) = (vec![], vec![], vec![]);
     let mut models = vec![];
     let mut account = None;
     let mut verbose = false;
@@ -687,7 +674,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 continue;
             }
             "-p" | "--print" => {
-                flags.push(word);
+                print = true;
                 continue;
             }
             "-c" | "--continue" => {
@@ -837,11 +824,9 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         [name] => Some(name.to_string()),
         _ => return Ok(Invocation::Unsupported),
     };
-    let long = match flags.as_slice() {
-        ["--print"] => true,
-        _ if flags.iter().all(|flag| *flag == "-p") => false,
-        _ => return Ok(Invocation::Unsupported),
-    };
+    if !print {
+        return Ok(Invocation::Unsupported);
+    }
     let output = match outputs.as_slice() {
         [] => "text",
         [first, rest @ ..] if rest.iter().all(|value| value == first) => first,
@@ -852,30 +837,12 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         [one] => one,
         _ => return Ok(Invocation::Unsupported),
     };
-    let stream_json = OutputFormat::StreamJson;
-    // The stream-json lists are matched without the permission, system prompt and directory
-    // options.
-    let listed = without_launch_options(args);
-    let (output, records) = match (listed.as_slice(), output, input, long) {
-        (["-p", "--output-format", "stream-json"], ..) => (stream_json, false),
-        (["-p", "--output-format", "stream-json", "--verbose"], ..) => (stream_json, false),
-        (["-p", _, "--output-format", "stream-json", "--verbose"], ..) if prompt.is_some() => {
-            (stream_json, false)
-        }
-        (
-            ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
-            ..,
-        ) => (stream_json, true),
-        (["-p", "--input-format", "stream-json"], ..) => {
-            return Ok(Invocation::Refused {
-                message: STREAM_JSON_INPUT.to_owned(),
-                status: 1,
-                set_up: false,
-            })
-        }
-        _ if verbose => return Ok(Invocation::Unsupported),
-        (_, "text", "text", _) => (OutputFormat::Text, false),
-        (_, "json", "text", false) => (OutputFormat::Json, false),
+    let records = input == "stream-json";
+    let output = match output {
+        "stream-json" => OutputFormat::StreamJson,
+        _ if records => return refused(STREAM_JSON_INPUT),
+        "text" if !verbose => OutputFormat::Text,
+        "json" if !verbose => OutputFormat::Json,
         _ => return Ok(Invocation::Unsupported),
     };
     Ok(Invocation::Print(PrintOptions {
@@ -893,37 +860,6 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         name,
         plugin_dirs,
     }))
-}
-
-/// `args` without the permission, system prompt, `--add-dir` and `--plugin-dir` options and their
-/// values, which do not change which output a list asks for.
-fn without_launch_options<'a>(args: &[&'a str]) -> Vec<&'a str> {
-    let mut kept = vec![];
-    let mut words = args.iter().copied().peekable();
-    while let Some(word) = words.next() {
-        match word {
-            "--dangerously-skip-permissions" => {}
-            "--permission-mode"
-            | "--account"
-            | "--model"
-            | "--effort"
-            | "--betas"
-            | "--max-turns"
-            | "--max-budget-usd"
-            | "--fallback-model"
-            | "--system-prompt"
-            | "--system-prompt-file"
-            | "--append-system-prompt"
-            | "--append-system-prompt-file"
-            | "--plugin-dir" => {
-                words.next();
-            }
-            "--allowedTools" | "--allowed-tools" | "--disallowedTools" | "--disallowed-tools"
-            | "--add-dir" => while words.next_if(|value| !value.starts_with('-')).is_some() {},
-            word => kept.push(word),
-        }
-    }
-    kept
 }
 
 /// The values of a variadic `--add-dir`: every following word that is not an option, at least
