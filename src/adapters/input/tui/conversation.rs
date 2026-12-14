@@ -2143,8 +2143,10 @@ impl Conversation {
     pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
-            if let (Some(id), Some(folder)) = (&reopened.id, recorder.tool_results()) {
-                actions.set_session(id, folder);
+            // A switch still holds the old writer here. /clear installs directly
+            // because it can leave a background command running.
+            if self.journal.is_some() {
+                actions.leave_session();
             }
             actions.restore_tools(&reopened.records);
         }
@@ -2172,11 +2174,17 @@ impl Conversation {
     fn install_recorder(&mut self, mut recorder: Recorder) {
         recorder.protect(self.credential_mask());
         recorder.bind_recipient(self.recipient(false).as_deref());
+        // A fork reads its parent's records but writes its own journal.
+        let session = recorder
+            .transcript_path()
+            .map(|path| crate::adapters::output::journal::session_of(&path));
         if let Some((actions, _)) = &self.actions {
-            actions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .keep_tool_results_in(recorder.tool_results());
+            let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
+            let results = recorder.tool_results();
+            if let (Some(id), Some(folder)) = (session, &results) {
+                actions.set_session(&id, folder.clone());
+            }
+            actions.keep_tool_results_in(results);
         }
         self.journal = Some(Arc::new(Mutex::new(recorder)));
         // A journal counts its prompts from when it is installed.

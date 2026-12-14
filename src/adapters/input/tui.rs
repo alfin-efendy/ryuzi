@@ -38,8 +38,8 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::{self as sessions, Opened, Opener};
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, journal, plugins,
-    process, profile, settings, temporary, tools,
+    agents, commands, credentials, files, git_ignore, history, instructions, plugins, process,
+    profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
@@ -537,16 +537,8 @@ fn session<P: Profile>(
         offers_bash,
     );
     chat.set_context(context);
-    if let Ok(mut shared) = actions.lock() {
-        if let Some(attachments) = attachments {
-            shared.attach_with(Box::new(attachments));
-        }
-        // A command's long output is saved with the Session's journal
-        // (fixtures/authorization/bash-failures-120x40.json).
-        if let Some(data) = profile::data_dir() {
-            let results = journal::tool_results(&data, &workspace, &opened.id);
-            shared.set_session(&opened.id, results);
-        }
+    if let (Ok(mut shared), Some(attachments)) = (actions.lock(), attachments) {
+        shared.attach_with(Box::new(attachments));
     }
     let mentioned = workspace.clone();
     let mut conversation = conversation(

@@ -48,8 +48,8 @@ pub struct Local {
     /// where they are read.
     ends: Sender<Ended>,
     ended: Receiver<Ended>,
-    /// The folders made for background commands' output, removed at exit.
-    folders: Vec<PathBuf>,
+    /// Identifies this Local's files in the process-wide Ctrl+Break registry.
+    output: background::Owner,
     /// Only for print runs without Session persistence. Separate from background tasks,
     /// since the Session's folder can already contain another run's files.
     transient: Option<Transient>,
@@ -66,6 +66,14 @@ struct Running {
 }
 
 impl Local {
+    #[cfg(test)]
+    pub fn for_task_test(cwd: &Path) -> (Self, PathBuf) {
+        let mut local = Self::new(|_| None, false);
+        let root = cwd.join("temporary");
+        local.temporary = Some(root.clone());
+        (local, root.join(folder_key(cwd)))
+    }
+
     /// The machine's effects, with the bash `var` lets it find.
     pub fn new(var: impl Fn(&str) -> Option<String>, console_interrupts: bool) -> Local {
         let (ends, ended) = mpsc::channel();
@@ -78,7 +86,7 @@ impl Local {
             tasks: Vec::new(),
             ends,
             ended,
-            folders: Vec::new(),
+            output: background::Owner::default(),
             transient: None,
         }
     }
@@ -88,8 +96,7 @@ impl Local {
     }
 }
 
-/// Ends every background command still running and removes the folders their output went to,
-/// so that a launch leaves at most an empty `ryuzi/` in the temporary directory (ADR 0019).
+/// Join the writers before removing this Local's background output (ADR 0019).
 impl Drop for Local {
     fn drop(&mut self) {
         for task in &self.tasks {
@@ -99,55 +106,64 @@ impl Drop for Local {
             let _ = task.thread.join();
             background::forget_job(task.job.handle());
         }
-        let deadline = Instant::now() + REMOVAL_GRACE;
-        for folder in self.folders.drain(..) {
-            remove_folder(&folder, deadline);
-            background::forget_folder(&folder);
-        }
+        self.output.remove(None);
     }
 }
 
-/// How long the removal of a background command's folder is retried while a file in it is still
+/// How long the removal of a background command's file is retried while it is still
 /// held: the output file's writer closes it only after the command's tree has ended.
 const REMOVAL_GRACE: Duration = Duration::from_secs(2);
 
-/// Removes `folder`, a Session's folder of background output, and its parent when that is left
-/// empty, retrying until `deadline` while something still holds a file in it.
-fn remove_folder(folder: &Path, deadline: Instant) {
-    while let Err(error) = fs::remove_dir_all(folder) {
-        if error.kind() == io::ErrorKind::NotFound || Instant::now() >= deadline {
-            break;
+fn remove_file(file: &Path, deadline: Instant) -> bool {
+    while let Err(error) = fs::remove_file(file) {
+        if error.kind() == io::ErrorKind::NotFound {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
         }
         thread::sleep(POLL);
     }
-    if let Some(parent) = folder.parent() {
-        let _ = fs::remove_dir(parent);
-    }
+    true
 }
 
-/// Ends the background commands this process started and removes their folders, for a console
-/// event that ends Ryuzi at once (Ctrl+Break in print mode), which no destructor survives: the
-/// launch still leaves at most an empty `ryuzi/` in the temporary directory (ADR 0019).
+/// Ctrl+Break in print mode ends Ryuzi without running destructors (ADR 0019).
 #[cfg(windows)]
 pub fn end_background() {
     background::end_all();
 }
 
-/// The background commands of this process, by their jobs' handles, and the folders their
-/// output goes to, which `end_background` ends and removes on Windows. A job is forgotten before
-/// its handle is closed, so the handles listed are open.
+/// Switch, Drop and Ctrl+Break share one list so they agree on which files remain.
+/// A job is forgotten before its handle is closed, so the handles listed are open.
 mod background {
+    use super::{remove_file, REMOVAL_GRACE};
+    use std::fs;
+    use std::io;
     use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    #[derive(Default)]
+    pub(super) struct Owner(Arc<()>);
+
+    struct Output {
+        owner: Arc<()>,
+        session: String,
+        path: PathBuf,
+    }
 
     struct Started {
         jobs: Vec<usize>,
-        folders: Vec<PathBuf>,
+        files: Vec<Output>,
+        tasks: Vec<Output>,
+        sessions: Vec<Output>,
     }
 
     static STARTED: Mutex<Started> = Mutex::new(Started {
         jobs: Vec::new(),
-        folders: Vec::new(),
+        files: Vec::new(),
+        tasks: Vec::new(),
+        sessions: Vec::new(),
     });
 
     fn started() -> std::sync::MutexGuard<'static, Started> {
@@ -164,31 +180,101 @@ mod background {
         started().jobs.retain(|kept| *kept != job);
     }
 
-    pub fn keep_folder(folder: &Path) {
-        started().folders.push(folder.to_path_buf());
+    impl Owner {
+        pub(super) fn create(
+            &self,
+            workspace: &Path,
+            session: &str,
+            id: &str,
+        ) -> io::Result<(PathBuf, fs::File)> {
+            let mut kept = started();
+            let entry = |path: &Path| Output {
+                owner: self.0.clone(),
+                session: session.to_owned(),
+                path: path.to_owned(),
+            };
+            let folder = workspace.join(session);
+            let tasks = folder.join("tasks");
+            // Without a Session ID the workspace folder itself holds tasks.
+            if let Some(parent) = folder.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            if create_dir(&folder)? {
+                kept.sessions.push(entry(&folder));
+            }
+            if create_dir(&tasks)? {
+                kept.tasks.push(entry(&tasks));
+            }
+            let file = tasks.join(format!("{id}.output"));
+            let writer = fs::File::create_new(&file)?;
+            kept.files.push(entry(&file));
+            Ok((file, writer))
+        }
+
+        pub(super) fn remove(&self, session: Option<&str>) {
+            started().remove(|output| {
+                Arc::ptr_eq(&self.0, &output.owner)
+                    && session.is_none_or(|id| output.session.eq_ignore_ascii_case(id))
+            });
+        }
     }
 
-    pub fn forget_folder(folder: &Path) {
-        started().folders.retain(|kept| kept != folder);
+    fn create_dir(path: &Path) -> io::Result<bool> {
+        match fs::create_dir(path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
-    /// Ends every job kept, holding the list so that none is closed meanwhile, then removes
-    /// every folder kept.
+    impl Started {
+        fn remove(&mut self, selected: impl Fn(&Output) -> bool) {
+            let deadline = Instant::now() + REMOVAL_GRACE;
+            self.files
+                .retain(|file| !selected(file) || !remove_file(&file.path, deadline));
+            self.tasks
+                .retain(|folder| !selected(folder) || !remove_empty(&folder.path));
+            self.sessions.retain(|folder| {
+                if !selected(folder) || !remove_empty(&folder.path) {
+                    return true;
+                }
+                if !folder.session.is_empty() {
+                    let parent = folder.path.parent().expect("Session under workspace");
+                    let _ = fs::remove_dir(parent);
+                }
+                false
+            });
+        }
+    }
+
+    fn remove_empty(path: &Path) -> bool {
+        match fs::remove_dir(path) {
+            Ok(()) => true,
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn listed(folder: &Path) -> bool {
+        started()
+            .files
+            .iter()
+            .any(|file| file.path.starts_with(folder))
+    }
+
+    /// Hold the list so no job handle closes during termination.
     #[cfg(windows)]
     pub fn end_all() {
-        use super::{job, remove_folder, REMOVAL_GRACE};
-        use std::time::Instant;
-
-        let started = started();
+        let mut started = started();
         for job in &started.jobs {
-            job::end(*job);
+            super::job::end(*job);
         }
-        let deadline = Instant::now() + REMOVAL_GRACE;
-        for folder in &started.folders {
-            remove_folder(folder, deadline);
-        }
+        started.remove(|_| true);
     }
 }
+
+#[cfg(test)]
+pub use background::listed;
 
 /// Starts `bash -c` on `command` in `cwd`, suspended until it has joined `job`, so that nothing
 /// it starts escapes the job, with stdin closed and standard output and standard error written
@@ -418,16 +504,12 @@ impl Effects for Local {
             .temporary
             .as_ref()
             .ok_or("There is no temporary directory for the command's output")?;
-        let session_folder = root.join(folder_key(shell.cwd)).join(session);
-        let folder = session_folder.join("tasks");
-        fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-        if !self.folders.contains(&session_folder) {
-            background::keep_folder(&session_folder);
-            self.folders.push(session_folder);
-        }
+        let workspace = root.join(folder_key(shell.cwd));
         let id = random_id("b", 8);
-        let file = folder.join(format!("{id}.output"));
-        let mut out = fs::File::create(&file).map_err(|error| error.to_string())?;
+        let (file, mut out) = self
+            .output
+            .create(&workspace, session, &id)
+            .map_err(|error| error.to_string())?;
         let job = Arc::new(job::Job::new());
         let (mut child, mut pipe) =
             spawn(&bash, self.shell_home(), shell.command, shell.cwd, &job)?;
@@ -467,6 +549,14 @@ impl Effects for Local {
             background::forget_job(task.job.handle());
         }
         Some((id, code))
+    }
+
+    fn remove_task_output(&mut self, session: &str) {
+        assert!(
+            self.tasks.is_empty(),
+            "cannot leave a Session with running commands"
+        );
+        self.output.remove(Some(session));
     }
 
     /// Writes `output` to a new file `{id}.txt` in `folder`, `id` 9 random lowercase letters and

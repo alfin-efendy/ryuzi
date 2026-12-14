@@ -1503,13 +1503,37 @@ fn slash_resume_restores_launch_mode_and_asks_again_for_session_reads() {
     assert!(row(capture.screen("chosen"), 39).contains("accept edits on"));
 }
 
+/// Wait for the harness to pause at a settled frame until we answer the POST.
+fn next_post(listener: &std::net::TcpListener) -> std::net::TcpStream {
+    use std::io::{BufRead, BufReader};
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let socket = loop {
+        if let Ok((socket, _)) = listener.accept() {
+            break socket;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    socket.set_nonblocking(false).unwrap();
+    BufReader::new(&socket)
+        .read_line(&mut String::new())
+        .unwrap();
+    socket
+}
+
+fn respond(mut socket: std::net::TcpStream) {
+    use std::io::Write;
+    socket
+        .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+        .unwrap();
+}
+
 /// At each settled frame, try a second writer while the first shell waits.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn slash_resume_hands_off_the_writer_and_continues_only_the_chosen_history() {
     use common::shell::{post, raw};
-    use std::io::{BufRead, BufReader, Write};
-    use std::time::{Duration, Instant};
 
     let probe = Probe::new();
     let ws = probe.dir("ws");
@@ -1549,28 +1573,8 @@ fn slash_resume_hands_off_the_writer_and_continues_only_the_chosen_history() {
     let capture = std::thread::scope(|scope| {
         scope.spawn(|| {
             let project = probe.profile.join("projects").join(&journals(&probe)[0]);
-            let next_post = || {
-                let start = Instant::now();
-                let socket = loop {
-                    if let Ok((socket, _)) = listener.accept() {
-                        break socket;
-                    }
-                    assert!(start.elapsed() < Duration::from_secs(20));
-                    std::thread::sleep(Duration::from_millis(10));
-                };
-                socket.set_nonblocking(false).unwrap();
-                BufReader::new(&socket)
-                    .read_line(&mut String::new())
-                    .unwrap();
-                socket
-            };
-            let respond = |mut socket: std::net::TcpStream| {
-                socket
-                    .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
-                    .unwrap();
-            };
             for (locked, free) in [(CHILD, U), (CHILD, U), (U, CHILD)] {
-                let socket = next_post();
+                let socket = next_post(&listener);
                 assert!(!project.with_file_name(format!("{free}.lock")).exists());
                 let other =
                     probe.run_piped_with(&["--resume", locked, "-p", "Conflict."], &ws, &env);
@@ -1589,9 +1593,9 @@ fn slash_resume_hands_off_the_writer_and_continues_only_the_chosen_history() {
                                 probe.launch_with(&["--resume", CHILD], &ws, SIZE, &steps, &env);
                             assert_eq!(reopened.exit_code(), 0);
                         });
-                        let held = next_post();
+                        let held = next_post(&listener);
                         respond(socket);
-                        let refused = next_post();
+                        let refused = next_post(&listener);
                         respond(held);
                         respond(refused);
                     });
@@ -1619,6 +1623,107 @@ fn slash_resume_hands_off_the_writer_and_continues_only_the_chosen_history() {
             file.ends_with(format!("{U}.jsonl"))
         );
     }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_writes_background_and_long_output_in_the_selected_session() {
+    use common::mock::text_script;
+    use common::shell::{post, raw};
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let dir = probe.dir("mock");
+    let mut args = Vec::new();
+    for (i, script) in [
+        text_script("seed", "Saved."),
+        tool_use_script(
+            "long",
+            "long",
+            "Bash",
+            r#"{"command":"seq 1 40000","description":"Count"}"#,
+        ),
+        text_script("done", "Counted."),
+        tool_use_script(
+            "task",
+            "task",
+            "Bash",
+            r#"{"command":"sleep 1; echo finished","description":"Echo","run_in_background":true}"#,
+        ),
+        text_script("started", "Started."),
+        text_script("notified", "Notified."),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let file = dir.join(format!("{i}.sse"));
+        fs::write(&file, script).unwrap();
+        args.extend([
+            "--queue-events".to_owned(),
+            file.to_string_lossy().into_owned(),
+        ]);
+    }
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&dir, &args);
+    let env = environment(&mock);
+    probe.launch_with(
+        &["--session-id", U],
+        &ws,
+        SIZE,
+        &prompt_steps("Target.", "Saved."),
+        &env,
+    );
+    let project = probe.profile.join("projects").join(&journals(&probe)[0]);
+    let results = project.with_extension("").join("tool-results");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/check", listener.local_addr().unwrap());
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        raw("list", "/resume\r"),
+        keys("choose", &["Enter"]),
+        wait_for("chosen", "Saved."),
+        raw("count", "Count.\r"),
+        wait_for("counted", "Counted."),
+        raw("run", "Start it.\r"),
+        wait_for("notified", "Notified."),
+        post("inspect", &url),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    // Inspect the real files while the shell still owns its output.
+    let (output, peer) = std::thread::scope(|scope| {
+        let inspect = scope.spawn(|| {
+            let socket = next_post(&listener);
+            let files = tree(&probe.temp);
+            let task = files.iter().find(|path| path.ends_with(".output")).unwrap();
+            let output = probe.temp.join(task);
+            assert!(output.parent().unwrap().ends_with(format!("{U}/tasks")));
+            assert!(fs::read_to_string(&output).unwrap().contains("finished"));
+            let peer = output.with_file_name("peer.output");
+            fs::write(&peer, "peer").unwrap();
+            respond(socket);
+            (output, peer)
+        });
+        let capture = probe.launch_with(
+            &["--permission-mode", "default", "--allowedTools", "Bash"],
+            &ws,
+            SIZE,
+            &steps,
+            &env,
+        );
+        assert_eq!(capture.exit_code(), 0);
+        inspect.join().unwrap()
+    });
+    let saved = fs::read_dir(results)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(fs::read_to_string(saved).unwrap().ends_with("40000\n"));
+    assert!(!output.exists());
+    assert_eq!(fs::read_to_string(peer).unwrap(), "peer");
 }
 
 /// sessions/resume-picker-and-continue-120x40.json, launches 6 and 7.
@@ -1767,21 +1872,71 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
                 .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
                 .find(|record| record.get("uuid").is_some())
                 .unwrap();
-            let chain: Vec<serde_json::Value> = appended
+            // ADR 0010 keeps Ryuzi's journal format. Launch 7 adds a snapshot
+            // and the complete Turn, with the route on the prompt.
+            let records: Vec<serde_json::Value> = appended
                 .lines()
                 .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-                .filter(|record| record.get("uuid").is_some())
                 .collect();
-            assert_eq!(chain[0]["sessionId"], U);
-            assert_eq!(chain[0]["parentUuid"], leaf["uuid"]);
-            assert_eq!(chain[0]["message"]["content"], prompt);
-            assert_eq!(chain[1]["parentUuid"], chain[0]["uuid"]);
-            assert!(chain[1].to_string().contains("Delta reply."));
+            let [snapshot, user, reply, end] = records.as_slice() else {
+                panic!("unexpected Delta records: {records:#?}");
+            };
+            assert_eq!(snapshot["type"], "file-history-snapshot");
+            assert_eq!(snapshot["messageId"], user["uuid"]);
+            assert_eq!(snapshot["snapshot"]["messageId"], user["uuid"]);
+            assert_eq!(
+                snapshot["snapshot"]["trackedFileBackups"],
+                serde_json::json!({})
+            );
+            assert!(snapshot["snapshot"]["timestamp"].is_string());
+            assert_eq!(snapshot["isSnapshotUpdate"], false);
+            let mut parent = &leaf["uuid"];
+            for record in [user, reply, end] {
+                assert_eq!(record["sessionId"], U);
+                assert_eq!(record["parentUuid"], *parent);
+                assert!(record["uuid"].is_string());
+                assert!(record["timestamp"].is_string());
+                assert_eq!(record["recipient"], leaf["recipient"]);
+                assert_eq!(record["entrypoint"], "cli");
+                assert_eq!(record["cwd"], leaf["cwd"]);
+                parent = &record["uuid"];
+            }
+            assert_eq!(user["type"], "user");
+            assert_eq!(user["model"], format!("anthropic::{MODEL}"));
+            assert_eq!(user["message"]["content"], prompt);
+            assert_eq!(reply["type"], "assistant");
+            assert_eq!(reply["message"]["content"][0]["text"], "Delta reply.");
+            assert_eq!(end["type"], "system");
+            assert_eq!(end["subtype"], "turn_duration");
+            assert!(end["durationMs"].is_u64());
+            assert!(end["clock"].is_string());
         } else {
             assert_eq!(after, before);
         }
     }
     assert_eq!(probe.history().last().unwrap()["sessionId"].str(), U);
+    let log = mock.log();
+    let delta = log
+        .iter()
+        .filter(|r| r["type"].str() == "request")
+        .nth(3)
+        .unwrap();
+    // ADR 0037 deliberately omits the Session header recorded in launch 7 of
+    // sessions/resume-picker-and-continue-120x40.json.
+    for header in delta["headers"].array() {
+        let name = header[0].str();
+        assert!(!name.to_ascii_lowercase().contains("session"), "{name}");
+    }
+    // A syntactically valid record with a bad checksum disappears on reopen.
+    let mut steps = vec![wait_for("reopened", MODEL)];
+    steps.extend(exit_by_ctrl_c_twice());
+    let reopened = probe.launch_with(&["--resume", U], &ws, SIZE, &steps, &env);
+    assert_eq!(reopened.exit_code(), 0);
+    let screen = reopened.screen("reopened");
+    let rows: Vec<_> = (0..SIZE.1).map(|n| row(screen, n)).collect();
+    assert!(rows.contains(&format!("❯ {prompt}")), "{rows:#?}");
+    assert!(rows.iter().any(|row| row == "● Delta reply."), "{rows:#?}");
+    assert_eq!(requested(&mock), [MODEL; 4]);
 }
 
 /// sessions/resume-picker-and-continue-120x40.json, launches 1–5, 9 and printSessionsOnly.

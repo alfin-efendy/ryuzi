@@ -266,6 +266,8 @@ pub trait Effects {
     fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
         None
     }
+    /// Release a departing Session's background output once all its Tasks have ended.
+    fn remove_task_output(&mut self, _session: &str) {}
     /// Saves a command's whole `output` in `folder` under a new name: the file's path.
     fn save_output(&mut self, _folder: &Path, _output: &str) -> io::Result<PathBuf> {
         Err(io::ErrorKind::Unsupported.into())
@@ -589,6 +591,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
         (**self).ended_task(wait)
+    }
+
+    fn remove_task_output(&mut self, session: &str) {
+        (**self).remove_task_output(session);
     }
 
     fn save_output(&mut self, folder: &Path, output: &str) -> io::Result<PathBuf> {
@@ -1149,6 +1155,12 @@ impl<E: Effects> Actions<E> {
     /// Runs calls for Session `id`, saving a command's long output in `results`.
     pub fn set_session(&mut self, id: &str, results: PathBuf) {
         self.session = Some((id.to_owned(), results));
+    }
+
+    pub fn leave_session(&mut self) {
+        if let Some((id, _)) = self.session.take() {
+            self.effects.remove_task_output(&id);
+        }
     }
 
     /// Whether a background command the Actions started is still running.
