@@ -282,7 +282,9 @@ fn preview_model(chat: &Chat, sources: &ModelSources, saved: &Reopened) -> Optio
 // Gn shows the saved count from Gdt (vAr and CAr), before rendering content blocks.
 fn counted(record: &Record) -> bool {
     let message = match record {
-        Record::Prompt { message, .. } | Record::Message(message) => message,
+        Record::Prompt { message, .. }
+        | Record::InvalidResultFlags { message, .. }
+        | Record::Message(message) => message,
         Record::NoResponse => return true,
         _ => return false,
     };
