@@ -211,9 +211,8 @@ pub struct Launched {
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
 /// the open (trusted) Workspace, judged against it, the folders the settings files and the
 /// accepted `--add-dir` folders add, and the home directory, with Git Bash and the local files.
-/// The shell starts in the mode print mode would start in, `--permission-mode default` or the
-/// settings' `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json), as
-/// [`interactive_start`] allows it.
+/// The shell uses print mode's precedence for `--permission-mode` and the settings'
+/// `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json).
 fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
     let sources = settings::permission_settings(workspace);
     let sources: Vec<_> = sources

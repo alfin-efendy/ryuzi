@@ -14,10 +14,11 @@ use std::fs;
 use std::path::Path;
 
 use common::json::Json;
-use common::mock::MockProvider;
+use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
-    assert_restored, assert_screen, cell_width, exit_by_ctrl_c_twice, keys, resize, row,
-    substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step, COMMAND, PRODUCT, VERSION,
+    assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice, fixture_rows,
+    keys, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step,
+    COMMAND, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -489,6 +490,246 @@ fn environment(mock: &MockProvider) -> [(&'static str, String); 2] {
         ("ANTHROPIC_BASE_URL", mock.base_url()),
         ("ANTHROPIC_MODEL", MODEL.to_owned()),
     ]
+}
+
+/// The measured composer rows, with the box rule expanded and the timed agents hint omitted.
+fn permission_mode_rows(rows: &Json) -> Vec<(usize, String)> {
+    let mut rows = fixture_rows(rows, SIZE.0, "");
+    for (_, text) in &mut rows {
+        *text = text
+            .replace("{boxRule}", &"─".repeat(SIZE.0))
+            .replace("{agentsSuffix}", "");
+    }
+    rows
+}
+
+fn permission_mode_mock(probe: &Probe, tool: &str, input: serde_json::Value) -> MockProvider {
+    let dir = probe.dir("mock");
+    let queue = dir.join("call.sse");
+    fs::write(
+        &queue,
+        tool_use_script(
+            "msg_permission_mode",
+            "toolu_mode",
+            tool,
+            &input.to_string(),
+        ),
+    )
+    .unwrap();
+    MockProvider::start_with(
+        &dir,
+        &[
+            "--queue-events",
+            queue.to_str().unwrap(),
+            "--reply",
+            "Done.",
+        ],
+    )
+}
+
+/// fixtures/settings/permission-default-mode-first-prompt-120x40.json, userAcceptEditsComposer
+/// and the acceptEdits Edit result: the flag starts with the same footer and an Edit runs
+/// without asking. Shift+Tab next shows the plan footer measured in
+/// fixtures/authorization/mode-cycle-no-auto-120x40.json.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn permission_mode_accept_edits_on_launch() {
+    let fixture = common::fixture("settings/permission-default-mode-first-prompt-120x40.json");
+    let start = &fixture["screens"]["userAcceptEditsComposer"]["rows"];
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let note = ws.join("notes.txt");
+    fs::write(&note, "alpha\n").unwrap();
+    let mock = permission_mode_mock(
+        &probe,
+        "Edit",
+        serde_json::json!({"file_path": note, "old_string": "alpha", "new_string": "beta"}),
+    );
+    let cycle = common::fixture("authorization/mode-cycle-no-auto-120x40.json");
+    let next = &cycle["steps"][2]["rows"];
+    let mut steps = vec![
+        wait_for("start", "accept edits on"),
+        text("prompt", "Edit the note."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "Done."),
+        keys("shift-tab", &["Shift+Tab"]),
+        wait_for("cycled", "plan mode on"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "acceptEdits"],
+        &ws,
+        SIZE,
+        &steps,
+        &environment(&mock),
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert_rows(
+        capture.screen("start"),
+        &permission_mode_rows(start),
+        "acceptEdits",
+    );
+    assert_rows(
+        capture.screen("cycled"),
+        &permission_mode_rows(next),
+        "Shift+Tab",
+    );
+    assert_eq!(fs::read_to_string(note).unwrap(), "beta\n");
+}
+
+/// fixtures/settings/permission-default-mode-first-prompt-120x40.json, userDontAskComposer and
+/// the dontAsk Edit result: the same footer and denial apply when the flag selects the mode.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn permission_mode_dont_ask_on_launch() {
+    let fixture = common::fixture("settings/permission-default-mode-first-prompt-120x40.json");
+    let start = &fixture["screens"]["userDontAskComposer"]["rows"];
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let note = ws.join("notes.txt");
+    fs::write(&note, "alpha\n").unwrap();
+    let mock = permission_mode_mock(
+        &probe,
+        "Edit",
+        serde_json::json!({"file_path": note, "old_string": "alpha", "new_string": "beta"}),
+    );
+    let mut steps = vec![
+        wait_for("start", "don't ask on"),
+        text("prompt", "Edit the note."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "Done."),
+        keys("shift-tab", &["Shift+Tab"]),
+        sleep("cycled", 300),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "dontAsk"],
+        &ws,
+        SIZE,
+        &steps,
+        &environment(&mock),
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert_rows(
+        capture.screen("start"),
+        &permission_mode_rows(start),
+        "dontAsk",
+    );
+    assert_eq!(row(capture.screen("cycled"), 39), "");
+    assert_eq!(fs::read_to_string(note).unwrap(), "alpha\n");
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    let body = Json::parse(requests[1]["bodyUtf8"].str());
+    let result = &body["messages"].array().last().unwrap()["content"][0];
+    assert_eq!(result["tool_use_id"].str(), "toolu_mode");
+    assert!(result["is_error"].bool());
+    assert!(result["content"].str().starts_with(
+        "Permission to use Edit has been denied because Ryuzi is running in don't ask mode."
+    ));
+}
+
+/// fixtures/settings/permission-default-mode-and-bypass-120x40.json, flagOverUser: compare
+/// every captured composer row for `--permission-mode plan` over a user acceptEdits setting.
+/// fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json, w10-e4-ask: compare the
+/// Write prompt's heading and focused choice. Esc refuses the call and keeps the plan footer.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn permission_mode_plan_over_user_settings_on_launch() {
+    let fixture = common::fixture("settings/permission-default-mode-and-bypass-120x40.json");
+    let start = &fixture["screens"]["flagOverUser"]["rows"];
+    let outcomes = common::fixture("authorization/plan-dialog-no-auto-outcomes-120x40.json");
+    let prompt = &outcomes["cases"][4]["rows"]["Write prompt"];
+    let heading = prompt["27"].str();
+    let yes = prompt["35"].str();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"permissions":{"defaultMode":"acceptEdits"}}"#);
+    let note = ws.join("note.txt");
+    let mock = permission_mode_mock(
+        &probe,
+        "Write",
+        serde_json::json!({"file_path": note, "content": "c08 note\n"}),
+    );
+    let mut steps = vec![
+        wait_for("start", "plan mode on"),
+        text("prompt", "Write the note."),
+        keys("send", &["Enter"]),
+        wait_for("asked", yes.trim_start()),
+        keys("cancel", &["Esc"]),
+        wait_for("returned", "plan mode on"),
+        keys("shift-tab", &["Shift+Tab"]),
+        sleep("cycled", 300),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "plan"],
+        &ws,
+        SIZE,
+        &steps,
+        &environment(&mock),
+    );
+    assert_eq!(capture.exit_code(), 0);
+    let expected = permission_mode_rows(start);
+    assert_rows(capture.screen("start"), &expected, "plan over acceptEdits");
+    let asked = capture.screen("asked");
+    for expected in [heading, yes] {
+        assert!(
+            (0..SIZE.1).any(|index| row(asked, index) == expected),
+            "{asked:#?}"
+        );
+    }
+    assert_eq!(row(capture.screen("returned"), 39), expected[3].1);
+    assert_eq!(row(capture.screen("cycled"), 39), "");
+    assert!(!note.exists());
+    assert_eq!(mock.finish().len(), 1);
+}
+
+/// Reopen the same journal both ways. The retained reply identifies the Session, and the
+/// composer footers match fixtures/settings/permission-default-mode-first-prompt-120x40.json.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn permission_mode_on_resume_and_continue() {
+    let fixture = common::fixture("settings/permission-default-mode-first-prompt-120x40.json");
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Saved reply.");
+    let first = probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &prompt_steps("Save this turn.", "Saved reply."),
+        &environment(&mock),
+    );
+    assert_eq!(first.exit_code(), 0);
+    let saved = journals(&probe);
+    assert_eq!(saved.len(), 1);
+    let id = Path::new(&saved[0]).file_stem().unwrap().to_str().unwrap();
+    for (args, screen, footer) in [
+        (
+            vec!["--resume", id, "--permission-mode", "acceptEdits"],
+            "userAcceptEditsComposer",
+            "accept edits on",
+        ),
+        (
+            vec!["--permission-mode", "dontAsk", "--continue"],
+            "userDontAskComposer",
+            "don't ask on",
+        ),
+    ] {
+        let mut steps = vec![wait_for("start", footer)];
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(&args, &ws, SIZE, &steps, &environment(&mock));
+        assert_eq!(capture.exit_code(), 0);
+        let start = capture.screen("start");
+        let rows = permission_mode_rows(&fixture["screens"][screen]["rows"]);
+        assert_eq!(row(start, 39), rows[3].1, "{args:?}");
+        assert!((0..SIZE.1).any(|index| row(start, index).contains("Saved reply.")));
+        assert_eq!(journals(&probe), saved);
+    }
 }
 
 /// The Models of the requests the mock has received, in order.

@@ -297,39 +297,12 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                 plugin_dirs,
             })
         }
-        Some(["--session-id", id]) if session::is_uuid(id) => {
-            shell(Reopen::Named(id.to_string()), None)
-        }
-        // The comparator checks a `--session-id` value in every mode (chunk-8wnzpmd9.js, static
-        // reading); without `-p`, Ryuzi refuses it only where the shell would run.
-        Some(["--session-id", id]) if !id.starts_with('-') => shell_refused(INVALID_SESSION_ID),
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
-        Some(args) if let Some(fork) = interactive_fork(args) => match fork {
+        Some(args) if let Some(reopen) = interactive_named_or_fork(args) => match reopen {
             Ok(reopen) => shell(reopen, None),
             Err(message) => shell_refused(message),
         },
-        // On the shell's command line only the default mode is accepted. The shell does start
-        // in its settings' defaultMode (acceptEdits, plan or dontAsk; tui.rs), but a start mode
-        // given by this flag (flag-over-user in
-        // fixtures/settings/permission-default-mode-and-bypass-120x40.json) is not delivered and
-        // is refused as an unsupported invocation (P20-default-mode-and-cycle.json,
-        // narrowed.flagStart).
-        Some(["--permission-mode", mode]) => match permission_mode(mode)? {
-            Mode::Default => Ok(Invocation::Interactive {
-                slash_commands: true,
-                model: None,
-                permissions: Launch {
-                    mode: Some(Mode::Default),
-                    ..Launch::default()
-                },
-                reopen: Reopen::New,
-                plugin_dirs: Vec::new(),
-            }),
-            _ => Ok(Invocation::Unsupported),
-        },
-        Some(args) if interactive_launch(args).is_some() => {
-            interactive_launch(args).expect("an interactive launch")
-        }
+        Some(args) if let Some(launch) = interactive_launch(args) => launch,
         Some(["--version" | "-v" | "-V"]) => version(false),
         // Only a version flag followed by --verbose adds the commit; the reverse order does not.
         Some(["--version" | "-v" | "-V", "--verbose"]) => version(true),
@@ -451,9 +424,20 @@ fn fork_session(source: Reopen, id: Option<&str>) -> Reopen {
     }
 }
 
-/// A shell launch whose Session options include `--fork-session`. Without a source,
-/// the flag leaves the ordinary fresh launch or explicitly chosen ID in effect.
-fn interactive_fork(args: &[&str]) -> Option<Result<Reopen, &'static str>> {
+/// A shell launch with an explicit Session ID or `--fork-session`. A fork without a source
+/// leaves the ordinary fresh launch or explicitly chosen ID in effect.
+fn interactive_named_or_fork(args: &[&str]) -> Option<Result<Reopen, &'static str>> {
+    if let ["--session-id", id] = args {
+        if id.starts_with('-') {
+            return None;
+        }
+        // The comparator validates the ID in every mode (chunk-8wnzpmd9.js, static reading).
+        return Some(if session::is_uuid(id) {
+            Ok(Reopen::Named(id.to_string()))
+        } else {
+            Err(INVALID_SESSION_ID)
+        });
+    }
     if !args.contains(&"--fork-session") {
         return None;
     }
@@ -1042,23 +1026,21 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
     }))
 }
 
-/// An interactive launch with `--permission-mode`, `--add-dir`, `--allowedTools`,
-/// `--disallowedTools` and `--model` once, in any order and with at least one of the first four:
-/// the shell, in the default mode only (as a launch with `--permission-mode` alone), with the
-/// directories to ask about (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and
-/// cases[2]), the command-line rules (fixtures/settings/permissions-panel-120x40.json, its argv;
-/// fixtures/authorization/bash-failures-120x40.json and bash-process-control-120x40.json:
-/// `--permission-mode default --allowedTools Bash`) and the Model (add-dir-120x40-and-print.json,
-/// session-default-mode; evidence aee0dd99-94c1-454d-9b45-46b9230430c2, ad-default). Each option
-/// takes its values as print mode's parser takes them. Arguments with any other word, such as
-/// `-p` after them, are not this launch, whatever its options say: its refusals (a missing
-/// value, another mode, a second Model) stand only once every word is read.
+/// The shell's permission and Workspace options, with an optional Model. A launch with
+/// `--permission-mode` can also include the shell's Session, plugin and slash-command options.
+/// The mode takes precedence over settings (fixtures/settings/permission-default-mode-and-bypass-120x40.json,
+/// flag-over-user). Refusals stand once every word is recognized, so an invocation with `-p`
+/// reaches the print parser.
 fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     if !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
         return None;
     }
     let mut permissions = Launch::default();
     let mut model = None;
+    let has_mode = args.contains(&"--permission-mode");
+    let mut slash_commands = true;
+    let mut plugin_dirs = Vec::new();
+    let mut session_args = Vec::new();
     let mut refusal = None;
     let mut refuse = |outcome: Result<Invocation, UsageError>| {
         refusal.get_or_insert(outcome);
@@ -1076,8 +1058,8 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
                 }
             }
             "--permission-mode" => match words.next().map(permission_mode) {
-                Some(Ok(Mode::Default)) => permissions.mode = Some(Mode::Default),
-                Some(Ok(_)) => refuse(Ok(Invocation::Unsupported)),
+                Some(Ok(Mode::BypassPermissions)) => refuse(Ok(Invocation::Unsupported)),
+                Some(Ok(mode)) => permissions.mode = Some(mode),
                 Some(Err(error)) => refuse(Err(error)),
                 None => refuse(Err(UsageError::MissingValue(PERMISSION_MODE))),
             },
@@ -1088,16 +1070,30 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
                 }
                 Some(_) => refuse(Ok(Invocation::Unsupported)),
             },
+            "--disable-slash-commands" if has_mode && slash_commands => slash_commands = false,
+            "--plugin-dir" if has_mode => {
+                let dir = words.next_if(|value| !value.is_empty() && !value.starts_with('-'))?;
+                plugin_dirs.push(dir.to_owned());
+            }
+            "--continue" | "-c" | "--fork-session" if has_mode => session_args.push(word),
+            "--resume" | "-r" | "--session-id" if has_mode => {
+                session_args.extend([word, words.next_if(|value| !value.starts_with('-'))?]);
+            }
             _ => return None,
         }
     }
-    Some(refusal.unwrap_or(Ok(Invocation::Interactive {
-        slash_commands: true,
-        model,
-        permissions,
-        reopen: Reopen::New,
-        plugin_dirs: Vec::new(),
-    })))
+    let reopen = interactive_named_or_fork(&session_args)
+        .or_else(|| interactive_session(&session_args).map(|(reopen, _)| Ok(reopen)))?;
+    Some(refusal.unwrap_or_else(|| match reopen {
+        Ok(reopen) => Ok(Invocation::Interactive {
+            slash_commands,
+            model,
+            permissions,
+            reopen,
+            plugin_dirs,
+        }),
+        Err(message) => shell_refused(message),
+    }))
 }
 
 /// Rejects an option value outside the option's choices. A valid one, or one that looks like an
@@ -1542,7 +1538,7 @@ mod tests {
             Err(UsageError::MissingValue(ADD_DIR))
         ));
         assert!(matches!(
-            parsed(&["--add-dir", "x", "--permission-mode", "plan"]),
+            parsed(&["--add-dir", "x", "--permission-mode", "bypassPermissions"]),
             Ok(Invocation::Unsupported)
         ));
     }
@@ -1550,8 +1546,7 @@ mod tests {
     /// fixtures/authorization/bash-failures-120x40.json and bash-process-control-120x40.json launch
     /// the shell with `--permission-mode default --allowedTools Bash`: an interactive launch in
     /// the default mode whose rules allow Bash, in either order, with either spelling, beside
-    /// `--add-dir`. Without a value it is the parser's missing-value error; another mode is not
-    /// implemented yet.
+    /// `--add-dir`. Without a value it is the parser's missing-value error.
     #[test]
     fn allowed_tools_start_the_shell_with_their_rules() {
         let launch = |args: &[&str]| match parsed(args) {
@@ -1587,7 +1582,12 @@ mod tests {
             Err(UsageError::MissingValue(ALLOWED_TOOLS))
         ));
         assert!(matches!(
-            parsed(&["--permission-mode", "plan", "--allowedTools", "Bash"]),
+            parsed(&[
+                "--permission-mode",
+                "bypassPermissions",
+                "--allowedTools",
+                "Bash"
+            ]),
             Ok(Invocation::Unsupported)
         ));
         assert!(matches!(
@@ -1632,7 +1632,7 @@ mod tests {
     /// shell with the command-line rules, and `--permission-mode default` goes with `--model`
     /// (add-dir-120x40-and-print.json, session-default-mode; evidence
     /// aee0dd99-94c1-454d-9b45-46b9230430c2, cli and ad-default). A missing value is the parser's
-    /// error, and another mode or a second Model is not supported.
+    /// error, and a second Model is unsupported.
     #[test]
     fn an_interactive_launch_takes_the_rule_options_and_a_model() {
         let Ok(Invocation::Interactive {
@@ -1680,9 +1680,144 @@ mod tests {
             Ok(Invocation::Unsupported)
         ));
         assert!(matches!(
-            parsed(&["--allowedTools", "Read", "--permission-mode", "plan"]),
+            parsed(&[
+                "--allowedTools",
+                "Read",
+                "--permission-mode",
+                "bypassPermissions"
+            ]),
             Ok(Invocation::Unsupported)
         ));
+    }
+
+    fn assert_interactive_permission_mode(value: &str, mode: Mode) {
+        let flag = ["--permission-mode", value];
+        let Ok(Invocation::Interactive { permissions, .. }) = parsed(&flag) else {
+            panic!("{flag:?}: an interactive launch");
+        };
+        assert_eq!(permissions.mode, Some(mode));
+
+        let options = [
+            "--model",
+            "claude-opus-5-5",
+            "--add-dir",
+            r"D:\p\outside",
+            "--allowed-tools",
+            "Read",
+            "--disallowedTools",
+            "WebSearch",
+            "--disable-slash-commands",
+            "--plugin-dir",
+            "./local-plugin",
+        ];
+        for args in [
+            [&flag[..], &options].concat(),
+            [&options[..], &flag].concat(),
+        ] {
+            let Ok(Invocation::Interactive {
+                model,
+                permissions,
+                slash_commands,
+                plugin_dirs,
+                ..
+            }) = parsed(&args)
+            else {
+                panic!("{args:?}: an interactive launch");
+            };
+            assert_eq!(permissions.mode, Some(mode), "{args:?}");
+            assert_eq!(model.as_deref(), Some("claude-opus-5-5"));
+            assert_eq!(permissions.directories, [r"D:\p\outside"]);
+            assert_eq!(permissions.allow, [Rule::parse("Read").unwrap()]);
+            assert_eq!(permissions.deny, [Rule::parse("WebSearch").unwrap()]);
+            assert!(!slash_commands);
+            assert_eq!(plugin_dirs, ["./local-plugin"]);
+        }
+    }
+
+    #[test]
+    fn interactive_permission_mode_accept_edits() {
+        assert_interactive_permission_mode("acceptEdits", Mode::AcceptEdits);
+    }
+
+    #[test]
+    fn interactive_permission_mode_plan() {
+        assert_interactive_permission_mode("plan", Mode::Plan);
+    }
+
+    #[test]
+    fn interactive_permission_mode_dont_ask() {
+        assert_interactive_permission_mode("dontAsk", Mode::DontAsk);
+    }
+
+    #[test]
+    fn interactive_permission_mode_session_options() {
+        let id = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+        for (options, expected) in [
+            (vec!["--resume", id], Reopen::Resume(id.into())),
+            (vec!["--continue"], Reopen::Continue),
+            (vec!["--session-id", id], Reopen::Named(id.into())),
+            (
+                vec!["-c", "--fork-session", "--session-id", id],
+                Reopen::Fork {
+                    source: Box::new(Reopen::Continue),
+                    id: Some(id.into()),
+                },
+            ),
+        ] {
+            for (value, mode) in [
+                ("acceptEdits", Mode::AcceptEdits),
+                ("plan", Mode::Plan),
+                ("dontAsk", Mode::DontAsk),
+            ] {
+                let flag = ["--permission-mode", value];
+                for args in [
+                    [&flag[..], &options].concat(),
+                    [&options[..], &flag].concat(),
+                ] {
+                    let Ok(Invocation::Interactive {
+                        permissions,
+                        reopen,
+                        ..
+                    }) = parsed(&args)
+                    else {
+                        panic!("{args:?}: an interactive launch");
+                    };
+                    assert_eq!(permissions.mode, Some(mode));
+                    assert_eq!(reopen, expected, "{args:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn interactive_permission_mode_errors_and_refusals() {
+        for args in [
+            &["--permission-mode", "bypassPermissions"][..],
+            &["--continue", "--permission-mode", "bypassPermissions"],
+            &["--dangerously-skip-permissions"],
+            &[
+                "--dangerously-skip-permissions",
+                "--permission-mode",
+                "plan",
+            ],
+        ] {
+            assert!(
+                matches!(parsed(args), Ok(Invocation::Unsupported)),
+                "{args:?}"
+            );
+        }
+        for args in [
+            &["--permission-mode", "unknown"][..],
+            &["--model", "claude-opus-5-5", "--permission-mode", "unknown"],
+        ] {
+            let Err(error) = parsed(args) else {
+                panic!("{args:?}: an invalid choice");
+            };
+            assert_eq!(
+                error.to_string(),
+                "error: option '--permission-mode <mode>' argument 'unknown' is invalid. Allowed choices are acceptEdits, bypassPermissions, manual, dontAsk, plan."
+            );
+        }
     }
 
     fn reopen_of(args: &[&str]) -> Option<Reopen> {
