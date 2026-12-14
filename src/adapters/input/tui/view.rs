@@ -1057,11 +1057,15 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     // A panel's leading blank rows keep the fullscreen transcript off its rule; inline, the panel
     // starts at its rule.
     if let Some(panel) = &frame.panel {
-        return panel
+        let mut rows: Vec<_> = panel
             .iter()
             .skip_while(|row| row.is_empty())
             .cloned()
             .collect();
+        if let (Some((1, column, cells)), Some(strip)) = (frame.panel_inverse, rows.get_mut(1)) {
+            super::plugin_panel::mark_classic(strip, column, cells);
+        }
+        return rows;
     }
     if frame.detailed {
         let (mut rows, _) = frame.above(width);

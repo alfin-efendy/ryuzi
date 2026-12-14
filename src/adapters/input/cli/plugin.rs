@@ -179,7 +179,7 @@ const NAME_SOURCE: &str = "The name is set by \"name\" in the marketplace's mark
 /// hosted account (as ADR 0022 does). The words naming the vendor's own marketplaces are the
 /// comparator's. The words for an entry Ryuzi does not fetch and for a failing file system are
 /// Ryuzi's.
-fn reason(refusal: &Refusal) -> String {
+pub(in crate::adapters::input) fn reason(refusal: &Refusal) -> String {
     match refusal {
         Refusal::Marketplaces(detail) => {
             format!("Failed to load marketplace configuration: JSON Parse error: {detail}")

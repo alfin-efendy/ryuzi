@@ -15,6 +15,7 @@ mod memory;
 mod mentions;
 mod menu;
 mod permissions;
+mod plugin_panel;
 mod rewind;
 mod skills;
 mod terminal;
@@ -1125,6 +1126,7 @@ impl Shell<'_> {
                 | Effect::Compact { .. }
                 | Effect::Context { .. }
                 | Effect::Memory
+                | Effect::PluginPanel(_)
                 | Effect::Rewind
                 | Effect::AccountCommand(_)
                 | Effect::Login { .. }
@@ -1176,6 +1178,9 @@ impl Shell<'_> {
                         .context(line, all, count, &mut self.transcript)
                 }
                 Effect::Memory => self.conversation.show_memory(),
+                Effect::PluginPanel(line) => self.conversation.show_plugins(
+                    plugin_panel::Panel::open(line, &self.workspace, self.session_data.as_deref()),
+                ),
                 Effect::Rewind => self.conversation.show_rewind(),
                 Effect::AccountCommand(line) => self
                     .conversation
@@ -1492,6 +1497,7 @@ impl Shell<'_> {
                             | Effect::Compact { .. }
                             | Effect::Context { .. }
                             | Effect::Memory
+                            | Effect::PluginPanel(_)
                             | Effect::Rewind
                             | Effect::AccountCommand(_)
                             | Effect::Export { .. }
@@ -1615,7 +1621,7 @@ impl Shell<'_> {
             None => (
                 self.conversation.panel_at(width, height),
                 self.conversation.panel_cursor(width, height),
-                self.conversation.panel_inverse(),
+                self.conversation.panel_inverse(width),
             ),
         };
         let shown = Shown {

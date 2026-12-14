@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::keys::Key;
 use super::permissions::{AddDir, Host, Permissions, View};
+use super::plugin_panel;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::view::{self, Entry};
@@ -1397,6 +1398,7 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
 enum Panel {
     Rewind(Picker),
     Memory(super::memory::Browser),
+    Plugins(plugin_panel::Panel),
     Effort {
         choices: Vec<String>,
         focus: usize,
@@ -2204,6 +2206,19 @@ impl Conversation {
                     }
                 }
             },
+            Some(Panel::Plugins(panel)) => {
+                if key == Key::Esc {
+                    let line = std::mem::take(&mut panel.line);
+                    self.panel = None;
+                    self.command(&line, &[]);
+                    transcript.push(Entry::Submitted {
+                        line,
+                        result: Vec::new(),
+                    });
+                } else {
+                    panel.key(key);
+                }
+            }
             Some(Panel::Memory(browser)) => {
                 if browser.key(key, &self.memory.files, size) {
                     self.panel = None;
@@ -3644,6 +3659,7 @@ impl Conversation {
         match self.panel.as_ref()? {
             Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
+            Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Setup {
                 focus,
                 label,
@@ -3739,12 +3755,17 @@ impl Conversation {
     }
 
     /// The cells the open panel draws in inverse video, as its row from the panel's first, its
-    /// first column and their number: the /permissions panel's active tab.
-    pub fn panel_inverse(&self) -> Option<(usize, usize, usize)> {
+    /// first column and their number: the active tab of /permissions or /plugin.
+    pub fn panel_inverse(&self, width: usize) -> Option<(usize, usize, usize)> {
         match self.panel.as_ref()? {
             Panel::Permissions { panel, .. } => panel.inverse(),
+            Panel::Plugins(panel) => Some(panel.inverse(width)),
             _ => None,
         }
+    }
+
+    pub fn show_plugins(&mut self, panel: plugin_panel::Panel) {
+        self.panel = Some(Panel::Plugins(panel));
     }
 
     /// The Session as the panel reads it, changing nothing.

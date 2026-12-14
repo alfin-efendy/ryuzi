@@ -80,6 +80,7 @@ pub enum Effect {
         line: String,
     },
     Memory,
+    PluginPanel(String),
     Rewind,
     Redraw,
     Context {
@@ -730,6 +731,15 @@ impl Composer {
     /// name in the draft with the menu closed.
     fn choose(&mut self, found: Found) -> Vec<Effect> {
         let command = self.catalog.get(found.index).clone();
+        // The /plugin menu offers "plugins" even on an exact match. Keep
+        // the submitted spelling for history and the Session echo.
+        if command.name == "plugin"
+            && command.file.is_none()
+            && command_query(&self.draft.text())
+                .is_some_and(|name| self.command_for_draft(name) == Some(&command))
+        {
+            return self.enter();
+        }
         let typed = self.typed(&found);
         let history = vec![Effect::History(format!("/{typed}"))];
         if let Some(effects) = self.run(&command, &typed, "", history) {
@@ -1068,6 +1078,7 @@ impl Composer {
                 line: line.clone(),
             }),
             ("memory", _) => Effect::Memory,
+            ("plugin", "") => Effect::PluginPanel(line.clone()),
             ("rewind", _) => Effect::Rewind,
             ("context", args) => Effect::Context {
                 line: line.clone(),

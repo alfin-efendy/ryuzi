@@ -24,7 +24,7 @@ use crate::domain::plugin::name::{self, Operand, Unbacked};
 use crate::domain::plugin::{self, json as engine, Failure, Inventory, Plugin, Scope, Source};
 
 /// The manifest folder of a plugin or a marketplace (ADR 0046).
-const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
+pub(crate) const MANIFEST_FOLDER: &str = ".ryuzi-plugin";
 
 /// The plugins a launch in `workspace` loads: those of the `--plugin-dir` options `dirs`, unless
 /// an `enabledPlugins` value turns one off, then the installed ones an `enabledPlugins` value
@@ -242,7 +242,7 @@ fn install_path(records: &Value) -> Option<PathBuf> {
 }
 
 /// A directory marketplace the user added: its folder and its manifest.
-struct Market {
+pub(crate) struct Market {
     location: PathBuf,
     manifest: Value,
 }
@@ -250,7 +250,7 @@ struct Market {
 impl Market {
     /// The marketplace `name` of `known_marketplaces.json`'s entries `known`, if its manifest
     /// reads.
-    fn known(known: &Map<String, Value>, name: &str) -> Option<Market> {
+    pub(crate) fn known(known: &Map<String, Value>, name: &str) -> Option<Market> {
         let location = known.get(name)?.get("installLocation")?.as_str()?;
         let location = PathBuf::from(location);
         let manifest = read_json(&location.join(MANIFEST_FOLDER).join("marketplace.json"))?;
@@ -342,7 +342,7 @@ pub enum Refusal {
 
 /// The entries of `known_marketplaces.json` at `file`; none when there is no file. A file that is
 /// not a JSON object is refused, and stays as it is.
-fn known_marketplaces(file: &Path) -> Result<Map<String, Value>, Refusal> {
+pub(crate) fn known_marketplaces(file: &Path) -> Result<Map<String, Value>, Refusal> {
     match fs::read(file) {
         Ok(bytes) => match engine::parse(&decoded(&bytes)) {
             Ok(Value::Object(known)) => Ok(known),
@@ -641,14 +641,14 @@ fn skills_folder() -> Option<String> {
 }
 
 /// `installed_plugins.json` as an install finds it.
-struct InstalledFile {
+pub(crate) struct InstalledFile {
     /// Its object; empty when there is no file or it is not one.
-    object: Map<String, Value>,
+    pub(crate) object: Map<String, Value>,
     /// Its bytes when they are not a JSON object whose `plugins` is an object, to be kept.
-    unreadable: Option<Vec<u8>>,
+    pub(crate) unreadable: Option<Vec<u8>>,
 }
 
-fn installed_plugins(file: &Path) -> Result<InstalledFile, Refusal> {
+pub(crate) fn installed_plugins(file: &Path) -> Result<InstalledFile, Refusal> {
     let bytes = match fs::read(file) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {

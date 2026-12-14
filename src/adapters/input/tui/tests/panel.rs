@@ -17,6 +17,203 @@ fn overline() -> String {
     "▔".repeat(WIDTH)
 }
 
+/// plugin-panel-offline-120x40.json, without the vendor catalog (ADR 0046).
+#[test]
+fn plugin_panel_tabs_wrap_and_rows_stay_put() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.enter("/plugin");
+    for (top, first, end, selected) in [
+        (30, 10, 20, None),
+        (32, 21, 32, None),
+        (14, 33, 43, None),
+        (29, 44, 58, Some(35)),
+        (30, 59, 67, None),
+        (30, 10, 20, None),
+    ] {
+        let screen = shell.screen();
+        assert_eq!(screen[top], overline());
+        assert_eq!(screen[39], "  ←/→ to switch · Esc to close");
+        assert_eq!(
+            shell.inverse(),
+            (first..end).map(|x| (top + 1, x)).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            screen.iter().position(|row| row.starts_with("  ❯")),
+            selected
+        );
+        for key in [Key::Up, Key::Down, Key::Enter] {
+            shell.key(key);
+            assert_eq!(shell.screen(), screen);
+        }
+        shell.key(Key::Tab);
+    }
+}
+
+#[test]
+fn plugin_panel_has_no_bundled_catalog() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.enter("/plugin");
+    shell.key(Key::Tab);
+    assert_eq!(shell.screen()[37], "");
+    shell.key(Key::Tab);
+    let body = shell.rows(16, 38);
+    assert_eq!(
+        body.iter()
+            .filter(|row| !row.is_empty())
+            .collect::<Vec<_>>(),
+        ["  Ryuzi has no built-in plugins."]
+    );
+}
+
+#[test]
+fn plugin_panel_parsed_command_and_completion() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    for line in ["/plugin  ", "/plugins", "/plugins "] {
+        shell.enter(line);
+        assert!(shell.conversation.modal(), "{line:?}");
+        shell.key(Key::Esc);
+        assert_eq!(shell.composer.draft().text(), "");
+    }
+    for c in "/plu".chars() {
+        shell.key(Key::Char(c));
+    }
+    shell.key(Key::Tab);
+    assert_eq!(shell.composer.draft().text(), "/plugins ");
+    shell.key(Key::Enter);
+    assert!(shell.conversation.modal());
+    shell.key(Key::Esc);
+    assert!(shell.enter("/plugin install").is_empty());
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn plugin_panel_arrows_and_back_tab_wrap() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.enter("/plugin");
+    for (key, column) in [
+        (Key::Left, 59),
+        (Key::Right, 10),
+        (Key::BackTab, 59),
+        (Key::BackTab, 44),
+        (Key::Right, 59),
+        (Key::Tab, 10),
+    ] {
+        shell.key(key);
+        assert_eq!(shell.inverse()[0].1, column);
+    }
+}
+
+#[test]
+fn plugin_panel_fits_both_renderers() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.enter("/plugin");
+    for label in [
+        "Discover",
+        "Installed",
+        "Built-in",
+        "Marketplaces",
+        "Errors",
+    ] {
+        for width in [20, 21, 32, 50, 66, 67, 80, 120] {
+            for height in 5..=40 {
+                let (_, frame) = shell.frame(None, width, height);
+                let rows = frame.panel.as_ref().unwrap();
+                assert!(rows.len() <= height);
+                assert!(rows.last().unwrap().contains("Esc"));
+                let (y, x, n) = frame.panel_inverse.unwrap();
+                assert!(x + n <= width);
+                assert_eq!(&rows[y][x + 1..x + n - 1], label);
+                let classic = view::classic_frame(width, height, &frame);
+                assert!(classic[y].contains(&format!("[{label}]")));
+                for row in rows.iter().chain(&classic) {
+                    assert!(wrap::cells(row) <= width, "{width} {row:?}");
+                }
+                if height == 5 {
+                    assert!(shell
+                        .screen_at(width, height)
+                        .iter()
+                        .any(|r| r.contains(label)));
+                }
+            }
+        }
+        shell.key(Key::Tab);
+    }
+}
+
+#[test]
+fn plugin_panel_empty_errors_has_no_selection_or_resolution() {
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat(&[])).0);
+    shell.enter("/plugin");
+    for _ in 0..4 {
+        shell.key(Key::Tab);
+    }
+    assert_eq!(shell.rows(32, 38), [""; 7]);
+    assert_eq!(shell.screen()[39], "  ←/→ to switch · Esc to close");
+}
+
+#[test]
+fn plugin_panel_records_only_the_command_and_recalls_it() {
+    fn snapshot(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+        let mut entries = Vec::new();
+        for entry in std::fs::read_dir(root).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                entries.extend(snapshot(&path));
+                entries.push((path, None));
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                entries.push((path, Some(bytes)));
+            }
+        }
+        entries.sort();
+        entries
+    }
+
+    let (workspace, _) = skill_workspace("plugin-panel");
+    let profile = Scratch::new("plugin-profile");
+    let journal = Scratch::new("plugin-session");
+    let mut boot = Boot::default();
+    let provider = anthropic().shared();
+    let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&provider))).0);
+    shell.workspace = workspace.0.clone();
+    shell.session_data = Some(profile.0.clone());
+    shell
+        .conversation
+        .open_journal(cleared_journal(&journal), &Default::default());
+    let before = (snapshot(&profile.0), snapshot(&workspace.0));
+    // plugin-panel-offline-120x40.json, entriesAfterExit: history and the Session line.
+    assert_eq!(shell.enter("/plugin"), [Effect::History("/plugin".into())]);
+    assert!(shell.conversation.modal());
+    for key in [
+        Key::Tab,
+        Key::Tab,
+        Key::Tab,
+        Key::Tab,
+        Key::Tab,
+        Key::Esc,
+        Key::Esc,
+    ] {
+        assert!(shell.key(key).is_empty());
+    }
+    assert!(!shell.conversation.modal());
+    assert_eq!(shell.screen()[6], "❯ /plugin");
+    shell.key(Key::Up);
+    assert_eq!(shell.composer.draft().text(), "/plugin");
+    drop(shell); // Release the Session lock before reopening its journal.
+    assert!(matches!(
+        kept(&journal.0.join("new.jsonl")).as_slice(),
+        [Record::Command { line, result }] if line == "/plugin" && result.is_empty()
+    ));
+    assert!(provider.requests().is_empty());
+    assert_eq!((snapshot(&profile.0), snapshot(&workspace.0)), before);
+}
+
 const REWIND_ID: &str = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
 
 fn rewind_path(ws: &Path) -> PathBuf {

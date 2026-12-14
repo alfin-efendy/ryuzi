@@ -5,6 +5,7 @@ pub mod fetch;
 pub mod help;
 pub mod json;
 pub mod mock;
+pub mod plugin;
 #[cfg(windows)]
 pub mod shell;
 
