@@ -209,3 +209,4 @@ See the [acceptance specification](../spec.md) and [compatibility register](../.
 
     The git note on `112f27e` carries the verified result. The commit that adds this comment records the delivery.
   - Integrated stays pending with the owner: integration into `main`, the Integrated line and the gate Status cells are left to the Integrate phase.
+- 2026-12-14, two findings of the owner's live test, both corrected. The command printed at exit for a Session started with `--model` (`--model … --resume {id}`) was refused as an unsupported invocation, in either order; an interactive launch now accepts `--model` with `--resume` or `--continue`. A Session started with `--model` and reopened without it had no Model; a reopened Session now uses the launch's `--model`, else the saved default, else the Model of its last recorded prompt when that Model is still available. The order of the last rule is Ryuzi's decision and is not measured against the comparator.

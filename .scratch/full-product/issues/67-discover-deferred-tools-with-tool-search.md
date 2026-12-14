@@ -33,3 +33,4 @@ Contract tracks: [C05](05-characterize-turn-streaming-and-interruption.md), [C08
 ## Comments
 
 - 2026-12-13. Initial scope from the rewrite request and a static reading of the 2.1.337 reference. Verify the tool surface, inputs and negative paths with project-owned fixtures before clearance.
+- 2026-12-14. A live test by the owner showed that the tools built as deferred (NotebookEdit, WebFetch, WebSearch) never reached a Model, since nothing loads a deferred tool before this ticket is delivered. Until then the three are offered directly ([ADR 0056](../../../docs/adr/0056-offer-deferred-tools-directly-until-tool-search-exists.md)). Delivering this ticket puts the deferral back in the same change and adds a check that a request from a real launch path offers or announces every tool a Model may call. The owner asked for this ticket to come next.
