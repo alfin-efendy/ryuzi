@@ -5979,6 +5979,34 @@ mod tests {
         assert_eq!(actions.check(&inside), Check::Run(Grant::Workspace));
     }
 
+    /// grep-glob-default-mode-120x40.json, remember. Either search offers the same Read
+    /// grant. It adds no working directory and covers neither a sibling nor a fresh launch.
+    #[test]
+    #[cfg(windows)]
+    fn grep_glob_default_mode_grants_only_the_read_folder() {
+        let folder = PathBuf::from(r"D:\p\outside");
+        let searches = ["Grep", "Glob"]
+            .map(|tool| call("s", tool, r#"{"pattern":"x","path":"D:\\p\\outside"}"#));
+        let read = call("r", "Read", r#"{"file_path":"D:\\p\\outside\\a.txt"}"#);
+        let other = call("o", "Glob", r#"{"pattern":"*","path":"D:\\p\\other"}"#);
+        let mut memory = Memory::default();
+        memory.folders.push(folder.clone());
+        for search in &searches {
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let Check::Ask(question) = actions.check(search) else {
+                panic!("an outside search asks")
+            };
+            assert_eq!(question.offer, Offer::ReadFolder(folder.clone()));
+            let grant = Grant::Rule(Source::Session);
+            assert_eq!(actions.accept(&question.offer), (grant, None));
+            for call in [&searches[0], &searches[1], &read] {
+                assert_eq!(actions.check(call), Check::Run(grant));
+            }
+            assert!(actions.advertised().is_empty());
+            assert!(matches!(actions.check(&other), Check::Ask(_)));
+        }
+    }
+
     /// The read prompt's second choice lets the Session read the folder without asking again;
     /// a read an ask rule matches offers acceptEdits, then Yes and No only once it is on.
     #[test]

@@ -344,7 +344,14 @@ impl Running {
 
     /// Shows `call` in its group at `phase`: its command and description, or its file as
     /// `places` show it, from its block or from the call itself.
-    fn show(&mut self, call: &ToolUse, phase: Phase, now: Instant, places: Option<&Places>) {
+    fn show(
+        &mut self,
+        call: &ToolUse,
+        phase: Phase,
+        now: Instant,
+        places: Option<&Places>,
+        mode: Mode,
+    ) {
         let shown = self.call.get_or_insert_with(|| Call {
             tool: call.name.clone(),
             command: None,
@@ -352,6 +359,7 @@ impl Running {
             file: None,
             cell_id: None,
             web_target: None,
+            pattern: None,
             phase,
             started: now,
             loaded: Vec::new(),
@@ -367,6 +375,12 @@ impl Running {
         shown.file = call.file_path().map(|path| shown_file(path, places));
         shown.cell_id = call.text("cell_id").map(str::to_owned);
         shown.web_target = Call::web_target(call);
+        shown.pattern = match (mode, call.name.as_str()) {
+            (Mode::Default, "Grep" | "Glob") => call
+                .text("pattern")
+                .map(|text| web_permission_text(text, false).into_owned()),
+            _ => None,
+        };
         shown.phase = phase;
     }
 
@@ -497,9 +511,17 @@ impl Running {
             }
             // A refused Read leaves its summary row and the interruption, without its file
             // (fixtures/authorization/read-outside-prompt-120x40.json, cases[0]).
-            Report::Rejected if call.tool == "Read" => {
+            Report::Rejected
+                if call.tool == "Read"
+                    || (call.pattern.is_some() && call.phase == Phase::Asking) =>
+            {
+                let summary = if call.pattern.is_some() {
+                    "  Searched for 1 pattern"
+                } else {
+                    "  Read 1 file"
+                };
                 transcript.push(Entry::Rows(vec![
-                    "  Read 1 file".to_owned(),
+                    summary.to_owned(),
                     format!("  ⎿ \u{a0}{INTERRUPTION}"),
                 ]));
                 self.call = None;
@@ -553,11 +575,15 @@ impl Running {
             return;
         }
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
-            let row = call.ran();
             match call.loaded.is_empty() {
-                true => transcript.push(Entry::Row(row)),
+                // fixtures/authorization/grep-glob-default-mode-120x40.json, inside.
+                true if call.pattern.is_some() && !call.failed => match transcript.last_mut() {
+                    Some(Entry::Searches(n)) => *n += 1,
+                    _ => transcript.push(Entry::Searches(1)),
+                },
+                true => transcript.push(Entry::Row(call.ran())),
                 false => {
-                    let mut rows = vec![row];
+                    let mut rows = vec![call.ran()];
                     rows.extend(
                         call.loaded
                             .iter()
@@ -595,6 +621,7 @@ struct Call {
     file: Option<String>,
     cell_id: Option<String>,
     web_target: Option<String>,
+    pattern: Option<String>,
     phase: Phase,
     started: Instant,
     /// The files the call's read attached, named relative to the working directory.
@@ -701,12 +728,22 @@ impl Call {
         // (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Write(existing.txt)',
         // 'Update(multi.txt)').
         let changing = self.header().filter(|_| self.phase != Phase::Streaming);
-        let title = match (self.phase, &self.description, reading, changing) {
+        let title = match (
+            self.phase,
+            &self.description,
+            reading,
+            changing,
+            &self.pattern,
+        ) {
+            (.., Some(pattern)) => match self.tool.as_str() {
+                "Grep" => format!("Searching for {pattern}"),
+                _ => format!("Finding {pattern}"),
+            },
             (phase, ..) if tools::is_web_tool(&self.tool) && phase != Phase::Streaming => {
                 self.web_title()
             }
-            (_, _, Some(file), _) => format!("Reading {file}"),
-            (_, _, _, Some(header)) => header,
+            (_, _, Some(file), ..) => format!("Reading {file}"),
+            (_, _, _, Some(header), _) => header,
             (
                 Phase::Asking | Phase::Running | Phase::Ran | Phase::Declined,
                 Some(description),
@@ -746,9 +783,10 @@ impl Call {
 
     /// What the call acts on, as its rows show it: a command after `$`, or a Read's file.
     fn target(&self) -> Option<String> {
-        match &self.command {
-            Some(command) => Some(format!("$ {command}")),
-            None => self.file.clone().filter(|_| self.tool == "Read"),
+        match (&self.command, &self.pattern) {
+            (Some(command), _) => Some(format!("$ {command}")),
+            (_, Some(pattern)) => Some(quoted(pattern)),
+            _ => self.file.clone().filter(|_| self.tool == "Read"),
         }
     }
 
@@ -1003,6 +1041,7 @@ fn transcript(
                                 file: call.file_path().map(|path| shown_file(path, places)),
                                 cell_id: call.text("cell_id").map(str::to_owned),
                                 web_target: Call::web_target(call),
+                                pattern: None,
                                 phase: Phase::Running,
                                 started: Instant::now(),
                                 loaded: Vec::new(),
@@ -1153,6 +1192,7 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
 /// words, and where the answer goes.
 struct Prompt {
     call: ToolUse,
+    search: Option<String>,
     question: Question,
     file: String,
     hunks: Vec<Hunk>,
@@ -3427,6 +3467,7 @@ impl Conversation {
                         file: None,
                         cell_id: None,
                         web_target: None,
+                        pattern: None,
                         phase: Phase::Streaming,
                         started: now,
                         loaded: Vec::new(),
@@ -3441,21 +3482,31 @@ impl Conversation {
                     running.received += text.chars().count();
                 }
                 Event::Delta(Delta::ToolUse(call)) => {
-                    running.show(&call, Phase::Stopped, now, self.places.as_ref())
+                    running.show(&call, Phase::Stopped, now, self.places.as_ref(), self.mode)
                 }
                 Event::Ask(call, question, reply) => {
-                    running.show(&call, Phase::Asking, now, self.places.as_ref());
+                    running.show(&call, Phase::Asking, now, self.places.as_ref(), self.mode);
                     let file =
                         from_root(call.file_path().unwrap_or_default(), self.places.as_ref());
                     let hunks = preview_hunks(&call, question.change.as_ref());
                     // The call's rows after the answer reuse the diff rather than work it out
                     // again.
+                    let mut search = None;
                     if let Some(shown) = &mut running.call {
                         shown.change.clone_from(&question.change);
                         shown.hunks.clone_from(&hunks);
+                        if matches!(question.ask, Ask::Read(_)) {
+                            search = shown
+                                .pattern
+                                .as_deref()
+                                .map(|pattern| search_summary(&call, pattern));
+                        } else {
+                            shown.pattern = None;
+                        }
                     }
                     let prompt = Box::new(Prompt {
                         call,
+                        search,
                         question,
                         file,
                         hunks,
@@ -4374,7 +4425,17 @@ fn change_rows(
     }
 }
 
-/// Keep controls and Unicode format characters visible in web consent panels.
+/// Grep and Glob share the verbose Search renderer (chunk-apeq4vjx.js, JUe and P4r).
+fn search_summary(call: &ToolUse, pattern: &str) -> String {
+    let mut summary = format!("pattern: {}", quoted(pattern));
+    if let Some(path) = call.text("path").filter(|path| !path.is_empty()) {
+        summary.push_str(", path: ");
+        summary.push_str(&quoted(&web_permission_text(path, false)));
+    }
+    summary
+}
+
+/// Keep controls and Unicode format characters visible in consent panels.
 fn web_permission_text(text: &str, multiline: bool) -> std::borrow::Cow<'_, str> {
     static CONTROLS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("valid Unicode categories")
@@ -4416,12 +4477,16 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
             .file_name()
             .map_or(path.to_owned(), |name| name.to_string_lossy().into_owned())
     };
-    let mut rows = match call.name.as_str() {
+    let tool = match prompt.search {
+        Some(_) => "Read",
+        None => call.name.as_str(),
+    };
+    let mut rows = match tool {
         "Read" | "Write" | "Edit" | "NotebookEdit" => vec![String::new(), "─".repeat(width)],
         _ => vec![String::new(), String::new(), "─".repeat(width)],
     };
     let mut margin = true;
-    let question = match call.name.as_str() {
+    let question = match tool {
         "ToolSearch" => {
             let Ask::ToolSearch { rule, source, .. } = &prompt.question.ask else {
                 unreachable!("ToolSearch asks only under a rule");
@@ -4514,7 +4579,10 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
             rows.push(" Read file".to_owned());
             rows.extend(margin.then(String::new));
             rows.push("╌".repeat(width));
-            rows.extend(read_rows(&call.input, &summary, width));
+            match &prompt.search {
+                Some(search) => rows.extend(wrap::hard(&format!(" │ Search({search})"), width)),
+                None => rows.extend(read_rows(&call.input, &summary, width)),
+            }
             rows.push("╌".repeat(width));
             "Do you want to proceed?".to_owned()
         }
@@ -4739,6 +4807,7 @@ fn prompt_cursor(prompt: &Prompt, width: usize, height: usize) -> Option<(usize,
 fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
     let url = format!("https://example.invalid/{}", "x".repeat(120));
     let prompt = Prompt {
+        search: None,
         call: ToolUse {
             id: "toolu_fetch".into(),
             name: "WebFetch".into(),
@@ -4777,6 +4846,7 @@ fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
 #[test]
 fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
     let prompt = Prompt {
+        search: None,
         call: ToolUse {
             id: "toolu_fetch".into(),
             name: "WebFetch".into(),
@@ -4821,6 +4891,7 @@ fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
 #[test]
 fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
     let prompt = Prompt {
+        search: None,
         call: ToolUse {
             id: "toolu_search".into(),
             name: "WebSearch".into(),
@@ -5105,6 +5176,7 @@ mod tests {
         };
         let (reply, _) = mpsc::channel();
         Prompt {
+            search: None,
             call: ToolUse {
                 id: "t1".into(),
                 name: "Bash".into(),

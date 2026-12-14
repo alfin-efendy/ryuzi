@@ -28,6 +28,125 @@ const SIZE: (usize, usize) = (120, 40);
 const UNSUPPORTED: &str = "ryuzi: unsupported invocation";
 const HINT: &str = " Press Ctrl-C again to exit";
 
+/// fixtures/authorization/grep-glob-default-mode-120x40.json, including the requests
+/// immediately after a grant and after a stopped Turn.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn grep_glob_default_mode() {
+    let fixture = common::fixture("authorization/grep-glob-default-mode-120x40.json");
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let mut probe = Probe::new();
+        probe.home = probe.dir_of_length(case["homeLength"].integer() as usize);
+        let ws = probe.home.join("ws");
+        fs::create_dir_all(ws.join("inside")).unwrap();
+        fs::create_dir(probe.home.join("outside")).unwrap();
+        for file in ["ws/inside/b.md", "ws/inside/a.txt", "outside/a.txt"] {
+            fs::write(probe.home.join(file), fixture["content"].str()).unwrap();
+        }
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(&fixture["settings"].to_text());
+        let home = probe.home.display().to_string();
+        let posix = format!(
+            "/{}{}",
+            home[..1].to_lowercase(),
+            &forward(&probe.home)[2..]
+        );
+        let root = probe.dir("mock");
+        let model = fixture["provider"]["model"].str();
+        let mut args = vec!["--target-model".to_owned(), model.to_owned()];
+        for (i, reply) in case["provider"]["scripts"].array().iter().enumerate() {
+            let message = format!("msg_{i}");
+            let script = match reply.get("text") {
+                Some(line) => text_script(&message, line.str()),
+                None => {
+                    let input = reply["input"]
+                        .to_text()
+                        .replace("{home}", &home.replace('\\', "\\\\"));
+                    tool_use_script(&message, reply["id"].str(), reply["tool"].str(), &input)
+                }
+            };
+            let path = root.join(format!("queue-{i}.sse"));
+            fs::write(&path, script).unwrap();
+            args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+        }
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&root, &args);
+        let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+        for step in case["steps"].array() {
+            let label = step["label"].str();
+            if let Some(line) = step.get("type") {
+                steps.push(text(&format!("{label}-type"), line.str()));
+            }
+            steps.push(keys(&format!("{label}-key"), &[step["key"].str()]));
+            steps.push(match step.get("waitFor") {
+                Some(shown) => wait_for(label, shown.str()),
+                None => sleep(label, 800),
+            });
+        }
+        steps.extend(common::shell::exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(
+            &["--permission-mode", "default"],
+            &ws,
+            SIZE,
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", model.to_owned()),
+            ],
+        );
+        assert_eq!(capture.exit_code(), 0, "{name}");
+        for step in case["steps"].array() {
+            let label = step["label"].str();
+            let screen = capture.screen(label);
+            let cursor = &step["cursor"];
+            assert_eq!(screen["cursor"]["visible"], cursor["visible"]);
+            for (at, expected) in fixture_rows(&step["rows"], SIZE.0, "") {
+                let expected = expected
+                    .replace("{home}", &home)
+                    .replace("{homePosix}", &posix)
+                    .replace("{dashedRuleFullWidth}", &"╌".repeat(SIZE.0));
+                let actual = row(screen, at);
+                // The hidden cursor sits just after the blinking cell in the capture.
+                let unblink = |line: String| line.replacen('●', " ", 1);
+                if cursor["col"].integer() == 1 && at == cursor["row"].integer() as usize {
+                    assert_eq!(unblink(actual), unblink(expected), "{name}, {label}");
+                } else {
+                    assert_eq!(actual, expected, "{name}, {label}, row {at}");
+                }
+            }
+        }
+        let requests: Vec<_> = mock
+            .finish()
+            .iter()
+            .map(|r| Json::parse(r["bodyUtf8"].str()))
+            .filter(|body| body["model"].str() == model)
+            .collect();
+        assert_eq!(
+            requests.len(),
+            case["expect"]["requests"].integer() as usize
+        );
+        for result in case["expect"]["results"].array() {
+            let body = &requests[result["request"].integer() as usize - 1];
+            let blocks = &body["messages"].array().last().unwrap()["content"];
+            assert_eq!(blocks[0]["tool_use_id"], result["id"]);
+            if let Some(next) = result.get("next") {
+                assert_eq!(blocks[0]["is_error"], Json::Bool(true));
+                assert_eq!(blocks[0]["content"], fixture["expected"]["rejection"]);
+                assert_eq!(blocks[1]["text"], fixture["expected"]["marker"]);
+                assert_eq!(&blocks[2]["text"], next);
+            } else {
+                assert!(blocks[0].get("is_error").is_none());
+                let expected = result["content"].str().replace("{home}", &home);
+                assert_eq!(blocks[0]["content"].str(), expected, "{name}");
+            }
+        }
+        assert_eq!(probe.settings(), fixture["settings"]);
+        assert!(!ws.join(".ryuzi/settings.json").exists());
+        assert!(!ws.join(".ryuzi/settings.local.json").exists());
+    }
+}
+
 /// fixtures/context/tool-search-120x40.json and tool-search-persistence-120x40.json.
 /// Ryuzi returns text and keeps ordinary definitions across the summary boundary.
 #[test]

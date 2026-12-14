@@ -508,6 +508,8 @@ pub enum Entry {
     Notice(String),
     /// A row drawn as it is.
     Row(String),
+    /// Consecutive Grep and Glob calls in a Turn.
+    Searches(usize),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
     /// A submitted prompt or command line, after '❯' and an ordinary space, each of its lines
@@ -551,6 +553,8 @@ impl Entry {
                 })
                 .collect(),
             Entry::Row(row) => vec![row.clone()],
+            Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
+            Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
             Entry::Rows(rows) => rows.clone(),
             Entry::Submitted { line, result } => {
                 let echo = line
@@ -608,6 +612,7 @@ pub fn export(
             Entry::Summary(_) | Entry::ToolError(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
             Entry::Row(row) => Entry::Row(redact(row)),
+            Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| redact(row)).collect()),
             Entry::Submitted { line, result } => Entry::Submitted {
                 line: redact(line),
