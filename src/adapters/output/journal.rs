@@ -486,6 +486,7 @@ pub struct Writer {
     nonce: String,
     /// Whether this writer took the lock.
     owned: bool,
+    resumed: bool,
     backups: backups::Backups,
     assistant: String,
     prompt_parents: Vec<Option<String>>,
@@ -523,6 +524,7 @@ impl Writer {
             entrypoint,
             nonce: history::new_session_id(),
             owned: false,
+            resumed: false,
             backups: backups::Backups::new(backups_of(&journal)),
             journal,
             assistant: String::new(),
@@ -1013,6 +1015,10 @@ impl Journal for Writer {
         Writer::bind_recipient(self, recipient);
     }
 
+    fn mark_resumed(&mut self) {
+        self.resumed = true;
+    }
+
     fn transcript_path(&self) -> Option<PathBuf> {
         Some(self.journal.clone())
     }
@@ -1043,6 +1049,14 @@ impl Drop for Writer {
     /// A writer that still owns the journal gives it up: its lock goes.
     fn drop(&mut self) {
         if self.owned && self.holds() {
+            // Preserve the ordering for --continue without inventing a Turn
+            // or copying the comparator's private exit records (ADR 0010).
+            if self.resumed {
+                let _ = OpenOptions::new()
+                    .write(true)
+                    .open(&self.journal)
+                    .and_then(|file| file.set_modified(std::time::SystemTime::now()));
+            }
             let _ = fs::remove_file(&self.lock);
         }
     }

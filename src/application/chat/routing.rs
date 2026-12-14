@@ -122,15 +122,25 @@ impl Chat {
         self.access.retain(|(p, _)| *p != model.provider);
         self.access.push((model.provider.clone(), catalog));
         self.session.choose(model.clone());
-        self.combo = Some(ComboRun {
-            combo,
-            destinations,
-            runtime: Arc::default(),
-            pending: None,
-            approved: None,
-            last: Arc::new(AtomicUsize::new(usize::MAX)),
-        });
+        self.combo = Some(ComboRun::new(combo, destinations));
         Ok(model)
+    }
+
+    pub fn initial_combo_provider(&self) -> Option<&str> {
+        Some(self.combo.as_ref()?.destinations.first()?.provider.id())
+    }
+
+    /// A different Session starts with the configured targets and no prior
+    /// responder, dispatch plan or approval. Keep the existing connections.
+    pub fn reset_combo(&mut self) {
+        if let Some(run) = self.combo.take() {
+            let first = &run.destinations[0];
+            self.session.choose(ModelRef {
+                provider: first.provider.id().to_owned(),
+                id: first.model.clone(),
+            });
+            self.combo = Some(ComboRun::new(run.combo, run.destinations));
+        }
     }
 
     pub fn combo_model(&self) -> Option<ModelRef> {
@@ -163,6 +173,17 @@ fn combined_billing(mut kinds: impl Iterator<Item = Billing>) -> Billing {
 }
 
 impl ComboRun {
+    fn new(combo: Combo, destinations: Vec<Destination>) -> Self {
+        Self {
+            combo,
+            destinations,
+            runtime: Arc::default(),
+            pending: None,
+            approved: None,
+            last: Arc::new(AtomicUsize::new(usize::MAX)),
+        }
+    }
+
     /// Helpers may only use the account that received the last Turn.
     pub(super) fn responder(&self, provider: &str) -> Option<(Arc<dyn Provider>, Credential)> {
         let d = self.destinations.get(self.last.load(Ordering::Acquire))?;

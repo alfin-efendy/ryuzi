@@ -93,6 +93,8 @@ pub struct Conversation {
     operation: Option<Operation>,
     warned_billing: Vec<&'static str>,
     running: Option<Running>,
+    /// Escape returns the draft immediately, but the worker may still own the recorder.
+    interrupted: Vec<thread::JoinHandle<()>>,
     panel: Option<Panel>,
     /// The prompts a restore can go back to, oldest first.
     points: Vec<Point>,
@@ -134,6 +136,7 @@ pub struct Conversation {
 
 /// Background provider work that can be dismissed without saving a late result.
 struct Operation {
+    worker: thread::JoinHandle<()>,
     line: String,
     status: String,
     interrupt: Interrupt,
@@ -158,6 +161,7 @@ enum OperationResult {
 
 /// A Turn whose thread is sending its request and reading the reply.
 struct Running {
+    worker: thread::JoinHandle<()>,
     events: Receiver<Event>,
     /// Ends the Turn's thread: its wait before a retry, or the connection it reads.
     interrupt: Interrupt,
@@ -1467,6 +1471,30 @@ fn setup_reuse_checks_billing_and_asks_before_sharing_history() {
 }
 
 #[test]
+fn resume_waits_for_cancelled_operation() {
+    use crate::adapters::output::credentials::Memory;
+    let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+    let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
+    let (release, held) = mpsc::channel();
+    conversation.start_operation("/compact".into(), String::new(), move |_| {
+        let _ = held.recv();
+        Ok(OperationResult::Compacted("Late result".into()))
+    });
+    let mut transcript = Vec::new();
+    conversation.withdraw(&mut transcript);
+    assert!(!conversation.busy());
+    assert!(!conversation.can_resume());
+    release.send(()).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while !conversation.can_resume() {
+        assert!(Instant::now() < until);
+        thread::yield_now();
+    }
+    conversation.poll_operation(&mut transcript);
+    assert_eq!(transcript.len(), 1);
+}
+
+#[test]
 fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
     use crate::adapters::output::credentials::Memory;
     use crate::adapters::output::journal::{Entrypoint, Writer};
@@ -1480,6 +1508,7 @@ fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
     let (tx, result) = mpsc::channel();
     drop(tx);
     conversation.operation = Some(Operation {
+        worker: thread::spawn(|| {}),
         line: "/context".into(),
         status: String::new(),
         interrupt: Interrupt::default(),
@@ -1513,6 +1542,7 @@ fn antigravity_listing_updates_bare_model_resolution() {
     }))
     .unwrap();
     conversation.operation = Some(Operation {
+        worker: thread::spawn(|| {}),
         line: "/models antigravity".into(),
         status: String::new(),
         interrupt: Interrupt::default(),
@@ -1729,10 +1759,11 @@ impl Conversation {
         let (tx, result) = mpsc::channel();
         let interrupt = Interrupt::default();
         let cancel = interrupt.clone();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let _ = tx.send(work(cancel));
         });
         self.operation = Some(Operation {
+            worker,
             line,
             status,
             interrupt,
@@ -2007,6 +2038,7 @@ impl Conversation {
             operation: None,
             warned_billing: Vec::new(),
             running: None,
+            interrupted: Vec::new(),
             panel: None,
             points: Vec::new(),
             prompts: 0,
@@ -2074,10 +2106,19 @@ impl Conversation {
         self.chat.credential_mask()
     }
 
+    pub(super) fn preview_model(&self, saved: &Reopened) -> Option<String> {
+        super::resume::preview_model(&self.chat, None, saved)
+    }
+
     /// A launch can select a different account, endpoint or Provider than the journal.
     pub(super) fn transfer_target(&self, reopened: &Reopened) -> Option<&str> {
         if reopened.history.is_empty() {
             return None;
+        }
+        // Ask about the Combo as it will start, before discarding the current
+        // responder. The concrete account still needs consent on dispatch.
+        if let Some(provider) = self.chat.initial_combo_provider() {
+            return Some(provider);
         }
         let active = self.chat.active()?;
         let changed_provider = reopened
@@ -2092,8 +2133,7 @@ impl Conversation {
             self.recipient(false).as_deref(),
             true,
         );
-        (changed_provider || changed_account || self.chat.is_combo())
-            .then_some(active.provider.as_str())
+        (changed_provider || changed_account).then_some(active.provider.as_str())
     }
 
     /// Records Turns in `recorder`, the Session's journal. A reopened Session's history, which
@@ -2102,10 +2142,11 @@ impl Conversation {
     /// [`Conversation::with_actions`] gave.
     pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
         if let Some((actions, _)) = &self.actions {
-            actions
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .restore_tools(&reopened.records);
+            let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
+            if let (Some(id), Some(folder)) = (&reopened.id, recorder.tool_results()) {
+                actions.set_session(id, folder);
+            }
+            actions.restore_tools(&reopened.records);
         }
         if !reopened.history.is_empty() {
             if self.transfer_target(reopened).is_some() {
@@ -2147,6 +2188,24 @@ impl Conversation {
     pub fn clear(&mut self, recorder: Recorder) {
         self.reset_session();
         self.install_recorder(recorder);
+    }
+
+    /// A picker selection starts with the same grants as a launch of that Session.
+    pub fn resume_session(
+        &mut self,
+        policy: permission::Policy,
+        places: Places,
+        service: tools::web_search::Service,
+    ) {
+        if let Some((actions, _)) = &self.actions {
+            let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
+            let mode = policy.mode;
+            actions.restore_permissions(policy, places, service);
+            actions.set_shell_mode(mode);
+        }
+        self.reset_session();
+        self.chat.reset_combo();
+        self.chat.refresh_tool_reminders();
     }
 
     pub fn reset_session(&mut self) {
@@ -2270,6 +2329,19 @@ impl Conversation {
     /// Whether a Turn is running.
     pub fn busy(&self) -> bool {
         self.running.is_some() || self.operation.is_some()
+    }
+
+    /// A finished task stays in Actions until its notification starts a Turn.
+    pub fn can_resume(&self) -> bool {
+        !self.busy()
+            && !self.modal()
+            && self.interrupted.iter().all(thread::JoinHandle::is_finished)
+            && !self.background_running()
+    }
+
+    fn track_interrupted(&mut self, worker: thread::JoinHandle<()>) {
+        self.interrupted.retain(|worker| !worker.is_finished());
+        self.interrupted.push(worker);
     }
 
     /// Whether the consent panel or the detailed transcript stands in the composer's place, so
@@ -3452,6 +3524,7 @@ impl Conversation {
     ) -> Option<(String, Option<Invocation>)> {
         if let Some(op) = self.operation.take() {
             op.interrupt.set();
+            self.track_interrupted(op.worker);
             let message = self.operation_failure(&op.line, "Operation cancelled.");
             transcript.push(Entry::Submitted {
                 line: op.line,
@@ -3473,8 +3546,13 @@ impl Conversation {
         let mut running = self.running.take()?;
         running.interrupt.set();
         running.cancel.cancel();
-        if running.received > 0 || !running.block.is_empty() || !running.reply.is_empty() {
+        let partial =
+            running.received > 0 || !running.block.is_empty() || !running.reply.is_empty();
+        if partial {
             running.end_block(transcript);
+        }
+        self.track_interrupted(running.worker);
+        if partial {
             let mut messages = Vec::new();
             if !running.reply.is_empty() {
                 messages.push(Message::AssistantBlocks(vec![Content::Text(running.reply)]));
@@ -5163,7 +5241,7 @@ fn start(
     let ended = interrupt.clone();
     let cancel = Cancel::with_interrupt(interrupt.clone());
     let stop = cancel.clone();
-    thread::spawn(move || {
+    let worker = thread::spawn(move || {
         let first = journal.as_ref().map_or(Ok(()), |journal| {
             journal
                 .lock()
@@ -5171,6 +5249,7 @@ fn start(
                 .prompt_message(&attached, &recorded, &outgoing.model())
         });
         if let Err(why) = first {
+            drop(journal);
             let _ = send.send(Event::Unrecorded(why));
             return;
         }
@@ -5264,9 +5343,11 @@ fn start(
                 .map(Some)
             }
         };
+        drop(journal);
         let _ = send.send(Event::End(outcome));
     });
     Running {
+        worker,
         events,
         interrupt,
         prompt: Some(prompt),

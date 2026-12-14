@@ -113,11 +113,9 @@ fn skill_workspace(label: &str) -> (Scratch, PathBuf) {
     (workspace, skill)
 }
 
-#[test]
-fn transfer_approval_checks_that_the_selected_skill_is_still_available() {
+fn round_robin_chat() -> (Chat, Arc<Recording>, Arc<Recording>) {
     use crate::application::combo::parse_combos;
 
-    let (workspace, skill) = skill_workspace("p29-transfer");
     let first = anthropic().shared();
     let second = openai().shared();
     let mut chat = chat(&[first.clone(), second.clone()]);
@@ -136,6 +134,13 @@ fn transfer_approval_checks_that_the_selected_skill_is_still_available() {
         ],
     )
     .unwrap();
+    (chat, first, second)
+}
+
+#[test]
+fn transfer_approval_checks_that_the_selected_skill_is_still_available() {
+    let (workspace, skill) = skill_workspace("p29-transfer");
+    let (chat, first, second) = round_robin_chat();
     let mut boot = Boot::default();
     let mut shell = contribution_shell(&mut boot, talk(chat).0, &workspace.0, Vec::new());
 
@@ -287,6 +292,8 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         workspace: PathBuf::from("workspace"),
         shown: "~\\workspace".into(),
         session: "session".into(),
+        permissions: permission::Launch::default(),
+        approved: Vec::new(),
         resume_flags: String::new(),
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
@@ -3276,6 +3283,191 @@ fn login_and_prompt_wait_for_the_first_turn() {
 }
 
 #[test]
+fn resume_text_in_other_answer() {
+    let mut boot = Boot::default();
+    let mut shell = question_shell(&mut boot);
+    shell.conversation.drawn();
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    for c in "/resume".chars() {
+        shell.key(Key::Char(c));
+    }
+    assert_eq!(shell.screen()[35], "❯ 3. /resume");
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell.composer.draft().is_empty());
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("Which color? → /resume")));
+}
+
+#[test]
+fn resume_keeps_approved_paths() {
+    let scratch = Scratch::new("resume-folders");
+    let root = scratch.0.join("ws");
+    std::fs::create_dir_all(root.join(".ryuzi")).unwrap();
+    let settings = scratch.0.join("settings");
+    let a = scratch.0.join("a");
+    let b = scratch.0.join("b");
+    for path in [&settings, &a, &b] {
+        std::fs::create_dir(path).unwrap();
+    }
+    std::fs::write(
+        root.join(".ryuzi/settings.json"),
+        r#"{"permissions":{"additionalDirectories":["../settings"]}}"#,
+    )
+    .unwrap();
+    let launch = permission::Launch {
+        directories: vec!["../b".into(), "../a".into()],
+        ..Default::default()
+    };
+    let added = requested_folders(&root, None, &launch);
+    assert_eq!(added, [b.clone(), a.clone()]);
+    std::fs::remove_dir(&b).unwrap();
+    std::fs::write(&b, "").unwrap();
+    let permissions = permission::Launch {
+        directories: Vec::new(),
+        ..launch
+    };
+    let actions = shell_actions(&root, &permissions, &added);
+    let expected = [settings, b, a];
+    assert_eq!(actions.lock().unwrap().places().additional(), expected);
+    let (_, places, _) = shell_permissions(&root, &permissions, &added);
+    assert_eq!(places.additional(), expected);
+}
+
+#[test]
+fn resume_asks_combo_account() {
+    use crate::application::combo::parse_combos;
+    let scratch = Scratch::new("resume-combo");
+    let provider = anthropic().shared();
+    let mut chat = chat(std::slice::from_ref(&provider));
+    let settings = serde_json::json!({
+        "combos":{"team":{"strategy":"priority","targets":[
+            {"provider":"anthropic","model":"anthropic-default","account":"work"}
+        ]}}
+    });
+    let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+    chat.select_combo(combo, vec![Credential::api_key(ANTHROPIC_KEY)])
+        .unwrap();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    shell.prompt("Original.");
+    assert_eq!(provider.requests().len(), 1);
+    shell
+        .conversation
+        .resume_session(Policy::default(), read_places(), Default::default());
+    let saved = Reopened {
+        history: vec![Message::User("Chosen.".into())],
+        ..Default::default()
+    };
+    shell
+        .conversation
+        .open_journal(cleared_journal(&scratch), &saved);
+    shell.enter("Follow up.");
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("anthropic::anthropic-default (work)")));
+    assert_eq!(provider.requests().len(), 1);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(
+        provider.requests()[1].messages,
+        [user("Chosen."), user("Follow up.")]
+    );
+}
+
+#[test]
+fn resume_names_initial_combo_provider() {
+    let (chat, _, second) = round_robin_chat();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    shell.prompt("One.");
+    shell.enter("Two.");
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(second.requests().len(), 1);
+    let saved = Reopened {
+        history: vec![user("Chosen.")],
+        ..Default::default()
+    };
+    assert_eq!(
+        shell.conversation.transfer_target(&saved),
+        Some("anthropic")
+    );
+}
+
+#[test]
+fn resume_refreshes_bash_reminder() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![text("One."), text("Two.")],
+        Policy::default(),
+        None,
+    );
+    let reminder = crate::domain::context::attribution_reminder();
+    for (index, offered) in [true, false].into_iter().enumerate() {
+        let launch = permission::Launch {
+            deny: if offered {
+                vec![]
+            } else {
+                vec![Rule::parse("Bash").unwrap()]
+            },
+            ..Default::default()
+        };
+        shell.conversation.resume_session(
+            Policy::new(&launch, &[], true),
+            read_places(),
+            Default::default(),
+        );
+        shell.prompt("After.");
+        let request = &record.provider.requests()[index];
+        assert_eq!(
+            request.tools.iter().any(|tool| tool.name == "Bash"),
+            offered
+        );
+        assert_eq!(request.context.reminders.contains(&reminder), offered);
+    }
+}
+
+#[test]
+fn slash_resume_waits_for_the_interrupted_worker() {
+    let scratch = Scratch::new("resume-interrupt");
+    let mut boot = Boot::default();
+    let (mut shell, release) = scripted(&mut boot, vec![Delta::Text("Partial".into())], None);
+    shell.conversation.clear(cleared_journal(&scratch));
+    shell.enter("One");
+    deliver(&mut shell, &release);
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.busy());
+    assert_resume_refused(&mut shell);
+    release.send(()).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while !matches!(shell.enter("/resume").last(), Some(Effect::Resume(_))) {
+        assert!(Instant::now() < until);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn assert_resume_refused(shell: &mut Shell<'_>) {
+    let effects = shell.enter("/resume");
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Resume(_))));
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/resume",
+            "Wait for the current operation to finish."
+        ))
+    );
+    assert!(shell.queue.is_empty());
+}
+
+#[test]
 fn esc_keeps_only_received_text_and_marks_interruption() {
     let mut boot = Boot::default();
     let (mut shell, release) = scripted(
@@ -6162,6 +6354,38 @@ fn calls_in_replies_of_their_own_each_keep_a_row() {
         ]
     );
     assert_eq!(screen[17], "● Checks done.");
+}
+
+#[test]
+fn slash_resume_waits_for_background_work_and_delivery() {
+    let scratch = Scratch::new("resume-background");
+    let mut boot = Boot::default();
+    let mut call = bash_call("task", "sleep 20", "Wait");
+    if let Content::ToolUse(tool) = &mut call {
+        tool.input.insert("run_in_background".into(), true.into());
+    }
+    let turns = vec![vec![call], text("Started."), text("Notified.")];
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        turns,
+        allow_bash(),
+        None,
+        &scratch.0.join("original.jsonl"),
+    );
+    shell.prompt("Start it.");
+    assert_eq!(record.ran(), ["sleep 20"]);
+    assert_resume_refused(&mut shell);
+    record.end_task(TASK, 0);
+    assert_resume_refused(&mut shell);
+    shell.tick(Instant::now());
+    assert!(shell.conversation.busy());
+    assert_resume_refused(&mut shell);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 3);
+    assert!(matches!(
+        shell.enter("/resume").last(),
+        Some(Effect::Resume(_))
+    ));
 }
 
 /// fixtures/authorization/bash-failures-120x40.json and bash-process-control-120x40.json, the

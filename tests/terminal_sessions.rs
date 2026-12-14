@@ -1374,6 +1374,416 @@ fn bare_resume_picker_empty_navigation_and_exit() {
     }
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_refuses_a_running_turn_without_queuing_a_switch() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &["--reply", "Finished.", "--manual-ticks"],
+    );
+    let tick = format!("{}/__mock/tick?n=10", mock.base_url());
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        common::shell::raw("submit", "Working.\r"),
+        wait_for("held", "esc to interrupt"),
+        common::shell::raw("busy", "/resume\r"),
+        common::shell::post("release", &tick),
+        wait_for("done", "Finished."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&["--session-id", U], &ws, SIZE, &steps, &environment(&mock));
+    assert!((0..40)
+        .any(|n| row(capture.screen("busy"), n)
+            .contains("Wait for the current operation to finish.")));
+    assert_eq!(row(capture.screen("done"), 37), "❯ ");
+    assert_screen(capture.screen("after-exit"), &hint_rows(U), "busy");
+    assert_eq!(requested(&mock), [MODEL]);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_services_the_boot_deadline_inside_the_picker() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Unused.");
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &[
+            wait_for("composer", MODEL),
+            common::shell::raw("list", "/resume\r"),
+            wait_for("picker", "Resume session"),
+            sleep("healthy", 10600),
+            common::shell::terminate("kill"),
+        ],
+        &environment(&mock),
+    );
+    assert_eq!(capture.exit_code(), 1);
+    assert!(probe.global_state().get("fullscreenBootPending").is_none());
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_restores_launch_mode_and_asks_again_for_session_reads() {
+    use common::mock::text_script;
+    use common::shell::raw;
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let outside = probe.dir("outside").join("private.txt");
+    fs::write(&outside, "outside data").unwrap();
+    let read = |id| {
+        tool_use_script(
+            id,
+            id,
+            "Read",
+            &serde_json::json!({"file_path":outside}).to_string(),
+        )
+    };
+    let dir = probe.dir("mock");
+    let mut args = Vec::new();
+    for (i, script) in [
+        text_script("seed", "Saved."),
+        read("first"),
+        text_script("done", "Read once."),
+        read("second"),
+        text_script("last", "Finished."),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let file = dir.join(format!("{i}.sse"));
+        fs::write(&file, script).unwrap();
+        args.extend([
+            "--queue-events".to_owned(),
+            file.to_string_lossy().into_owned(),
+        ]);
+    }
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&dir, &args);
+    let env = environment(&mock);
+    probe.launch_with(
+        &["--session-id", U],
+        &ws,
+        SIZE,
+        &prompt_steps("Target.", "Saved."),
+        &env,
+    );
+    let mut steps = vec![
+        wait_for("composer", "accept edits on"),
+        raw("first", "First read.\r"),
+        wait_for("ask", "Do you want to proceed?"),
+        text("grant", "2"),
+        wait_for("done", "Read once."),
+        keys("cycle", &["Shift+Tab", "Shift+Tab"]),
+        raw("list", "/resume\r"),
+        keys("choose", &["Enter"]),
+        wait_for("chosen", "Saved."),
+        raw("again", "Another read.\r"),
+        common::shell::observe_text("question", "Do you want to proceed?", 2500),
+        keys("cancel", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "acceptEdits"],
+        &ws,
+        SIZE,
+        &steps,
+        &env,
+    );
+    assert!(
+        capture.waited("question"),
+        "the Session read grant survived"
+    );
+    assert!(row(capture.screen("chosen"), 39).contains("accept edits on"));
+}
+
+/// At each settled frame, try a second writer while the first shell waits.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_hands_off_the_writer_and_continues_only_the_chosen_history() {
+    use common::shell::{post, raw};
+    use std::io::{BufRead, BufReader, Write};
+    use std::time::{Duration, Instant};
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    for (id, prompt) in [(U, "Target."), (CHILD, "Original.")] {
+        probe.launch_with(
+            &["--session-id", id],
+            &ws,
+            SIZE,
+            &prompt_steps(prompt, "Reply."),
+            &env,
+        );
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/check", listener.local_addr().unwrap());
+    let mut steps = vec![
+        wait_for("original", "Original."),
+        raw("list", "/resume\r"),
+        post("listing", &url),
+        keys("cancel", &["Esc"]),
+        post("cancelled", &url),
+        raw("open", "/resume\r"),
+        text("preview", " "),
+        keys("select", &["Enter"]),
+        post("selected", &url),
+        raw("back", "/resume\r"),
+        keys("try busy", &["Enter"]),
+        wait_for("refused", "is open in another Ryuzi process"),
+        post("still here", &url),
+        raw("next", "Follow up.\r"),
+        wait_for("finished", "● Reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let project = probe.profile.join("projects").join(&journals(&probe)[0]);
+            let next_post = || {
+                let start = Instant::now();
+                let socket = loop {
+                    if let Ok((socket, _)) = listener.accept() {
+                        break socket;
+                    }
+                    assert!(start.elapsed() < Duration::from_secs(20));
+                    std::thread::sleep(Duration::from_millis(10));
+                };
+                socket.set_nonblocking(false).unwrap();
+                BufReader::new(&socket)
+                    .read_line(&mut String::new())
+                    .unwrap();
+                socket
+            };
+            let respond = |mut socket: std::net::TcpStream| {
+                socket
+                    .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+                    .unwrap();
+            };
+            for (locked, free) in [(CHILD, U), (CHILD, U), (U, CHILD)] {
+                let socket = next_post();
+                assert!(!project.with_file_name(format!("{free}.lock")).exists());
+                let other =
+                    probe.run_piped_with(&["--resume", locked, "-p", "Conflict."], &ws, &env);
+                assert_eq!(other.status.code(), Some(1));
+                assert!(String::from_utf8_lossy(&other.stderr).contains(&format!(
+                    "Session {locked} is open in another Ryuzi process"
+                )));
+                if free == CHILD {
+                    // Reopen the released journal and keep its writer through
+                    // the first shell's attempt to switch back.
+                    std::thread::scope(|holder| {
+                        holder.spawn(|| {
+                            let mut steps = vec![wait_for("old", "Original."), post("held", &url)];
+                            steps.extend(exit_by_ctrl_c_twice());
+                            let reopened =
+                                probe.launch_with(&["--resume", CHILD], &ws, SIZE, &steps, &env);
+                            assert_eq!(reopened.exit_code(), 0);
+                        });
+                        let held = next_post();
+                        respond(socket);
+                        let refused = next_post();
+                        respond(held);
+                        respond(refused);
+                    });
+                } else {
+                    respond(socket);
+                }
+            }
+        });
+        probe.launch_with(&["--resume", CHILD], &ws, SIZE, &steps, &env)
+    });
+    assert_eq!(row(capture.screen("list"), 35), "  ❯ Target.");
+    assert!((0..40).any(|n| row(capture.screen("refused"), n).contains(CHILD)));
+    assert_screen(capture.screen("after-exit"), &hint_rows(U), "switched");
+    let requests = rewind_requests(&mock);
+    assert_eq!(requests.len(), 3);
+    let messages = requests[2]["messages"].to_string();
+    assert!(messages.contains("Target.") && messages.contains("Follow up."));
+    assert!(!messages.contains("Original.") && !messages.contains("/resume"));
+    assert_eq!(probe.history().last().unwrap()["sessionId"].str(), U);
+    for journal in journals(&probe) {
+        let file = probe.profile.join("projects").join(journal);
+        assert!(!file.with_extension("lock").exists());
+        assert_eq!(
+            fs::read_to_string(&file).unwrap().contains("Follow up."),
+            file.ends_with(format!("{U}.jsonl"))
+        );
+    }
+}
+
+/// sessions/resume-picker-and-continue-120x40.json, launches 6 and 7.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
+    let fixture = common::fixture("sessions/resume-picker-and-continue-120x40.json");
+    let launch = &fixture["launches"][5];
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws-a");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:Alpha reply.",
+            "--respond",
+            "reply:Bravo reply.",
+            "--respond",
+            "reply:Charlie reply.",
+            "--respond",
+            "reply:Delta reply.",
+        ],
+    );
+    let env = environment(&mock);
+    for (flag, id, prompt, reply) in [
+        ("--session-id", U, "Alpha topic.", "Alpha reply."),
+        ("--session-id", CHILD, "Bravo topic.", "Bravo reply."),
+        ("--resume", CHILD, "Charlie topic.", "Charlie reply."),
+    ] {
+        let capture = probe.launch_with(&[flag, id], &ws, SIZE, &prompt_steps(prompt, reply), &env);
+        assert_eq!(capture.exit_code(), 0);
+    }
+    // Launch 6's first frame is an ordinary launch. Compare with a shell that
+    // never opens the picker, including its existing missing timed notices.
+    let mut control = vec![wait_for("initial", MODEL)];
+    control.extend(exit_by_ctrl_c_twice());
+    let baseline = probe.launch_with(&[], &ws, SIZE, &control, &env);
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        // Keys in the opening batch precede the first frame and must be dropped.
+        common::shell::raw("list", "/resume\r\x1b[B\r"),
+        keys("cancel", &["Esc"]),
+        text("again", "/resume"),
+        keys("open", &["Enter"]),
+        keys("older", &["Down"]),
+        common::shell::raw("selected", "\rearly\r"),
+        sleep("expired", 10600),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    assert_eq!(capture.exit_code(), 0);
+    for n in [35, 39] {
+        assert_eq!(
+            row(capture.screen("composer"), n),
+            row(baseline.screen("initial"), n)
+        );
+    }
+    for (i, label) in ["list", "cancel", "older", "selected"].iter().enumerate() {
+        let screen = capture.screen(label);
+        for (n, expected) in fixture_rows(&launch["steps"][i]["rows"], SIZE.0, "") {
+            let actual = row(screen, n);
+            if expected.contains("{age}") {
+                let (age, size) = actual.split_once(" · HEAD · ").unwrap();
+                assert!(age.trim() == "now" || age.ends_with(" ago"));
+                assert!(size.strip_suffix("KB").unwrap().parse::<f64>().is_ok());
+            } else if expected.contains("{verb}") {
+                assert!(actual.contains(" · done "));
+            } else {
+                let expected = expected.replace("{overlineFullWidth}", &"▔".repeat(SIZE.0));
+                assert_eq!(actual, expected, "{label} row {n}");
+            }
+        }
+    }
+    for label in ["cancel", "selected"] {
+        assert_eq!(row(capture.screen(label), 39), "  ← for agents");
+    }
+    assert!(!row(capture.screen("again"), 39).contains("← for agents"));
+    assert_eq!(row(capture.screen("expired"), 35), "");
+    assert_eq!(row(capture.screen("expired"), 39), "");
+    let start = capture.output_time_of(MODEL, 0).unwrap();
+    let expiry = capture
+        .output_times()
+        .into_iter()
+        .find(|&at| at > capture.snapshot_time("selected"))
+        .unwrap();
+    assert!((9500..=10500).contains(&(expiry - start)));
+    assert_screen(capture.screen("after-exit"), &hint_rows(U), "selected");
+    assert_eq!(requested(&mock), [MODEL; 3]);
+    let history = probe.history();
+    assert_eq!(history.len(), 4);
+    assert_eq!(history[3]["display"].str(), "/resume");
+    let original = history[3]["sessionId"].str();
+    let kept = journals(&probe);
+    assert_eq!(kept.len(), 3);
+    let journal = kept.iter().find(|path| path.contains(original)).unwrap();
+    let raw = fs::read_to_string(probe.profile.join("projects").join(journal)).unwrap();
+    assert_eq!(raw.matches("Resume cancelled").count(), 1);
+    assert_eq!(raw.matches("/resume").count(), 1);
+    // Launch 7 continues Alpha even though launch 6 sent no prompt.
+    let prompt = fixture["launches"][6]["steps"][1]["input"]["text"].str();
+    let journals_before: Vec<_> = kept
+        .iter()
+        .map(|path| {
+            let file = probe.profile.join("projects").join(path);
+            let before = fs::read_to_string(&file).unwrap();
+            (file, before)
+        })
+        .collect();
+    let mut steps = vec![
+        wait_for("restored", MODEL),
+        text("delta", prompt),
+        keys("send", &["Enter"]),
+        wait_for("reply", "Delta reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let continued = probe.launch_with(&["--continue"], &ws, SIZE, &steps, &env);
+    assert_eq!(row(continued.screen("restored"), 8), "● Alpha reply.");
+    assert_eq!(continued.exit_code(), 0);
+    assert_screen(continued.screen("after-exit"), &hint_rows(U), "continue");
+    let requests = rewind_requests(&mock);
+    assert_eq!(requests.len(), 4, "launch 7 must send Delta");
+    assert_eq!(requests[3]["model"], MODEL);
+    let messages = requests[3]["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 4);
+    assert_eq!(messages[0]["role"], "user");
+    let first = messages[0]["content"].as_array().unwrap();
+    assert!(first.len() > 1);
+    assert_eq!(first.last().unwrap()["text"], "Alpha topic.");
+    assert_eq!(messages[1]["role"], "system");
+    assert_eq!(messages[2]["role"], "assistant");
+    assert_eq!(messages[2]["content"][0]["text"], "Alpha reply.");
+    assert_eq!(messages[3]["role"], "user");
+    assert_eq!(messages[3]["content"][0]["text"], prompt);
+    assert_eq!(journals(&probe), kept);
+    assert!(kept
+        .iter()
+        .any(|path| path.ends_with(&format!("{U}.jsonl"))));
+    for (file, before) in journals_before {
+        let after = fs::read_to_string(&file).unwrap();
+        if file.ends_with(format!("{U}.jsonl")) {
+            let appended = after.strip_prefix(&before).unwrap();
+            let leaf = before
+                .lines()
+                .rev()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .find(|record| record.get("uuid").is_some())
+                .unwrap();
+            let chain: Vec<serde_json::Value> = appended
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .filter(|record| record.get("uuid").is_some())
+                .collect();
+            assert_eq!(chain[0]["sessionId"], U);
+            assert_eq!(chain[0]["parentUuid"], leaf["uuid"]);
+            assert_eq!(chain[0]["message"]["content"], prompt);
+            assert_eq!(chain[1]["parentUuid"], chain[0]["uuid"]);
+            assert!(chain[1].to_string().contains("Delta reply."));
+        } else {
+            assert_eq!(after, before);
+        }
+    }
+    assert_eq!(probe.history().last().unwrap()["sessionId"].str(), U);
+}
+
 /// sessions/resume-picker-and-continue-120x40.json, launches 1–5, 9 and printSessionsOnly.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]

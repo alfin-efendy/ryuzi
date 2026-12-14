@@ -1231,10 +1231,26 @@ impl<E: Effects> Actions<E> {
         self.tool_results = folder;
     }
 
-    /// Makes a folder approved at launch or during a Turn a working directory; whether it was
-    /// new.
+    #[cfg(test)]
     pub fn grant_directory(&mut self, directory: PathBuf) -> bool {
         judged(&self.judgement).places.add(directory)
+    }
+
+    /// Replace grants in place so the policy editor and tool inventory see the
+    /// same launch settings as the next Turn.
+    pub fn restore_permissions(
+        &mut self,
+        policy: Policy,
+        places: Places,
+        service: web_search::Service,
+    ) {
+        self.proposed = None;
+        let mut judged = self.judged();
+        judged.policy = policy;
+        judged.places = places;
+        judged.web_search = service;
+        judged.root_granted = None;
+        judged.plan = Default::default();
     }
 
     /// Drops the read state that belonged to the previous Session. Its grants stay, as the

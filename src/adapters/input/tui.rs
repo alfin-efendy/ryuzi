@@ -45,6 +45,7 @@ use crate::application::chat::{Chat, Credential};
 use crate::application::model::{ModelSources, Origin};
 use crate::application::policy::{self, NotSaved};
 use crate::application::tools::bash::Timeouts;
+use crate::application::tools::web_search::Service;
 use crate::application::tools::{Actions, Effects};
 use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
@@ -151,7 +152,7 @@ fn start_renderer() -> Renderer {
 /// cleared once the renderer is healthy, when it is left for the classic one, or at a clean exit.
 #[derive(Default)]
 struct Boot {
-    armed: bool,
+    armed: std::cell::Cell<bool>,
     healthy_at: Option<Instant>,
 }
 
@@ -165,29 +166,34 @@ impl Boot {
             platform: process::platform().into(),
         };
         let _ = profile::change_boot_record(|record| record.arm(entry));
-        self.armed = true;
+        self.armed.set(true);
         self.healthy_at = None;
     }
 
     /// The first fullscreen frame is drawn.
     fn drawn(&mut self, now: Instant) {
-        if self.armed && self.healthy_at.is_none() {
+        if self.armed.get() && self.healthy_at.is_none() {
             self.healthy_at = Some(now + HEALTHY_AFTER);
         }
     }
 
     fn deadline(&self) -> Option<Instant> {
-        self.healthy_at.filter(|_| self.armed)
+        self.healthy_at.filter(|_| self.armed.get())
     }
 
-    fn tick(&mut self, now: Instant) {
+    /// Keep the fullscreen health check alive while a panel owns input.
+    fn next(&self, console: &mut Console, deadline: Option<Instant>) -> io::Result<Option<Event>> {
+        let until = deadline.into_iter().chain(self.deadline()).min();
+        let event = console.next(until)?;
+        let now = Instant::now();
         if self.deadline().is_some_and(|healthy| now >= healthy) {
             self.end();
         }
+        Ok(event)
     }
 
-    fn end(&mut self) {
-        if std::mem::take(&mut self.armed) {
+    fn end(&self) {
+        if self.armed.replace(false) {
             let pid = std::process::id();
             let _ = profile::change_boot_record(|record| record.disarm(pid));
         }
@@ -216,13 +222,17 @@ pub struct Launched {
 /// accepted `--add-dir` folders add, and the home directory, with Git Bash and the local files.
 /// The shell uses print mode's precedence for `--permission-mode` and the settings'
 /// `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json).
-fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
+fn shell_permissions(
+    workspace: &Path,
+    launch: &permission::Launch,
+    approved: &[PathBuf],
+) -> (Policy, Places, Service) {
     let (web_search, sources) = settings::tool_settings(workspace);
     let sources: Vec<_> = sources
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
-    let places = Places::of_launch(
+    let mut places = Places::of_launch(
         workspace.to_path_buf(),
         profile::home_dir(),
         launch,
@@ -230,10 +240,23 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
         true,
         Path::is_dir,
     );
-    let effects: Box<dyn Effects + Send> =
-        Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
+    // The launch already checked these paths before asking about them.
+    for folder in approved {
+        places.add(folder.clone());
+    }
     let mut policy = Policy::new(launch, &sources, true);
     policy.mode = interactive_start(policy.mode);
+    (policy, places, web_search)
+}
+
+fn shell_actions(
+    workspace: &Path,
+    launch: &permission::Launch,
+    approved: &[PathBuf],
+) -> SharedActions {
+    let (policy, places, web_search) = shell_permissions(workspace, launch, approved);
+    let effects: Box<dyn Effects + Send> =
+        Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
     let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
     let actions = Actions::new(policy, places, effects)
         .with_tool_search(|name| std::env::var(name).ok())
@@ -497,13 +520,10 @@ fn session<P: Profile>(
     // trusted, and go with every prompt's request (ADR 0026, ADR 0044). The environment names the
     // working directories the Actions judge against: the settings' and the accepted `--add-dir`
     // folders (read-outside-prompt-120x40.json, cases[1]).
-    let actions = shell_actions(&workspace, &permissions);
+    let actions = shell_actions(&workspace, &permissions, &added);
     let (additional, offers_bash) = actions
         .lock()
-        .map(|mut shared| {
-            for directory in added {
-                shared.grant_directory(directory);
-            }
+        .map(|shared| {
             let offers_bash = shared.offered().iter().any(|tool| tool.name == "Bash");
             (shared.places().additional().to_vec(), offers_bash)
         })
@@ -568,6 +588,8 @@ fn session<P: Profile>(
         queue: Default::default(),
         workspace,
         session: opened.id,
+        permissions,
+        approved: added,
         resume_flags: launch.resume_flags,
         transcript,
         info: (!left_out.is_empty()).then(|| view::started_without(&left_out)),
@@ -922,6 +944,31 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     let height = dialog.rows(width, 0, false).len() + 1;
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
+    let answer = ask_with(console, &Boot::default(), dialog, |rows| {
+        terminal.draw(|frame| {
+            let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
+            frame.render_widget(Paragraph::new(lines), frame.area());
+        })?;
+        Ok(())
+    })?;
+    match answer {
+        Answer::Proceed | Answer::Approve(_) | Answer::Erase(_) => terminal.clear()?,
+        Answer::End(_) => {
+            let area = terminal.get_frame().area();
+            terminal.set_cursor_position((0, area.bottom().saturating_sub(1)))?;
+        }
+    }
+    Ok(answer)
+}
+
+const WAIT_FOR_OPERATION: &str = "Wait for the current operation to finish.";
+
+fn ask_with(
+    console: &mut Console,
+    boot: &Boot,
+    dialog: &Dialog,
+    mut draw: impl FnMut(Vec<String>) -> io::Result<()>,
+) -> io::Result<Answer> {
     let choices = dialog.choices();
     let mut focus = dialog.first_focus();
     let mut armed: Option<Instant> = None;
@@ -929,19 +976,15 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
     let answer = loop {
         let state = (focus, armed.is_some());
         if drawn != Some(state) {
-            let rows = dialog.rows(width, focus, armed.is_some());
-            terminal.draw(|frame| {
-                let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
-                frame.render_widget(Paragraph::new(lines), frame.area());
-            })?;
+            draw(dialog.rows(size()?.0, focus, armed.is_some()))?;
             if drawn.is_none() {
                 console.first_frame()?;
             }
             drawn = Some(state);
         }
-        let key = match console.next(armed.map(|pressed| pressed + EXIT_WINDOW))? {
+        let key = match boot.next(console, armed.map(|pressed| pressed + EXIT_WINDOW))? {
             None => {
-                armed = None;
+                armed = armed.filter(|pressed| Instant::now() < *pressed + EXIT_WINDOW);
                 continue;
             }
             Some(Event::Input(Input::Key(key))) => key,
@@ -962,13 +1005,6 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
             _ => {}
         }
     };
-    match answer {
-        Answer::Proceed | Answer::Approve(_) | Answer::Erase(_) => terminal.clear()?,
-        Answer::End(_) => {
-            let area = terminal.get_frame().area();
-            terminal.set_cursor_position((0, area.bottom().saturating_sub(1)))?;
-        }
-    }
     Ok(answer)
 }
 
@@ -978,6 +1014,9 @@ struct Shell<'a> {
     workspace: PathBuf,
     shown: String,
     session: String,
+    permissions: permission::Launch,
+    /// The --add-dir folders in approval order, separate from saved settings.
+    approved: Vec<PathBuf>,
     /// The launch's options that the exit's resume command repeats.
     resume_flags: String,
     composer: Composer,
@@ -1034,6 +1073,17 @@ struct Shown {
 }
 
 impl Shell<'_> {
+    fn can_resume(&self) -> bool {
+        self.queue.is_empty() && !self.checking_skills() && self.conversation.can_resume()
+    }
+
+    fn refuse_busy(&mut self, line: String) {
+        self.transcript.push(Entry::Submitted {
+            line,
+            result: vec![WAIT_FOR_OPERATION.into()],
+        });
+    }
+
     /// Acts on `input` at `now` on a screen `width` columns wide and `height` rows high, and
     /// returns the effects that read or write outside the shell. A panel and the detailed
     /// transcript take keys before the composer, and a paste does not reach the draft they hide:
@@ -1073,6 +1123,10 @@ impl Shell<'_> {
                     .key(key, (width, height), &mut self.transcript) =>
             {
                 if let Some(id) = self.conversation.resume.take() {
+                    if !self.can_resume() {
+                        self.refuse_busy("/rewind".into());
+                        return Vec::new();
+                    }
                     match sessions::open_in(
                         self.session_data.clone(),
                         &cli::Reopen::Resume(id),
@@ -1137,15 +1191,13 @@ impl Shell<'_> {
         {
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Resume(line) if !self.can_resume() => self.refuse_busy(line),
                 Effect::Clear(line) | Effect::Export { line, .. }
                     if self.conversation.busy()
                         || self.checking_skills()
                         || !self.queue.is_empty() =>
                 {
-                    self.transcript.push(Entry::Submitted {
-                        line,
-                        result: vec!["Wait for the current operation to finish.".into()],
-                    })
+                    self.refuse_busy(line)
                 }
                 Effect::Export { line, filename } => self.export(line, &filename),
                 Effect::Model { selector, line }
@@ -1253,6 +1305,69 @@ impl Shell<'_> {
                 _ => unreachable!("only conversation commands enter the queue"),
             }
         }
+    }
+
+    fn resume(
+        &mut self,
+        console: &mut Console,
+        drawing: &mut Drawing,
+        line: String,
+    ) -> io::Result<bool> {
+        let store = sessions::shell_store(&self.workspace);
+        let mut panel = |rows| {
+            let (width, height) = size()?;
+            let (_, mut frame) = self.frame(drawing.message, width, height);
+            frame.panel = Some(rows);
+            match &mut drawing.screen {
+                Screen::Fullscreen(terminal) => {
+                    terminal.draw(|area| area.render_widget(&frame, area.area()))?;
+                }
+                Screen::Classic(drawn) => {
+                    rewrite_inline(drawn, &[], &view::classic_frame(width, height, &frame))?;
+                }
+            }
+            Ok(())
+        };
+        let choice = resume::choose(
+            console,
+            self.boot,
+            &self.workspace,
+            store.as_ref(),
+            Some(&self.session),
+            |saved| self.conversation.preview_model(saved),
+            &mut panel,
+        )?;
+        let selected = choice
+            .zip(store)
+            .map(|(saved, store)| sessions::open_selected(&store, saved));
+        let result = match selected {
+            Some(Ok(mut opened)) => {
+                // Keep the old writer until the selected journal is locked, read
+                // and approved. Declining drops just the candidate's writer.
+                if let Some(provider) = self.conversation.transfer_target(&opened.reopened) {
+                    let answer = ask_with(console, self.boot, &Dialog::Transfer(provider), panel)?;
+                    if !matches!(answer, Answer::Proceed) {
+                        return Ok(false);
+                    }
+                }
+                opened.recorder.mark_resumed();
+                self.session = opened.id;
+                let (policy, places, service) =
+                    shell_permissions(&self.workspace, &self.permissions, &self.approved);
+                self.conversation.resume_session(policy, places, service);
+                self.transcript = self
+                    .conversation
+                    .open_journal(opened.recorder, &opened.reopened);
+                self.scroll = 0;
+                return Ok(true);
+            }
+            Some(Err(why)) => vec![why],
+            None => vec!["Resume cancelled".into()],
+        };
+        self.conversation.command(&line, &result);
+        self.transcript.push(Entry::Submitted { line, result });
+        self.scroll = 0;
+        Ok(false)
     }
 
     fn clear(&mut self, line: String) -> bool {
@@ -1498,9 +1613,10 @@ impl Shell<'_> {
         picked: bool,
     ) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
+        let started = Instant::now();
         if picked && renderer == Renderer::Fullscreen {
             self.composer
-                .after_picker(self.conversation.effort_notice());
+                .after_picker(started, self.conversation.effort_notice());
         }
         // On launch the restored entries have never been printed on the classic
         // screen. Switching renderers later keeps the current transcript position.
@@ -1531,15 +1647,13 @@ impl Shell<'_> {
             }
             let deadline = [
                 self.composer.deadline(),
-                self.boot.deadline(),
                 self.conversation.deadline(Instant::now()),
             ]
             .into_iter()
             .flatten()
             .min();
-            let event = console.next(deadline)?;
+            let event = self.boot.next(console, deadline)?;
             let now = Instant::now();
-            self.boot.tick(now);
             self.tick(now);
             match event {
                 None => self.composer.expire(now),
@@ -1555,8 +1669,18 @@ impl Shell<'_> {
                                 let _ = profile::record_backslash_return();
                             }
                             Effect::Exit => return Ok(self.exit(width)),
-                            Effect::Clear(_) | Effect::Redraw => {
-                                if let Effect::Clear(line) = effect {
+                            Effect::Clear(_) | Effect::Resume(_) | Effect::Redraw => {
+                                if let Effect::Resume(line) = effect {
+                                    let switched = self.resume(console, &mut drawing, line)?;
+                                    drawing.shown = None;
+                                    first = true;
+                                    if matches!(drawing.screen, Screen::Fullscreen(_)) {
+                                        self.composer.after_picker(started, None);
+                                    }
+                                    if !switched {
+                                        continue;
+                                    }
+                                } else if let Effect::Clear(line) = effect {
                                     if !self.clear(line) {
                                         continue;
                                     }

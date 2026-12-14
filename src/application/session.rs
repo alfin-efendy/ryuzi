@@ -61,6 +61,10 @@ pub trait Journal: Send {
     /// Records which recipient was selected before writing the next prompt.
     fn bind_recipient(&mut self, _recipient: Option<&str>) {}
 
+    /// A successful /resume makes this Session the latest on close, even
+    /// when no Turn follows (resume-picker-and-continue, launches 6 and 7).
+    fn mark_resumed(&mut self) {}
+
     /// Where the full transcript will remain after a successful append.
     fn transcript_path(&self) -> Option<PathBuf> {
         None
@@ -300,6 +304,20 @@ pub struct Choice {
     pub name: String,
 }
 
+/// The Session already open in the shell is never a switch target
+/// (chunk-a0n7jvjg.js, T0o and Lo). Apply this to later pages too.
+pub fn picker_pages<'a>(
+    pages: impl Iterator<Item = Vec<Choice>> + 'a,
+    current: Option<&'a str>,
+) -> impl Iterator<Item = Vec<Choice>> + 'a {
+    pages.filter_map(move |mut page| {
+        if let Some(id) = current {
+            page.retain(|choice| !choice.saved.id.eq_ignore_ascii_case(id));
+        }
+        (!page.is_empty()).then_some(page)
+    })
+}
+
 /// The one Session of the project whose title is `value` as a whole, ignoring case and the
 /// spaces around either (fixtures/sessions/print-resume-by-title.json).
 fn titled(store: Option<&dyn Store>, value: &str) -> Result<Saved, Refusal> {
@@ -388,6 +406,10 @@ impl Recorder {
 
     pub fn bind_recipient(&mut self, recipient: Option<&str>) {
         self.journal.bind_recipient(recipient);
+    }
+
+    pub fn mark_resumed(&mut self) {
+        self.journal.mark_resumed();
     }
 
     pub fn transcript_path(&self) -> Option<PathBuf> {

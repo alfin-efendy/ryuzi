@@ -623,6 +623,17 @@ impl Chat {
         self.context = Arc::new(context);
     }
 
+    /// Preserve the instruction and git reminders while restoring the tool list.
+    pub fn refresh_tool_reminders(&mut self) {
+        let offers_bash = self.offered().iter().any(|tool| tool.name == "Bash");
+        let attribution = context::attribution_reminder();
+        let reminders = &mut Arc::make_mut(&mut self.context).reminders;
+        reminders.retain(|text| text != &attribution);
+        if offers_bash {
+            reminders.push(attribution);
+        }
+    }
+
     /// `dir` became a working directory of the Session (/add-dir). Before the Session's first
     /// request the environment message lists it; after one, that message stays as it was sent
     /// and the next prompt's request carries the comparator's environment update after the

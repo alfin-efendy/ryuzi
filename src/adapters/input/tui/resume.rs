@@ -8,7 +8,7 @@ use super::{
 };
 use crate::adapters::output::journal::Projects;
 use crate::application::chat::Billing;
-use crate::application::session::{Choice, Saved};
+use crate::application::session::{self, Choice, Saved};
 use crate::domain::action::Content;
 use crate::domain::journal::{Record, Reopened};
 use crate::domain::session::Message;
@@ -23,26 +23,56 @@ pub(super) fn pick(
     chat: &Chat,
     store: Option<&Projects>,
 ) -> io::Result<Option<Saved>> {
-    let mut pages = store.into_iter().flat_map(Projects::picker_pages);
-    let mut loaded = pages.next().unwrap_or_default();
-    let project = workspace.file_name().unwrap_or_default().to_string_lossy();
-    let shown = view::shown_workspace(workspace, profile::home_dir().as_deref());
     let sources = ModelSources {
         option: models.option.clone(),
         environment: models.environment.clone(),
         settings: settings::model_settings(workspace),
     };
+    console.enter_alternate()?;
+    terminal::write(&format!("\x1b]0;{} · resume\x07", view::COMMAND))?;
+    let mut terminal = Terminal::new(backend())?;
+    let selected = choose(
+        console,
+        &super::Boot::default(),
+        workspace,
+        store,
+        None,
+        |saved| preview_model(chat, Some(&sources), saved),
+        |rows| {
+            terminal.draw(|frame| {
+                let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
+                frame.render_widget(Paragraph::new(lines), frame.area());
+            })?;
+            Ok(())
+        },
+    )?;
+    drop(terminal);
+    console.leave_alternate()?;
+    Ok(selected)
+}
+
+pub(super) fn choose(
+    console: &mut Console,
+    boot: &super::Boot,
+    workspace: &Path,
+    store: Option<&Projects>,
+    current: Option<&str>,
+    model: impl Fn(&Reopened) -> Option<String>,
+    mut draw: impl FnMut(Vec<String>) -> io::Result<()>,
+) -> io::Result<Option<Saved>> {
+    let pages = store.into_iter().flat_map(Projects::picker_pages);
+    let mut pages = session::picker_pages(pages, current);
+    let mut loaded = pages.next().unwrap_or_default();
+    let project = workspace.file_name().unwrap_or_default().to_string_lossy();
+    let shown = view::shown_workspace(workspace, profile::home_dir().as_deref());
     let mut focus = 0;
     let mut search = Search::default();
     let mut preview = None;
     let mut scroll: usize = 0;
     let mut exits = [None, None];
     let mut pending = None;
-    console.enter_alternate()?;
-    terminal::write(&format!("\x1b]0;{} · resume\x07", view::COMMAND))?;
-    let mut terminal = Terminal::new(backend())?;
     let mut first = true;
-    let selected = loop {
+    loop {
         let query = search.draft.text().to_lowercase();
         if !query.is_empty() {
             loaded.extend(pages.by_ref().flatten());
@@ -55,36 +85,30 @@ pub(super) fn pick(
                     || "head".contains(&query)
             })
             .collect();
-        terminal.draw(|frame| {
-            let area = frame.area();
-            let width = usize::from(area.width);
-            let mut rows = if let Some((saved, model)) = &preview {
-                let header =
-                    view::classic_header(width, &shown, None, Option::as_deref(model), None, None);
-                preview_rows(
-                    header,
-                    saved,
-                    items[focus],
-                    width,
-                    area.height.into(),
-                    &mut scroll,
-                )
-            } else {
-                list_rows(&items, focus, &search, &project, width, area.height.into())
-            };
-            if let Some((_, hint)) = pending {
-                if let Some(last) = rows.last_mut() {
-                    *last = format!("  Press {hint} again to exit");
-                }
+        let (width, height) = super::size()?;
+        let mut rows = if let Some((saved, model)) = &preview {
+            let header =
+                view::classic_header(width, &shown, None, Option::as_deref(model), None, None);
+            preview_rows(header, saved, items[focus], width, height, &mut scroll)
+        } else {
+            let mut rows = list_rows(&items, focus, &search, &project, width, height);
+            if current.is_some() {
+                rows[1] = "▔".repeat(width);
             }
-            let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
-            frame.render_widget(Paragraph::new(lines), area);
-        })?;
+            rows
+        };
+        if let Some((_, hint)) = pending {
+            if let Some(last) = rows.last_mut() {
+                let action = if current.is_some() { "close" } else { "exit" };
+                *last = format!("  Press {hint} again to {action}");
+            }
+        }
+        draw(rows)?;
         if first {
             console.first_frame()?;
             first = false;
         }
-        let event = console.next(pending.map(|(until, _)| until))?;
+        let event = boot.next(console, pending.map(|(until, _)| until))?;
         let now = Instant::now();
         if pending.is_some_and(|(until, _)| now >= until) {
             pending = None;
@@ -112,7 +136,7 @@ pub(super) fn pick(
             Key::CtrlC | Key::CtrlD => {
                 let index = usize::from(key == Key::CtrlD);
                 if exits[index].is_some_and(|until| now <= until) {
-                    break None;
+                    return Ok(None);
                 }
                 let until = now + super::EXIT_WINDOW;
                 exits[index] = Some(until);
@@ -123,9 +147,9 @@ pub(super) fn pick(
                 search.edit(key);
                 focus = 0;
             }
-            Key::Esc => break None,
+            Key::Esc => return Ok(None),
             Key::Up | Key::Down | Key::Enter if items.is_empty() => search.editing = true,
-            Key::Enter => break Some(items[focus].saved.clone()),
+            Key::Enter => return Ok(Some(items[focus].saved.clone())),
             Key::Up if preview.is_some() => scroll = scroll.saturating_sub(1),
             Key::Down if preview.is_some() => scroll += 1,
             _ if preview.is_some() => {}
@@ -142,7 +166,7 @@ pub(super) fn pick(
             Key::Char(' ') => {
                 preview = store.zip(items.get(focus)).and_then(|(store, item)| {
                     let saved = store.preview(&item.saved).ok()?;
-                    let model = preview_model(chat, &sources, &saved);
+                    let model = model(&saved);
                     Some((saved, model))
                 });
                 scroll = 0;
@@ -155,10 +179,7 @@ pub(super) fn pick(
             }
             _ => {}
         }
-    };
-    drop(terminal);
-    console.leave_alternate()?;
-    Ok(selected)
+    }
 }
 
 #[derive(Default)]
@@ -261,11 +282,16 @@ fn model_id(name: &str) -> &str {
     name.split_once("::").map_or(name, |(_, id)| id)
 }
 
-fn preview_model(chat: &Chat, sources: &ModelSources, saved: &Reopened) -> Option<String> {
+pub(super) fn preview_model(
+    chat: &Chat,
+    sources: Option<&ModelSources>,
+    saved: &Reopened,
+) -> Option<String> {
     let name = saved
         .route
         .clone()
-        .or_else(|| sources.pick().map(|(name, _)| name))?;
+        .or_else(|| sources?.pick().map(|(name, _)| name))
+        .or_else(|| chat.model_id().map(str::to_owned))?;
     let billing = view::billing(match name.split_once("::") {
         Some(("combo", id)) => crate::adapters::input::combos::resolve(id)
             .map_or(Billing::ApiUsage, |(combo, keys)| {
@@ -452,7 +478,7 @@ mod tests {
             settings: [None, None, None],
         };
         assert_eq!(
-            preview_model(&chat, &sources, &saved()).as_deref(),
+            preview_model(&chat, Some(&sources), &saved()).as_deref(),
             Some("example · Claude subscription")
         );
         assert!(chat.active().is_none());

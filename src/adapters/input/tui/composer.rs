@@ -82,6 +82,7 @@ pub enum Effect {
     Memory,
     PluginPanel(String),
     Rewind,
+    Resume(String),
     Redraw,
     Context {
         line: String,
@@ -1083,6 +1084,7 @@ impl Composer {
             ("memory", _) => Effect::Memory,
             ("plugin", "") => Effect::PluginPanel(line.clone()),
             ("rewind", _) => Effect::Rewind,
+            ("resume", "") => Effect::Resume(line.clone()),
             ("context", args) => Effect::Context {
                 line: line.clone(),
                 all: args == "all",
@@ -1284,9 +1286,10 @@ impl Composer {
         .min()
     }
 
-    /// Launch 5, timedEffects.afterPickerEnter: the clock starts with the composer.
-    pub fn after_picker(&mut self, effort: Option<String>) {
-        self.picker_hints = Some((Instant::now() + Duration::from_secs(10), effort));
+    /// Launches 5 and 6: /resume keeps the first composer's clock.
+    pub fn after_picker(&mut self, started: Instant, effort: Option<String>) {
+        let end = started + Duration::from_secs(10);
+        self.picker_hints = (Instant::now() < end).then_some((end, effort));
     }
 
     pub fn agents_hint(&self) -> Option<&'static str> {

@@ -878,6 +878,36 @@ fn rewind_reopen_offers_only_the_surviving_chain() {
     }
 }
 
+#[test]
+fn resume_guard_on_rewind() {
+    let scratch = Scratch::new("rewind-busy");
+    let mut boot = Boot::default();
+    let mut call = bash_call("task", "sleep 20", "Wait");
+    if let Content::ToolUse(tool) = &mut call {
+        tool.input.insert("run_in_background".into(), true.into());
+    }
+    let turns = vec![vec![call], text("Started."), text("Notified.")];
+    let (mut shell, record) = rewind_turns(&mut boot, &scratch, 1, turns);
+    let previous = std::fs::read(rewind_path(&scratch.0)).unwrap();
+    assert!(shell.clear("/clear".into()));
+    let current = shell.session.clone();
+    shell.prompt("Start it.");
+    assert_eq!(record.ran(), ["sleep 20"]);
+    shell.enter("/rewind");
+    shell.key(Key::Home);
+    shell.key(Key::Enter);
+    assert_eq!(shell.session, current);
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result("/rewind", WAIT_FOR_OPERATION))
+    );
+    record.end_task(TASK, 0);
+    shell.tick(Instant::now());
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 4);
+    assert_eq!(std::fs::read(rewind_path(&scratch.0)).unwrap(), previous);
+}
+
 /// rewind-edges-120x40.json, clear and clearrestore.
 #[test]
 fn rewind_clear_reopens_the_previous_session_or_restores_within_the_new_one() {
@@ -3137,6 +3167,51 @@ fn an_added_folder_is_announced_to_the_next_request() {
         requests[2].context.environment, requests[0].context.environment,
         "the first environment message stays as it was sent"
     );
+}
+
+#[test]
+#[cfg(windows)]
+fn slash_resume_drops_added_folders_and_unsent_updates() {
+    let mut boot = Boot::default();
+    let turns = vec![text("One."), text("Two.")];
+    let (launch, sources) = seeded();
+    let (mut shell, record, _) = panel_shell(
+        &mut boot,
+        turns,
+        (launch.clone(), sources.clone()),
+        extra_files(),
+        None,
+    );
+    shell.prompt("Before.");
+    shell.enter(r"/add-dir D:\p\extraA");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    assert_eq!(shell.conversation.places().unwrap().additional().len(), 1);
+    shell.key(Key::BackTab);
+    let sources: Vec<_> = sources.iter().map(|(s, settings)| (*s, settings)).collect();
+    let policy = Policy::new(&launch, &sources, true);
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    shell
+        .conversation
+        .resume_session(policy, places, Default::default());
+    assert!(shell.conversation.places().unwrap().additional().is_empty());
+    assert_eq!(shell.conversation.mode(), Mode::Default);
+    shell.prompt("After.");
+    let requests = record.provider.requests();
+    assert_eq!(requests[1].messages, [user("After.")]);
+    assert!(!requests[1]
+        .context
+        .environment
+        .as_deref()
+        .unwrap()
+        .contains("extraA"));
+    shell.enter("/permissions");
+    let rows = shell.screen().join("\n");
+    assert!(rows.contains("cli-allow") && rows.contains("user-allow"));
 }
 
 /// A folder /add-dir added for the Session stays a working directory through /clear. The new
