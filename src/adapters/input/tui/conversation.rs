@@ -170,6 +170,8 @@ struct Running {
     cancel: Cancel,
     /// The tool call being shown.
     call: Option<Call>,
+    /// Complete tool-use blocks waiting for their question, execution or refusal.
+    pending: Vec<Call>,
     started: Instant,
     /// Characters of reply text received.
     received: usize,
@@ -342,49 +344,25 @@ impl Running {
         }
     }
 
-    /// Shows `call` in its group at `phase`: its command and description, or its file as
-    /// `places` show it, from its block or from the call itself.
-    fn show(
-        &mut self,
-        call: &ToolUse,
-        phase: Phase,
-        now: Instant,
-        places: Option<&Places>,
-        mode: Mode,
-    ) {
-        let shown = self.call.get_or_insert_with(|| Call {
-            tool: call.name.clone(),
-            command: None,
-            description: None,
-            file: None,
-            cell_id: None,
-            web_target: None,
-            pattern: None,
-            phase,
-            started: now,
-            loaded: Vec::new(),
-            declined: None,
-            change: None,
-            hunks: Vec::new(),
-            failed: false,
-            content: String::new(),
-        });
-        shown.tool.clone_from(&call.name);
-        shown.command = call.text("command").map(str::to_owned);
-        shown.description = call.text("description").map(str::to_owned);
-        shown.file = call.file_path().map(|path| shown_file(path, places));
-        shown.cell_id = call.text("cell_id").map(str::to_owned);
-        shown.web_target = Call::web_target(call);
-        shown.pattern = match (mode, call.name.as_str()) {
-            (Mode::Default, "Grep" | "Glob") => call
-                .text("pattern")
-                .map(|text| web_permission_text(text, false).into_owned()),
-            _ => None,
-        };
-        shown.phase = phase;
+    /// Calls run in sequence, even when their blocks arrived in one reply. A completed
+    /// call collapses before the next one, while amended refusals stay in the group.
+    fn show(&mut self, mut next: Call, transcript: &mut Vec<Entry>) {
+        if let Some(previous) = self.call.take_if(|call| call.phase == Phase::Declined) {
+            next.declined = previous.declined;
+        }
+        self.collapse_call(transcript);
+        self.call = Some(next);
     }
 
-    /// The call ended as `report`, with the result text its [`Event::Result`] kept: one that ran
+    fn select(&mut self, id: &str, transcript: &mut Vec<Entry>) -> Option<&mut Call> {
+        if let Some(at) = self.pending.iter().position(|call| call.id == id) {
+            let next = self.pending.remove(at);
+            self.show(next, transcript);
+        }
+        self.call.as_mut().filter(|call| call.id == id)
+    }
+
+    /// The call ended as `report`, with the result text its [`Event::Answered`] kept: one that ran
     /// stays until the reply after it ends; one the user refused leaves 'Did not run 1 call', one interrupted while
     /// running 'No result recorded for 1 call', each with its target and the interruption
     /// (fixtures/authorization/bash-prompt-deny-120x40.json,
@@ -393,11 +371,18 @@ impl Running {
     /// write-over-and-edit-failures-120x40.json): its call, and what it changed, what the user
     /// rejected or that it could not change the file. A tool Ryuzi does not have leaves its error
     /// under the rows before it, with no blank row between.
-    fn answered(&mut self, report: &Report, transcript: &mut Vec<Entry>) {
-        let Some(call) = &mut self.call else {
+    fn answered(
+        &mut self,
+        id: &str,
+        report: &Report,
+        content: &str,
+        failed: bool,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let Some(call) = self.select(id, transcript) else {
             return;
         };
-        let content: &str = &std::mem::take(&mut call.content);
+        call.failed = failed;
         if call.tool == "ToolSearch" {
             search_error(content, transcript);
             self.call = None;
@@ -509,27 +494,21 @@ impl Running {
                 ]));
                 self.call = None;
             }
-            // A refused Read leaves its summary row and the interruption, without its file
-            // (fixtures/authorization/read-outside-prompt-120x40.json, cases[0]).
+            // After calls refused with the user's words, count the group before considering
+            // the single-search summary (bash-prompt-amend-120x40.json, Esc).
+            Report::Rejected
+                if call.tool != "Read"
+                    && call.phase != Phase::Running
+                    && call.declined.is_some() =>
+            {
+                transcript.push(Entry::Rows(call.refused_after_declined()));
+                self.call = None;
+            }
             Report::Rejected
                 if call.tool == "Read"
                     || (call.pattern.is_some() && call.phase == Phase::Asking) =>
             {
-                let summary = if call.pattern.is_some() {
-                    "  Searched for 1 pattern"
-                } else {
-                    "  Read 1 file"
-                };
-                transcript.push(Entry::Rows(vec![
-                    summary.to_owned(),
-                    format!("  ⎿ \u{a0}{INTERRUPTION}"),
-                ]));
-                self.call = None;
-            }
-            // After calls refused with the user's words, the group counts them all and names the
-            // first one's target (fixtures/authorization/bash-prompt-amend-120x40.json, Esc).
-            Report::Rejected if call.phase != Phase::Running && call.declined.is_some() => {
-                transcript.push(Entry::Rows(call.refused_after_declined()));
+                transcript.push(call.rejected_read());
                 self.call = None;
             }
             Report::Rejected if tools::is_web_tool(&call.tool) => {
@@ -575,23 +554,7 @@ impl Running {
             return;
         }
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Ran) {
-            match call.loaded.is_empty() {
-                // fixtures/authorization/grep-glob-default-mode-120x40.json, inside.
-                true if call.pattern.is_some() && !call.failed => match transcript.last_mut() {
-                    Some(Entry::Searches(n)) => *n += 1,
-                    _ => transcript.push(Entry::Searches(1)),
-                },
-                true => transcript.push(Entry::Row(call.ran())),
-                false => {
-                    let mut rows = vec![call.ran()];
-                    rows.extend(
-                        call.loaded
-                            .iter()
-                            .map(|file| format!("  ⎿ \u{a0}Loaded {file}")),
-                    );
-                    transcript.push(Entry::Rows(rows));
-                }
-            }
+            call.record_run(transcript);
             if let Some(line) = self.said.take() {
                 transcript.push(Entry::Submitted {
                     line,
@@ -615,6 +578,7 @@ impl Running {
 /// The running Turn's tool call: its tool, command and description, or file as shown, once its
 /// block stopped, how far it got, and when it started, which its row's blinking counts from.
 struct Call {
+    id: String,
     tool: String,
     command: Option<String>,
     description: Option<String>,
@@ -635,8 +599,6 @@ struct Call {
     hunks: Vec<Hunk>,
     /// Whether it ran with an error result.
     failed: bool,
-    /// The text of its refusal's result, empty otherwise.
-    content: String,
 }
 
 /// The interruption a call that did not end in a result leaves.
@@ -692,6 +654,42 @@ enum Phase {
 }
 
 impl Call {
+    fn streaming(tool: String, started: Instant) -> Self {
+        Self {
+            id: String::new(),
+            tool,
+            command: None,
+            description: None,
+            file: None,
+            cell_id: None,
+            web_target: None,
+            pattern: None,
+            phase: Phase::Streaming,
+            started,
+            loaded: Vec::new(),
+            declined: None,
+            change: None,
+            hunks: Vec::new(),
+            failed: false,
+        }
+    }
+
+    fn describe(&mut self, call: &ToolUse, places: Option<&Places>, mode: Mode) {
+        self.id.clone_from(&call.id);
+        self.tool.clone_from(&call.name);
+        self.command = call.text("command").map(str::to_owned);
+        self.description = call.text("description").map(str::to_owned);
+        self.file = call.file_path().map(|path| shown_file(path, places));
+        self.cell_id = call.text("cell_id").map(str::to_owned);
+        self.web_target = Self::web_target(call);
+        self.pattern = match (mode, call.name.as_str()) {
+            (Mode::Default, "Grep" | "Glob") => call
+                .text("pattern")
+                .map(|text| web_permission_text(text, false).into_owned()),
+            _ => None,
+        };
+    }
+
     fn web_target(call: &ToolUse) -> Option<String> {
         match call.name.as_str() {
             "WebFetch" => call.text("url"),
@@ -735,9 +733,12 @@ impl Call {
             changing,
             &self.pattern,
         ) {
-            (.., Some(pattern)) => match self.tool.as_str() {
-                "Grep" => format!("Searching for {pattern}"),
-                _ => format!("Finding {pattern}"),
+            // chunk-apeq4vjx.js, lee and getActivityDescription. Only the title is cut.
+            (.., Some(pattern)) => match (self.tool.as_str(), pattern.is_empty()) {
+                ("Grep", true) => "Searching".to_owned(),
+                (_, true) => "Finding files".to_owned(),
+                ("Grep", false) => format!("Searching for {}", view::cut(pattern, 50)),
+                (_, false) => format!("Finding {}", view::cut(pattern, 50)),
             },
             (phase, ..) if tools::is_web_tool(&self.tool) && phase != Phase::Streaming => {
                 self.web_title()
@@ -797,6 +798,20 @@ impl Call {
         rows.extend(self.target().map(|target| format!("  ⎿ \u{a0}{target}")));
         rows.push(format!("  ⎿ \u{a0}{INTERRUPTION}"));
         rows
+    }
+
+    /// A rejected Read or search leaves its summary and the interruption without its target
+    /// (read-outside-prompt-120x40.json and grep-glob-default-mode-120x40.json, escape).
+    fn rejected_read(&self) -> Entry {
+        let summary = if self.pattern.is_some() {
+            "  Searched for 1 pattern"
+        } else {
+            "  Read 1 file"
+        };
+        Entry::Rows(vec![
+            summary.to_owned(),
+            format!("  ⎿ \u{a0}{INTERRUPTION}"),
+        ])
     }
 
     /// The rows a denied or refused call leaves: 'Did not run 1 call' and its target.
@@ -917,6 +932,27 @@ impl Call {
         })
     }
 
+    /// Consecutive successful searches share a row both live and on reopening
+    /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside).
+    fn record_run(&self, transcript: &mut Vec<Entry>) {
+        if self.pattern.is_some() && !self.failed {
+            match transcript.last_mut() {
+                Some(Entry::Searches(n)) => *n += 1,
+                _ => transcript.push(Entry::Searches(1)),
+            }
+        } else if self.loaded.is_empty() {
+            transcript.push(Entry::Row(self.ran()));
+        } else {
+            let mut rows = vec![self.ran()];
+            rows.extend(
+                self.loaded
+                    .iter()
+                    .map(|file| format!("  ⎿ \u{a0}Loaded {file}")),
+            );
+            transcript.push(Entry::Rows(rows));
+        }
+    }
+
     /// The one row a call that ran collapses to, which counts it as failed when its result is an
     /// error (fixtures/authorization/bash-failures-120x40.json: 'Ran 1 shell command · 1
     /// failed').
@@ -965,13 +1001,14 @@ fn search_error(content: &str, transcript: &mut Vec<Entry>) {
 fn transcript(
     records: &[Record],
     places: Option<&Places>,
+    mode: Mode,
     recorder: &Recorder,
     points: &mut Vec<Point>,
 ) -> Vec<Entry> {
     let mut entries = Vec::new();
-    let mut calls: Vec<(String, Call)> = Vec::new();
-    let unrecorded = |calls: &mut Vec<(String, Call)>, entries: &mut Vec<Entry>| {
-        for (_, call) in calls.drain(..) {
+    let mut calls = Vec::new();
+    let unrecorded = |calls: &mut Vec<Call>, entries: &mut Vec<Entry>| {
+        for call in calls.drain(..) {
             entries.push(Entry::Rows(call.stopped("No result recorded for 1 call")));
         }
     };
@@ -1032,28 +1069,15 @@ fn transcript(
                         Content::Text(text) if !is_blank(text) => {
                             entries.push(Entry::Reply(text.clone()));
                         }
-                        Content::ToolUse(call) => calls.push((
-                            call.id.clone(),
-                            Call {
-                                tool: call.name.clone(),
-                                command: call.text("command").map(str::to_owned),
-                                description: call.text("description").map(str::to_owned),
-                                file: call.file_path().map(|path| shown_file(path, places)),
-                                cell_id: call.text("cell_id").map(str::to_owned),
-                                web_target: Call::web_target(call),
-                                pattern: None,
-                                phase: Phase::Running,
-                                started: Instant::now(),
-                                loaded: Vec::new(),
-                                declined: None,
-                                change: points
-                                    .last()
-                                    .and_then(|point| recorder.recorded_change(point.index, call)),
-                                hunks: Vec::new(),
-                                failed: false,
-                                content: String::new(),
-                            },
-                        )),
+                        Content::ToolUse(call) => {
+                            let mut shown = Call::streaming(call.name.clone(), Instant::now());
+                            shown.describe(call, places, mode);
+                            shown.phase = Phase::Running;
+                            shown.change = points
+                                .last()
+                                .and_then(|point| recorder.recorded_change(point.index, call));
+                            calls.push(shown);
+                        }
                         _ => {}
                     }
                 }
@@ -1067,11 +1091,11 @@ fn transcript(
                     let Content::ToolResult(result) = block else {
                         continue;
                     };
-                    let Some(at) = calls.iter().position(|(id, _)| *id == result.tool_use_id)
+                    let Some(at) = calls.iter().position(|call| call.id == result.tool_use_id)
                     else {
                         continue;
                     };
-                    let (_, mut call) = calls.remove(at);
+                    let mut call = calls.remove(at);
                     if call.tool == "ToolSearch" {
                         search_error(&result.content, &mut entries);
                         continue;
@@ -1084,22 +1108,22 @@ fn transcript(
                             continue;
                         }
                     }
-                    entries.push(match result.outcome {
-                        Outcome::Ran(failed) => Entry::Row(
-                            Call {
-                                failed: failed == Some(true),
-                                ..call
-                            }
-                            .ran(),
-                        ),
-                        Outcome::Unknown => {
-                            Entry::Rows(call.stopped("No result recorded for 1 call"))
+                    match result.outcome {
+                        Outcome::Ran(failed) => {
+                            call.failed = failed == Some(true);
+                            call.record_run(&mut entries);
                         }
-                        Outcome::NotRun if result.content == REJECTED => {
-                            Entry::Rows(call.stopped("No result recorded for 1 call"))
+                        Outcome::NotRun if result.content == REJECTED && call.pattern.is_some() => {
+                            entries.push(call.rejected_read());
                         }
-                        Outcome::NotRun => Entry::Rows(call.not_run()),
-                    });
+                        Outcome::NotRun if result.content != REJECTED => {
+                            entries.push(Entry::Rows(call.not_run()));
+                        }
+                        Outcome::Unknown | Outcome::NotRun => {
+                            entries
+                                .push(Entry::Rows(call.stopped("No result recorded for 1 call")));
+                        }
+                    }
                 }
             }
             Record::Command { line, result } => entries.push(Entry::Submitted {
@@ -1125,7 +1149,7 @@ fn transcript(
 /// Render saved records without installing a journal or restoring history into a live chat.
 pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
     let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-    transcript(records, None, &recorder, &mut Vec::new())
+    transcript(records, None, Mode::Default, &recorder, &mut Vec::new())
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -1172,15 +1196,17 @@ enum Event {
     Delta(Delta),
     /// A call needs approval; the answer goes back on the sender.
     Ask(ToolUse, Question, Sender<Answer>),
-    /// The call is about to run.
-    Running,
-    /// The result of the call about to be answered: the text of a refusal's result (empty
-    /// otherwise), and whether it is an error from a call that ran.
-    Result(String, bool),
-    /// The call ran or was refused.
-    Answered(Report),
+    /// The call with this ID is about to run.
+    Running(String),
+    /// The result and report belong to the same tool-use block, even for a refusal.
+    Answered {
+        id: String,
+        report: Report,
+        content: String,
+        failed: bool,
+    },
     /// The read that ran attached these files, named relative to the working directory.
-    Loaded(Vec<String>),
+    Loaded(String, Vec<String>),
     /// The journal could not record the prompt, which was not sent; why.
     Unrecorded(String),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
@@ -2053,6 +2079,7 @@ impl Conversation {
         let rows = transcript(
             &reopened.records,
             self.places.as_ref(),
+            self.mode,
             &recorder,
             &mut points,
         );
@@ -3457,41 +3484,24 @@ impl Conversation {
                 }
                 Event::Delta(Delta::Resent) => running.wait = None,
                 Event::Delta(Delta::ToolStart(tool)) => {
-                    // The calls refused with the user's words stay counted in the next call's
-                    // group.
-                    let declined = running
-                        .call
-                        .take_if(|call| call.phase == Phase::Declined)
-                        .and_then(|call| call.declined);
-                    // A call that ran collapses before the next call's row: 'Read 1 file' stays
-                    // above it (fixtures/authorization/edit-write-remaining-120x40.json, step 0).
-                    running.collapse_call(transcript);
-                    running.call = Some(Call {
-                        tool,
-                        command: None,
-                        description: None,
-                        file: None,
-                        cell_id: None,
-                        web_target: None,
-                        pattern: None,
-                        phase: Phase::Streaming,
-                        started: now,
-                        loaded: Vec::new(),
-                        declined,
-                        change: None,
-                        hunks: Vec::new(),
-                        failed: false,
-                        content: String::new(),
-                    });
+                    running.show(Call::streaming(tool, now), transcript);
                 }
                 Event::Delta(Delta::ToolInput(text)) => {
                     running.received += text.chars().count();
                 }
                 Event::Delta(Delta::ToolUse(call)) => {
-                    running.show(&call, Phase::Stopped, now, self.places.as_ref(), self.mode)
+                    let mut shown = running
+                        .call
+                        .take_if(|call| call.phase == Phase::Streaming)
+                        .unwrap_or_else(|| Call::streaming(call.name.clone(), now));
+                    shown.describe(&call, self.places.as_ref(), self.mode);
+                    shown.phase = Phase::Stopped;
+                    running.pending.push(shown);
                 }
                 Event::Ask(call, question, reply) => {
-                    running.show(&call, Phase::Asking, now, self.places.as_ref(), self.mode);
+                    if running.select(&call.id, transcript).is_none() {
+                        running.show(Call::streaming(call.name.clone(), now), transcript);
+                    }
                     let file =
                         from_root(call.file_path().unwrap_or_default(), self.places.as_ref());
                     let hunks = preview_hunks(&call, question.change.as_ref());
@@ -3499,6 +3509,8 @@ impl Conversation {
                     // again.
                     let mut search = None;
                     if let Some(shown) = &mut running.call {
+                        shown.describe(&call, self.places.as_ref(), self.mode);
+                        shown.phase = Phase::Asking;
                         shown.change.clone_from(&question.change);
                         shown.hunks.clone_from(&hunks);
                         if matches!(question.ask, Ask::Read(_)) {
@@ -3530,20 +3542,19 @@ impl Conversation {
                         false => self.panel = Some(Panel::Permission(prompt)),
                     }
                 }
-                Event::Running => {
-                    if let Some(call) = &mut running.call {
+                Event::Running(id) => {
+                    if let Some(call) = running.select(&id, transcript) {
                         call.phase = Phase::Running;
                     }
                 }
-                Event::Result(content, failed) => {
-                    if let Some(call) = &mut running.call {
-                        call.content = content;
-                        call.failed = failed;
-                    }
-                }
-                Event::Answered(report) => running.answered(&report, transcript),
-                Event::Loaded(files) => {
-                    if let Some(call) = &mut running.call {
+                Event::Answered {
+                    id,
+                    report,
+                    content,
+                    failed,
+                } => running.answered(&id, &report, &content, failed, transcript),
+                Event::Loaded(id, files) => {
+                    if let Some(call) = running.select(&id, transcript) {
                         call.loaded.extend(files);
                     }
                 }
@@ -3749,6 +3760,7 @@ impl Conversation {
             return running
                 .call
                 .as_ref()
+                .or_else(|| running.pending.last())
                 .filter(|call| call.tool != "ToolSearch")
                 .map(|call| call.rows(now));
         };
@@ -5092,19 +5104,19 @@ fn start(
                         }
                     },
                     &mut |step| {
-                        // Only a refusal's rows and a denied notebook's use its result's text.
-                        if let Step::Answered(_, result, report) = &step {
-                            let content = match report {
-                                Report::Refused | Report::Denied => result.content.clone(),
-                                _ => String::new(),
-                            };
-                            let failed = result.outcome == Outcome::Ran(Some(true));
-                            let _ = steps.send(Event::Result(content, failed));
-                        }
                         let _ = steps.send(match step {
-                            Step::Running => Event::Running,
-                            Step::Answered(_, _, report) => Event::Answered(report.clone()),
-                            Step::Loaded(files) => Event::Loaded(files.to_vec()),
+                            Step::Running(id) => Event::Running(id.to_owned()),
+                            Step::Answered(_, result, report) => Event::Answered {
+                                id: result.tool_use_id.clone(),
+                                report: report.clone(),
+                                // Only refusals and denied notebooks use the result text.
+                                content: match report {
+                                    Report::Refused | Report::Denied => result.content.clone(),
+                                    _ => String::new(),
+                                },
+                                failed: result.outcome == Outcome::Ran(Some(true)),
+                            },
+                            Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
                         });
                     },
                     &stop,
@@ -5123,6 +5135,7 @@ fn start(
         wait: None,
         cancel,
         call: None,
+        pending: Vec::new(),
         started: now,
         received: 0,
         block: String::new(),

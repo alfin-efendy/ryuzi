@@ -5554,6 +5554,157 @@ fn a_description_is_shown_in_its_ing_form() {
     }
 }
 
+fn search_call(id: &str, tool: &str, pattern: &str, path: Option<&str>) -> Content {
+    let mut input = serde_json::json!({"pattern": pattern});
+    if let Some(path) = path {
+        input["path"] = path.into();
+    }
+    tool_call(id, tool, input)
+}
+
+#[test]
+fn grep_glob_count_both_blocks_in_one_reply() {
+    let mut boot = Boot::default();
+    let calls = vec![
+        search_call("g", "Grep", "needle", None),
+        search_call("f", "Glob", "**/*.txt", None),
+    ];
+    let turns = vec![calls, text("Done.")];
+    let (mut shell, _) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.prompt("Search inside.");
+    assert_eq!(
+        shell.screen()[8..=10],
+        ["  Searched for 2 patterns", "", "● Done."]
+    );
+}
+
+#[test]
+fn grep_glob_failure_keeps_the_first_blocks_pattern() {
+    let mut boot = Boot::default();
+    let calls = vec![
+        search_call("g", "Grep", "needle", Some("missing")),
+        search_call("f", "Glob", "**/*.txt", None),
+    ];
+    let turns = vec![calls, text("Done.")];
+    let (mut shell, _) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.prompt("Search inside.");
+    assert_eq!(
+        shell.screen()[8..=13],
+        [
+            "  Did not run 1 call",
+            "  ⎿ \u{a0}\"needle\"",
+            "",
+            "  Searched for 1 pattern",
+            "",
+            "● Done."
+        ]
+    );
+}
+
+#[test]
+#[cfg(windows)]
+fn grep_glob_amended_no_then_escape_keeps_both_refusals() {
+    let mut boot = Boot::default();
+    let turns = vec![
+        vec![search_call("g", "Grep", "needle", Some(r"D:\p\outside"))],
+        vec![search_call("f", "Glob", "*.txt", Some(r"D:\p\outside"))],
+    ];
+    let (mut shell, _) = tool_shell(&mut boot, turns, Policy::default(), None);
+    shell.enter("Search outside.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Up);
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Find files instead.");
+    shell.key(Key::Enter);
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    assert_blinking(&shell.screen()[8], "Finding *.txt");
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(
+        shell.screen()[8..=11],
+        [
+            "  Did not run 2 calls",
+            "  ⎿ \u{a0}\"needle\"",
+            "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?",
+            "  ⎿ \u{a0}1 action not run · rejected",
+        ]
+    );
+}
+
+/// fixtures/authorization/grep-glob-default-mode-120x40.json, inside and escape.
+#[test]
+#[cfg(windows)]
+fn grep_glob_reopen_restores_searches_and_interruptions() {
+    let scratch = Scratch::new("search-rows");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let turns = vec![
+        vec![search_call("g", "Grep", "needle", None)],
+        vec![search_call("f", "Glob", "**/*.txt", None)],
+        text("INSIDE-DONE"),
+        vec![search_call("e", "Grep", "needle", Some(r"D:\p\outside"))],
+        text("AFTER-DONE"),
+    ];
+    let (mut shell, _) = journal_shell(&mut boot, turns, Policy::default(), None, &path);
+    shell.prompt("Search inside.");
+    shell.enter("Run outside grep.");
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.prompt("Say after.");
+    let live = shell.screen();
+    assert_eq!(live[8], "  Searched for 2 patterns");
+    assert_eq!(live[16], "  Searched for 1 pattern");
+    assert_eq!(
+        live[17],
+        "  ⎿ \u{a0}Interrupted · What should Ryuzi do instead?"
+    );
+    drop(shell);
+    let (shell, _) = journal_shell(&mut boot, Vec::new(), Policy::default(), None, &path);
+    assert_eq!(shell.screen()[6..=21], live[6..=21]);
+}
+
+#[test]
+#[cfg(windows)]
+fn grep_glob_activity_caps_only_the_title_at_fifty_cells() {
+    for (tool, pattern, title) in [
+        (
+            "Grep",
+            "a".repeat(60),
+            format!("Searching for {}…", "a".repeat(49)),
+        ),
+        (
+            "Glob",
+            "界".repeat(26),
+            format!("Finding {}…", "界".repeat(24)),
+        ),
+        (
+            "Grep",
+            "x".repeat(50),
+            format!("Searching for {}", "x".repeat(50)),
+        ),
+        ("Grep", String::new(), "Searching".into()),
+        ("Glob", String::new(), "Finding files".into()),
+    ] {
+        let mut boot = Boot::default();
+        let call = search_call("s", tool, &pattern, Some(r"D:\p\outside"));
+        let (mut shell, _) = tool_shell(&mut boot, vec![vec![call]], Policy::default(), None);
+        shell.enter("Search outside.");
+        shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+        let panel = shell.conversation.panel(WIDTH).unwrap();
+        let question = format!("Search(pattern: \"{pattern}\"");
+        assert!(panel.iter().any(|row| row.contains(&question)));
+        // The test backend's screen string includes a spacer after each wide cell.
+        let rows = shell.conversation.group(Instant::now(), WIDTH).unwrap();
+        assert_blinking(&rows[0], &title);
+        if pattern.is_ascii() {
+            assert_blinking(&shell.screen()[8], &title);
+        }
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
 /// A Read call of `path`.
 fn read_call(id: &str, path: &str) -> Content {
     let serde_json::Value::Object(input) = serde_json::json!({"file_path": path}) else {

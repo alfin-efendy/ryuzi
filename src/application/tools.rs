@@ -602,12 +602,12 @@ impl Effects for Box<dyn Effects + Send> {
 /// What a running Turn reports about its calls.
 #[derive(Debug, Clone, Copy)]
 pub enum Step<'a> {
-    /// A call is about to run.
-    Running,
+    /// The call with this ID is about to run.
+    Running(&'a str),
     /// A call ran or was refused: its result, and how it is reported.
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.
-    Loaded(&'a [String]),
+    Loaded(&'a str, &'a [String]),
 }
 
 /// The rule a prompt's second choice saves for a command without a path target: its first word
@@ -2629,7 +2629,7 @@ pub fn run_turn<E: Effects>(
             }
             let mut discovered = None;
             let mut run = |actions: &mut Actions<E>, grant| {
-                observe(Step::Running);
+                observe(Step::Running(&call.id));
                 if call.name == "ToolSearch" && cancel.is_cancelled() {
                     (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                 } else if call.name == "ToolSearch" {
@@ -2718,7 +2718,7 @@ pub fn run_turn<E: Effects>(
                         .collect();
                     record(&Message::UserBlocks(reminders.clone()), None)?;
                     results.extend(reminders);
-                    observe(Step::Loaded(&shown));
+                    observe(Step::Loaded(&call.id, &shown));
                 }
             }
             stopped = report == Report::Rejected;
@@ -3962,7 +3962,7 @@ mod tests {
             &mut |_, _| panic!("nothing is asked"),
             &mut |step| {
                 log.borrow_mut().push(match step {
-                    Step::Running => "run".to_owned(),
+                    Step::Running(_) => "run".to_owned(),
                     Step::Answered(..) => "answered".to_owned(),
                     Step::Loaded(..) => "loaded".to_owned(),
                 })
