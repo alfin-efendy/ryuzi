@@ -489,7 +489,7 @@ impl Effects for Local {
 /// command joins it before its first instruction runs, and the job ends every process in it when
 /// its last handle closes, so a crash of Ryuzi ends the tree too.
 #[cfg(windows)]
-mod job {
+pub(super) mod job {
     use std::ffi::c_void;
     use std::mem;
     use std::os::windows::io::AsRawHandle;

@@ -34,6 +34,7 @@ use crate::application::tools::{
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
 use crate::domain::model::ModelRef;
+use crate::domain::permission::SourceSettings;
 use crate::domain::plugin::{Inventory, Plugin, Scope};
 use crate::domain::session::{Denied, Message};
 pub(super) use crate::domain::turn::is_blank;
@@ -1054,28 +1055,40 @@ fn fail(error: &TurnError) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// The lines written before the request about what an untrusted Workspace's project settings
-/// file sets but print mode ignores: the comparator's notice for allow rules, with Ryuzi's names,
-/// then Ryuzi's own for env values withheld under ADR 0006. Both name `key`, the `projects` entry
-/// that would trust the Workspace, in `state_file`.
-pub fn untrusted_notices(values: &PrintValues, key: &str, state_file: &str) -> Vec<String> {
+/// One notice per withheld setting, naming the files that contributed to it
+/// (fixtures/settings/additional-directories-git-tracked-local-print.json), then
+/// the notice for project env values withheld under ADR 0006.
+pub fn untrusted_notices(
+    values: &PrintValues,
+    ignored_local: Option<&SourceSettings>,
+    key: &str,
+    state_file: &str,
+) -> Vec<String> {
     let remedy = remedy(key, state_file);
     let entries = |count: usize| if count == 1 { "entry" } else { "entries" };
     let mut notices = Vec::new();
-    let allow = values.ignored_allow_rules;
-    if allow > 0 {
+    for (setting, project, local) in [
+        (
+            "allow",
+            values.ignored_allow_rules,
+            ignored_local.map_or(0, |settings| settings.allow.len()),
+        ),
+        (
+            "additionalDirectories",
+            values.ignored_additional_directories,
+            ignored_local.map_or(0, |settings| settings.directories.len()),
+        ),
+    ] {
+        let files = match (project, local) {
+            (0, 0) => continue,
+            (0, _) => LOCAL_FILE.to_owned(),
+            (_, 0) => PROJECT_FILE.to_owned(),
+            _ => format!("{PROJECT_FILE} and {LOCAL_FILE}"),
+        };
+        let count = project + local;
         notices.push(format!(
-            "Ignoring {allow} permissions.allow {} from {PROJECT_FILE}: {remedy}",
-            entries(allow)
-        ));
-    }
-    // fixtures/settings/additional-directories-print.json, untrustedProjectNotice.
-    let directories = values.ignored_additional_directories;
-    if directories > 0 {
-        notices.push(format!(
-            "Ignoring {directories} permissions.additionalDirectories {} from {PROJECT_FILE}: \
-             {remedy}",
-            entries(directories)
+            "Ignoring {count} permissions.{setting} {} from {files}: {remedy}",
+            entries(count)
         ));
     }
     let withheld = &values.withheld_env;
@@ -1738,7 +1751,7 @@ mod tests {
             withheld_env: vec!["ANTHROPIC_BASE_URL".into()],
         };
         assert_eq!(
-            untrusted_notices(&values, "D:/o/repo", r"D:\p\.ryuzi.json"),
+            untrusted_notices(&values, None, "D:/o/repo", r"D:\p\.ryuzi.json"),
             [
                 format!("Ignoring 2 permissions.allow entries from .ryuzi/settings.json: {remedy}"),
                 format!(
@@ -1751,7 +1764,7 @@ mod tests {
                 ),
             ]
         );
-        assert!(untrusted_notices(&PrintValues::default(), "D:/w", "f").is_empty());
+        assert!(untrusted_notices(&PrintValues::default(), None, "D:/w", "f").is_empty());
     }
 
     #[test]

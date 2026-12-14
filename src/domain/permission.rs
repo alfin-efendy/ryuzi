@@ -152,9 +152,11 @@ pub struct SourceSettings {
     pub directories: Vec<String>,
 }
 
-/// What the command line says about permissions.
+/// The command line's permissions and the local settings file's status at launch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Launch {
+    /// Whether Git lists the Workspace's local settings file in its index.
+    pub local_tracked: bool,
     /// `--dangerously-skip-permissions`.
     pub skip: bool,
     /// `--permission-mode`.
@@ -164,6 +166,17 @@ pub struct Launch {
     pub deny: Vec<Rule>,
     /// `--add-dir`, as written.
     pub directories: Vec<String>,
+}
+
+impl Launch {
+    /// Before trust, neither the shared file nor a tracked local file can grant access.
+    pub fn accepts_grants(&self, source: Source, trusted: bool) -> bool {
+        match source {
+            Source::Project => trusted,
+            Source::Local => trusted || !self.local_tracked,
+            _ => true,
+        }
+    }
 }
 
 /// The directories a call's paths are judged against: the working directories of the Workspace,
@@ -243,9 +256,8 @@ impl Places {
         }
     }
 
-    /// The places of a launch in `workspace`: the workspace, then each existing directory the
-    /// settings sources list, an untrusted workspace's project entries left out, then each
-    /// existing directory `--add-dir` names, each once; a missing one is left out without a
+    /// The places of a launch in `workspace`: the workspace, then each directory granted by
+    /// settings, then each directory `--add-dir` names, each once. A missing one is left out without a
     /// message (fixtures/settings/additional-directories-print.json,
     /// authorization/read-outside-add-dir-print.json), and so is one inside the workspace, which
     /// the environment message does not name (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c,
@@ -264,7 +276,7 @@ impl Places {
         };
         let entries: Vec<&String> = sources
             .iter()
-            .filter(|(source, _)| trusted || *source != Source::Project)
+            .filter(|(source, _)| launch.accepts_grants(*source, trusted))
             .flat_map(|(_, settings)| &settings.directories)
             .chain(&launch.directories)
             .collect();
@@ -406,8 +418,8 @@ pub struct Policy {
 
 impl Policy {
     /// The policy of a launch: the command line's rules and mode, and each settings source's,
-    /// in the order user, project, local. An untrusted workspace's project allow rules are
-    /// dropped; its deny and ask rules, its local rules and its modes apply
+    /// in the order user, project, local. Trust gates only allow rules. Deny and ask
+    /// rules and modes still apply
     /// (fixtures/settings/permission-local-rules-print.json, permission-ask-rules-print.json).
     pub fn new(launch: &Launch, sources: &[(Source, &SourceSettings)], trusted: bool) -> Policy {
         let mut policy = Policy {
@@ -421,7 +433,7 @@ impl Policy {
             policy.deny.push((rule.clone(), Source::CliArg));
         }
         for (source, settings) in sources {
-            if trusted || *source != Source::Project {
+            if launch.accepts_grants(*source, trusted) {
                 policy
                     .allow
                     .extend(settings.allow.iter().map(|rule| (rule.clone(), *source)));
@@ -3887,6 +3899,57 @@ mod tests {
             decide(&[(Source::User, allowed), (Source::Project, ask)], false),
             Decision::Ask(Ask::Rule)
         );
+    }
+
+    /// fixtures/settings/additional-directories-git-tracked-local-print.json. Tracking
+    /// affects only grants, and only before trust.
+    #[test]
+    fn tracked_local_grants_need_trust() {
+        let local = SourceSettings {
+            allow: vec![rule("Bash(mkdir marker)")],
+            ask: vec![rule("Read")],
+            deny: vec![rule("Write")],
+            default_mode: Some(Some(Mode::AcceptEdits)),
+            directories: vec!["../extra".into()],
+            ..SourceSettings::default()
+        };
+        let user = allow(&["Bash(mkdir user)"]);
+        let sources = [(Source::User, &user), (Source::Local, &local)];
+        for (trusted, local_tracked, grants) in [
+            (false, true, false),
+            (false, false, true),
+            (true, true, true),
+        ] {
+            let launch = Launch {
+                local_tracked,
+                allow: vec![rule("Bash(mkdir cli)")],
+                directories: vec!["../cli".into()],
+                ..Launch::default()
+            };
+            let policy = Policy::new(&launch, &sources, trusted);
+            let places = Places::of_launch(
+                PathBuf::from("root/ws"),
+                None,
+                &launch,
+                &sources,
+                trusted,
+                |_| true,
+            );
+            let mut allowed = vec![
+                (rule("Bash(mkdir cli)"), Source::CliArg),
+                (rule("Bash(mkdir user)"), Source::User),
+            ];
+            let mut directories = vec![Path::new("root").join("cli")];
+            if grants {
+                allowed.push((rule("Bash(mkdir marker)"), Source::Local));
+                directories.insert(0, Path::new("root").join("extra"));
+            }
+            assert_eq!(policy.rules(Kind::Allow), allowed);
+            assert_eq!(places.additional(), directories);
+            assert_eq!(policy.rules(Kind::Ask), [(rule("Read"), Source::Local)]);
+            assert_eq!(policy.rules(Kind::Deny), [(rule("Write"), Source::Local)]);
+            assert_eq!(policy.mode, Mode::AcceptEdits);
+        }
     }
 
     /// fixtures/settings/permission-default-mode-print.json and

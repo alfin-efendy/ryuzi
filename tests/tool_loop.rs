@@ -1323,6 +1323,7 @@ fn assert_rule_case(case: &RuleCase, argv: &[&str], description: &str) {
     let setup = Setup {
         settings,
         trusted: case.trusted,
+        env: without_git(),
         ..Setup::default()
     };
     let run = ToolRun::new(argv, &setup, |_| {
@@ -3180,6 +3181,346 @@ fn print_add_dir_makes_the_folder_a_working_directory() {
         );
     }
 }
+
+// The no-Git fixtures have a system PATH. An unset PATH on Windows makes the
+// comparator treat the lookup as inconclusive and withhold both grants.
+fn without_git() -> Vec<(&'static str, String)> {
+    let Ok(system) = std::env::var("SystemRoot") else {
+        return Vec::new();
+    };
+    vec![("PATH", format!(r"{system}\System32;{system}"))]
+}
+
+/// Exercise both notices before the no-login refusal, without requiring a mock socket.
+/// The first three outcomes are measured in additional-directories-git-tracked-local-print.
+/// The failure and link cases follow the static reading of jA (chunk-48dbct1s).
+#[test]
+#[cfg(windows)]
+fn tracked_local_grants_before_dispatch() {
+    use std::os::windows::process::CommandExt;
+    use std::time::Instant;
+
+    let path = std::env::var_os("PATH").unwrap();
+    let git = std::env::split_paths(&path)
+        .find(|dir| dir.join("git.exe").is_file())
+        .expect("git on PATH");
+    for (name, withheld) in [
+        ("committed", true),
+        ("staged", true),
+        ("untracked", false),
+        ("damaged index", true),
+        ("no repository", false),
+        ("no git", false),
+        ("no PATH", true),
+        ("workspace git", true),
+        ("exit 1 without a registered git", false),
+        ("probe environment", false),
+        ("timeout", true),
+        ("linked folder", true),
+    ] {
+        let dirs = FreshDirs::new();
+        let ws = &dirs.workspace;
+        let folder = ws.join(".ryuzi");
+        let bin = dirs.harness().join("bin");
+        fs::create_dir(&bin).unwrap();
+        if name == "linked folder" {
+            let target = dirs.harness().join("settings");
+            fs::create_dir(&target).unwrap();
+            let made = Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&folder)
+                .arg(target)
+                .creation_flags(0x08000000)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        } else {
+            fs::create_dir(&folder).unwrap();
+        }
+        fs::write(
+            folder.join("settings.local.json"),
+            r#"{"permissions":{"allow":["Read"],"additionalDirectories":["../home"]}}"#,
+        )
+        .unwrap();
+        let run_git = |args: &[&str]| {
+            let run = dirs
+                .command_of(git.join("git.exe"), args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "NUL")
+                .creation_flags(0x08000000)
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "{name} {args:?}: {run:?}");
+        };
+        if matches!(name, "committed" | "staged" | "untracked" | "damaged index") {
+            run_git(&["init", "-q"]);
+            if name != "untracked" {
+                run_git(&["add", ".ryuzi/settings.local.json"]);
+            }
+            if name == "committed" {
+                run_git(&[
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-qm",
+                    "Track settings",
+                ]);
+            }
+            if name == "damaged index" {
+                fs::write(ws.join(".git/index"), b"broken").unwrap();
+            }
+        }
+        let mut cli = dirs.command(&["-p", "Read a note", "--output-format", "json"]);
+        cli.env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("ANTHROPIC_MODEL", MODEL)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .env("GIT_INDEX_FILE", bin.join("empty-index"));
+        match name {
+            "no PATH" => {}
+            "no git" => {
+                cli.env("PATH", &bin);
+            }
+            "workspace git" => {
+                fs::write(ws.join("git.cmd"), "@echo ran>planted.txt\r\n").unwrap();
+                cli.env("PATH", ws);
+            }
+            "exit 1 without a registered git" => {
+                // jA.A only consults the ordinary search when B8 has a Git
+                // registration. U in chunk-ba84zmh4 disables it on Windows.
+                fs::write(ws.join("git.cmd"), "@echo ran>planted.txt\r\n").unwrap();
+                fs::write(bin.join("git.cmd"), "@exit /b 1\r\n").unwrap();
+                cli.env("PATH", std::env::join_paths([ws, &bin]).unwrap());
+            }
+            "probe environment" => {
+                fs::write(
+                    bin.join("git.cmd"),
+                    concat!(
+                        "@if defined GIT_INDEX_FILE exit /b 2\r\n",
+                        "@if defined GIT_CONFIG_KEY_0 exit /b 2\r\n",
+                        "@if defined AWS_ACCESS_KEY_ID exit /b 2\r\n",
+                        "@if not \"%GIT_TRACE2%\"==\"0\" exit /b 2\r\n",
+                        "@if not \"%GIT_ALLOW_PROTOCOL%\"==\"/\" exit /b 2\r\n",
+                        "@if not \"%LC_ALL%\"==\"C\" exit /b 2\r\n",
+                        "@echo checked>checked.txt\r\n",
+                        "@echo error: pathspec 'file' 1>&2\r\n",
+                        "@exit /b 1\r\n",
+                    ),
+                )
+                .unwrap();
+                cli.env("PATH", &bin)
+                    .env("GIT_CONFIG_KEY_0", "color.status")
+                    .env("GIT_TRACE2", "1")
+                    .env("RYUZI_PROVIDER_MANAGED_BY_HOST", "1")
+                    .env("RYUZI_USE_BEDROCK", "1")
+                    .env("AWS_PROFILE", "test")
+                    .env("AWS_ACCESS_KEY_ID", "dummy");
+            }
+            "timeout" => {
+                fs::write(bin.join("git.cmd"), concat!(
+                    "@echo started>started.txt\r\n",
+                    "@\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -Command \"Start-Sleep -Seconds 6\" <nul >nul 2>&1\r\n",
+                    "@exit /b 1\r\n",
+                )).unwrap();
+                cli.env("PATH", &bin);
+            }
+            _ => {
+                cli.env("PATH", &git);
+            }
+        }
+        let start = Instant::now();
+        let output = cli.output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains("Not logged in"), "{name}: {output:?}");
+        assert!(!ws.join("planted.txt").exists());
+        if name == "probe environment" {
+            assert!(ws.join("checked.txt").is_file());
+        }
+        for key in ["allow", "additionalDirectories"] {
+            assert_eq!(
+                errors.contains(&format!("Ignoring 1 permissions.{key} ")),
+                withheld,
+                "{name}: {errors}"
+            );
+        }
+        if name == "timeout" {
+            assert!(ws.join("started.txt").is_file());
+            assert!((2.0..5.5).contains(&start.elapsed().as_secs_f32()));
+        }
+    }
+}
+
+/// fixtures/settings/additional-directories-git-tracked-local-print.json covers committed,
+/// staged, untracked, trusted and combined notices. Also check a local Bash grant, ignored
+/// files, a folder without Git and an unavailable Git executable.
+#[test]
+#[cfg(windows)]
+fn print_tracked_local_grants_need_trust() {
+    let fixture = common::fixture("settings/additional-directories-git-tracked-local-print.json");
+    let texts = &fixture["texts"];
+    let path = std::env::var_os("PATH").unwrap();
+    let git = std::env::split_paths(&path)
+        .find(|dir| dir.join("git.exe").is_file())
+        .expect("git on PATH");
+    for (name, withheld) in [
+        ("committed", true),
+        ("staged", true),
+        ("untracked", false),
+        ("ignored", false),
+        ("no repository", false),
+        ("no git", false),
+        ("trusted", false),
+        ("both", true),
+    ] {
+        let mut setup = Setup {
+            trusted: name == "trusted",
+            home_is_root: true,
+            files: vec![
+                ("root/extraA/a.txt", "extra A\n"),
+                ("root/extraB/b.txt", "extra B\n"),
+            ],
+            settings: vec![(
+                "local",
+                json!({"permissions": {
+                    "allow": ["Bash(mkdir c09-marker)"],
+                    "additionalDirectories": ["../extraA"]
+                }})
+                .to_string(),
+            )],
+            env: vec![
+                ("GIT_CONFIG_NOSYSTEM", "1".into()),
+                ("GIT_CONFIG_GLOBAL", "NUL".into()),
+            ],
+            ..Setup::default()
+        };
+        if name != "no git" {
+            setup.env.push(("PATH", git.display().to_string()));
+        } else {
+            setup.env.extend(without_git());
+        }
+        if name == "both" {
+            setup.settings.push((
+                "project",
+                json!({"permissions": {"additionalDirectories": ["../extraB"]}}).to_string(),
+            ));
+        }
+        let bash = bash_input("mkdir c09-marker", "Create a marker directory");
+        let mut argv = vec![
+            "-p",
+            "Make the marker and read both notes.",
+            "--output-format",
+            "json",
+        ];
+        if name != "both" {
+            argv.extend(["--add-dir", "../extraB"]);
+        }
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            let run_git = |args: &[&str]| {
+                let output = Command::new(git.join("git.exe"))
+                    .args(args)
+                    .current_dir(ws)
+                    .env_clear()
+                    .env("SystemRoot", std::env::var_os("SystemRoot").unwrap())
+                    .env("HOME", ws.parent().unwrap())
+                    .envs(setup.env.iter().cloned())
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "git {args:?}: {output:?}");
+            };
+            if name != "no repository" {
+                run_git(&["init", "-q"]);
+                match name {
+                    "ignored" => {
+                        fs::write(ws.join(".gitignore"), ".ryuzi/settings.local.json\n").unwrap()
+                    }
+                    "untracked" => {}
+                    _ => {
+                        run_git(&["add", ".ryuzi/settings.local.json"]);
+                        if name != "staged" {
+                            run_git(&["config", "--local", "user.name", "Test"]);
+                            run_git(&["config", "--local", "user.email", "test@example.invalid"]);
+                            run_git(&["commit", "-qm", "Track local settings"]);
+                        }
+                    }
+                }
+            }
+            let read = |id: &str, file: &str| {
+                let input = json!({"file_path": ws.parent().unwrap().join(file)});
+                tool_use_script(&format!("msg_{id}"), id, "Read", &input.to_string())
+            };
+            vec![
+                tool_use_script("msg_bash", "bash", "Bash", &bash),
+                read("read_a", r"extraA\a.txt"),
+                read("read_b", r"extraB\b.txt"),
+            ]
+        });
+        let ws = &run.dirs.workspace;
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        assert_eq!(run.requests.len(), 4, "{name}");
+        let outcome = if withheld { "needsApproval" } else { "ran" };
+        let mut bash_result = rule_outcome_text(outcome, ws).0;
+        if withheld && name != "both" {
+            // The approval message lists the directory granted by --add-dir too.
+            let extra = run.dirs.harness().join("extraB");
+            bash_result =
+                bash_result.replace("'), and", &format!("', '{}'), and", extra.display()));
+        }
+        let read_a = if withheld { "notGrantedA" } else { "readA" };
+        let read_b = if name == "both" {
+            "notGrantedB"
+        } else {
+            "readB"
+        };
+        assert_eq!(ws.join("c09-marker").is_dir(), !withheld, "{name}");
+        for (index, expected, refused) in [
+            (1, bash_result, withheld),
+            (2, rooted_text(texts[read_a].str(), &run), withheld),
+            (3, rooted_text(texts[read_b].str(), &run), name == "both"),
+        ] {
+            let result = run.tool_results(index).remove(0);
+            assert_eq!(result["content"].str(), expected, "{name}");
+            assert_eq!(
+                result.get("is_error").is_some_and(Json::bool),
+                refused,
+                "{name}"
+            );
+        }
+        let result = run.result();
+        assert_success(&result, 4, name);
+        let denied: Vec<_> = result["permission_denials"]
+            .array()
+            .iter()
+            .map(|entry| entry["tool_name"].str())
+            .collect();
+        let expected: &[&str] = match name {
+            "both" => &["Bash", "Read", "Read"],
+            _ if withheld => &["Bash", "Read"],
+            _ => &[],
+        };
+        assert_eq!(denied, expected, "{name}");
+        let notice = |key: &str| {
+            rooted_text(texts[key].str(), &run)
+                .replace(".claude", ".ryuzi")
+                .replace("{workspaceFwd}", &ws.to_string_lossy().replace('\\', "/"))
+                .replace("{profile}", &run.dirs.dir("config").to_string_lossy())
+        };
+        let stderr = if withheld {
+            let allow = notice("untrustedLocalNotice").replace("additionalDirectories", "allow");
+            let directories = if name == "both" {
+                "untrustedBothNotice"
+            } else {
+                "untrustedLocalNotice"
+            };
+            allow + &notice(directories)
+        } else {
+            String::new()
+        };
+        assert_eq!(run.stderr(), stderr, "{name}");
+    }
+}
+
 /// settings/additional-directories-print.json: `permissions.additionalDirectories` from the user,
 /// project and local files and `--add-dir` add up, so a Read in any of those directories runs
 /// without asking and a Read elsewhere outside the workspace is not granted. Absolute,
@@ -3218,6 +3559,7 @@ fn print_additional_directories_add_up_as_measured() {
         };
         let setup = Setup {
             trusted,
+            env: without_git(),
             files: vec![
                 ("root/extraA/a.txt", "extra A\n"),
                 ("root/extraB/b.txt", "extra B\n"),

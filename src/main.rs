@@ -19,7 +19,7 @@ use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
-    files, git_ignore, instructions, plugins, process, repository, settings, temporary,
+    files, git, git_ignore, instructions, plugins, process, repository, settings, temporary,
 };
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
 use application::model::{ModelSources, Origin};
@@ -133,7 +133,18 @@ fn main() -> ExitCode {
                 .map(|dir| instructions::normalize(&workspace.join(dir)))
                 .collect();
             let (key, trusted) = print_trust(&workspace);
-            let (project_env, mut notices) = print_settings(&workspace, &key, trusted);
+            let (web_search, tool_sources) = settings::tool_settings(&workspace);
+            let local = tool_sources
+                .iter()
+                .find(|(source, _)| *source == Source::Local)
+                .map(|(_, settings)| settings)
+                .filter(|settings| !settings.allow.is_empty() || !settings.directories.is_empty());
+            options.permissions.local_tracked =
+                !trusted && local.is_some() && git::local_settings_tracked(&workspace);
+            let ignored_local =
+                local.filter(|_| !options.permissions.accepts_grants(Source::Local, trusted));
+            let (project_env, mut notices) =
+                print_settings(&workspace, &key, trusted, ignored_local);
             // The plugins are read without running anything; an untrusted Workspace's own
             // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
             let plugins = plugins::load(&workspace, &options.plugin_dirs);
@@ -182,7 +193,9 @@ fn main() -> ExitCode {
                 }
             };
             // Both adapters receive the Session context and the permitted tools.
-            let mut actions = print_actions(&options.permissions, trusted);
+            let mut actions =
+                print_actions(&workspace, &options.permissions, trusted, &tool_sources)
+                    .with_web_search(web_search);
             let offered = actions.offered();
             let offers_bash = offered.iter().any(|tool| tool.name == "Bash");
             let (context, attachments, _) = instructions::session(
@@ -631,20 +644,22 @@ fn headless_chat(
 }
 
 /// Print mode's Actions in the current directory: the command line's permissions over the user,
-/// project and local settings files, an untrusted workspace's project allow rules and additional
-/// directories dropped, judged against the workspace, the directories `--add-dir` and the
+/// project and local settings files, judged against the workspace, the directories `--add-dir` and the
 /// settings add, and the home directory, with Git Bash and the local files and the timeouts the
 /// environment sets. A console interrupt stops a running command
 /// (fixtures/print/interrupt-during-tool-call.json).
-fn print_actions(launch: &Launch, trusted: bool) -> Actions<Local> {
-    let workspace = env::current_dir().unwrap_or_default();
-    let (web_search, sources) = settings::tool_settings(&workspace);
+fn print_actions(
+    workspace: &Path,
+    launch: &Launch,
+    trusted: bool,
+    sources: &[(Source, SourceSettings)],
+) -> Actions<Local> {
     let sources: Vec<(Source, &SourceSettings)> = sources
         .iter()
         .map(|(source, settings)| (*source, settings))
         .collect();
     let places = Places::of_launch(
-        workspace,
+        workspace.to_path_buf(),
         profile::home_dir(),
         launch,
         &sources,
@@ -654,7 +669,6 @@ fn print_actions(launch: &Launch, trusted: bool) -> Actions<Local> {
     let effects = Local::new(|name| env::var(name).ok(), true);
     Actions::new(Policy::new(launch, &sources, trusted), places, effects)
         .with_tool_search(|name| env::var(name).ok())
-        .with_web_search(web_search)
         .with_timeouts(Timeouts::from_env(|name| env::var(name).ok()))
 }
 
@@ -689,14 +703,16 @@ fn print_settings(
     workspace: &Path,
     key: &Path,
     trusted: bool,
+    ignored_local: Option<&SourceSettings>,
 ) -> (Vec<(String, String)>, Vec<String>) {
     let values = settings::project_values(workspace);
-    if values == ProjectValues::default() {
+    if values == ProjectValues::default() && ignored_local.is_none() {
         return Default::default();
     }
     let values = values.in_print_mode(trusted);
     let notices = print::untrusted_notices(
         &values,
+        ignored_local,
         &profile::project_key(key),
         &state_file().display().to_string(),
     );

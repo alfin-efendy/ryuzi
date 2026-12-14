@@ -9,6 +9,9 @@ use std::process::{Command, Stdio};
 use super::files;
 use crate::domain::context::GitStatus;
 
+mod local;
+pub use local::local_settings_tracked;
+
 /// The status of the repository that holds `working`, or `None` outside one, without git, or
 /// when git fails.
 pub fn status(working: &Path) -> Option<GitStatus> {
