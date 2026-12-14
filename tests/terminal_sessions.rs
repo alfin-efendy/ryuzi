@@ -221,6 +221,61 @@ fn session_id_names_a_new_shell_session_and_its_refusals_leave_the_console_named
     probe.assert_no_provider_request();
 }
 
+/// The exit's resume command repeats the launch's options before `--resume`, as typed, and none
+/// of them once a value would need quoting (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c,
+/// batch r: the comparator after `--permission-mode default --allowedTools Bash` and after a
+/// launch with `--allowedTools "Bash(git log:*)"`).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_exit_hint_repeats_the_launch_options_that_need_no_quoting() {
+    let probe = Probe::new();
+    let ws_a = probe.dir("ws-a");
+    probe.seed_profile(&[&ws_a]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Delta reply.");
+    let launches: [(&[&str], &str); 2] = [
+        (
+            &["--permission-mode", "default", "--allowedTools", "Bash"],
+            "--permission-mode default --allowedTools Bash --resume",
+        ),
+        (
+            &[
+                "--permission-mode",
+                "default",
+                "--allowedTools",
+                "Bash(git log:*)",
+            ],
+            "--resume",
+        ),
+    ];
+    for (args, command) in launches {
+        let context = format!("{args:?}");
+        let before = journals(&probe);
+        let capture = probe.launch_with(
+            args,
+            &ws_a,
+            SIZE,
+            &prompt_steps("Delta topic.", "Delta reply."),
+            &environment(&mock),
+        );
+        assert_eq!(capture.exit_code(), 0, "{context}");
+        let kept = journals(&probe);
+        let new: Vec<&String> = kept.iter().filter(|kept| !before.contains(kept)).collect();
+        assert_eq!(new.len(), 1, "{context}: {kept:?}");
+        let id = new[0]
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap()
+            .trim_end_matches(".jsonl");
+        let rows: Vec<(usize, String)> = hint_rows(id)
+            .into_iter()
+            .map(|(row, text)| (row, text.replace("--resume", command)))
+            .collect();
+        let after = capture.screen("after-exit");
+        assert_restored(after, &context);
+        assert_screen(after, &rows, &context);
+    }
+}
+
 /// fixtures/sessions/resume-picker-and-continue-120x40.json launch 8 and printSessionsOnly:
 /// `--continue` in a project without a Session, and in one with only a print Session, is refused
 /// before the shell opens with the fixture's row 0, the console named and the print Session

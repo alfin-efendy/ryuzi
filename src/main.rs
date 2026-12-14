@@ -112,6 +112,7 @@ fn main() -> ExitCode {
                     permissions,
                     opened,
                     plugin_dirs,
+                    resume_flags: cli::resume_flags(&args),
                 };
                 tui::run(opening, launched)
             }

@@ -479,6 +479,111 @@ fn interactive_fork(args: &[&str]) -> Option<Result<Reopen, &'static str>> {
     }))
 }
 
+/// How many values an option of the shell's command line takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Values {
+    None,
+    One,
+    /// The next word unless it is an option.
+    Optional,
+    /// Every following word that is not an option.
+    Many,
+}
+
+/// The options a shell launch accepts, for [`resume_flags`]: each option's spellings, the values
+/// it takes, and whether the resume command repeats it. The Session options are left out, as
+/// the comparator leaves them out (chunk-z762jbtw.js, static reading).
+const SHELL_OPTIONS: &[(&[&str], Values, bool)] = &[
+    (&["--disable-slash-commands"], Values::None, true),
+    (&["--plugin-dir"], Values::One, true),
+    (&["--permission-mode"], Values::One, true),
+    (&["--model"], Values::One, true),
+    (&["--add-dir"], Values::Many, true),
+    (&["--allowedTools", "--allowed-tools"], Values::Many, true),
+    (
+        &["--disallowedTools", "--disallowed-tools"],
+        Values::Many,
+        true,
+    ),
+    (&["-c", "--continue"], Values::None, false),
+    (&["-r", "--resume"], Values::Optional, false),
+    (&["--session-id"], Values::One, false),
+    (&["--fork-session"], Values::None, false),
+];
+
+/// The options of a shell launch with `args` that the resume command printed at exit repeats, as
+/// one text: every option and its values as typed and in the order typed, without the Session
+/// options. Nothing is repeated once one word would need quoting: an option with a character
+/// other than a letter, a digit or one of `_/:@=+-`, a value with one other than those and `.`
+/// or starting with `@`, `=` or `-`, a word that names a file under `/dev/` or `/proc/`, or an
+/// option that is not the shell's (chunk-z762jbtw.js, static reading; evidence
+/// 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r: `--permission-mode acceptEdits`, three options
+/// in their order, `--plugin-dir` twice, and none after `--allowedTools "Bash(git log:*)"`). The
+/// comparator's `--option=value` spelling, which no shell launch of Ryuzi accepts, is not read.
+pub fn resume_flags(args: &[OsString]) -> String {
+    let Some(args) = args
+        .iter()
+        .map(|arg| arg.to_str())
+        .collect::<Option<Vec<&str>>>()
+    else {
+        return String::new();
+    };
+    let is_option = |word: &str| word.len() > 1 && word.starts_with('-');
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_/:@=+-".contains(c);
+    let device = |word: &str| {
+        ["/dev/", "/proc/"]
+            .iter()
+            .any(|path| word.starts_with(path) || word.contains(&format!("={path}")))
+    };
+    let mut kept: Vec<&str> = Vec::new();
+    let mut words = args.iter().copied().peekable();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            break;
+        }
+        if !is_option(word) {
+            continue;
+        }
+        let Some((_, values, repeated)) = SHELL_OPTIONS
+            .iter()
+            .find(|(names, ..)| names.contains(&word))
+        else {
+            return String::new();
+        };
+        let mut taken = Vec::new();
+        match values {
+            Values::None => {}
+            Values::One => match words.next() {
+                Some(value) => taken.push(value),
+                None => return String::new(),
+            },
+            Values::Optional => taken.extend(words.next_if(|value| !is_option(value))),
+            Values::Many => {
+                while let Some(value) = words.next_if(|value| !is_option(value)) {
+                    taken.push(value);
+                }
+            }
+        }
+        if !repeated {
+            continue;
+        }
+        let value_fits = |value: &&str| {
+            value.starts_with(|c: char| c.is_ascii_alphanumeric() || "_./:+".contains(c))
+                && value.chars().all(|c| plain(c) || c == '.')
+        };
+        if !word[1..].chars().all(plain)
+            || !taken.iter().all(value_fits)
+            || device(word)
+            || taken.iter().any(|value| device(value))
+        {
+            return String::new();
+        }
+        kept.push(word);
+        kept.extend(taken);
+    }
+    kept.join(" ")
+}
+
 /// A print argument list, read as the comparator's parser reads it: `-p` once or more, or
 /// `--print` once, at most one prompt argument, `--model` with a value, `-c` or `--resume` with a
 /// value once (fixtures/sessions/print-continue.json, print-resume.json), and `--output-format`
@@ -1255,6 +1360,60 @@ fn is_option(spelling: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r, the comparator's exit after each
+    /// launch; the Session options and the refused words from static reading (chunk-z762jbtw.js).
+    #[test]
+    fn the_resume_command_repeats_the_launch_options_that_need_no_quoting() {
+        let flags =
+            |args: &[&str]| resume_flags(&args.iter().map(OsString::from).collect::<Vec<_>>());
+        assert_eq!(flags(&[]), "");
+        assert_eq!(
+            flags(&["--permission-mode", "default"]),
+            "--permission-mode default"
+        );
+        assert_eq!(
+            flags(&[
+                "--model",
+                "claude-opus-5-5",
+                "--permission-mode",
+                "default",
+                "--allowedTools",
+                "Bash",
+                "Read"
+            ]),
+            "--model claude-opus-5-5 --permission-mode default --allowedTools Bash Read"
+        );
+        assert_eq!(
+            flags(&["--plugin-dir", "pd", "--plugin-dir", "pe"]),
+            "--plugin-dir pd --plugin-dir pe"
+        );
+        assert_eq!(flags(&["--plugin-dir", "./pd"]), "--plugin-dir ./pd");
+        assert_eq!(
+            flags(&["--disable-slash-commands"]),
+            "--disable-slash-commands"
+        );
+        // One value that needs quoting, and nothing is repeated.
+        let quoted = [
+            "--permission-mode",
+            "default",
+            "--allowedTools",
+            "Bash(git log:*)",
+            "--model",
+            "claude-opus-5-5",
+        ];
+        assert_eq!(flags(&quoted), "");
+        assert_eq!(flags(&["--plugin-dir", r"C:\plugins\one"]), "");
+        assert_eq!(flags(&["--add-dir", "/dev/shm"]), "");
+        assert_eq!(flags(&["--add-dir", "@other"]), "");
+        // The Session options are left out with their values; any other option ends it.
+        assert_eq!(
+            flags(&["--resume", "3b9c2f4e", "--fork-session", "--model", "m"]),
+            "--model m"
+        );
+        assert_eq!(flags(&["--session-id", "3b9c2f4e", "-c"]), "");
+        assert_eq!(flags(&["--model", "m", "--verbose"]), "");
+    }
 
     #[test]
     fn legacy_chatgpt_status_distinguishes_plan_accounts() {

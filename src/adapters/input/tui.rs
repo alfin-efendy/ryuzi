@@ -193,7 +193,8 @@ impl Boot {
 /// What the command line gives the shell: its commands unless `slash_commands` is false, `chat`'s
 /// Providers and the Model `models` or the settings files name, if any, the environment's `key`,
 /// if the user approves it, the permissions, the Session `opened`, new or reopened from its
-/// journal, and the `--plugin-dir` folders.
+/// journal, the `--plugin-dir` folders, and the launch's options as the exit's resume command
+/// repeats them.
 pub struct Launched {
     pub slash_commands: bool,
     pub chat: Chat,
@@ -202,6 +203,7 @@ pub struct Launched {
     pub permissions: permission::Launch,
     pub opened: Opened,
     pub plugin_dirs: Vec<String>,
+    pub resume_flags: String,
 }
 
 /// The shell's Actions in `workspace`: the rules of the user, project and local settings files of
@@ -526,6 +528,7 @@ fn session<P: Profile>(
         queue: Default::default(),
         workspace,
         session: opened.id,
+        resume_flags: launch.resume_flags,
         transcript,
         info: (!left_out.is_empty()).then(|| view::started_without(&left_out)),
         scroll: 0,
@@ -830,11 +833,19 @@ fn declined(code: u8) -> Answer {
 
 /// The rows a shell that ends with a kept Session prints below what it left on screen: how to
 /// resume it, with Ryuzi's command (fixtures/terminal/exit-paths.json,
-/// sessions/interactive-forks-and-ids-120x40.json). The cursor ends on the row after them.
-fn resume_hint(session: &str) -> Vec<String> {
+/// sessions/interactive-forks-and-ids-120x40.json). The cursor ends on the row after them. The
+/// command repeats the launch's options `flags` ([`cli::resume_flags`]); options with a `/` or a
+/// `.` only when the whole command fits the screen's `columns` (chunk-w5hzhzjk.js, static
+/// reading; evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r: `--plugin-dir ./pd` repeated,
+/// a path that makes the command wider than 120 columns not, and options without either
+/// repeated in a command of 123 columns).
+fn resume_hint(session: &str, flags: &str, columns: usize) -> Vec<String> {
+    let plain = format!("{} --resume {session}", view::COMMAND);
+    let repeating = format!("{} {flags} --resume {session}", view::COMMAND);
+    let repeats = !flags.is_empty() && (!flags.contains(['/', '.']) || repeating.len() <= columns);
     vec![
         "Resume this session with:".to_owned(),
-        format!("{} --resume {session}", view::COMMAND),
+        if repeats { repeating } else { plain },
     ]
 }
 
@@ -906,6 +917,8 @@ struct Shell<'a> {
     workspace: PathBuf,
     shown: String,
     session: String,
+    /// The launch's options that the exit's resume command repeats.
+    resume_flags: String,
     composer: Composer,
     skills: Option<Skills>,
     conversation: Conversation,
@@ -1341,11 +1354,12 @@ impl Shell<'_> {
     }
 
     /// The shell's ending when the user exits: status 0, and how to resume the Session once its
-    /// journal keeps it; a Session that kept nothing gets no hint (fixtures/terminal/exit-paths.json).
-    fn exit(&self) -> Ending {
+    /// journal keeps it, on a screen `columns` wide; a Session that kept nothing gets no hint
+    /// (fixtures/terminal/exit-paths.json).
+    fn exit(&self, columns: usize) -> Ending {
         Ending {
             message: match self.conversation.session_kept() {
-                true => resume_hint(&self.session),
+                true => resume_hint(&self.session, &self.resume_flags, columns),
                 false => Vec::new(),
             },
             ..quit(0)
@@ -1391,7 +1405,7 @@ impl Shell<'_> {
                             Effect::BackslashReturn => {
                                 let _ = profile::record_backslash_return();
                             }
-                            Effect::Exit => return Ok(self.exit()),
+                            Effect::Exit => return Ok(self.exit(width)),
                             Effect::Clear(line) => {
                                 if self.clear(line) {
                                     drawing.shown = None;

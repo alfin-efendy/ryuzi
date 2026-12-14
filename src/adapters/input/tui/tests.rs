@@ -286,6 +286,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         workspace: PathBuf::from("workspace"),
         shown: "~\\workspace".into(),
         session: "session".into(),
+        resume_flags: String::new(),
         composer: Composer::new(Catalog::new(Vec::new(), Vec::new(), false), None),
         conversation,
         export: None,
@@ -4964,17 +4965,42 @@ fn the_exit_names_how_to_resume_a_kept_session() {
     let path = scratch.0.join("S1.jsonl");
     let mut boot = Boot::default();
     let (mut shell, _) = journal_shell(&mut boot, vec![text("Reply.")], allow_bash(), None, &path);
-    let ending = shell.exit();
+    let ending = shell.exit(WIDTH);
     assert_eq!((ending.code, ending.message.len()), (0, 0));
     shell.enter("Hello.");
     shell.wait(|shell| !shell.conversation.busy());
-    let ending = shell.exit();
+    let ending = shell.exit(WIDTH);
     assert_eq!(ending.code, 0);
     assert_eq!(
         ending.message,
         ["Resume this session with:", "ryuzi --resume session"]
     );
     assert!(!ending.spare_row);
+}
+
+/// The exit's resume command repeats the launch's options before `--resume`, however wide the
+/// command gets; options with a path only while the whole command fits the screen (evidence
+/// 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch r, the comparator at 120 columns with Ryuzi's
+/// command for its own).
+#[test]
+fn the_resume_command_repeats_the_launch_options() {
+    let command = |flags: &str, columns| resume_hint("session", flags, columns).remove(1);
+    assert_eq!(command("", 120), "ryuzi --resume session");
+    assert_eq!(
+        command("--permission-mode acceptEdits", 120),
+        "ryuzi --permission-mode acceptEdits --resume session"
+    );
+    assert_eq!(
+        command("--permission-mode default --allowedTools Bash", 20),
+        "ryuzi --permission-mode default --allowedTools Bash --resume session"
+    );
+    let path = "ryuzi --plugin-dir ./pd --resume session";
+    assert_eq!(command("--plugin-dir ./pd", path.len()), path);
+    assert_eq!(
+        command("--plugin-dir ./pd", path.len() - 1),
+        "ryuzi --resume session"
+    );
+    assert_eq!(command("--model a.b", 20), "ryuzi --resume session");
 }
 
 /// fixtures/sessions/killed-action-continue-120x40.json: the shell records the reply that asks
