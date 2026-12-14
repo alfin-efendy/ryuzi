@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::json::{quote, Json};
-use common::mock::MockProvider;
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     assert_drawn_cursor, assert_rows, ending_at, forward, keys, keys_apart, row, sleep, text, tree,
     wait_exit, wait_for, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
@@ -590,6 +590,93 @@ fn dismissing_the_menu_and_unknown_commands() {
     assert_rows(capture.screen("enter"), &enter, "/help enter");
     assert_eq!(capture.exit_code(), 0);
     probe.assert_no_provider_request();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn clipped_transcript_above_a_file_permission_panel() {
+    use serde_json::{json, Value};
+
+    let fixture = common::fixture("authorization/write-over-and-edit-failures-120x40.json");
+    let turns = &fixture["steps"];
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings("{\"theme\":\"auto\"}\n");
+    let existing = ws.join("existing.txt");
+    let multi = ws.join("multi.txt");
+    fs::write(&existing, "old line\n").unwrap();
+    fs::write(&multi, "x = 1\nx = 1\n").unwrap();
+
+    let call = |n: usize, tool: &str, input: Value| {
+        let id = format!("toolu_c08_0814{n:02}");
+        tool_use_script(&format!("msg_{id}"), &id, tool, &input.to_string())
+    };
+    let missing = json!({"file_path": multi, "old_string": "absent text", "new_string": "y = 2"});
+    let mut edit = json!({"file_path": multi, "old_string": "x = 1", "new_string": "x = 2"});
+    let ambiguous = call(5, "Edit", edit.clone());
+    edit["replace_all"] = json!(true);
+    let write = json!({"file_path": existing, "content": "new line\n"});
+    let scripts = [
+        call(1, "Read", json!({"file_path": existing})),
+        call(2, "Write", write),
+        text_script("msg_write", "Write done."),
+        call(3, "Read", json!({"file_path": multi})),
+        call(4, "Edit", missing),
+        ambiguous,
+        call(6, "Edit", edit),
+        text_script("msg_edit", "Edits done."),
+    ];
+    let root = probe.dir("mock");
+    let model = "claude-opus-5-5";
+    let mut args = vec!["--target-model".to_owned(), model.to_owned()];
+    for (index, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("queue-{index}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&root, &args);
+    let steps = [
+        composer(),
+        text("replace", turns[0]["input"]["text"].str()),
+        keys("send", &["Enter"]),
+        wait_for("overwrite", turns[0]["rows"]["34"].str()),
+        keys("approve write", &["Enter"]),
+        wait_for("written", "● Write done."),
+        text("fix", turns[2]["input"]["text"].str()),
+        keys("submit", &["Enter"]),
+        wait_for("edit", turns[2]["rows"]["34"].str()),
+        keys("approve edit", &["Enter"]),
+        wait_for("edited", "● Edits done."),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", model.to_owned()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    // discovery/scrolled-transcript-top-row-{120x40,80x24}.json, observed.rowZero:
+    // only the last row of the first Read is in view. Keep its space above the Write.
+    assert_eq!(row(capture.screen("edit"), 0), "");
+    for (label, step, rows) in [
+        ("overwrite", 0, &[8, 26][..]),
+        ("edit", 2, &[1, 2, 11, 13, 15, 18, 24, 34][..]),
+        ("edited", 3, &[2, 4, 6, 25, 32][..]),
+    ] {
+        for &at in rows {
+            let key = at.to_string();
+            let expected = turns[step]["rows"][key.as_str()].str();
+            assert_eq!(row(capture.screen(label), at), expected, "{label} row {at}");
+        }
+    }
 }
 
 #[test]

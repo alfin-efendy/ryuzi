@@ -752,7 +752,7 @@ impl Widget for &Frame<'_> {
                 }
             }
         };
-        let (above, prompts) = self.above(width);
+        let (above, prompts, entry_ends) = self.above(width);
         let height = usize::from(area.height);
         // The consent panel takes the place of the composer and its footer, showing its end when
         // it is taller than the screen ([`fitted`]); the detailed transcript leaves only the
@@ -766,7 +766,11 @@ impl Widget for &Frame<'_> {
             let (bottom, hidden) = fitted(bottom, height);
             let top = height.saturating_sub(bottom.len());
             let skipped = above.len().saturating_sub(top);
-            for (row, text) in above[skipped..].iter().enumerate() {
+            // Above a panel, leave row zero blank if only the last row of an entry fits
+            // (fixtures/authorization/write-over-and-edit-failures-120x40.json, step 2).
+            let clipped = skipped > 0 && entry_ends.contains(&(skipped + 1));
+            let visible = above[skipped..].iter().enumerate();
+            for (row, text) in visible.skip(usize::from(clipped)) {
                 put(row, text);
             }
             for (index, text) in bottom.iter().enumerate() {
@@ -913,8 +917,8 @@ fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usize) {
 impl Frame<'_> {
     /// The rows above the composer: a blank row, the header, a blank row, the message, the notice
     /// under the header, each transcript entry after a blank row and the running Turn's thinking
-    /// group after one; and which of them are the rows of submitted lines.
-    fn above(&self, width: usize) -> (Vec<String>, Vec<usize>) {
+    /// group after one; the rows of submitted lines and, for a panel, each entry's exclusive end.
+    fn above(&self, width: usize) -> (Vec<String>, Vec<usize>, Vec<usize>) {
         let mut above = vec![String::new()];
         above.extend(header(width, self.workspace, self.model.as_deref()));
         above.push(String::new());
@@ -922,6 +926,7 @@ impl Frame<'_> {
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         let mut prompts = Vec::new();
+        let mut entry_ends = Vec::new();
         for entry in self.transcript {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
@@ -933,12 +938,15 @@ impl Frame<'_> {
                 prompts.push(above.len());
             }
             above.extend(entry.rows(width));
+            if self.panel.is_some() {
+                entry_ends.push(above.len());
+            }
         }
         if let Some(group) = &self.group {
             above.push(String::new());
             above.extend(group.iter().cloned());
         }
-        (above, prompts)
+        (above, prompts, entry_ends)
     }
 
     /// On a screen `width` x `height`: how many of the draft's rows its area shows, how many rows
@@ -981,7 +989,7 @@ impl Frame<'_> {
     /// scroll up; `None` while it does not show the composer.
     pub fn scroll_bounds(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         let (_, room) = self.room(width, height)?;
-        let (above, _) = self.above(width);
+        let (above, ..) = self.above(width);
         Some((room, above.len().saturating_sub(room)))
     }
 }
@@ -1078,7 +1086,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     if frame.detailed {
-        let (mut rows, _) = frame.above(width);
+        let (mut rows, ..) = frame.above(width);
         let skip = rows.len().saturating_sub(height.saturating_sub(3));
         rows.drain(..skip);
         rows.push(rule(width));
@@ -2044,6 +2052,36 @@ mod tests {
         assert_eq!(nine[0], "");
         assert_eq!(nine[2], "e1");
         assert_eq!(nine[18], "e9");
+    }
+
+    #[test]
+    fn a_panel_leaves_the_top_row_blank_when_only_one_row_of_an_entry_fits() {
+        // fixtures/discovery/scrolled-transcript-top-row-80x24.json, observed.rowZero:
+        // count the visible rows of the entry, including any blank rows inside it.
+        let transcript = [
+            Entry::Rows(vec![
+                "first".into(),
+                "second".into(),
+                "".into(),
+                "third".into(),
+                "last".into(),
+            ]),
+            Entry::Row("next".into()),
+        ];
+        let frame = Frame {
+            transcript: &transcript,
+            panel: Some(vec!["panel".into()]),
+            ..Default::default()
+        };
+        assert_eq!(
+            drawn(&frame, 80, 7).0,
+            ["second", "", "third", "last", "", "next", "panel"]
+        );
+        assert_eq!(
+            drawn(&frame, 80, 5).0,
+            ["third", "last", "", "next", "panel"]
+        );
+        assert_eq!(drawn(&frame, 80, 4).0, ["", "", "next", "panel"]);
     }
 
     #[test]
