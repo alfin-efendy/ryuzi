@@ -1340,7 +1340,7 @@ fn step(at: Option<usize>, count: usize, down: bool) -> usize {
 }
 
 /// The name of the editor ctrl+g would open.
-fn editor_name() -> String {
+pub(super) fn editor_name() -> String {
     named_editor(env::var("VISUAL").ok(), env::var("EDITOR").ok())
 }
 

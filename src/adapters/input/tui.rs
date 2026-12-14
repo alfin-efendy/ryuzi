@@ -16,6 +16,7 @@ mod mentions;
 mod menu;
 mod permissions;
 mod plugin_panel;
+mod question;
 mod resume;
 mod rewind;
 mod skills;

@@ -498,6 +498,52 @@ mod mode {
         }
 
         #[test]
+        fn question_early_enter() {
+            use crate::adapters::input::tui::{tests::question_shell, Boot};
+            let mut boot = Boot::default();
+            let mut console = console();
+            deliver(&console, "/permissions");
+            let mut shell = question_shell(&mut boot);
+            // A separate write already read when the dialog is about to draw.
+            deliver(&console, "\r");
+            for _ in "/permissions\r".chars() {
+                shell.conversation.show_waiting_prompt();
+                assert!(shell.conversation.undrawn_prompt());
+                console.draw_prompt(|| panic!("drew before Enter")).unwrap();
+                let Some(Event::Input(input)) = console.next(None).unwrap() else {
+                    panic!()
+                };
+                shell.input(input, Instant::now(), 120, 40);
+            }
+            assert!(shell.conversation.modal());
+            assert!(shell.conversation.busy());
+            assert!(!shell.conversation.undrawn_prompt());
+            assert!(shell
+                .conversation
+                .panel_at(120, 40)
+                .unwrap()
+                .iter()
+                .any(|r| r.contains("Permissions")));
+            for _ in 0..3 {
+                if !shell.conversation.modal() {
+                    break;
+                }
+                shell.input(Input::Key(Key::Esc), Instant::now(), 120, 40);
+            }
+            shell.conversation.show_waiting_prompt();
+            assert!(shell.conversation.undrawn_prompt());
+            console
+                .draw_prompt(|| {
+                    shell.conversation.drawn();
+                    Ok(())
+                })
+                .unwrap();
+            assert!(!shell.conversation.undrawn_prompt());
+            shell.input(Input::Key(Key::Enter), Instant::now(), 120, 40);
+            assert!(!shell.conversation.modal());
+        }
+
+        #[test]
         fn turn_keys_finite_reads() {
             let mut console = console();
             deliver(&console, "a");

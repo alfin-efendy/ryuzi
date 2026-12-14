@@ -4993,6 +4993,91 @@ fn ping_turns(after: &str) -> Vec<Vec<Content>> {
     vec![vec![ping], text(after)]
 }
 
+pub(super) fn question_shell(boot: &mut Boot) -> Shell<'_> {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../fixtures/authorization/ask-user-question-single-and-other-120x40.json"
+    ))
+    .unwrap();
+    let input = fixture["cases"][0]["scriptedReplies"][0]["toolUse"]["input"].clone();
+    let call = tool_call("q", "AskUserQuestion", input);
+    let provider = anthropic().turns(vec![vec![call], text("Done.")]).shared();
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: Default::default(),
+        ended: Default::default(),
+    });
+    let actions = Actions::new(Policy::default(), read_places(), effects).interactive();
+    let conversation = talk(chat(&[provider]))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut shell = shell(boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("Ask me.");
+    shell.take_until(|s| s.conversation.modal());
+    shell
+}
+
+#[test]
+fn question_hidden_focus() {
+    let mut boot = Boot::default();
+    let mut shell = question_shell(&mut boot);
+    assert!(!shell.screen_at(WIDTH, 4).iter().any(|r| r.contains("Red")));
+    shell.conversation.drawn();
+    shell.key_at(Key::Enter, WIDTH, 4);
+    assert!(shell.conversation.modal());
+    assert!(shell.screen()[31].contains("Red"));
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+}
+
+#[test]
+fn question_other_paste() {
+    let mut boot = Boot::default();
+    let mut shell = question_shell(&mut boot);
+    shell.conversation.drawn();
+    shell.input(
+        Input::Paste("ignored".into()),
+        Instant::now(),
+        WIDTH,
+        HEIGHT,
+    );
+    shell.key(Key::Down);
+    shell.key(Key::Down);
+    shell.key(Key::Char('G'));
+    shell.input(Input::Paste("reen".into()), Instant::now(), WIDTH, HEIGHT);
+    assert_eq!(shell.screen()[35], "❯ 3. Green");
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("Which color? → Green")));
+    assert!(shell.composer.draft().text().is_empty());
+}
+
+// Measurement 14df673f-1033-4988-94e4-e99ccb1e961b.
+#[test]
+fn question_ctrl_c() {
+    let mut boot = Boot::default();
+    let mut shell = question_shell(&mut boot);
+    shell.conversation.drawn();
+    for i in 0..4 {
+        if i > 0 {
+            shell.key(Key::Down);
+        }
+        let panel = shell.conversation.panel(WIDTH);
+        shell.key(Key::CtrlC);
+        assert!(shell.conversation.busy());
+        assert_eq!(shell.conversation.panel(WIDTH), panel);
+    }
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell.screen().iter().any(|r| r.contains("Done.")));
+}
+
 /// fixtures/authorization/turn-keys-120x40.json, k-early-1 and k-early-paste. Polling
 /// can open a question between reading a batch and handling it. The composer keeps that
 /// batch in order. Only a key after the first frame can grant permission.

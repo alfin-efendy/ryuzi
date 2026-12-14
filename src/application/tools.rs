@@ -7,6 +7,7 @@
 pub mod bash;
 mod plan;
 pub use plan::PlanEntry;
+pub mod question;
 mod read;
 pub mod search;
 mod tool_search;
@@ -45,7 +46,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 10] = [
+pub const TOOLS: [ToolSpec; 11] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -94,7 +95,7 @@ pub const TOOLS: [ToolSpec; 10] = [
         schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"content":{"type":"string","description":"The file's whole content"}},"required":["file_path","content"],"additionalProperties":false}"#,
     },
     tool_search::SPEC,
-    // NotebookEdit stands last so the tools before it keep their places
+    // NotebookEdit follows ToolSearch so the tools before it keep their places
     // (chunk-gdz2eg6a.js, "Edit a cell in a Jupyter notebook" and "notebook_path").
     ToolSpec {
         name: "NotebookEdit",
@@ -102,6 +103,7 @@ pub const TOOLS: [ToolSpec; 10] = [
                       source, insert a cell after it, or delete it.",
         schema: r#"{"type":"object","properties":{"notebook_path":{"type":"string","description":"Absolute path to the .ipynb file"},"cell_id":{"type":"string","description":"ID of the cell to change or insert after. Where a cell has no ID, cell-N names the cell at position N, counted from 0. Omit it to insert at the start"},"new_source":{"type":"string","description":"New cell source"},"cell_type":{"type":"string","enum":["code","markdown"],"description":"Required for an insert. On a replace it changes the cell's type"},"edit_mode":{"type":"string","enum":["replace","insert","delete"],"description":"Replace when omitted"}},"required":["notebook_path","new_source"],"additionalProperties":false}"#,
     },
+    question::SPEC,
 ];
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
@@ -362,6 +364,12 @@ pub enum Check {
     Refuse(ToolResult, Report),
     /// It needs approval.
     Ask(Question),
+    Collect(question::Item),
+}
+
+pub enum Inquiry<'a> {
+    Permission(&'a Question),
+    Collect(&'a question::Item),
 }
 
 /// What a call that needs approval is put to the user with: why it needs approval, what the
@@ -537,9 +545,11 @@ pub enum Offer {
     Nothing,
 }
 
-/// An answer to a call that needs approval.
+/// A reply to one pending call. A selection cannot grant permission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
+    Selected(String),
+    Chat,
     /// Nobody can be asked, as in print mode: the call is denied with the reason's text.
     Unanswerable,
     /// Run it.
@@ -705,6 +715,7 @@ pub enum Folder {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
     pub mode_revision: u64,
+    interactive: bool,
     pub policy: Policy,
     pub places: Places,
     /// How many additional working directories still precede the primary directory's grant.
@@ -724,6 +735,10 @@ pub fn judged(shared: &SharedJudgement) -> MutexGuard<'_, Judgement> {
 }
 
 impl Judgement {
+    pub fn plan_path(&self) -> Option<&Path> {
+        self.plan.file()
+    }
+
     pub fn shell_mode(&self) -> Mode {
         if self.plan.active {
             Mode::Plan
@@ -806,7 +821,8 @@ impl Judgement {
     }
 
     fn disabled(&self, name: &str) -> bool {
-        (name == "WebSearch" && self.web_search == web_search::Service::Off)
+        (name == question::SPEC.name && !self.interactive)
+            || (name == "WebSearch" && self.web_search == web_search::Service::Off)
             || self.policy.disables(name)
     }
 
@@ -947,7 +963,6 @@ pub struct Actions<E: Effects> {
     attachments: Option<Box<dyn Attachments + Send>>,
     tool_results: Option<PathBuf>,
     timeouts: Timeouts,
-    interactive: bool,
     plan_profile: Option<PathBuf>,
     session: Option<(String, PathBuf)>,
     tasks: Vec<Started>,
@@ -1026,6 +1041,7 @@ impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         Actions {
             judgement: Arc::new(Mutex::new(Judgement {
+                interactive: false,
                 policy,
                 places,
                 root_granted: None,
@@ -1040,7 +1056,6 @@ impl<E: Effects> Actions<E> {
             attachments: None,
             tool_results: None,
             timeouts: Timeouts::default(),
-            interactive: false,
             plan_profile: None,
             session: None,
             tasks: Vec::new(),
@@ -1087,8 +1102,8 @@ impl<E: Effects> Actions<E> {
 
     /// Words a background command's result for the interactive shell, and leaves the end of one
     /// during a Turn to the shell ([`Actions::notification`]) instead of the Turn.
-    pub fn interactive(mut self) -> Actions<E> {
-        self.interactive = true;
+    pub fn interactive(self) -> Actions<E> {
+        self.judged().interactive = true;
         self
     }
 
@@ -1150,7 +1165,7 @@ impl<E: Effects> Actions<E> {
     /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive shell gets none: it notifies
     /// once the Turn has ended (P24-interactive.json, narrowed.interactiveNotificationTurn).
     fn ended_within_turn(&mut self) -> Vec<String> {
-        if self.interactive {
+        if self.judged().interactive {
             return Vec::new();
         }
         std::iter::from_fn(|| self.notification(None))
@@ -1713,6 +1728,14 @@ impl<E: Effects> Actions<E> {
                 },
             )
         };
+        if name == question::SPEC.name {
+            return match question::parse(call) {
+                Err(Some(issue)) => refused(issue),
+                Err(None) => invalid(),
+                Ok(_) if self.mode() == Mode::DontAsk => denied(Denial::DontAsk),
+                Ok(item) => Check::Collect(item),
+            };
+        }
         let change = match (name, &path) {
             ("Write" | "Edit" | "NotebookEdit", Some(path)) => {
                 if name == "Edit" && unchanged(call) {
@@ -2118,7 +2141,7 @@ impl<E: Effects> Actions<E> {
         let session = self.session.as_ref().map_or("", |(id, _)| id.as_str());
         match self.effects.start_task(shell, session) {
             Ok(task) => {
-                let text = bash::started(&task.id, &task.file, self.interactive);
+                let text = bash::started(&task.id, &task.file, self.judged().interactive);
                 self.tasks.push(Started {
                     task,
                     call: call.id.clone(),
@@ -2751,7 +2774,7 @@ pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
-    ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
+    ask: &mut dyn FnMut(&ToolUse, Inquiry<'_>) -> Answer,
     observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
     record: &mut RecordMessage<'_>,
@@ -2852,7 +2875,11 @@ pub fn run_turn<E: Effects>(
                 let grant = match decision {
                     Check::Run(grant) => grant,
                     Check::Refuse(result, report) => break (result, report),
-                    Check::Ask(question) => match ask(call, &question) {
+                    Check::Collect(item) => {
+                        let answer = ask(call, Inquiry::Collect(&item));
+                        break question::result(&call.id, &item, answer);
+                    }
+                    Check::Ask(question) => match ask(call, Inquiry::Permission(&question)) {
                         Answer::Recheck => continue,
                         Answer::Unanswerable => {
                             break (
@@ -2872,7 +2899,7 @@ pub fn run_turn<E: Effects>(
                             directories.extend(added);
                             grant
                         }
-                        Answer::No => {
+                        Answer::No | Answer::Selected(_) | Answer::Chat => {
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                         }
                         Answer::NoWith(said) => {
@@ -3009,7 +3036,10 @@ mod tests {
                 TurnRequest::Conversation(messages) => send(messages),
                 TurnRequest::WebFetch(_) => unreachable!("no helper requests in these tests"),
             },
-            ask,
+            &mut |call, inquiry| match inquiry {
+                Inquiry::Permission(question) => ask(call, question),
+                Inquiry::Collect(_) => unreachable!("expected permission"),
+            },
             observe,
             cancel,
             &mut |message, _| record(message),
@@ -3343,6 +3373,79 @@ mod tests {
                     "Write"
                 ]
             );
+        }
+    }
+
+    #[test]
+    fn question_unsupported() {
+        use serde_json::json;
+        let item = json!({"question":"Which?", "header":"Color", "multiSelect":false,
+            "options":[{"label":"Red","description":"R"},{"label":"Blue","description":"B"}]});
+        let mut many = item.clone();
+        many["multiSelect"] = json!(true);
+        let mut preview = item.clone();
+        preview["options"][1]["preview"] = json!("");
+        let mut second = item.clone();
+        second["question"] = json!("Which next?");
+        for questions in [json!([item, second]), json!([many]), json!([preview])] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+            let q = call(
+                "q",
+                "AskUserQuestion",
+                &json!({"questions":questions}).to_string(),
+            );
+            let Check::Refuse(result, Report::Refused) = actions.check(&q) else {
+                panic!("unexpected dialog: {questions}")
+            };
+            assert_eq!(result, ToolResult::not_run("q", "<tool_use_error>AskUserQuestion in this build takes one question with single-choice options and no preview. Ask again in that form.</tool_use_error>"));
+        }
+    }
+
+    #[test]
+    fn question_reserved_label() {
+        use serde_json::json;
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        for label in [
+            "[No preference]",
+            "\u{feff} [No\t \u{a0}preference]\n",
+            "[no preference]",
+            "[No\u{85}preference]",
+        ] {
+            let input = json!({"questions":[{"question":"Which?", "header":"Color", "multiSelect":false,
+                "options":[{"label":"Red","description":"R"},{"label":label,"description":"B"}]}]});
+            let q = call("q", "AskUserQuestion", &input.to_string());
+            if label.starts_with("[no") || label.contains('\u{85}') {
+                assert!(matches!(actions.check(&q), Check::Collect(_)));
+            } else {
+                let Check::Refuse(result, Report::Refused) = actions.check(&q) else {
+                    panic!("reserved label offered")
+                };
+                assert_eq!(
+                    result,
+                    ToolResult::not_run(
+                        "q",
+                        r#"<tool_use_error>InputValidationError: The label "[No preference]" is reserved for a skipped question. Reword that option and ask again.</tool_use_error>"#
+                    )
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ask_user_question_still_needs_an_answer_in_bypass_and_plan() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json"
+        ))
+        .unwrap();
+        let input = &fixture["cases"][3]["scriptedReplies"][0]["toolUse"]["input"];
+        let question = call("id", "AskUserQuestion", &input.to_string());
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        for mode in [Mode::BypassPermissions, Mode::Plan] {
+            actions.set_mode(mode);
+            assert!(matches!(actions.check(&question), Check::Collect(_)));
         }
     }
 

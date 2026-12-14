@@ -504,6 +504,8 @@ pub enum Entry {
     Summary(String),
     /// A validation error visible only in the detailed transcript.
     ToolError(Vec<String>),
+    /// A tool refusal shown directly below the preceding entry.
+    Refusal(String),
     /// A notice, drawn after [`NOTICE`] (fixtures/discovery/unknown-command.json).
     Notice(String),
     /// A row drawn as it is.
@@ -540,6 +542,7 @@ impl Entry {
     pub fn rows(&self, width: usize) -> Vec<String> {
         match self {
             Entry::ToolError(lines) => result_rows(lines, width).collect(),
+            Entry::Refusal(line) => result_rows(std::slice::from_ref(line), width).collect(),
             Entry::Summary(summary) => summary
                 .lines()
                 .flat_map(|line| wrap::hard(line, width))
@@ -611,6 +614,7 @@ pub fn export(
         let entry = match entry {
             Entry::Summary(_) | Entry::ToolError(_) => continue,
             Entry::Notice(text) => Entry::Notice(redact(text)),
+            Entry::Refusal(text) => Entry::Refusal(redact(text)),
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| redact(row)).collect()),
@@ -894,7 +898,7 @@ impl Widget for &Frame<'_> {
 /// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, cases long-yes and long-no: the Create, Edit and
 /// Overwrite prompts of 60-line changes at 120x40). With no such blank row a row is added at the
 /// end for it (static reading of the comparator's bundle, chunk-7efwbsvy.js).
-fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usize) {
+pub(super) fn fitted(mut rows: Vec<String>, height: usize) -> (Vec<String>, usize) {
     if rows.len() <= height + 1 {
         let hidden = rows.len().saturating_sub(height);
         return (rows.split_off(hidden), hidden);
@@ -931,7 +935,7 @@ impl Frame<'_> {
             if matches!(entry, Entry::Summary(_) | Entry::ToolError(_)) && !self.detailed {
                 continue;
             }
-            if !matches!(entry, Entry::ToolError(_)) {
+            if !matches!(entry, Entry::ToolError(_) | Entry::Refusal(_)) {
                 above.push(String::new());
             }
             if let Entry::Submitted { .. } = entry {

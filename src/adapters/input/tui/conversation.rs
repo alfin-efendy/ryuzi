@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use super::keys::Key;
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plugin_panel;
+use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
 use super::skills::Invocation;
 use super::view::{self, Entry};
@@ -178,9 +179,9 @@ struct Running {
     /// The text of the block being received, and of the reply's visible blocks.
     block: String,
     reply: String,
-    /// The permission prompt of a call that asked while a panel the user opened during the Turn
+    /// The prompt of a call that asked while a panel the user opened during the Turn
     /// was open; it opens once that panel closes.
-    waiting: Option<Box<Prompt>>,
+    waiting: Option<Panel>,
     /// The reply's thinking, until the text block after it stops.
     thinking: Option<Thinking>,
     /// When the block after a thinking block started, and how long the thinking took to then.
@@ -384,6 +385,11 @@ impl Running {
             return;
         };
         call.failed = failed;
+        if call.tool == "AskUserQuestion" {
+            super::question::error(report, content, transcript);
+            self.call = None;
+            return;
+        }
         if call.tool == "ToolSearch" {
             search_error(content, transcript);
             self.call = None;
@@ -1215,6 +1221,7 @@ enum Event {
     Delta(Delta),
     /// A call needs approval; the answer goes back on the sender.
     Ask(ToolUse, Question, Sender<Answer>),
+    Collect(Dialog),
     /// The call with this ID is about to run.
     Running(String),
     /// The result and report belong to the same tool-use block, even for a refusal.
@@ -1567,6 +1574,7 @@ enum Panel {
     },
     /// The permission prompt of a call that needs approval.
     Permission(Box<Prompt>),
+    Collect(Dialog),
     Switch(Switch),
     /// Bare `/login`: the build's Providers, with the focused one.
     Providers {
@@ -2272,16 +2280,18 @@ impl Conversation {
     }
 
     pub fn undrawn_prompt(&self) -> bool {
-        matches!(&self.panel, Some(Panel::Permission(prompt)) if !prompt.drawn)
+        match &self.panel {
+            Some(Panel::Permission(prompt)) => !prompt.drawn,
+            Some(Panel::Collect(dialog)) => !dialog.drawn,
+            _ => false,
+        }
     }
 
     /// Input already read belongs to the composer. Put the question back in
     /// the waiting slot in case that input opens a panel or withdraws the Turn.
     pub fn defer_undrawn_prompt(&mut self) {
         if self.undrawn_prompt() {
-            if let (Some(running), Some(Panel::Permission(prompt))) =
-                (&mut self.running, self.panel.take())
-            {
+            if let (Some(running), Some(prompt)) = (&mut self.running, self.panel.take()) {
                 running.waiting = Some(prompt);
             }
         }
@@ -2293,23 +2303,26 @@ impl Conversation {
                 .running
                 .as_mut()
                 .and_then(|r| r.waiting.take())
-                .and_then(|prompt| {
-                    if prompt.question.mode_revision != tools::judged(&self.judgement).mode_revision
-                    {
-                        let _ = prompt.reply.send(Answer::Recheck);
-                        None
-                    } else {
-                        Some(Panel::Permission(prompt))
+                .filter(|panel| {
+                    if let Panel::Permission(prompt) = panel {
+                        if prompt.question.mode_revision
+                            != tools::judged(&self.judgement).mode_revision
+                        {
+                            let _ = prompt.reply.send(Answer::Recheck);
+                            return false;
+                        }
                     }
+                    true
                 });
         }
     }
 
-    /// A frame showing the open panel is on the screen: a permission prompt takes keys from now
-    /// on.
+    /// The first frame is on screen. The prompt can now take input.
     pub fn drawn(&mut self) {
-        if let Some(Panel::Permission(prompt)) = &mut self.panel {
-            prompt.drawn = true;
+        match &mut self.panel {
+            Some(Panel::Permission(prompt)) => prompt.drawn = true,
+            Some(Panel::Collect(dialog)) => dialog.drawn = true,
+            _ => {}
         }
     }
 
@@ -2526,6 +2539,11 @@ impl Conversation {
                 }
                 _ => {}
             },
+            Some(Panel::Collect(dialog)) => {
+                if dialog.key(key, size, transcript) {
+                    self.panel = None;
+                }
+            }
             // Up from the first choice wraps to the last; Down on the last stays there, and each
             // Down past it must be undone by an Up before Up moves again. Enter or a choice's
             // digit picks it at once; Esc is No
@@ -2806,6 +2824,7 @@ impl Conversation {
         let typed = text.chars().filter(|c| !matches!(c, '\r' | '\n'));
         match &mut self.panel {
             Some(Panel::Key { secret, .. }) => secret.extend(typed),
+            Some(Panel::Collect(dialog)) => dialog.paste(typed),
             Some(Panel::Permission(prompt)) => {
                 let slot = prompt.slot(prompt.focus);
                 if let Some(input) = slot.and_then(|slot| prompt.amend[slot].as_mut()) {
@@ -3556,6 +3575,10 @@ impl Conversation {
                     shown.phase = Phase::Stopped;
                     running.pending.push(shown);
                 }
+                Event::Collect(dialog) => match self.panel.is_some() {
+                    true => running.waiting = Some(Panel::Collect(dialog)),
+                    false => self.panel = Some(Panel::Collect(dialog)),
+                },
                 Event::Ask(call, question, reply) => {
                     if question.mode_revision != tools::judged(&self.judgement).mode_revision {
                         let _ = reply.send(Answer::Recheck);
@@ -3604,7 +3627,7 @@ impl Conversation {
                     // A panel the user opened during the Turn, such as /login's, keeps what was
                     // typed into it and the keys meant for it; the prompt waits for it to close.
                     match self.panel.is_some() {
-                        true => running.waiting = Some(prompt),
+                        true => running.waiting = Some(Panel::Permission(prompt)),
                         false => self.panel = Some(Panel::Permission(prompt)),
                     }
                 }
@@ -3827,7 +3850,7 @@ impl Conversation {
                 .call
                 .as_ref()
                 .or_else(|| running.pending.last())
-                .filter(|call| call.tool != "ToolSearch")
+                .filter(|call| !matches!(call.tool.as_str(), "ToolSearch" | "AskUserQuestion"))
                 .map(|call| call.rows(now));
         };
         let stopped = thinking.stopped?;
@@ -3948,6 +3971,9 @@ impl Conversation {
                 " Enter to select · Esc to cancel".into(),
             ]),
             Panel::Permission(prompt) => Some(permission_rows(prompt, width, height)),
+            Panel::Collect(dialog) => {
+                Some(dialog.rows(width, tools::judged(&self.judgement).plan_path()))
+            }
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
             Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
@@ -4005,6 +4031,9 @@ impl Conversation {
     pub fn panel_cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
         let prompt = match self.panel.as_ref()? {
             Panel::Rewind(picker) => return picker.cursor(),
+            Panel::Collect(dialog) => {
+                return dialog.cursor(tools::judged(&self.judgement).plan_path().is_some())
+            }
             Panel::Permission(prompt) => prompt,
             Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
             Panel::AddDir { dialog, .. } => return dialog.cursor(width),
@@ -4525,7 +4554,7 @@ fn search_summary(call: &ToolUse, pattern: &str) -> String {
 }
 
 /// Keep controls and Unicode format characters visible in consent panels.
-fn web_permission_text(text: &str, multiline: bool) -> std::borrow::Cow<'_, str> {
+pub(super) fn web_permission_text(text: &str, multiline: bool) -> std::borrow::Cow<'_, str> {
     static CONTROLS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("valid Unicode categories")
     });
@@ -5182,7 +5211,15 @@ fn start(
                     },
                     &mut |call, question| {
                         let (reply, answer) = mpsc::channel();
-                        match asks.send(Event::Ask(call.clone(), question.clone(), reply)) {
+                        let event = match question {
+                            tools::Inquiry::Permission(q) => {
+                                Event::Ask(call.clone(), q.clone(), reply)
+                            }
+                            tools::Inquiry::Collect(item) => {
+                                Event::Collect(Dialog::new(item, reply))
+                            }
+                        };
+                        match asks.send(event) {
                             Ok(()) => answer.recv().unwrap_or(Answer::No),
                             Err(_) => Answer::No,
                         }
