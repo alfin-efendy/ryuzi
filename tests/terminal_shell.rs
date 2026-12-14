@@ -1492,6 +1492,209 @@ fn notebook_edit_preview_reject_retry_and_accept_edits() {
     }
 }
 
+/// Whether `actual` is `expected` with eight hex digits in place of each `{cellId8}`.
+fn matches_with_cell_ids(actual: &str, expected: &str) -> bool {
+    let mut pieces = expected.split("{cellId8}");
+    let Some(mut rest) = pieces.next().and_then(|first| actual.strip_prefix(first)) else {
+        return false;
+    };
+    for piece in pieces {
+        let id = rest.get(..8).unwrap_or_default();
+        let hex = id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit());
+        match rest.get(8..).and_then(|after| after.strip_prefix(piece)) {
+            Some(after) if hex => rest = after,
+            _ => return false,
+        }
+    }
+    rest.is_empty()
+}
+
+/// Runs one case of fixtures/authorization/notebook-edit-more-120x40.json on a pseudo console and
+/// compares each step's settled screen with its rows: from the first row listed to the last row
+/// of the screen every listed row, and every other row blank. The rows the fixture's
+/// normalizations name are compared as far as they hold: the footer of the default mode is not
+/// compared (P22 clearance), the row of a call whose prompt is open without its blinking mark,
+/// a timed row by its ' · done '. A step marked `"compare": "sequence"` holds a row that wraps
+/// with the workspace's length, so its rows that are not blank are compared in order, a row
+/// that continues an error joined to it. The files are compared with the fixture's
+/// filesAfterExit, and the main model is asked once for each queued reply.
+fn notebook_more_case(fixture: &Json, case: &Json) {
+    let name = case["name"].str();
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let settings = case
+        .get("userSettings")
+        .map_or_else(|| "{\"theme\":\"auto\"}".to_owned(), Json::to_text);
+    probe.write_settings(&format!("{settings}\n"));
+    let named = |text: &str| {
+        let Json::Object(notebooks) = &fixture["notebooks"] else {
+            panic!("notebooks")
+        };
+        let mut text = text.to_owned();
+        for (name, notebook) in notebooks {
+            text = text.replace(&format!("{{notebook:{name}}}"), notebook.str());
+        }
+        text
+    };
+    let Json::Object(files) = &case["files"] else {
+        panic!("{name}: files")
+    };
+    for (file, text) in files {
+        fs::write(ws.join(file), named(text.str())).unwrap();
+    }
+    let root = probe.dir("mock");
+    let model = "claude-opus-5-5";
+    let path = ws.display().to_string();
+    let mut scripts: Vec<String> = case["calls"]
+        .array()
+        .iter()
+        .map(|call| {
+            let id = call["id"].str();
+            let input = call["input"]
+                .to_text()
+                .replace("{ws}", &path.replace('\\', "\\\\"));
+            tool_use_script(&format!("msg_{id}"), id, call["tool"].str(), &input)
+        })
+        .collect();
+    scripts.push(text_script("msg_done", "Notebook done."));
+    let mut args = vec!["--target-model".to_owned(), model.to_owned()];
+    for (index, script) in scripts.iter().enumerate() {
+        let path = root.join(format!("queue-{index}.sse"));
+        fs::write(&path, script).unwrap();
+        args.extend(["--queue-events".to_owned(), path.display().to_string()]);
+    }
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(&root, &args);
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    for step in case["steps"].array() {
+        let label = step["label"].str();
+        if let Some(typed) = step.get("type") {
+            steps.push(text(&format!("{label}-type"), typed.str()));
+        }
+        if let Some(pressed) = step.get("keys") {
+            let pressed = pressed.strings();
+            let pressed: Vec<&str> = pressed.iter().map(String::as_str).collect();
+            steps.push(keys(&format!("{label}-keys"), &pressed));
+        }
+        steps.push(match step.get("waitFor") {
+            Some(shown) => wait_for(label, shown.str()),
+            None => sleep(label, 1500),
+        });
+    }
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", model.to_owned()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0, "{name}");
+    // Whether `actual` is the fixture's row `expected`, as far as the two can be compared.
+    let same = |actual: &str, expected: &str, asking: bool| {
+        if expected.contains("{pastVerb}") {
+            actual.contains(" · done ")
+        } else if expected.contains("manual mode on") {
+            true
+        } else if let Some(prefix) = expected.strip_suffix("{agentsSuffix}") {
+            actual.starts_with(prefix)
+        } else if asking && expected.starts_with("● Edit Notebook") {
+            actual.ends_with(&expected['●'.len_utf8()..])
+        } else {
+            matches_with_cell_ids(actual.trim_end(), expected.trim_end())
+        }
+    };
+    for step in case["steps"].array() {
+        let label = step["label"].str();
+        let screen = capture.screen(label);
+        let expected: Vec<(usize, String)> = fixture_rows(&step["rows"], SIZE.0, "")
+            .into_iter()
+            .map(|(at, text)| {
+                let text = text
+                    .replace("{ws}", &path)
+                    .replace("{dashedRuleFullWidth}", &"╌".repeat(SIZE.0));
+                (at, text)
+            })
+            .collect();
+        let asking = expected.iter().any(|(_, text)| text == " Edit notebook");
+        let first = expected.iter().map(|(at, _)| *at).min().unwrap();
+        let actual = |at| row(screen, at).replace('\u{a0}', " ");
+        if step.get("compare").map(Json::str) == Some("sequence") {
+            // The rows that are not blank, a row that continues an error joined to it.
+            let joined = |rows: Vec<String>| {
+                let mut lines: Vec<String> = Vec::new();
+                for row in rows.into_iter().filter(|row| !row.trim().is_empty()) {
+                    match (lines.last_mut(), row.strip_prefix("     ")) {
+                        (Some(last), Some(more))
+                            if last.starts_with("  ⎿  Error: ") && !more.starts_with(' ') =>
+                        {
+                            *last = format!("{last} {more}");
+                        }
+                        _ => lines.push(row),
+                    }
+                }
+                lines
+            };
+            let wanted = joined(expected.iter().map(|(_, text)| text.clone()).collect());
+            let from = (0..SIZE.1)
+                .find(|at| actual(*at) == wanted[0])
+                .unwrap_or_else(|| panic!("{name}, {label}: no row {:?}", wanted[0]));
+            let shown = joined((from..SIZE.1).map(actual).collect());
+            assert_eq!(shown.len(), wanted.len(), "{name}, {label}: {shown:#?}");
+            for (shown, wanted) in shown.iter().zip(&wanted) {
+                assert!(same(shown, wanted, asking), "{name}, {label}: {shown:?}");
+            }
+            continue;
+        }
+        for at in first..SIZE.1 {
+            let shown = actual(at);
+            match expected.iter().find(|(row, _)| *row == at) {
+                Some((_, wanted)) => assert!(
+                    same(&shown, wanted, asking),
+                    "{name}, {label}, row {at}: {shown:?} for {wanted:?}"
+                ),
+                None => assert_eq!(shown, "", "{name}, {label}, row {at}"),
+            }
+        }
+    }
+    let Json::Object(after) = &case["filesAfterExit"] else {
+        panic!("{name}: filesAfterExit")
+    };
+    for (file, expected) in after {
+        let written = fs::read_to_string(ws.join(file)).unwrap();
+        assert!(
+            matches_with_cell_ids(&written, &named(expected.str())),
+            "{name}: {file}: {written}"
+        );
+    }
+    let requests = mock.finish();
+    let sent = requests
+        .iter()
+        .map(|request| Json::parse(request["bodyUtf8"].str()))
+        .filter(|body| body["model"].str() == model)
+        .count();
+    // Every queued reply was asked for: one request per call and one for the last reply.
+    assert_eq!(sent, scripts.len(), "{name}");
+}
+
+/// fixtures/authorization/notebook-edit-more-120x40.json: the delete prompt in the default mode
+/// with No and Yes, a markdown cell inserted after a cell and a code cell at the start, replaces
+/// of 12 and 30 lines with their rejections, a replace that names the cell type, and after
+/// choice 2 a cell by position, a notebook without IDs, a denied file and a file that is not a
+/// notebook.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn notebook_edit_more_prompts_and_rows() {
+    let fixture = common::fixture("authorization/notebook-edit-more-120x40.json");
+    for case in fixture["cases"].array() {
+        notebook_more_case(&fixture, case);
+    }
+}
+
 /// fixtures/authorization/bash-prompt-deny-120x40.json's prompt through the shell's own loop on a
 /// console: a call that needs approval draws the prompt in the composer's place, bottom-anchored,
 /// and a key typed once it is drawn answers it, 1 running the call once; the next request carries

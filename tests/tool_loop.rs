@@ -3921,10 +3921,17 @@ fn notebook_case(index: usize) {
     // ToolResult currently carries the notebook text as a string. Check its exact contents
     // separately from the comparator's one-element text-block envelope.
     assert_eq!(run.tool_results(1)[0]["content"], Json::String(read.into()));
+    // The detail after the fixed text is the JSON reader's own, so the comparator's is replaced
+    // by Ryuzi's reader's for the same file before comparing (the decision recorded in ticket 37
+    // on 2026-12-14; authorization/notebook-edit-more-print.json, identity).
+    let detail = serde_json::from_str::<serde_json::Value>("{ not json")
+        .unwrap_err()
+        .to_string();
     let expected = Json::parse(
         &expect
             .to_text()
             .replace("{cellId8}", &id)
+            .replace("JSON Parse error: Expected '}'", &detail)
             .replace(&expect["toolResults"][0]["content"].to_text(), &quote(read)),
     );
     assert_p22_case(
@@ -3955,6 +3962,320 @@ fn print_notebook_edit_accept_edits() {
 #[cfg(windows)]
 fn print_notebook_edit_changed_on_disk_after_read() {
     notebook_case(2);
+}
+
+/// What a Read of a notebook that is not JSON starts with; the JSON reader's own detail follows.
+#[cfg(windows)]
+const NOT_JSON: &str = "Notebook file is not valid JSON (it may be truncated, corrupted, or still \
+                        being written): ";
+
+/// What Ryuzi answers an input its NotebookEdit schema refuses with, where the comparator names
+/// the issue and adds `{schemaNote}` (authorization/notebook-edit-more-print.json, identity).
+#[cfg(windows)]
+const NOTEBOOK_INPUT: &str = "<tool_use_error>InputValidationError: NotebookEdit failed due to \
+                              missing or invalid input</tool_use_error>";
+
+/// A text of authorization/notebook-edit-more-print.json with its named texts and its repeats
+/// written out (the fixture's normalizations).
+#[cfg(windows)]
+fn notebook_more_text(text: &str, fixture: &Json) -> String {
+    let mut text = text.to_owned();
+    for name in ["full", "old", "replaced"] {
+        let named = fixture["notebooks"][name].str();
+        text = text.replace(&format!("{{notebook:{name}}}"), named);
+    }
+    text = text.replace("{read:full}", fixture["readText"]["full"].str());
+    while let Some(start) = text.find("{repeat:x:") {
+        let end = start + text[start..].find('}').unwrap();
+        let count: usize = text[start + "{repeat:x:".len()..end].parse().unwrap();
+        text.replace_range(start..=end, &"x".repeat(count));
+    }
+    text
+}
+
+/// read-large's notebook whose cell sources reach `bytes` bytes, as the fixture's conditions make
+/// it, and its cells as a Read returns them.
+#[cfg(windows)]
+fn wide_notebook(bytes: usize) -> (String, String) {
+    use serde_json::json;
+    let line = "value = 'abcdefghijklmnopqrstuvwxyz0123456789'\n";
+    let (mut cells, mut read, mut size) = (Vec::new(), Vec::new(), 0);
+    while size < bytes {
+        let at = cells.len();
+        let first = format!("# cell {at}\n");
+        size += first.len() + 50 * line.len();
+        let mut source = vec![first.clone()];
+        source.extend(vec![line.to_owned(); 50]);
+        cells.push(
+            json!({"cell_type": "code", "execution_count": null, "id": format!("w{at}"),
+                          "metadata": {}, "outputs": [], "source": source}),
+        );
+        read.push(format!(
+            "<cell id=\"w{at}\">{first}{}</cell id=\"w{at}\">",
+            line.repeat(50)
+        ));
+    }
+    let metadata = json!({"kernelspec": {"display_name": "Python 3", "language": "python",
+                                         "name": "python3"},
+                          "language_info": {"name": "python"}});
+    let notebook =
+        json!({"cells": cells, "metadata": metadata, "nbformat": 4, "nbformat_minor": 5});
+    (format!("{notebook:#}\n"), read.join("\n"))
+}
+
+/// Runs the case `name` of authorization/notebook-edit-more-print.json and checks it against its
+/// `expect`: stderr, the exit status, one request per call and one more, each call's tool_result
+/// (members in order, is_error, content), the result object and its denials, and every file the
+/// fixture lists after the exit, byte for byte. As the fixture's identity section says, a Read
+/// that ran is compared with the comparator's text blocks joined by a line break; the detail
+/// after [`NOT_JSON`] is Ryuzi's own JSON reader's and is not compared; an input the schema
+/// refuses gets [`NOTEBOOK_INPUT`]; the don't-ask guidance is Ryuzi's own.
+#[cfg(windows)]
+fn notebook_more_case(name: &str) {
+    let fixture = common::fixture("authorization/notebook-edit-more-print.json");
+    let cases = fixture["cases"].array();
+    let case = cases
+        .iter()
+        .find(|case| case["name"].str() == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    let argv = case["argv"].strings();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut setup = Setup {
+        trusted: true,
+        scripts_for_main_model: true,
+        ..Setup::default()
+    };
+    if let Some(settings) = case.get("userSettings") {
+        setup.settings.push(("user", settings.to_text()));
+    }
+    let Json::Object(files) = &case["files"] else {
+        panic!("{name}: files")
+    };
+    let mut as_read = std::collections::HashMap::new();
+    for (file, value) in files {
+        let bytes = match value {
+            Json::String(text) => notebook_more_text(text, &fixture).into_bytes(),
+            value => match value.get("hex") {
+                Some(hex) => (0..hex.str().len() / 2)
+                    .map(|at| u8::from_str_radix(&hex.str()[2 * at..2 * at + 2], 16).unwrap())
+                    .collect(),
+                None => {
+                    let (text, read) = wide_notebook(value["cellSourceBytes"].integer() as usize);
+                    as_read.insert(file.replace("ws/", "{ws}\\"), read);
+                    text.into_bytes()
+                }
+            },
+        };
+        setup.contents.push((file.clone(), bytes));
+    }
+    if let Some(folders) = case.get("folders") {
+        setup.folders = folders
+            .strings()
+            .iter()
+            .map(|folder| match folder.as_str() {
+                "ws/dir.ipynb" => "ws/dir.ipynb",
+                "ws/folder" => "ws/folder",
+                other => panic!("{name}: folder {other}"),
+            })
+            .collect();
+    }
+    let calls = case["calls"].array();
+    let run = ToolRun::new(&argv, &setup, |ws| {
+        let forward = PathBuf::from(ws.to_string_lossy().replace('\\', "/"));
+        let paths = [
+            ("{wsForward}", forward.as_path()),
+            ("{ws}", ws),
+            ("{root}", ws.parent().unwrap()),
+        ];
+        calls
+            .iter()
+            .map(|call| {
+                let id = call["id"].str();
+                let input = input_text(&call["input"], &paths);
+                tool_use_script(&format!("msg_{id}"), id, call["tool"].str(), &input)
+            })
+            .collect()
+    });
+
+    let expect = &case["expect"];
+    assert_eq!(run.stderr(), expect["stderrUtf8"].str(), "{name}");
+    assert_eq!(run.code(), Some(0), "{name}");
+    let recorded = expect["toolResults"].array();
+    assert_eq!(recorded.len(), calls.len(), "{name}");
+    assert_eq!(run.requests.len(), calls.len() + 1, "{name}");
+    let mut inserted = std::collections::HashMap::new();
+    for (index, recorded) in recorded.iter().enumerate() {
+        let context = format!("{name}: {}", recorded["tool_use_id"].str());
+        let results = run.tool_results(index + 1);
+        assert_eq!(results.len(), 1, "{context}");
+        let actual = &results[0];
+        assert_eq!(names(actual), names(recorded), "{context}");
+        assert_eq!(actual["tool_use_id"], recorded["tool_use_id"], "{context}");
+        assert_eq!(
+            actual.get("is_error"),
+            recorded.get("is_error"),
+            "{context}"
+        );
+        let content = actual["content"].str();
+        let file = calls[index]["input"]
+            .get("notebook_path")
+            .or(calls[index]["input"].get("file_path"))
+            .map_or("", Json::str);
+        let expected = match &recorded["content"] {
+            Json::String(text) => text.clone(),
+            blocks => {
+                let texts = blocks
+                    .array()
+                    .iter()
+                    .filter(|block| block.get("text").is_some());
+                let texts: Vec<&str> = texts.map(|block| block["text"].str()).collect();
+                texts.join("\n")
+            }
+        };
+        let expected = notebook_more_text(&expected, &fixture).replace(
+            "{cellsAsRead}",
+            as_read.get(file).map_or("", String::as_str),
+        );
+        let expected = rooted_text(&expected, &run);
+        if expected.contains("{schemaNote}") {
+            assert_eq!(content, NOTEBOOK_INPUT, "{context}");
+        } else if let Some(prefix) = expected.strip_suffix("{dontAskGuidance}") {
+            assert!(content.starts_with(prefix), "{context}: {content}");
+        } else if expected.starts_with(NOT_JSON) {
+            let detail = content.strip_prefix(NOT_JSON).unwrap_or_default();
+            assert!(!detail.is_empty(), "{context}: {content}");
+        } else if let Some((before, after)) = expected.split_once("{cellId8}") {
+            let id = content
+                .strip_prefix(before)
+                .and_then(|rest| rest.strip_suffix(after))
+                .unwrap_or_else(|| panic!("{context}: {content}"));
+            assert!(
+                id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{context}: {id}"
+            );
+            inserted.insert(file.replace("{ws}\\", "ws/"), id.to_owned());
+        } else {
+            assert_eq!(content, expected, "{context}");
+        }
+    }
+    let result = run.result();
+    let turns = expect["stdoutJson"]["num_turns"].integer();
+    assert_success(&result, turns, name);
+    let denials = &expect["stdoutJson"]["permission_denials"];
+    assert_eq!(
+        result["permission_denials"],
+        rooted_denials(denials, &run),
+        "{name}"
+    );
+    let Some(Json::Object(after)) = expect.get("filesAfterExit") else {
+        return;
+    };
+    for (file, value) in after {
+        let path = probe_file(&run.dirs, file);
+        let placed = setup.contents.iter().find(|(placed, _)| placed == file);
+        let expected = match value {
+            Json::String(text) if text == "{removed}" => {
+                assert!(!path.exists(), "{name}: {file}");
+                continue;
+            }
+            Json::String(text) if text == "{unchanged}" => placed.unwrap().1.clone(),
+            Json::String(text) => notebook_more_text(text, &fixture)
+                .replace("{cellId8}", inserted.get(file).map_or("", String::as_str))
+                .into_bytes(),
+            other => panic!("{name}: {file}: {other:?}"),
+        };
+        let written = fs::read(&path).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&written),
+            String::from_utf8_lossy(&expected),
+            "{name}: {file}"
+        );
+        assert_eq!(written, expected, "{name}: {file}");
+    }
+}
+
+/// authorization/notebook-edit-more-print.json, read-valid and read-broken: cells without ids,
+/// outputs, tags, a notebook that is not JSON or not a notebook.
+#[test]
+#[cfg(windows)]
+fn print_notebook_read_shapes() {
+    notebook_more_case("read-valid");
+    notebook_more_case("read-broken");
+}
+
+/// authorization/notebook-edit-more-print.json, read-large: the size limit of a Read.
+#[test]
+#[cfg(windows)]
+fn print_notebook_read_large() {
+    notebook_more_case("read-large");
+}
+
+/// authorization/notebook-edit-more-print.json: cell_type on a replace, inserts, cells named by
+/// position, a missing cell_id, inputs the schema refuses, attachments, a file removed since its
+/// Read.
+#[test]
+#[cfg(windows)]
+fn print_notebook_edit_inputs() {
+    notebook_more_case("edit-types-and-inserts");
+    notebook_more_case("edit-positions");
+    notebook_more_case("edit-more-inputs");
+    notebook_more_case("attachments-and-removed-file");
+}
+
+/// authorization/notebook-edit-more-print.json, written-form: indentation, the final line break,
+/// CR LF, the byte order mark, characters outside ASCII, numbers and key order.
+#[test]
+#[cfg(windows)]
+fn print_notebook_edit_written_form() {
+    notebook_more_case("written-form");
+}
+
+/// authorization/notebook-edit-more-print.json, paths: another extension, relative paths, a
+/// folder.
+#[test]
+#[cfg(windows)]
+fn print_notebook_edit_paths() {
+    notebook_more_case("paths");
+}
+
+/// authorization/notebook-edit-more-print.json: deny, allow and ask rules for Edit, Read and
+/// NotebookEdit, and the two tool flags.
+#[test]
+#[cfg(windows)]
+fn print_notebook_edit_rules() {
+    for name in [
+        "deny-edit-rule",
+        "deny-edit-rule-after-input-checks",
+        "deny-read-rule",
+        "deny-tool-rule",
+        "deny-tool-rule-with-path",
+        "allow-tool-rule",
+        "allow-edit-rule",
+        "allow-tool-rule-with-path",
+        "ask-edit-rule",
+        "ask-edit-rule-default-mode",
+        "ask-tool-rule",
+        "disallowed-tools-flag",
+        "allowed-tools-flag",
+    ] {
+        notebook_more_case(name);
+    }
+}
+
+/// authorization/notebook-edit-more-print.json: outside the working directories in acceptEdits
+/// and bypassPermissions, and the modes bypassPermissions, dontAsk and plan.
+#[test]
+#[cfg(windows)]
+fn print_notebook_edit_modes() {
+    for name in [
+        "outside-accept-edits",
+        "outside-bypass",
+        "bypass",
+        "dont-ask",
+        "plan",
+    ] {
+        notebook_more_case(name);
+    }
 }
 
 /// The queued calls of authorization/edit-write-remaining-print.json.

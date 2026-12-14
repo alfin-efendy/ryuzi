@@ -728,39 +728,38 @@ impl Policy {
     /// The comparator's Write and Edit refuse both in their input checks, before they read the
     /// file (evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4, cases deny-default and deny-bypass).
     pub fn denies_change(&self, tool: &str, path: &Path, places: &Places) -> Option<Denial> {
-        let denied = |tools: &[&str]| {
-            find(&self.deny, tools, |pattern| {
-                path_matches(pattern, path, places)
-            })
-            .is_some()
-        };
-        if denied(edit_rule_tools(tool)) {
+        if edit_rule(&self.deny, tool, path, places).is_some() {
             return Some(Denial::Path);
         }
-        denied(&["Read"]).then_some(Denial::ReadRule)
+        find(&self.deny, &["Read"], |pattern| {
+            path_matches(pattern, path, places)
+        })
+        .map(|_| Denial::ReadRule)
     }
 
     /// A change to a file: a deny rule refuses it, an ask rule asks, bypassPermissions runs it,
     /// plan mode refuses it, then an allow rule or, inside a working directory, acceptEdits
-    /// runs it; otherwise it needs approval.
+    /// runs it; otherwise it needs approval. For a notebook, an Edit ask rule that names a path
+    /// asks as a write to the file does, where the tool's own rule asks to use the tool
+    /// (fixtures/authorization/notebook-edit-more-print.json, ask-edit-rule and ask-tool-rule).
     fn decide_edit(&self, tool: &str, path: &Path, places: &Places) -> Decision {
-        let tools = edit_rule_tools(tool);
-        let matching = |list: &[(Rule, Source)]| {
-            find(list, tools, |pattern| path_matches(pattern, path, places))
-        };
+        let matching = |list| edit_rule(list, tool, path, places);
         if matching(&self.deny).is_some() {
             return Decision::Deny(Denial::Path);
         }
-        if matching(&self.ask).is_some() {
-            return Decision::Ask(Ask::Rule);
+        if let Some((rule, _)) = matching(&self.ask) {
+            return Decision::Ask(match (tool, &rule.content) {
+                ("NotebookEdit", Some(_)) => Ask::Edit(path.to_path_buf()),
+                _ => Ask::Rule,
+            });
         }
         match self.mode {
             Mode::BypassPermissions => return Decision::Allow(Grant::Mode),
             Mode::Plan => return Decision::Deny(Denial::Plan(path.to_path_buf())),
             _ => {}
         }
-        if let Some(source) = matching(&self.allow) {
-            return Decision::Allow(Grant::Rule(source));
+        if let Some((_, source)) = matching(&self.allow) {
+            return Decision::Allow(Grant::Rule(*source));
         }
         if self.mode == Mode::AcceptEdits && places.holding(path).is_some() {
             return Decision::Allow(Grant::Mode);
@@ -894,6 +893,28 @@ fn find(list: &[(Rule, Source)], tools: &[&str], matches: impl Fn(&str) -> bool)
             tools.contains(&rule.tool.as_str()) && rule.content.as_deref().is_none_or(&matches)
         })
         .map(|(_, source)| *source)
+}
+
+/// The first rule in `list` that governs a change by `tool` to the file at `path`: a rule of one
+/// of [`edit_rule_tools`] whose content, if any, matches the path. A NotebookEdit rule with a
+/// content governs nothing: the comparator takes that tool's rules by name only
+/// (fixtures/authorization/notebook-edit-more-print.json, deny-tool-rule-with-path and
+/// allow-tool-rule-with-path).
+fn edit_rule<'a>(
+    list: &'a [(Rule, Source)],
+    tool: &str,
+    path: &Path,
+    places: &Places,
+) -> Option<&'a (Rule, Source)> {
+    let tools = edit_rule_tools(tool);
+    list.iter().find(|(rule, _)| {
+        tools.contains(&rule.tool.as_str())
+            && match rule.content.as_deref() {
+                None => true,
+                Some(_) if rule.tool == "NotebookEdit" => false,
+                Some(pattern) => path_matches(pattern, path, places),
+            }
+    })
 }
 
 /// The mode a launch starts in: the first acceptable of `--dangerously-skip-permissions`,

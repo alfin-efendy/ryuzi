@@ -422,6 +422,18 @@ impl Running {
                 self.call = None;
                 return;
             }
+            // A notebook an Edit deny rule denies shows the denial under its call
+            // (fixtures/authorization/notebook-edit-more-120x40.json, case rules-and-positions).
+            (Report::Denied, Some(header))
+                if call.tool == "NotebookEdit" && content.starts_with("Permission to edit ") =>
+            {
+                transcript.push(Entry::Answered {
+                    row: format!("● {header}"),
+                    result: vec![format!("Error: {content}")],
+                });
+                self.call = None;
+                return;
+            }
             (Report::Refused, None) if !tools::TOOLS.iter().any(|tool| tool.name == call.tool) => {
                 let error = content
                     .strip_prefix("<tool_use_error>")
@@ -747,12 +759,14 @@ impl Call {
         let verb = match self.tool.as_str() {
             "Write" => "Write",
             "Edit" => "Update",
+            // A call that names no cell shows its file alone (evidence
+            // 552e0f90-847a-4c06-a515-5fa6ca2e245d, case tty-insert: 'Edit Notebook(nb.ipynb)').
             "NotebookEdit" => {
-                return Some(format!(
-                    "Edit Notebook({}@{})",
-                    self.file.as_deref()?,
-                    self.cell_id.as_deref()?
-                ))
+                let file = self.file.as_deref()?;
+                return Some(match self.cell_id.as_deref() {
+                    Some(id) if !id.is_empty() => format!("Edit Notebook({file}@{id})"),
+                    _ => format!("Edit Notebook({file})"),
+                });
             }
             _ => return None,
         };
@@ -770,13 +784,13 @@ impl Call {
     /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
     /// made differs from it, as for a file that changed while its prompt was open.
     fn done(&self, change: &tools::Change) -> Vec<String> {
-        // The inserted cell is shown under its new ID, a deletion with no source lines
-        // (fixtures/authorization/notebook-edit-120x40.json, step 4).
+        // The inserted cell is shown under its new ID, which is empty in a notebook without IDs,
+        // and every line of the call's new_source follows, for a deletion too
+        // (fixtures/authorization/notebook-edit-120x40.json, step 4;
+        // notebook-edit-more-120x40.json, cases rules-and-positions and long-replace).
         if let Some(cell) = &change.cell {
             let mut rows = vec![format!("  ⎿ \u{a0}Updated cell {}:", cell.id)];
-            if cell.operation != notebook::Operation::Delete {
-                rows.extend(content_rows(&cell.new_source, DIFF_INDENT + 2));
-            }
+            rows.extend(content_rows(&cell.new_source, DIFF_INDENT + 2));
             return rows;
         }
         let after = String::from_utf8_lossy(&change.after);
@@ -811,22 +825,30 @@ impl Call {
     /// 'Rejected update to {file}' and every row of its hunks
     /// (fixtures/authorization/edit-write-remaining-120x40.json; evidence
     /// a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-no: a 60-line Write and a 40-line Edit).
-    /// None for a call that proposed no change.
+    /// None for a call that proposed no change. A notebook's cell is named as the call named
+    /// it: 'Rejected delete {file} at cell {id}' alone, or 'Rejected replace cell in {file} at
+    /// cell {id}' ('insert cell in' for an insert), a blank row and every line of the new source
+    /// (fixtures/authorization/notebook-edit-more-120x40.json, cases delete, insert and
+    /// long-replace: the 12 lines of a replace, not cut as a Write's are).
     fn rejected(&self) -> Option<Vec<String>> {
         let change = self.change.as_ref()?;
         let file = self.file.as_deref().unwrap_or_default();
         if let Some(cell) = &change.cell {
-            if cell.operation != notebook::Operation::Replace {
-                return None;
-            }
+            let id = self.cell_id.as_deref().unwrap_or_default();
+            let what = match cell.operation {
+                notebook::Operation::Delete => {
+                    return Some(vec![format!(
+                        "  ⎿ \u{a0}Rejected delete {file} at cell {id}"
+                    )])
+                }
+                notebook::Operation::Insert => "insert",
+                notebook::Operation::Replace => "replace",
+            };
             let mut rows = vec![
-                format!(
-                    "  ⎿ \u{a0}Rejected replace cell in {file} at cell {}",
-                    cell.id
-                ),
+                format!("  ⎿ \u{a0}Rejected {what} cell in {file} at cell {id}"),
                 String::new(),
             ];
-            rows.extend(written_rows(&cell.new_source));
+            rows.extend(content_rows(&cell.new_source, DIFF_INDENT));
             return Some(rows);
         }
         Some(match self.tool.as_str() {
@@ -4220,27 +4242,39 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
             "Do you want to proceed?".to_owned()
         }
         // fixtures/authorization/notebook-edit-120x40.json, steps 0 and 3. Only the
-        // selected cell's source belongs between the rules.
-        "NotebookEdit" if text("edit_mode") != "delete" => {
+        // selected cell's source belongs between the rules: the lines a replace changes, the
+        // new cell of an insert, the cell a delete removes. The cell type follows the cell when
+        // the call names one, and a call that names no cell leaves its place empty
+        // (notebook-edit-more-120x40.json, cases delete, insert and typed-replace).
+        "NotebookEdit" => {
             let path = text("notebook_path");
-            let id = text("cell_id");
             let file = name(path);
+            let cell = prompt.question.change.as_ref();
+            let cell = cell.and_then(|change| change.cell.as_deref());
             let (operation, preview, question) = match text("edit_mode") {
                 "insert" => (
-                    format!(" Insert new cell for cell {id} (code)"),
+                    "Insert new cell",
                     content_rows(text("new_source"), 1),
                     format!("Do you want to insert this cell into {file}?"),
                 ),
+                "delete" => (
+                    "Delete cell",
+                    content_rows(cell.map_or("", |cell| &cell.old_source), 1),
+                    format!("Do you want to delete this cell from {file}?"),
+                ),
                 _ => (
-                    format!(" Replace cell contents for cell {id}"),
+                    "Replace cell contents",
                     diff_rows(&prompt.hunks, 1, Some(width.saturating_sub(2))),
                     format!("Do you want to make this edit to {file}?"),
                 ),
             };
+            let kind = call
+                .text("cell_type")
+                .map_or_else(String::new, |kind| format!(" ({kind})"));
             rows.extend([
                 " Edit notebook".to_owned(),
                 format!(" {path}"),
-                operation,
+                format!(" {operation} for cell {}{kind}", text("cell_id")),
                 String::new(),
                 "╌".repeat(width),
             ]);
@@ -4270,9 +4304,6 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
         tool => {
             rows.push(format!(" {tool}"));
             rows.extend(call.file_path().map(|path| format!(" {path}")));
-            if tool == "NotebookEdit" {
-                rows.push(format!(" {} @{}", text("edit_mode"), text("cell_id")));
-            }
             "Do you want to proceed?".to_owned()
         }
     };
@@ -4665,10 +4696,10 @@ fn start(
                         }
                     },
                     &mut |step| {
-                        // Only a refusal's rows use its result's text.
+                        // Only a refusal's rows and a denied notebook's use its result's text.
                         if let Step::Answered(_, result, report) = &step {
                             let content = match report {
-                                Report::Refused => result.content.clone(),
+                                Report::Refused | Report::Denied => result.content.clone(),
                                 _ => String::new(),
                             };
                             let failed = result.outcome == Outcome::Ran(Some(true));

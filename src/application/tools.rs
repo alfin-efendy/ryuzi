@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::context::nested_reminder;
-use crate::domain::notebook::{self, CellChange, Operation};
+use crate::domain::notebook::{self, CellChange, Operation, Unreadable};
 use crate::domain::permission::{
     self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
 };
@@ -95,8 +95,8 @@ pub const TOOLS: [ToolSpec; 9] = [
     ToolSpec {
         name: "NotebookEdit",
         description: "Changes one cell in a Jupyter notebook read in this session. Replace its \
-                      source, insert a code cell after it, or delete it.",
-        schema: r#"{"type":"object","properties":{"notebook_path":{"type":"string","description":"Absolute path to the .ipynb file"},"cell_id":{"type":"string","description":"Cell to change or insert after"},"new_source":{"type":"string","description":"New cell source"},"cell_type":{"type":"string","enum":["code","markdown"]},"edit_mode":{"type":"string","enum":["replace","insert","delete"],"description":"Replace when omitted"}},"required":["notebook_path","new_source"],"additionalProperties":false}"#,
+                      source, insert a cell after it, or delete it.",
+        schema: r#"{"type":"object","properties":{"notebook_path":{"type":"string","description":"Absolute path to the .ipynb file"},"cell_id":{"type":"string","description":"ID of the cell to change or insert after. Where a cell has no ID, cell-N names the cell at position N, counted from 0. Omit it to insert at the start"},"new_source":{"type":"string","description":"New cell source"},"cell_type":{"type":"string","enum":["code","markdown"],"description":"Required for an insert. On a replace it changes the cell's type"},"edit_mode":{"type":"string","enum":["replace","insert","delete"],"description":"Replace when omitted"}},"required":["notebook_path","new_source"],"additionalProperties":false}"#,
     },
 ];
 
@@ -408,6 +408,16 @@ const NOT_APPLIED: &str = "String not found in file. Failed to apply edit.";
 /// Session may not read that file without asking (fixtures/settings/add-dir-120x40-and-print.json,
 /// print-accept-edits-not-added, its Edit).
 pub const NOT_READ: &str = "File has not been read yet. Read it first before writing to it.";
+
+/// The first input check of a NotebookEdit: a path whose extension is not exactly '.ipynb', a
+/// folder, a missing file and an empty path among them
+/// (fixtures/authorization/notebook-edit-more-print.json, paths).
+const NOT_A_NOTEBOOK_PATH: &str = "File must be a Jupyter notebook (.ipynb file). For editing \
+                                   other file types, use the FileEdit tool.";
+
+/// What a Read of a notebook with no cells returns
+/// (fixtures/authorization/notebook-edit-more-print.json, read-valid, nocells.ipynb).
+const NO_CELLS: &str = "(Read completed with no output)";
 
 /// The note a Write's result, and an Edit's of a file fully in context, ends with
 /// (fixtures/authorization/write-over-and-edit-failures-print.json).
@@ -763,22 +773,43 @@ fn deferred(name: &str) -> bool {
     name == "NotebookEdit" || is_web_tool(name)
 }
 
-/// Only edits of a named cell are measured (authorization/notebook-edit-print.json).
-fn notebook_operation(call: &ToolUse) -> Option<Operation> {
-    let path = Path::new(call.file_path()?);
-    if path.extension()? != "ipynb" || call.text("cell_id")?.is_empty() {
+/// The edit a NotebookEdit call asks for, or none for an input the comparator's schema refuses:
+/// notebook_path and new_source must be strings, cell_id a string when given, cell_type 'code' or
+/// 'markdown', edit_mode 'replace', 'insert' or 'delete', and no other member is taken
+/// (fixtures/authorization/notebook-edit-more-print.json, expected.schema).
+fn notebook_edit(call: &ToolUse) -> Option<notebook::Edit<'_>> {
+    const MEMBERS: [&str; 5] = [
+        "notebook_path",
+        "cell_id",
+        "new_source",
+        "cell_type",
+        "edit_mode",
+    ];
+    let input = &call.input;
+    if input.keys().any(|key| !MEMBERS.contains(&key.as_str())) {
         return None;
     }
-    call.text("new_source")?;
-    let mode = call.input.get("edit_mode");
-    let kind = call.input.get("cell_type");
-    match (mode, kind) {
-        (None, None) => Some(Operation::Replace),
-        (Some(mode), None) if mode == "replace" => Some(Operation::Replace),
-        (Some(mode), Some(kind)) if mode == "insert" && kind == "code" => Some(Operation::Insert),
-        (Some(mode), None) if mode == "delete" => Some(Operation::Delete),
-        _ => None,
+    let optional = |key| match input.get(key) {
+        None => Some(None),
+        Some(value) => value.as_str().map(Some),
+    };
+    call.file_path()?;
+    let operation = match optional("edit_mode")? {
+        None | Some("replace") => Operation::Replace,
+        Some("insert") => Operation::Insert,
+        Some("delete") => Operation::Delete,
+        Some(_) => return None,
+    };
+    let cell_type = optional("cell_type")?;
+    if !matches!(cell_type, None | Some("code" | "markdown")) {
+        return None;
     }
+    Some(notebook::Edit {
+        operation,
+        cell_id: optional("cell_id")?.unwrap_or_default(),
+        cell_type,
+        new_source: call.text("new_source")?,
+    })
 }
 
 /// A background command's end: its notice, the prompt it sends when no Turn runs, and the
@@ -1014,7 +1045,10 @@ impl<E: Effects> Actions<E> {
     /// Otherwise the Edit reports the missing string or the match count. None for an Edit of a
     /// file that exists but cannot be read, whose run then fails. NotebookEdit always needs a
     /// prior Read and checks for a change before parsing or looking up the cell
-    /// (fixtures/authorization/notebook-edit-print.json, expected.rule).
+    /// (fixtures/authorization/notebook-edit-print.json, expected.rule); before those it checks
+    /// the path's extension and that an insert names a cell type, and a file gone since its Read
+    /// fails as the comparator's check of its time does
+    /// (fixtures/authorization/notebook-edit-more-print.json, expected.inputChecks).
     fn propose(&mut self, call: &ToolUse, path: &Path) -> Result<Option<Change>, String> {
         let change = |before, after| Change {
             path: path.to_path_buf(),
@@ -1023,16 +1057,35 @@ impl<E: Effects> Actions<E> {
             cell: None,
         };
         if call.name == "NotebookEdit" {
+            let edit = notebook_edit(call).ok_or("Invalid notebook edit")?;
+            if path
+                .extension()
+                .is_none_or(|extension| extension != "ipynb")
+            {
+                return Err(NOT_A_NOTEBOOK_PATH.into());
+            }
+            if edit.operation == Operation::Insert && edit.cell_type.is_none() {
+                return Err("Cell type is required when using edit_mode=insert.".into());
+            }
             if !self.was_read(path) {
                 return Err(NOT_READ.into());
             }
-            let bytes = self.effects.read(path).map_err(|error| error.to_string())?;
+            let bytes = self
+                .effects
+                .read(path)
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::NotFound => format!(
+                    "Error calling tool (NotebookEdit): ENOENT: no such file or directory, stat \
+                     '{}'",
+                    path.display()
+                ),
+                    _ => error.to_string(),
+                })?;
             if self.read.changed(path, &bytes) {
                 return Err(CHANGED_SINCE_READ.into());
             }
-            let operation = notebook_operation(call).ok_or("Invalid notebook edit")?;
             let mut id = String::new();
-            if operation == Operation::Insert {
+            if edit.operation == Operation::Insert {
                 use ring::rand::{SecureRandom, SystemRandom};
                 let mut random = [0; 4];
                 SystemRandom::new()
@@ -1040,13 +1093,7 @@ impl<E: Effects> Actions<E> {
                     .map_err(|_| "Cannot generate cell ID")?;
                 id = format!("{:08x}", u32::from_be_bytes(random));
             }
-            let (after, cell) = notebook::edit(
-                &bytes,
-                call.text("cell_id").unwrap_or_default(),
-                operation,
-                call.text("new_source").unwrap_or_default(),
-                &id,
-            )?;
+            let (after, cell) = notebook::edit(&bytes, &edit, &id)?;
             return Ok(Some(Change {
                 cell: Some(Box::new(cell)),
                 ..change(Some(bytes), after)
@@ -1138,7 +1185,13 @@ impl<E: Effects> Actions<E> {
     fn change_for(&mut self, call: &ToolUse, path: &Path) -> Result<Applying, String> {
         let proposed = match self.proposed.take() {
             Some((id, change)) if id == call.id => Some(change),
-            _ => self.propose(call, path)?,
+            _ => match self.propose(call, path) {
+                // The notebook check that comes after the permission check fails with its text
+                // as it is (fixtures/authorization/notebook-edit-more-print.json,
+                // attachments-and-removed-file).
+                Err(text) if notebook::after_permission(&text) => return Ok(Applying::Stale(text)),
+                proposed => proposed?,
+            },
         };
         let Some(change) = proposed else {
             let error = self.effects.read(path).err();
@@ -1399,7 +1452,7 @@ impl<E: Effects> Actions<E> {
         }
         let (aliased, _) = read_aliases(call);
         let call = &aliased;
-        if name == "NotebookEdit" && notebook_operation(call).is_none() {
+        if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
         let refused = |text: String| {
@@ -1431,11 +1484,20 @@ impl<E: Effects> Actions<E> {
                 if name == "Edit" && unchanged(call) {
                     return refused(NO_CHANGE.into());
                 }
-                if let Some(denial) = self.denies_change(name, path) {
+                // A notebook's deny rules come after its input checks, with the decision below
+                // (fixtures/authorization/notebook-edit-more-print.json,
+                // deny-edit-rule-after-input-checks).
+                let denial = match name {
+                    "NotebookEdit" => None,
+                    _ => self.denies_change(name, path),
+                };
+                if let Some(denial) = denial {
                     return denied(denial);
                 }
                 match self.propose(call, path) {
                     Ok(change) => change,
+                    // This check comes after the permission check, when the call runs.
+                    Err(text) if notebook::after_permission(&text) => None,
                     Err(text) => return refused(text),
                 }
             }
@@ -1480,6 +1542,13 @@ impl<E: Effects> Actions<E> {
                     _ => self.search_target(call),
                 };
                 let text = format!("Permission to read {} has been denied.", target.display());
+                Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
+            }
+            // A notebook an Edit deny rule denies names the file
+            // (fixtures/authorization/notebook-edit-more-print.json, deny-edit-rule).
+            Decision::Deny(Denial::Path) if name == "NotebookEdit" => {
+                let path = path.unwrap_or_default();
+                let text = format!("Permission to edit {} has been denied.", path.display());
                 Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied)
             }
             Decision::Deny(denial) => denied(denial),
@@ -1864,11 +1933,21 @@ impl<E: Effects> Actions<E> {
     /// (fixtures/context/read-tool-results-print.json).
     fn run_read(&mut self, call: &ToolUse, path: &Path, grant: Grant) -> (ToolResult, Report) {
         let failed = |text: String| (ToolResult::not_run(&call.id, text), Report::Refused);
+        // Whatever the case of its extension, where NotebookEdit takes '.ipynb' only
+        // (fixtures/authorization/notebook-edit-more-print.json, paths, UPPER.IPYNB).
+        let is_notebook = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("ipynb"));
         if self.effects.is_dir(path) {
-            return failed(format!(
-                "EISDIR: illegal operation on a directory, read '{}'",
-                path.display()
-            ));
+            // A folder named as a notebook fails without its path (the same fixture,
+            // read-broken, dir.ipynb).
+            return failed(match is_notebook {
+                true => "EISDIR: illegal operation on a directory, read".to_owned(),
+                false => format!(
+                    "EISDIR: illegal operation on a directory, read '{}'",
+                    path.display()
+                ),
+            });
         }
         let bytes = match self.effects.read(path) {
             Ok(bytes) => bytes,
@@ -1885,13 +1964,26 @@ impl<E: Effects> Actions<E> {
             && limit.is_none_or(|limit| {
                 !bytes.is_empty() && (bytes.split(|&b| b == b'\n').count() as u64) < limit
             });
-        let reading = if path
-            .extension()
-            .is_some_and(|extension| extension == "ipynb")
-        {
+        // A notebook is returned whole whatever offset and limit say; none of its failures
+        // counts as a Read (fixtures/authorization/notebook-edit-more-print.json, expected.read,
+        // readErrors and readLarge).
+        let reading = if is_notebook {
             match notebook::read(&bytes) {
+                Ok(text) if text.is_empty() => Reading::Text(NO_CELLS.to_owned()),
                 Ok(text) => Reading::Text(text),
-                Err(text) => return failed(text),
+                Err(Unreadable::Invalid(text)) => return failed(text),
+                Err(Unreadable::TooLarge(size)) => {
+                    return failed(format!(
+                        "Notebook content ({}) exceeds maximum allowed size ({}). Use Bash with \
+                         jq to read specific portions:\n  cat <notebook_path> | jq '.cells[:20]' \
+                         # First 20 cells\n  cat <notebook_path> | jq '.cells[100:120]' # Cells \
+                         100-120\n  cat <notebook_path> | jq '.cells | length' # Count total \
+                         cells\n  cat <notebook_path> | jq '.cells[] | \
+                         select(.cell_type==\"code\") | .source' # All code sources",
+                        bash::size(size),
+                        bash::size(notebook::READ_LIMIT)
+                    ))
+                }
             }
         } else {
             read::read(path, &bytes, offset, limit)
@@ -2587,6 +2679,311 @@ mod tests {
         invalid_read(&mut actions);
         assert_eq!(actions.check(&edit), refused(CHANGED_SINCE_READ));
         assert_eq!(actions.effects.read(&path).unwrap(), invalid);
+    }
+
+    /// fixtures/authorization/notebook-edit-more-print.json, expected.schema and inputChecks:
+    /// what the schema refuses, then the checks in the comparator's order, each before the next.
+    #[test]
+    #[cfg(windows)]
+    fn notebook_edit_checks_its_schema_then_path_cell_type_read_and_file() {
+        let mut memory = Memory::default();
+        memory.folders.push(PathBuf::from(r"D:\p\ws\dir.ipynb"));
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let checked = |actions: &mut Actions<&mut Memory>, input: &str| match actions.check(&call(
+            "e",
+            "NotebookEdit",
+            input,
+        )) {
+            Check::Refuse(result, Report::Refused) => result.content,
+            other => panic!("{input}: {other:?}"),
+        };
+        for input in [
+            r#"{"notebook_path":"nb.ipynb","cell_id":1,"new_source":"x"}"#,
+            r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":"x","cell_type":"raw"}"#,
+            r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":"x","extra":1}"#,
+            r#"{"notebook_path":"nb.ipynb","cell_id":"c1","edit_mode":"delete"}"#,
+        ] {
+            assert_eq!(
+                checked(&mut actions, input),
+                "<tool_use_error>InputValidationError: NotebookEdit failed due to missing or \
+                 invalid input</tool_use_error>"
+            );
+        }
+        let wrapped = |text: &str| format!("<tool_use_error>{text}</tool_use_error>");
+        // The extension comes first, whatever else is wrong, and its case counts.
+        for path in ["notes.txt", "UPPER.IPYNB", "folder", ""] {
+            let input =
+                format!(r#"{{"notebook_path":"{path}","new_source":"x","edit_mode":"insert"}}"#);
+            assert_eq!(
+                checked(&mut actions, &input),
+                wrapped(NOT_A_NOTEBOOK_PATH),
+                "{path}"
+            );
+        }
+        assert_eq!(
+            checked(
+                &mut actions,
+                r#"{"notebook_path":"nb.ipynb","new_source":"x","edit_mode":"insert"}"#
+            ),
+            wrapped("Cell type is required when using edit_mode=insert.")
+        );
+        for path in ["nb.ipynb", "dir.ipynb"] {
+            let input = format!(r#"{{"notebook_path":"{path}","new_source":"x"}}"#);
+            assert_eq!(checked(&mut actions, &input), wrapped(NOT_READ), "{path}");
+        }
+        let path = PathBuf::from(r"D:\p\ws\nb.ipynb");
+        let notebook =
+            br#"{"cells":[{"cell_type":"code","source":["one"]}],"nbformat":4,"nbformat_minor":4}"#;
+        actions.effects.write(&path, notebook).unwrap();
+        let cancel = Cancel::default();
+        let read = call(
+            "r",
+            "Read",
+            r#"{"file_path":"nb.ipynb","offset":5,"limit":1}"#,
+        );
+        let (result, _) = actions.run(&read, Grant::Workspace, &cancel);
+        assert_eq!(
+            result.content,
+            r#"<cell id="cell-0">one</cell id="cell-0">"#
+        );
+        assert_eq!(
+            checked(
+                &mut actions,
+                r#"{"notebook_path":"nb.ipynb","new_source":"x"}"#
+            ),
+            wrapped("Cell ID must be specified when not inserting a new cell.")
+        );
+        // An insert that names no cell is proposed, at the start and without an ID.
+        let insert = call(
+            "e",
+            "NotebookEdit",
+            r#"{"notebook_path":"nb.ipynb","new_source":"x","edit_mode":"insert","cell_type":"markdown"}"#,
+        );
+        let Check::Ask(question) = actions.check(&insert) else {
+            panic!("an insert asks in the default mode")
+        };
+        let cell = question.change.unwrap().cell.unwrap();
+        assert_eq!(cell.result(), "Inserted a new cell with x");
+        actions.effects.files.clear();
+        assert_eq!(
+            checked(
+                &mut actions,
+                r#"{"notebook_path":"nb.ipynb","cell_id":"cell-0","new_source":"x"}"#
+            ),
+            wrapped(
+                "Error calling tool (NotebookEdit): ENOENT: no such file or directory, stat \
+                 'D:\\p\\ws\\nb.ipynb'"
+            )
+        );
+    }
+
+    /// An accepted edit is written, and the notebook read again shows the new cell among the
+    /// others, whose outputs and metadata the file keeps
+    /// (fixtures/authorization/notebook-edit-more-print.json, expected.replace and insert).
+    #[test]
+    #[cfg(windows)]
+    fn notebook_edit_runs_and_the_notebook_reads_back_with_its_other_cells() {
+        let notebook = serde_json::json!({
+            "cells": [
+                {"cell_type": "code", "execution_count": 2, "id": "c1", "metadata": {"tags": ["keep"]},
+                 "outputs": [{"name": "stdout", "output_type": "stream", "text": ["out\n"]}],
+                 "source": ["one"]},
+                {"cell_type": "markdown", "id": "c2", "metadata": {}, "source": ["# Two"]},
+            ],
+            "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5
+        });
+        let path = PathBuf::from(r"D:\p\ws\nb.ipynb");
+        let mut memory = Memory::default();
+        memory
+            .files
+            .insert(path.clone(), notebook.to_string().into_bytes());
+        let launch = Launch {
+            mode: Some(Mode::AcceptEdits),
+            ..Launch::default()
+        };
+        let mut actions = Actions::new(Policy::new(&launch, &[], true), places(), &mut memory);
+        let cancel = Cancel::default();
+        let read = call("r", "Read", r#"{"file_path":"nb.ipynb"}"#);
+        let first = "<cell id=\"c1\">one</cell id=\"c1\">\n\nout\n";
+        let second = "<cell id=\"c2\"><cell_type>markdown</cell_type># Two</cell id=\"c2\">";
+        let (result, _) = actions.run(&read, Grant::Workspace, &cancel);
+        assert_eq!(result.content, format!("{first}\n{second}"));
+        let edit = call(
+            "e",
+            "NotebookEdit",
+            r##"{"notebook_path":"nb.ipynb","cell_id":"c2","new_source":"# New"}"##,
+        );
+        assert_eq!(actions.check(&edit), Check::Run(Grant::Mode));
+        let (result, report) = actions.run(&edit, Grant::Mode, &cancel);
+        assert_eq!(result.content, "Updated cell c2 with # New");
+        assert!(matches!(report, Report::Ran { .. }));
+        let (result, _) = actions.run(&read, Grant::Workspace, &cancel);
+        assert_eq!(
+            result.content,
+            format!("{first}\n{}", second.replace("# Two", "# New"))
+        );
+        let written: Value = serde_json::from_slice(&actions.effects.read(&path).unwrap()).unwrap();
+        let mut expected = notebook;
+        expected["cells"][1]["source"] = Value::from("# New");
+        assert_eq!(written, expected);
+        // The next edit needs no Read between: the Session knows what it wrote.
+        let insert = call(
+            "e2",
+            "NotebookEdit",
+            r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":"x","edit_mode":"insert","cell_type":"code"}"#,
+        );
+        assert_eq!(actions.check(&insert), Check::Run(Grant::Mode));
+        let (result, _) = actions.run(&insert, Grant::Mode, &cancel);
+        assert!(
+            result.content.starts_with("Inserted cell "),
+            "{}",
+            result.content
+        );
+        let (result, _) = actions.run(&read, Grant::Workspace, &cancel);
+        let cells: Vec<&str> = result.content.split("\n<cell id=").collect();
+        assert_eq!(cells.len(), 3, "{}", result.content);
+        assert!(cells[1].contains("\">x</cell id=\""), "{}", cells[1]);
+    }
+
+    /// fixtures/authorization/notebook-edit-more-print.json, deny-edit-rule,
+    /// deny-edit-rule-after-input-checks, deny-tool-rule-with-path, ask-edit-rule, ask-tool-rule
+    /// and attachments-and-removed-file: the rules come after the input checks, and the
+    /// attachments check after the rules.
+    #[test]
+    #[cfg(windows)]
+    fn notebook_edit_meets_its_rules_after_its_input_checks() {
+        let notebook = br#"{"cells":[{"attachments":{"a.png":{}},"cell_type":"markdown","id":"c1","source":"one"}]}"#;
+        let path = PathBuf::from(r"D:\p\ws\nb.ipynb");
+        let edit = |input: &str| call("e", "NotebookEdit", input);
+        let replace = edit(r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":"x"}"#);
+        let checked = |rules: SourceSettings, read: bool, call: &ToolUse| {
+            let mut memory = Memory::default();
+            memory.files.insert(path.clone(), notebook.to_vec());
+            let launch = Launch {
+                mode: Some(Mode::AcceptEdits),
+                ..Launch::default()
+            };
+            let policy = Policy::new(&launch, &[(Source::User, &rules)], true);
+            let mut actions = Actions::new(policy, places(), &mut memory);
+            if read {
+                let read = call_read();
+                actions.run(&read, Grant::Workspace, &Cancel::default());
+            }
+            let check = actions.check(call);
+            let ran = matches!(check, Check::Run(_))
+                .then(|| actions.run(call, Grant::Mode, &Cancel::default()));
+            (check, ran)
+        };
+        fn call_read() -> ToolUse {
+            call("r", "Read", r#"{"file_path":"nb.ipynb"}"#)
+        }
+        let rules = |list: &str, rule: &str| {
+            let rule = vec![Rule::parse(rule).unwrap()];
+            match list {
+                "deny" => SourceSettings {
+                    deny: rule,
+                    ..SourceSettings::default()
+                },
+                _ => SourceSettings {
+                    ask: rule,
+                    ..SourceSettings::default()
+                },
+            }
+        };
+        let denied = Check::Refuse(
+            ToolResult::not_run("e", r"Permission to edit D:\p\ws\nb.ipynb has been denied."),
+            Report::Denied,
+        );
+        assert_eq!(
+            checked(rules("deny", "Edit(nb.ipynb)"), true, &replace).0,
+            denied
+        );
+        let unread = Check::Refuse(
+            ToolResult::not_run("e", format!("<tool_use_error>{NOT_READ}</tool_use_error>")),
+            Report::Refused,
+        );
+        assert_eq!(
+            checked(rules("deny", "Edit(nb.ipynb)"), false, &replace).0,
+            unread
+        );
+        // A NotebookEdit rule that names a path matches nothing.
+        let (check, _) = checked(rules("deny", "NotebookEdit(nb.ipynb)"), true, &replace);
+        assert_eq!(check, Check::Run(Grant::Mode));
+        let asked = |rule: &str| match checked(rules("ask", rule), true, &replace).0 {
+            Check::Ask(question) => unanswered_text("NotebookEdit", &question.ask),
+            other => panic!("{rule}: {other:?}"),
+        };
+        assert_eq!(
+            asked("Edit(nb.ipynb)"),
+            r"Ryuzi requested permissions to write to D:\p\ws\nb.ipynb, but you haven't granted it yet."
+        );
+        assert_eq!(
+            asked("NotebookEdit"),
+            "Ryuzi requested permissions to use NotebookEdit, but you haven't granted it yet."
+        );
+        // A code cell cannot hold attachments: the call passes the checks and fails when it
+        // runs, its text as it is, and under a deny rule it is denied instead.
+        let typed = edit(
+            r#"{"notebook_path":"nb.ipynb","cell_id":"c1","new_source":"x","cell_type":"code"}"#,
+        );
+        assert_eq!(
+            checked(rules("deny", "Edit(nb.ipynb)"), true, &typed).0,
+            denied
+        );
+        let (check, ran) = checked(SourceSettings::default(), true, &typed);
+        assert_eq!(check, Check::Run(Grant::Mode));
+        let (result, report) = ran.unwrap();
+        assert_eq!(report, Report::Refused);
+        assert!(result
+            .content
+            .starts_with("The notebook was not changed: this cell has attachments"));
+    }
+
+    /// fixtures/authorization/notebook-edit-more-print.json, read-valid, read-broken and
+    /// read-large: a notebook with no cells, a folder named as a notebook, cells over the limit.
+    #[test]
+    #[cfg(windows)]
+    fn notebook_read_reports_no_cells_a_folder_and_cells_over_the_limit() {
+        let mut memory = Memory::default();
+        memory.folders.push(PathBuf::from(r"D:\p\ws\dir.ipynb"));
+        memory.folders.push(PathBuf::from(r"D:\p\ws\dir"));
+        let empty = PathBuf::from(r"D:\p\ws\empty.IPYNB");
+        memory.files.insert(empty, br#"{"cells":[]}"#.to_vec());
+        let large = serde_json::json!({"cells": [{"cell_type": "code", "id": "c", "source": "s".repeat(300_000)}]});
+        let path = PathBuf::from(r"D:\p\ws\large.ipynb");
+        memory.files.insert(path, large.to_string().into_bytes());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let mut read = |file: &str| {
+            let read = call("r", "Read", &format!(r#"{{"file_path":"{file}"}}"#));
+            let (result, report) = actions.run(&read, Grant::Workspace, &Cancel::default());
+            (result.content, matches!(report, Report::Ran { .. }))
+        };
+        assert_eq!(read("empty.IPYNB"), (NO_CELLS.to_owned(), true));
+        assert_eq!(
+            read("dir.ipynb"),
+            (
+                "EISDIR: illegal operation on a directory, read".to_owned(),
+                false
+            )
+        );
+        assert_eq!(
+            read("dir"),
+            (
+                r"EISDIR: illegal operation on a directory, read 'D:\p\ws\dir'".to_owned(),
+                false
+            )
+        );
+        let (text, ran) = read("large.ipynb");
+        assert!(!ran);
+        assert!(
+            text.starts_with(
+                "Notebook content (293KB) exceeds maximum allowed size (256KB). Use Bash with jq \
+                 to read specific portions:\n  cat <notebook_path> | jq '.cells[:20]' # First 20 \
+                 cells\n"
+            ),
+            "{text}"
+        );
+        assert!(text.ends_with("| .source' # All code sources"), "{text}");
     }
 
     /// Effects in memory: files, folders, links (a path and where it leads), a shell whose
