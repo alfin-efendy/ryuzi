@@ -8,7 +8,7 @@ use std::fs;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, PipeReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use super::{search, temporary, web_fetch::Pages};
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
 use crate::application::tools::web_fetch::{Fetch, Fetched};
-use crate::application::tools::{Cancel, Effects, ShellCommand, ShellRun, Task};
+use crate::application::tools::{bash, Cancel, Effects, ShellCommand, ShellRun, Task};
 
 /// How often a running command is looked at for its end or an interrupt.
 const POLL: Duration = Duration::from_millis(10);
@@ -175,9 +175,12 @@ mod background {
     }
 }
 
-/// Starts `bash -c command` in `cwd`, suspended until it has joined `job`, so that nothing it
-/// starts escapes the job, with stdin closed and standard output and standard error written to
-/// one pipe: the child and the pipe's end that reads them.
+/// Starts `bash -c` on `command` in `cwd`, suspended until it has joined `job`, so that nothing
+/// it starts escapes the job, with stdin closed and standard output and standard error written
+/// to one pipe: the child and the pipe's end that reads them. The shell gets the command as the
+/// comparator's does, as the quoted word of an `eval` that another command follows: it stays to
+/// report a last command that a signal ends ('Terminated' and exit code 143 after TERM) in place
+/// of becoming that command (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch s).
 fn spawn(
     bash: &Path,
     command: &str,
@@ -188,7 +191,7 @@ fn spawn(
     let (reader, writer) = io::pipe().map_err(failed)?;
     let errors = writer.try_clone().map_err(failed)?;
     // The command, which holds the pipe's writing ends, is dropped once the child has them.
-    let mut child = job::suspended(Command::new(bash).arg("-c").arg(command))
+    let mut child = job::suspended(Command::new(bash).arg("-c").arg(evaluated(command)))
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(writer)
@@ -201,6 +204,17 @@ fn spawn(
         return Err(format!("Could not run Git Bash: {error}"));
     }
     Ok((child, reader))
+}
+
+/// The command line that evaluates `command`: `eval`, the command in single quotes, a single
+/// quote of its own written `'\''`, then a command that does nothing.
+fn evaluated(command: &str) -> String {
+    format!("eval '{}' && :", command.replace('\'', r"'\''"))
+}
+
+/// The exit code of a shell that ended with `status` ([`bash::exit_code`]); none without one.
+fn exit_code(status: ExitStatus) -> Option<i32> {
+    status.code().map(bash::exit_code)
 }
 
 /// Reads everything `pipe` gets until every writer has closed it, on a thread of its own.
@@ -333,9 +347,9 @@ impl Effects for Local {
                     while !cancel.is_cancelled() && Instant::now() < deadline {
                         thread::sleep(POLL);
                     }
-                    break (status.code(), cancel.is_cancelled(), false);
+                    break (exit_code(status), cancel.is_cancelled(), false);
                 }
-                Ok(Some(status)) => break (status.code(), cancel.is_cancelled(), false),
+                Ok(Some(status)) => break (exit_code(status), cancel.is_cancelled(), false),
                 Ok(None) => thread::sleep(POLL),
                 Err(error) => return Err(error.to_string()),
             }
@@ -380,7 +394,7 @@ impl Effects for Local {
                 let _ = io::copy(&mut pipe, &mut out);
                 out
             });
-            let code = child.wait().ok().and_then(|status| status.code());
+            let code = child.wait().ok().and_then(exit_code);
             waiting.end();
             let code = code.unwrap_or(1);
             if let Ok(mut out) = copy.join() {

@@ -121,6 +121,14 @@ pub fn sleep_seconds(part: &str) -> Option<f64> {
     number.parse().ok()
 }
 
+/// The exit code of a command from the status its shell's process ended with: the status's low
+/// 8 bits, as the comparator's runtime reports it. On Windows a Git Bash that a signal ends
+/// leaves the signal's number times 256 (512 after `kill -INT $$`, 3840 after `kill -TERM $$`),
+/// which is exit code 0, a success (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch s).
+pub fn exit_code(status: i32) -> i32 {
+    status & 0xff
+}
+
 /// Whether exit code `code` of `command` is an error. Exit code 1 of a search or a comparison
 /// (grep, rg, egrep, fgrep, find, diff, test, `[`, git diff and git grep) only says that nothing
 /// matched or differed, when it is the command line's last command, after any variable
@@ -376,6 +384,21 @@ mod tests {
                 .find(|(other, _)| other == name)
                 .map(|(_, value)| value.clone())
         }
+    }
+
+    /// Evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch s: a shell ended by INT, TERM, KILL
+    /// or HUP is a success on the comparator, and `exit 130`, `exit 137`, `exit 143` and
+    /// `exit 144` keep their code.
+    #[test]
+    fn an_exit_status_keeps_its_low_8_bits() {
+        for signal in [1, 2, 9, 15] {
+            assert_eq!(exit_code(signal * 256), 0, "signal {signal}");
+        }
+        for code in [0, 1, 3, 127, 130, 137, 143, 144, 255] {
+            assert_eq!(exit_code(code), code);
+        }
+        assert_eq!(exit_code(257), 1);
+        assert_eq!(exit_code(-1), 255);
     }
 
     #[test]

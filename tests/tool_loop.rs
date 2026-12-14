@@ -4568,6 +4568,63 @@ fn print_bash_failures_return_the_measured_results() {
     }
 }
 
+/// A command that ends its own shell with a signal is a success with what it printed before, as
+/// one that ends by `exit 0` is; a last command that a signal ends is an error with the shell's
+/// exit code, 128 and the signal's number, after the shell's own line for a signal other than
+/// INT (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch s, both products).
+#[test]
+#[cfg(windows)]
+fn print_bash_ended_by_a_signal_returns_the_measured_results() {
+    let setup = Setup {
+        trusted: true,
+        ..Setup::default()
+    };
+    let cases = [
+        (
+            "echo sp-before; kill -INT $$; echo sp-after",
+            false,
+            "sp-before",
+        ),
+        (
+            "echo sp-before; kill -TERM $$; echo sp-after",
+            false,
+            "sp-before",
+        ),
+        ("kill -TERM $$", false, "(Bash completed with no output)"),
+        (
+            "echo sp-before; bash -c 'kill -TERM $$'",
+            true,
+            "Exit code 143\nsp-before\nTerminated",
+        ),
+        (
+            "echo sp-before; bash -c 'kill -INT $$'",
+            true,
+            "Exit code 130\nsp-before",
+        ),
+        ("echo sp-before; exit 130", true, "Exit code 130\nsp-before"),
+    ];
+    let argv = [
+        "-p",
+        "Run the command.",
+        "--allowedTools",
+        "Bash",
+        "--output-format",
+        "json",
+    ];
+    for (command, is_error, content) in cases {
+        let input = format!(r#"{{"command": "{command}", "description": "Run the case"}}"#);
+        let run = ToolRun::new(&argv, &setup, |_| {
+            one_call("toolu_signal_000001", "Bash", &input)
+        });
+
+        assert_eq!(run.code(), Some(0), "{command}: {}", run.stderr());
+        let results = run.tool_results(1);
+        assert_eq!(results.len(), 1, "{command}");
+        assert_eq!(results[0]["content"].str(), content, "{command}");
+        assert_eq!(results[0]["is_error"].bool(), is_error, "{command}");
+    }
+}
+
 /// authorization/bash-process-control-print.json: a timeout above the 600000 ms maximum is
 /// accepted, standard error alone comes back as the result, the output limit is 30000
 /// characters, a first `sleep N` of 25 s or more is refused before it runs unless it runs in the
