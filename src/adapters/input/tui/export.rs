@@ -277,29 +277,117 @@ pub fn save(path: &Path, content: &str, overwrite: bool) -> io::Result<()> {
     }
     fs::create_dir_all(parent)?;
     let stage = parent.join(format!(".{}.ryuzi-export", history::new_session_id()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&stage)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const GENERIC_WRITE: u32 = 0x40000000;
+        const DELETE: u32 = 0x10000;
+        const FILE_SHARE_DELETE: u32 = 4;
+        // Reserve delete access through publication and cleanup. A reader that
+        // denies deletion cannot grab the stage between closing and renaming it.
+        options
+            .access_mode(GENERIC_WRITE | DELETE)
+            .share_mode(FILE_SHARE_DELETE);
+    }
+    let mut file = options.open(&stage)?;
     let written = file
         .write_all(content.as_bytes())
         .and_then(|()| file.sync_all());
+    #[cfg(not(windows))]
     drop(file);
     let published = written.and_then(|()| {
         if overwrite {
-            fs::rename(&stage, path)
+            retry_busy_rename(|| fs::rename(&stage, path))
         } else {
             files::publish_new(&stage, path)
         }
     });
-    let _ = fs::remove_file(&stage);
-    published
+    if overwrite && published.is_ok() {
+        return Ok(());
+    }
+    match fs::remove_file(&stage) {
+        Ok(()) => published,
+        // The no-link fallback also consumes the stage on success.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => published,
+        Err(error) => Err(error),
+    }
+}
+
+// Windows refuses to replace a destination opened without FILE_SHARE_DELETE.
+// Give a short-lived reader time to close, keeping the original intact throughout.
+fn retry_busy_rename(mut rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    #[cfg(windows)]
+    for ms in [2, 4, 8, 16, 32, 64, 128] {
+        const ERROR_ACCESS_DENIED: i32 = 5;
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        let Err(error) = rename() else {
+            return Ok(());
+        };
+        if !matches!(
+            error.raw_os_error(),
+            Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+        ) {
+            return Err(error);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    rename()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+
+    #[cfg(windows)]
+    fn hold_for_reading(path: &Path) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_WRITE: u32 = 2;
+        OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(path)
+            .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn overwrite_completes_when_a_reader_releases_the_destination() {
+        let scratch = Scratch::new("export-brief-reader");
+        let path = scratch.0.join("up.txt");
+        let stage = scratch.0.join("stage");
+        save(&path, "first", false).unwrap();
+        fs::write(&stage, "second").unwrap();
+        let mut reader = Some(hold_for_reading(&path));
+        retry_busy_rename(|| {
+            let result = fs::rename(&stage, &path);
+            // Release only after Windows has refused the first rename.
+            if reader.take().is_some() {
+                assert_eq!(result.as_ref().unwrap_err().raw_os_error(), Some(5));
+                assert_eq!(fs::read_to_string(&path).unwrap(), "first");
+            }
+            result
+        })
+        .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "second");
+        assert!(!stage.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refused_overwrite_preserves_the_original_and_removes_the_stage() {
+        let scratch = Scratch::new("export-held-reader");
+        let path = scratch.0.join("up.txt");
+        save(&path, "first", false).unwrap();
+        let _reader = hold_for_reading(&path);
+        let error = save(&path, "second", true).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(5));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "first");
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
+    }
 
     #[test]
     fn explicit_paths_resolve_and_keep_create_only_semantics() {
