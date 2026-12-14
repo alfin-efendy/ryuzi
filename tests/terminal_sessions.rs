@@ -901,9 +901,10 @@ fn session_id_names_a_new_shell_session_and_its_refusals_leave_the_console_named
     probe.assert_no_provider_request();
 }
 
+/// Read in chunk-sk23fbq3.js (iDr) and chunk-rh5zq3bb.js (bQt, u$t), not measured.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn reopening_uses_the_launch_model_then_the_saved_default_then_the_last_prompt_model() {
+fn reopening_uses_the_launch_option_and_environment_over_the_last_prompt_model() {
     let probe = Probe::new();
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
@@ -920,13 +921,16 @@ fn reopening_uses_the_launch_model_then_the_saved_default_then_the_last_prompt_m
             "reply:Fourth reply.",
         ],
     );
-    let launch = |args: &[&str], prompt, reply, model| {
+    let launch = |args: &[&str], prompt, reply, model, variable: &str| {
         let capture = probe.launch_with(
             args,
             &ws,
             SIZE,
             &prompt_steps(prompt, reply),
-            &[("ANTHROPIC_BASE_URL", mock.base_url())],
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", variable.to_owned()),
+            ],
         );
         assert_eq!(capture.exit_code(), 0);
         assert_eq!(
@@ -940,20 +944,137 @@ fn reopening_uses_the_launch_model_then_the_saved_default_then_the_last_prompt_m
         "First.",
         "First reply.",
         "original",
+        "",
     );
     let hint = (0..SIZE.1)
         .map(|i| row(first.screen("after-exit"), i))
         .find(|line| line.starts_with("ryuzi --model "))
         .unwrap();
     let args: Vec<_> = hint.split_whitespace().skip(1).collect();
-    launch(&["--continue"], "Second.", "Second reply.", "original");
-    probe.write_settings(r#"{"model":"anthropic::saved"}"#);
-    launch(&args[2..], "Third.", "Third reply.", "saved");
-    launch(&args, "Fourth.", "Fourth reply.", "original");
+    launch(&["--continue"], "Second.", "Second reply.", "original", "");
+    probe.write_settings(r#"{"model":"anthropic::other"}"#);
+    launch(&args[2..], "Third.", "Third reply.", "saved", "saved");
+    launch(&args, "Fourth.", "Fourth reply.", "original", "saved");
     assert_eq!(
         requested(&mock),
         ["original", "original", "saved", "original"]
     );
+}
+
+/// The three settings layers and restoration are read in chunk-7n4mfxe1.js (gEi, Ce)
+/// and chunk-rh5zq3bb.js (X, u$t, f$t), not measured.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn reopening_prefers_the_available_session_model_to_each_settings_file() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:First reply.",
+            "--respond",
+            "reply:Second reply.",
+            "--respond",
+            "reply:Third reply.",
+            "--respond",
+            "reply:Fourth reply.",
+        ],
+    );
+    let launch = |args: &[&str], prompt, reply| {
+        let capture = probe.launch_with(
+            args,
+            &ws,
+            SIZE,
+            &prompt_steps(prompt, reply),
+            &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        );
+        assert_eq!(capture.exit_code(), 0);
+        assert_eq!(
+            row(capture.screen("composer"), 2),
+            "  █▀█      original · API Usage Billing"
+        );
+    };
+    probe.write_settings(r#"{"model":"anthropic::original"}"#);
+    launch(&["--session-id", U], "First.", "First reply.");
+    probe.write_settings(r#"{"model":"anthropic::saved"}"#);
+    launch(&["--resume", U], "Second.", "Second reply.");
+    let project = probe.dir(r"ws\.ryuzi");
+    fs::write(
+        project.join("settings.json"),
+        r#"{"model":"anthropic::shared"}"#,
+    )
+    .unwrap();
+    launch(&["--continue"], "Third.", "Third reply.");
+    fs::write(
+        project.join("settings.local.json"),
+        r#"{"model":"anthropic::local"}"#,
+    )
+    .unwrap();
+    launch(&["--resume", U], "Fourth.", "Fourth reply.");
+    assert_eq!(requested(&mock), ["original"; 4]);
+
+    // Without access the recorded route is unavailable. Keep the configured Model.
+    let mut steps = vec![wait_for("composer", "local · API Usage Billing")];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--continue"],
+        &ws,
+        SIZE,
+        &steps,
+        &[
+            ("ANTHROPIC_API_KEY", String::new()),
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(
+        row(capture.screen("composer"), 2),
+        "  █▀█      local · API Usage Billing"
+    );
+}
+
+/// The probe supplies the same approved dummy API key to both launches. No keystroke
+/// approves a transfer before the resumed composer accepts the next prompt.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn reopening_with_another_model_at_the_same_provider_needs_no_transfer_panel() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:First reply.",
+            "--respond",
+            "reply:Second reply.",
+        ],
+    );
+    let env = [("ANTHROPIC_BASE_URL", mock.base_url())];
+    let first = probe.launch_with(
+        &["--session-id", U],
+        &ws,
+        SIZE,
+        &prompt_steps("First.", "First reply."),
+        &environment(&mock),
+    );
+    assert_eq!(first.exit_code(), 0);
+    let mut steps = vec![wait_for("history", "First reply.")];
+    steps.extend(prompt_steps("Second.", "Second reply."));
+    let resumed = probe.launch_with(
+        &["--model", "anthropic::second", "--resume", U],
+        &ws,
+        SIZE,
+        &steps,
+        &env,
+    );
+    assert_eq!(resumed.exit_code(), 0);
+    assert!(resumed.screens().all(|screen| {
+        !(0..SIZE.1).any(|i| row(screen, i).contains("Send conversation history to"))
+    }));
+    assert_eq!(requested(&mock), [MODEL, "second"]);
 }
 
 /// The exit's resume command repeats the launch's options before `--resume`, as typed, and none

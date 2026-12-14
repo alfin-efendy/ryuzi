@@ -547,8 +547,8 @@ fn session<P: Profile>(
     shell.run(console, renderer)
 }
 
-/// The conversation at launch, with the Model `--model`, `ANTHROPIC_MODEL` or the settings files
-/// of `workspace` name, falling back to the last recorded prompt's route.
+/// The conversation at launch, with the Model from `--model`, `ANTHROPIC_MODEL`, the
+/// last recorded prompt's available route or the settings files of `workspace`.
 fn conversation(
     chat: Chat,
     models: Models,
@@ -578,20 +578,20 @@ fn launched(
     route: Option<&str>,
     save: Save,
 ) -> Conversation {
-    let picked = sources.pick();
-    let selector = picked.as_ref().map(|(id, _)| id.as_str()).or(route);
-    if selector.is_some_and(|id| id.starts_with("opencode-free::")) {
-        chat.register_public(std::sync::Arc::new(
-            crate::adapters::output::opencode::OpenCode,
-        ));
+    let mut picked = sources.pick_for(route);
+    while let Some((id, origin)) = &picked {
+        if id.starts_with("opencode-free::") {
+            chat.register_public(std::sync::Arc::new(
+                crate::adapters::output::opencode::OpenCode,
+            ));
+        }
+        if *origin != Origin::Session || chat.recorded_available(id) {
+            break;
+        }
+        picked = sources.pick();
     }
     let (origin, error) = match picked {
-        None => {
-            if let Some(route) = route {
-                chat.choose_recorded(route);
-            }
-            (None, None)
-        }
+        None => (None, None),
         Some((selected, origin)) if selected.starts_with("combo::") => {
             let route = crate::adapters::input::combos::resolve(&selected[7..]).and_then(
                 |(combo, keys)| {

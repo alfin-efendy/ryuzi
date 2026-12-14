@@ -16,17 +16,23 @@ pub struct ModelSources {
 pub enum Origin {
     Option,
     Environment,
+    Session,
     LocalSettings,
     ProjectSettings,
     UserSettings,
 }
 
 impl ModelSources {
+    pub fn pick(&self) -> Option<(String, Origin)> {
+        self.pick_for(None)
+    }
+
     /// The selection the first non-empty source names, as written, and that source. `None` when
     /// no Model is configured. The settings files merge first, as on the comparator: the first
     /// file that sets a model decides, so an empty one hides the lower files' models and
-    /// configures nothing.
-    pub fn pick(self) -> Option<(String, Origin)> {
+    /// configures nothing. A reopened Session's route outranks ordinary settings but
+    /// must still be available from its Provider (chunk-rh5zq3bb.js, bQt and X).
+    pub fn pick_for(&self, route: Option<&str>) -> Option<(String, Origin)> {
         let files = [
             Origin::LocalSettings,
             Origin::ProjectSettings,
@@ -34,16 +40,20 @@ impl ModelSources {
         ];
         let setting = files
             .into_iter()
-            .zip(self.settings)
-            .find_map(|(origin, value)| Some((value?, origin)));
+            .zip(&self.settings)
+            .find_map(|(origin, value)| Some((value.as_deref()?, origin)));
         [
-            self.option.map(|id| (id, Origin::Option)),
-            self.environment.map(|id| (id, Origin::Environment)),
+            self.option.as_deref().map(|id| (id, Origin::Option)),
+            self.environment
+                .as_deref()
+                .map(|id| (id, Origin::Environment)),
+            route.map(|id| (id, Origin::Session)),
             setting,
         ]
         .into_iter()
         .flatten()
         .find(|(id, _)| !id.is_empty())
+        .map(|(id, origin)| (id.to_owned(), origin))
     }
 }
 
@@ -89,6 +99,32 @@ mod tests {
         for (sources, pick) in picks {
             assert_eq!(sources.pick(), pick);
         }
+    }
+
+    /// Read in chunk-7n4mfxe1.js (gEi, Ce) and chunk-rh5zq3bb.js (bQt, u$t,
+    /// X, f$t), not measured. Only available routes take part in restoration.
+    #[test]
+    fn reopening_puts_the_session_after_the_option_and_environment_before_all_settings() {
+        let route = Some("anthropic::last");
+        let all = ["local", "shared", "user"];
+        assert_eq!(
+            sources("flag", "env", all).pick_for(route),
+            picked("flag", Origin::Option)
+        );
+        assert_eq!(
+            sources("", "env", all).pick_for(route),
+            picked("env", Origin::Environment)
+        );
+        for settings in [all, ["", "shared", "user"], ["", "", "user"], ["", "", ""]] {
+            assert_eq!(
+                sources("", "", settings).pick_for(route),
+                picked("anthropic::last", Origin::Session)
+            );
+        }
+        assert_eq!(
+            sources("", "", all).pick_for(None),
+            picked("local", Origin::LocalSettings)
+        );
     }
 
     #[test]

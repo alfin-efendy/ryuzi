@@ -1443,8 +1443,10 @@ fn a_reply_of_two_lines_takes_two_rows() {
     assert!(screen[11].starts_with("✻ Worked for "), "{:?}", screen[11]);
 }
 
+/// Read in chunk-rh5zq3bb.js (bQt, u$t, X, f$t), not measured. A Model missing
+/// from the Provider's catalog cannot replace the launch default.
 #[test]
-fn reopened_launch_shows_the_option_then_the_saved_default_then_the_last_prompt_model() {
+fn reopened_launch_shows_the_option_then_the_last_available_prompt_model_then_settings() {
     let reopened = journal::reopen(vec![
         routed("First."),
         Record::Prompt {
@@ -1460,7 +1462,13 @@ fn reopened_launch_shows_the_option_then_the_saved_default_then_the_last_prompt_
             route,
             Some("flag"),
         ),
-        (None, Some("anthropic::saved"), route, Some("saved")),
+        (None, Some("anthropic::saved"), route, Some("last")),
+        (
+            None,
+            Some("anthropic::saved"),
+            Some("anthropic::removed"),
+            Some("saved"),
+        ),
         (None, None, route, Some("last")),
         (None, None, Some("anthropic::removed"), None),
         (None, None, Some("missing::last"), None),
@@ -6723,6 +6731,40 @@ fn an_edit_of_an_unread_file_asks_with_its_diff() {
         ]
     );
     assert_eq!(record.file(path).as_deref(), Some("unread line\n"));
+}
+
+/// The error is measured in authorization/notebook-edit-write-tools-print.json, call 1.
+/// The comparator's interactive row was not measured.
+#[test]
+#[cfg(windows)]
+fn edit_notebook_fails_without_a_permission_prompt() {
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\nb.ipynb";
+    let original = r#"{"cells":[{"cell_type":"code","id":"c1","source":"alpha"}]}"#;
+    let turns = vec![
+        vec![edit_call("e", path, "alpha", "beta", None)],
+        text("Edit failed."),
+    ];
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        read_places(),
+        vec![(path.into(), original.as_bytes().to_vec())],
+    );
+    shell.enter("Edit cell c1.");
+    shell.wait(|shell| !shell.conversation.busy() || shell.conversation.panel(WIDTH).is_some());
+    assert!(shell.conversation.panel(WIDTH).is_none());
+    assert_eq!(record.file(path).as_deref(), Some(original));
+    assert_eq!(
+        record.provider.requests()[1].messages.last().unwrap(),
+        &Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+            "e",
+            "<tool_use_error>File is a Jupyter Notebook. Use the NotebookEdit to edit this \
+             file.</tool_use_error>",
+        ))])
+    );
 }
 
 /// fixtures/authorization/edit-write-remaining-120x40.json, step 8: an Edit whose old_string

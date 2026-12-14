@@ -22,7 +22,7 @@ use adapters::output::{
     files, git_ignore, instructions, plugins, process, repository, settings, temporary,
 };
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
-use application::model::ModelSources;
+use application::model::{ModelSources, Origin};
 use application::retry::Interrupt;
 use application::tools::bash::Timeouts;
 use application::tools::Actions;
@@ -196,12 +196,38 @@ fn main() -> ExitCode {
             if let Some(attachments) = attachments {
                 actions.attach_with(Box::new(attachments));
             }
-            let picked = sources.pick();
-            let requested = picked.as_ref().map(|(selector, _)| {
-                selector
-                    .split_once("::")
-                    .map_or(Anthropic::PROVIDER, |(provider, _)| provider)
-            });
+            let mut launch = print::Launch::new(options, &workspace);
+            let mut picked = sources.pick_for(launch.route());
+            let options = &mut launch.options;
+            let mut antigravity = Antigravity::new();
+            antigravity.effort = effort.clone();
+            let antigravity = Arc::new(antigravity);
+            // Headless access is loaded for the requested Provider. If the recorded
+            // route is stale, configure the ordinary launch default instead.
+            let (mut chat, requested) = loop {
+                let requested = picked.as_ref().map(|(selector, _)| {
+                    selector
+                        .split_once("::")
+                        .map_or(Anthropic::PROVIDER, |(provider, _)| provider)
+                });
+                let chat = match headless_chat(
+                    anthropic.clone(),
+                    openai.clone(),
+                    antigravity.clone(),
+                    requested,
+                    options.account.as_deref(),
+                ) {
+                    Ok(chat) => chat,
+                    Err(message) => return cli::refuse(&message, 1),
+                };
+                if let Some((route, Origin::Session)) = &picked {
+                    if !chat.recorded_available(route) {
+                        picked = sources.pick();
+                        continue;
+                    }
+                }
+                break (chat, requested);
+            };
             let key_source = match requested {
                 Some("combo") => "combo",
                 Some(OpenCode::ID) => "none",
@@ -214,18 +240,6 @@ fn main() -> ExitCode {
                     "ANTHROPIC_API_KEY"
                 }
                 _ => "saved",
-            };
-            let mut antigravity = Antigravity::new();
-            antigravity.effort = effort.clone();
-            let mut chat = match headless_chat(
-                anthropic,
-                openai,
-                Arc::new(antigravity),
-                requested,
-                options.account.as_deref(),
-            ) {
-                Ok(chat) => chat,
-                Err(message) => return cli::refuse(&message, 1),
             };
             if options.limits.betas.is_some() && requested != Some("anthropic") {
                 return cli::refuse("--betas requires an Anthropic model.", 1);
@@ -324,7 +338,7 @@ fn main() -> ExitCode {
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
             print::run(
-                options, &notices, configured, actions, context, &plugins, &attach,
+                launch, &notices, configured, actions, context, &plugins, &attach,
             )
         }
         Ok(Invocation::MarketplaceAdd { source }) => {

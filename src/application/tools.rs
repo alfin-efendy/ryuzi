@@ -420,6 +420,15 @@ fn unchanged(call: &ToolUse) -> bool {
     call.text("old_string").unwrap_or_default() == call.text("new_string").unwrap_or_default()
 }
 
+/// Edit checks the literal suffix, unlike Read. An empty old_string requests creation
+/// (fixtures/authorization/notebook-edit-write-tools-print.json, chunk-pxyy77ek.js).
+fn check_edit_path(path: &Path, old: &str) -> Result<(), String> {
+    if !old.is_empty() && path.to_string_lossy().ends_with(".ipynb") {
+        return Err("File is a Jupyter Notebook. Use the NotebookEdit to edit this file.".into());
+    }
+    Ok(())
+}
+
 /// The input check an Edit fails whose old_string the file holds `count` times without
 /// replace_all (fixtures/authorization/write-over-and-edit-failures-print.json).
 fn many_matches(count: usize, old: &str) -> String {
@@ -1113,16 +1122,29 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Whether a Write or an Edit of the existing file at `path` must be refused with
-    /// [`NOT_READ`]: the Session never read it, and may not read it without asking. Where it may,
-    /// the file is changed unread (fixtures/authorization/write-over-and-edit-failures-print.json,
+    /// [`NOT_READ`]. Write always requires a prior Read for an existing notebook. Otherwise,
+    /// where Read needs no permission prompt, the file can be changed unread
+    /// (fixtures/authorization/write-over-and-edit-failures-print.json,
     /// unread.txt in acceptEdits; edit-write-remaining-print.json, the unread Edit); where it may
     /// not, the change is refused (add-dir-120x40-and-print.json, an Edit outside the working
     /// directories in acceptEdits). Static reading of the comparator's bundle, chunk-apeq4vjx.js,
     /// gives the rule for both tools; evidence 8aa03ee0-9b4c-4b9f-a9cc-d320225e62cc measured it
     /// outside any fixture for a Write and an Edit outside the working directories in the default
     /// mode, acceptEdits and bypassPermissions, and under a Read ask rule in acceptEdits.
-    fn unread_refused(&self, path: &Path) -> bool {
-        !self.was_read(path) && !matches!(self.read_decision(path), Decision::Allow(_))
+    fn unread_refused(&self, tool: &str, path: &Path) -> bool {
+        if self.was_read(path) {
+            return false;
+        }
+        // Write cannot skip Read for a notebook, even with Read permission. Seeing its
+        // cells counts here even though Edit lacks the full JSON in context.
+        if tool == "Write"
+            && Path::new(path.to_string_lossy().trim_end_matches(['.', ' ']))
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("ipynb"))
+        {
+            return true;
+        }
+        !matches!(self.read_decision(path), Decision::Allow(_))
     }
 
     /// The bytes of the file at `path`, none when there is no file there or it cannot be read.
@@ -1135,7 +1157,7 @@ impl<E: Effects> Actions<E> {
 
     /// The change the Write or Edit `call` proposes to the file at `path`, read only once
     /// [`Actions::check`] found no deny rule for it. A Write over an existing file the Session
-    /// never read and may not read without asking is refused with [`NOT_READ`]. An Edit's input
+    /// never read is refused with [`NOT_READ`] for notebooks or if Read would ask. An Edit's input
     /// checks look at the file, each refused with the comparator's text: old_string equal to
     /// new_string, before the file is read; a file that does not exist, with the Read tool's text
     /// (fixtures/context/read-tool-results-print.json), unless old_string is empty, which makes
@@ -1201,7 +1223,7 @@ impl<E: Effects> Actions<E> {
             }));
         }
         if call.name == "Write" {
-            if self.effects.exists(path) && self.unread_refused(path) {
+            if self.effects.exists(path) && self.unread_refused(&call.name, path) {
                 return Err(NOT_READ.into());
             }
             let before = self.bytes(path);
@@ -1225,6 +1247,7 @@ impl<E: Effects> Actions<E> {
                 false => Err(format!("{MISSING_FILE} {}.", self.cwd().display())),
             };
         }
+        check_edit_path(path, old)?;
         // The edit works on the file's bytes, so that bytes that are not UTF-8 elsewhere in it
         // are kept as they are.
         let Ok(bytes) = self.effects.read(path) else {
@@ -1236,7 +1259,7 @@ impl<E: Effects> Actions<E> {
                 false => Err("Cannot create new file - file already exists.".into()),
             };
         }
-        if self.unread_refused(path) {
+        if self.unread_refused(&call.name, path) {
             return Err(NOT_READ.into());
         }
         let all = call
@@ -1285,7 +1308,12 @@ impl<E: Effects> Actions<E> {
     /// exists but cannot be read fails with the read's error.
     fn change_for(&mut self, call: &ToolUse, path: &Path) -> Result<Applying, String> {
         let proposed = match self.proposed.take() {
-            Some((id, change)) if id == call.id => Some(change),
+            Some((id, change)) if id == call.id => {
+                if call.name == "Edit" {
+                    check_edit_path(path, call.text("old_string").unwrap_or_default())?;
+                }
+                Some(change)
+            }
             _ => match self.propose(call, path) {
                 // The notebook check that comes after the permission check fails with its text
                 // as it is (fixtures/authorization/notebook-edit-more-print.json,
@@ -1317,7 +1345,7 @@ impl<E: Effects> Actions<E> {
         if call.name == "Write" {
             return match (read, now) {
                 (true, _) => Ok(Applying::Stale(STALE.to_owned())),
-                (false, Some(_)) if self.unread_refused(path) => Err(NOT_READ.into()),
+                (false, Some(_)) if self.unread_refused(&call.name, path) => Err(NOT_READ.into()),
                 (false, now) => Ok(Applying::Make(
                     Change {
                         before: now,
@@ -2109,7 +2137,9 @@ impl<E: Effects> Actions<E> {
         } else {
             read::read(path, &bytes, offset, limit)
         };
-        self.read.remember(path, &bytes, complete);
+        // Read showed the cells, so a subsequent text Edit cannot claim the whole JSON
+        // is in context (authorization/notebook-edit-write-tools-print.json, UPPER.IPYNB).
+        self.read.remember(path, &bytes, complete && !is_notebook);
         let result = match reading {
             Reading::Text(text) => ToolResult::ran(&call.id, text, None),
             Reading::Image(image) => ToolResult {
@@ -4620,6 +4650,85 @@ mod tests {
         assert_eq!(memory.files[&a], b"alpha\nalpha\n");
         assert_eq!(memory.files[&secret], b"secret line\n");
         assert_eq!(memory.files.len(), 2);
+    }
+
+    /// The extension and trailing dots and spaces are read in chunk-apeq4vjx.js
+    /// (mayWriteWithoutFullRead) and chunk-2mqctdsf.js (yP), not measured.
+    #[test]
+    #[cfg(windows)]
+    fn write_requires_a_read_only_for_an_existing_notebook_in_the_workspace() {
+        for name in ["nb.ipynb", "upper.IPYNB", "mixed.IpYnB. . "] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let write = call(
+                "w",
+                "Write",
+                &format!(r#"{{"file_path":"{name}","content":"new"}}"#),
+            );
+            assert!(matches!(actions.check(&write), Check::Ask(_)));
+            let path = Path::new(r"D:\p\ws").join(name);
+            actions.effects.write(&path, b"original").unwrap();
+            let error =
+                ToolResult::not_run("w", format!("<tool_use_error>{NOT_READ}</tool_use_error>"));
+            assert_eq!(
+                actions.run(&write, Grant::Mode, &Cancel::default()),
+                (error.clone(), Report::Refused)
+            );
+            assert_eq!(actions.check(&write), Check::Refuse(error, Report::Refused));
+            assert_eq!(memory.files[&path], b"original");
+        }
+    }
+
+    /// Ordering and the repeated check at execution are read in chunk-pxyy77ek.js and
+    /// chunk-apeq4vjx.js, not measured. The notebook error is measured in
+    /// fixtures/authorization/notebook-edit-write-tools-print.json.
+    #[test]
+    #[cfg(windows)]
+    fn edit_notebook_checks_creation_before_the_suffix_and_the_suffix_before_read_access() {
+        let mut memory = Memory::default();
+        let path = PathBuf::from(r"D:\p\ws\nb.ipynb");
+        memory.files.insert(path.clone(), b"alpha".to_vec());
+        let rules = SourceSettings {
+            ask: vec![Rule::parse("Read(nb.ipynb)").unwrap()],
+            ..SourceSettings::default()
+        };
+        let policy = Policy::new(&Launch::default(), &[(Source::User, &rules)], true);
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        let edit = |file: &str, old: &str| {
+            call(
+                "e",
+                "Edit",
+                &format!(r#"{{"file_path":"{file}","old_string":"{old}","new_string":"beta"}}"#),
+            )
+        };
+        let error = |text: &str| {
+            ToolResult::not_run("e", format!("<tool_use_error>{text}</tool_use_error>"))
+        };
+        assert_eq!(
+            actions.check(&edit("missing.ipynb", "alpha")),
+            Check::Refuse(
+                error(r"File does not exist. Note: your current working directory is D:\p\ws."),
+                Report::Refused
+            )
+        );
+        assert_eq!(
+            actions.check(&edit("nb.ipynb", "")),
+            Check::Refuse(
+                error("Cannot create new file - file already exists."),
+                Report::Refused
+            )
+        );
+        let call = edit("nb.ipynb", "alpha");
+        let result = error("File is a Jupyter Notebook. Use the NotebookEdit to edit this file.");
+        assert_eq!(
+            actions.check(&call),
+            Check::Refuse(result.clone(), Report::Refused)
+        );
+        assert_eq!(
+            actions.run(&call, Grant::Mode, &Cancel::default()),
+            (result, Report::Refused)
+        );
+        assert_eq!(memory.files[&path], b"alpha");
     }
 
     /// An Edit of a file that does not exist is refused before the permission check with the Read

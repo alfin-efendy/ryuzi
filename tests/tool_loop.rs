@@ -4058,6 +4058,77 @@ fn notebook_case(index: usize) {
     );
 }
 
+/// fixtures/authorization/notebook-edit-write-tools-print.json. Stop after the second
+/// refused Edit as well, so the following Write cannot hide a change to nb.ipynb.
+#[test]
+#[cfg(windows)]
+fn print_edit_notebook_before_and_after_read() {
+    let fixture = common::fixture("authorization/notebook-edit-write-tools-print.json");
+    let original = fixture["startingNotebookUtf8"].str();
+    let setup = Setup {
+        trusted: true,
+        contents: ["nb.ipynb", "second.ipynb", "UPPER.IPYNB"]
+            .map(|name| (format!("ws/{name}"), original.as_bytes().to_vec()))
+            .into(),
+        ..Setup::default()
+    };
+    let calls = fixture["calls"].array();
+    let replay = |calls: &[Json]| {
+        let run = ToolRun::new_with_argv(
+            |_| fixture["argv"].strings(),
+            &setup,
+            |ws| {
+                calls
+                    .iter()
+                    .map(|call| {
+                        let id = call["toolResult"]["tool_use_id"].str();
+                        let input = input_text(&call["input"], &[("{ws}", ws)]);
+                        tool_use_script(&format!("msg_{id}"), id, call["tool"].str(), &input)
+                    })
+                    .collect()
+            },
+        );
+        assert_eq!(run.stderr(), "");
+        assert_eq!(run.code(), Some(0));
+        assert_eq!(run.requests.len(), calls.len() + 1);
+        assert!(run.result()["permission_denials"].array().is_empty());
+        run
+    };
+    let run = replay(calls);
+    for (index, call) in calls.iter().enumerate() {
+        let recorded = &call["toolResult"];
+        let id = recorded["tool_use_id"].str();
+        // Compare tool text without Sonnet's token reminder. Read returns a string
+        // here, while the fixture separates its cell and reminder into text blocks.
+        let text = match &recorded["content"] {
+            Json::String(text) => text.split_once("\n\n<system-reminder>").unwrap().0,
+            blocks => blocks[0]["text"].str().trim_end_matches('\n'),
+        };
+        let expected = if call["isError"].bool() {
+            failed_result(id, text)
+        } else {
+            ran_result(id, text)
+        };
+        assert_eq!(
+            run.tool_results(index + 1),
+            [rooted_result(&expected, &run)],
+            "{id}"
+        );
+    }
+    let files = &fixture["observed"]["filesAfterExit"];
+    for file in ["nb.ipynb", "second.ipynb", "UPPER.IPYNB"] {
+        assert_eq!(
+            fs::read_to_string(run.dirs.workspace.join(file)).unwrap(),
+            files[file]["utf8"].str()
+        );
+    }
+    let edits = replay(&calls[..3]);
+    assert_eq!(
+        fs::read_to_string(edits.dirs.workspace.join("nb.ipynb")).unwrap(),
+        original
+    );
+}
+
 /// authorization/notebook-edit-print.json, default mode.
 #[test]
 #[cfg(windows)]

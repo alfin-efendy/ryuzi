@@ -363,11 +363,56 @@ enum End {
 const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.";
 
 /// Whether `prompt` is the /add-dir command, with or without a path.
-fn is_add_dir(prompt: &str) -> bool {
-    prompt
-        .trim()
-        .strip_prefix("/add-dir")
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
+    options.output == OutputFormat::Text
+        && prompt
+            .trim()
+            .strip_prefix("/add-dir")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
+/// A print launch that reopens a Session needs its route before configuring the
+/// Provider. Keep the same journal open through dispatch, and bind the recipient
+/// after the usual consent checks. Fresh launches still open after configuration.
+pub struct Launch {
+    pub options: PrintOptions,
+    prompt: Option<String>,
+    session: Option<Result<Opened, String>>,
+}
+
+impl Launch {
+    pub fn new(options: PrintOptions, workspace: &std::path::Path) -> Self {
+        let reopening = !options.records
+            && matches!(
+                options.reopen.source(),
+                Reopen::Continue | Reopen::Resume(_)
+            );
+        let prompt = reopening.then(|| read_input(options.prompt.as_deref()));
+        let session = prompt.as_deref().and_then(|text| {
+            if input_error(&options, text).is_some() || is_add_dir(&options, text) {
+                return None;
+            }
+            Some(session::open(
+                &options.reopen,
+                Opener::Print,
+                options.persist,
+                workspace,
+                None,
+            ))
+        });
+        Self {
+            options,
+            prompt,
+            session,
+        }
+    }
+
+    pub fn route(&self) -> Option<&str> {
+        match &self.session {
+            Some(Ok(session)) => session.reopened.route.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 /// Reads the prompt from the prompt argument and stdin and answers it on stdout through the
@@ -387,7 +432,7 @@ fn is_add_dir(prompt: &str) -> bool {
 /// reopened Session first writes what it owes, and its history comes before the prompt (ADR 0010,
 /// part 4).
 pub fn run<P: FnOnce(), E: Effects>(
-    options: PrintOptions,
+    launch: Launch,
     notices: &[String],
     configured: Result<Configured<P>, Unconfigured>,
     mut actions: Actions<E>,
@@ -395,6 +440,11 @@ pub fn run<P: FnOnce(), E: Effects>(
     plugins: &Inventory,
     attach: &Attach<'_>,
 ) -> ExitCode {
+    let Launch {
+        options,
+        prompt,
+        session,
+    } = launch;
     let started = Instant::now();
     if options.records {
         return answer_records(
@@ -408,14 +458,10 @@ pub fn run<P: FnOnce(), E: Effects>(
             attach,
         );
     }
-    let prompt = read_input(options.prompt.as_deref());
-    if let Some(message) = input_error(&prompt) {
+    let prompt = prompt.unwrap_or_else(|| read_input(options.prompt.as_deref()));
+    if let Some(message) = input_error(&options, &prompt) {
         temporary::create_directory();
         return cli::refuse(message, 1);
-    }
-    if options.output == OutputFormat::StreamJson && !options.verbose {
-        temporary::create_directory();
-        return cli::refuse(STREAM_JSON_NEEDS_VERBOSE, 1);
     }
     let mut spending = match Spending::load(&options.limits, configured.as_ref().ok()) {
         Ok(spending) => spending,
@@ -426,11 +472,13 @@ pub fn run<P: FnOnce(), E: Effects>(
     // creating the temporary directory as the comparator does (evidence
     // 2536c73b-9e09-4414-b880-6b397057026d). A reader that has gone ends it quietly, as a root
     // query's does.
-    if options.output == OutputFormat::Text && is_add_dir(&prompt) {
+    if is_add_dir(&options, &prompt) {
         temporary::create_directory();
         return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
     }
-    let mut session = match open(&options.reopen, options.persist, configured.as_ref().ok()) {
+    let mut session = match session
+        .unwrap_or_else(|| open(&options.reopen, options.persist, configured.as_ref().ok()))
+    {
         Ok(session) => session,
         Err(refusal) => {
             temporary::create_directory();
@@ -1081,12 +1129,14 @@ pub fn withheld_plugin_notices(plugins: &[Plugin], key: &str, state_file: &str) 
     notices
 }
 
-/// The message for a prompt without text, if it has none.
-fn input_error(prompt: &str) -> Option<&'static str> {
+/// Input and output format errors that precede opening the Session.
+fn input_error(options: &PrintOptions, prompt: &str) -> Option<&'static str> {
     if prompt.is_empty() {
         Some(NO_INPUT)
     } else if is_blank(prompt) {
         Some(WHITESPACE_ONLY)
+    } else if options.output == OutputFormat::StreamJson && !options.verbose {
+        Some(STREAM_JSON_NEEDS_VERBOSE)
     } else {
         None
     }

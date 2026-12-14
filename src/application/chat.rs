@@ -1013,21 +1013,18 @@ impl Chat {
 
     /// Before restoring history, reuse a prompt's qualified Model only while its Provider
     /// is connected and still offers it. A stale route leaves the launch unchanged.
-    pub fn choose_recorded(&mut self, route: &str) {
+    pub fn recorded_available(&self, route: &str) -> bool {
         let selected = SelectedModel::parse(route);
         if !selected.is_qualified() {
-            return;
+            return false;
         }
         let offers = self.offers();
         let Ok(model) = selected.resolve(None, &offers) else {
-            return;
+            return false;
         };
-        if offers
+        offers
             .iter()
             .any(|offer| offer.provider == model.provider && offer.lists(&model.id))
-        {
-            self.session.choose(model);
-        }
     }
 
     /// An explicit selection from the shell, which can ask for consent.

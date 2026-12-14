@@ -1742,6 +1742,32 @@ fn print_resumes_a_session_by_its_whole_title_in_the_project() {
     assert!(before == after, "a refusal changed a journal");
 }
 
+/// Restoration over settings is read in chunk-rh5zq3bb.js (u$t, X, f$t), not measured.
+#[test]
+fn print_reopens_with_the_recorded_model_before_settings() {
+    let profile = Profile::new();
+    let id = profile.create();
+    fs::write(
+        profile.config().join("settings.json"),
+        r#"{"model":"anthropic::saved"}"#,
+    )
+    .unwrap();
+    for args in [
+        &["--resume", &id, "-p", "Second."][..],
+        &["-c", "-p", "Third."],
+    ] {
+        let step = profile.step_with(profile.ws_a(), args, &["--reply", "Reply."], |command| {
+            command.env_remove("ANTHROPIC_MODEL");
+        });
+        assert_eq!(step.code(), Some(0), "{}", step.stderr());
+        assert_eq!(step.requests.len(), 1);
+        assert_eq!(
+            Json::parse(step.requests[0]["bodyUtf8"].str())["model"].str(),
+            MODEL
+        );
+    }
+}
+
 /// A Turn's prompt record names the Provider-qualified Model it was sent to, and a print run
 /// whose Model's Provider is not the one the reopened Session last sent to is refused with ADR
 /// 0010's headless consent line before anything is sent (ADR 0008, ADR 0036).
