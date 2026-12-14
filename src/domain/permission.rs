@@ -243,7 +243,9 @@ impl Places {
     /// settings sources list, an untrusted workspace's project entries left out, then each
     /// existing directory `--add-dir` names, each once; a missing one is left out without a
     /// message (fixtures/settings/additional-directories-print.json,
-    /// authorization/read-outside-add-dir-print.json).
+    /// authorization/read-outside-add-dir-print.json), and so is one inside the workspace, which
+    /// the environment message does not name (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c,
+    /// batch t).
     pub fn of_launch(
         workspace: PathBuf,
         home: Option<PathBuf>,
@@ -264,7 +266,8 @@ impl Places {
             .collect();
         for entry in entries {
             let dir = places.directory(entry);
-            if is_dir(&dir) {
+            let held = places.root().is_some_and(|root| inside(&dir, root));
+            if is_dir(&dir) && !held {
                 places.add(dir);
             }
         }
@@ -1936,6 +1939,36 @@ mod tests {
             exists,
         );
         assert_eq!(launched.working, [PathBuf::from(r"D:\p\ws")]);
+    }
+
+    /// A folder inside the workspace is no additional working directory, from a settings entry
+    /// or an `--add-dir` value: the comparator's first request names none for `inside`,
+    /// `./~/extraB` and `~\extraB`, each an existing folder under the project root, and names
+    /// `{home}\extraB` for `~/extraB` (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c, batch t;
+    /// chunk-cw4tx8gp.js adds only a folder that no working directory holds, static reading).
+    #[test]
+    #[cfg(windows)]
+    fn a_launch_folder_inside_the_workspace_is_not_added() {
+        let user = SourceSettings {
+            directories: vec![r"~\extraB".into(), r"D:\p\ws\inside".into()],
+            ..SourceSettings::default()
+        };
+        let launch = Launch {
+            directories: vec!["inside".into(), "./~/extraB".into(), "~/extraB".into()],
+            ..Launch::default()
+        };
+        let launched = Places::of_launch(
+            PathBuf::from(r"D:\p\ws"),
+            Some(PathBuf::from(r"D:\p")),
+            &launch,
+            &[(Source::User, &user)],
+            true,
+            |_| true,
+        );
+        assert_eq!(
+            launched.working,
+            [PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\extraB")]
+        );
     }
 
     /// A file command's Git Bash drive path, `/d/…`, names that drive's folder, and the approval
