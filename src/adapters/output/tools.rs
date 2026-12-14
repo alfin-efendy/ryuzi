@@ -313,10 +313,10 @@ impl Effects for Local {
         self.bash.is_some()
     }
 
-    /// Runs `bash -c command` in its folder, in a job it joins before it starts (see [`spawn`]).
-    /// A console interrupt, when this run takes them, `cancel` or the command's timeout ends its
-    /// whole process tree at once; so does the command's own end, so that nothing it started
-    /// outlives it, and so does Ryuzi's own end, as the job is closed.
+    /// Runs `command` in its folder through `bash -c`, in a job it joins before it starts (see
+    /// [`spawn`]). A console interrupt, when this run takes them, `cancel` or the command's
+    /// timeout ends its whole process tree at once; so does the command's own end, so that
+    /// nothing it started outlives it, and so does Ryuzi's own end, as the job is closed.
     fn bash(&mut self, shell: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {
         let bash = self.bash.as_ref().ok_or("Git Bash was not found")?;
         let job = job::Job::new();
@@ -364,10 +364,11 @@ impl Effects for Local {
         })
     }
 
-    /// Starts `bash -c command` in a job of its own, its output written to
-    /// `ryuzi/{folder key}/{session}/tasks/{id}.output` in the temporary directory and followed,
-    /// once it ends, by its exit code's line (fixtures/authorization/bash-failures-print.json).
-    /// Its end also ends what it started, as a command's end does.
+    /// Starts `command` through `bash -c` (see [`spawn`]) in a job of its own, its output written
+    /// to `ryuzi/{folder key}/{session}/tasks/{id}.output` in the temporary directory and
+    /// followed, once it ends, by its exit code's line
+    /// (fixtures/authorization/bash-failures-print.json). Its end also ends what it started, as a
+    /// command's end does.
     fn start_task(&mut self, shell: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
         let bash = self.bash.clone().ok_or("Git Bash was not found")?;
         let root = self
