@@ -214,7 +214,7 @@ pub struct Launched {
 /// The shell uses print mode's precedence for `--permission-mode` and the settings'
 /// `defaultMode` (fixtures/settings/permission-default-mode-and-bypass-120x40.json).
 fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions {
-    let sources = settings::permission_settings(workspace);
+    let (web_search, sources) = settings::tool_settings(workspace);
     let sources: Vec<_> = sources
         .iter()
         .map(|(source, settings)| (*source, settings))
@@ -233,6 +233,7 @@ fn shell_actions(workspace: &Path, launch: &permission::Launch) -> SharedActions
     policy.mode = interactive_start(policy.mode);
     let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
     let actions = Actions::new(policy, places, effects)
+        .with_web_search(web_search)
         .with_timeouts(timeouts)
         .interactive();
     Arc::new(Mutex::new(actions))

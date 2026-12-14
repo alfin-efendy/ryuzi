@@ -95,16 +95,13 @@ impl Inspection {
     pub fn count(
         self,
         files: Vec<String>,
-        mut deferred: Vec<ToolSpec>,
+        deferred: Vec<ToolSpec>,
         stop: &Interrupt,
     ) -> Result<Counts, TurnError> {
         let route = self
             .provider
             .as_ref()
             .map(|(p, key)| (p.id().to_owned(), key.method()));
-        if !route.as_ref().is_some_and(|(id, _)| id == "anthropic") {
-            deferred.retain(|tool| tool.name != "WebSearch");
-        }
         let inputs = Inputs {
             model: self.model,
             route,

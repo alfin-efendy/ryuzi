@@ -4388,6 +4388,10 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
                 let domains = web_permission_text(&domains, false);
                 rows.extend(wrap::hard(&format!(" {label} domains: {domains}"), width));
             }
+            rows.extend(wrap::hard(
+                &format!(" Send query to {}", tools::web_search::DESTINATION),
+                width,
+            ));
             rows.push("╌".repeat(width));
             "Do you want to proceed?".to_owned()
         }
@@ -4843,7 +4847,7 @@ fn start(
     let (send, events) = mpsc::channel();
     let interrupt = Interrupt::default();
     let ended = interrupt.clone();
-    let cancel = Cancel::default();
+    let cancel = Cancel::with_interrupt(interrupt.clone());
     let stop = cancel.clone();
     thread::spawn(move || {
         let first = journal.as_ref().map_or(Ok(()), |journal| {
@@ -4895,25 +4899,16 @@ fn start(
                 run_turn(
                     &mut actions,
                     &messages,
-                    &mut |request| {
-                        let reply = match request {
-                            TurnRequest::Conversation(wire) => {
-                                outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended)
-                            }
-                            TurnRequest::Helper(request) => outgoing
-                                .helper(request)
-                                .ok_or_else(|| {
-                                    TurnError::Invalid("No active Model for the web tool.".into())
-                                })?
-                                .send(&ended),
-                        }?;
-                        let provider = outgoing
-                            .responder()
-                            .ok_or_else(|| TurnError::Invalid("No responding Provider.".into()))?;
-                        Ok(tools::TurnResponse {
-                            reply,
-                            provider: provider.to_owned(),
-                        })
+                    &mut |request| match request {
+                        TurnRequest::Conversation(wire) => {
+                            outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended)
+                        }
+                        TurnRequest::WebFetch(prompt) => outgoing
+                            .helper(prompt)
+                            .ok_or_else(|| {
+                                TurnError::Invalid("No active Model for the web tool.".into())
+                            })?
+                            .send(&ended),
                     },
                     &mut |call, question| {
                         let (reply, answer) = mpsc::channel();

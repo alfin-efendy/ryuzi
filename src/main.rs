@@ -624,7 +624,7 @@ fn headless_chat(
 /// (fixtures/print/interrupt-during-tool-call.json).
 fn print_actions(launch: &Launch, trusted: bool) -> Actions<Local> {
     let workspace = env::current_dir().unwrap_or_default();
-    let sources = settings::permission_settings(&workspace);
+    let (web_search, sources) = settings::tool_settings(&workspace);
     let sources: Vec<(Source, &SourceSettings)> = sources
         .iter()
         .map(|(source, settings)| (*source, settings))
@@ -639,6 +639,7 @@ fn print_actions(launch: &Launch, trusted: bool) -> Actions<Local> {
     );
     let effects = Local::new(|name| env::var(name).ok(), true);
     Actions::new(Policy::new(launch, &sources, trusted), places, effects)
+        .with_web_search(web_search)
         .with_timeouts(Timeouts::from_env(|name| env::var(name).ok()))
 }
 

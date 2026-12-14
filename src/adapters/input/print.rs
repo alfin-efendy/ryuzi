@@ -29,7 +29,7 @@ use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::tools::Notification;
 use crate::application::tools::{
-    run_turn, Actions, Answer, Cancel, Effects, Report, Step, TurnRequest, TurnResponse,
+    run_turn, Actions, Answer, Cancel, Effects, Report, Step, TurnRequest,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
@@ -146,7 +146,7 @@ impl<P: FnOnce()> Configured<P> {
             &mut |request| {
                 let wire = match request {
                     TurnRequest::Conversation(wire) => wire,
-                    TurnRequest::Helper(request) => {
+                    TurnRequest::WebFetch(request) => {
                         let helper = outgoing.helper(request).ok_or_else(|| {
                             TurnError::Invalid("No active Model for the web tool.".into())
                         })?;
@@ -171,10 +171,7 @@ impl<P: FnOnce()> Configured<P> {
                             Err(TurnError::Invalid(error)) => helper_error = Some(error),
                             Err(error) => return Err(error),
                         }
-                        return Ok(TurnResponse {
-                            provider: helper.recipient().to_owned(),
-                            reply,
-                        });
+                        return Ok(reply);
                     }
                 };
                 if let Some(error) = helper_error.take() {
@@ -256,10 +253,7 @@ impl<P: FnOnce()> Configured<P> {
                         None => reply.clone(),
                     });
                 }
-                Ok(TurnResponse {
-                    provider: provider.to_owned(),
-                    reply,
-                })
+                Ok(reply)
             },
             &mut |_, _| Answer::Unanswerable,
             &mut |step| {

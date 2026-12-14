@@ -16,8 +16,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::{search, temporary, web_fetch::Pages};
+use crate::application::retry::Interrupt;
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
 use crate::application::tools::web_fetch::{Fetch, Fetched};
+use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{bash, Cancel, Effects, ShellCommand, ShellRun, Task};
 
 /// How often a running command is looked at for its end or an interrupt.
@@ -305,6 +307,14 @@ pub fn find_bash(var: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
 }
 
 impl Effects for Local {
+    fn web_search(
+        &mut self,
+        search: &Search<'_>,
+        interrupt: &Interrupt,
+    ) -> Result<Vec<Hit>, String> {
+        super::exa::search(search, interrupt)
+    }
+
     fn fetch(&mut self, fetch: &Fetch<'_>, results: Option<&Path>, cancel: &Cancel) -> Fetched {
         self.pages.fetch(fetch, results, cancel)
     }

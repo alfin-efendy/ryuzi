@@ -82,7 +82,7 @@ pub const TOOLS: [ToolSpec; 9] = [
     },
     ToolSpec {
         name: "WebSearch",
-        description: "Searches the web through Anthropic. Provide a query and optionally one domain filter.",
+        description: "Searches the web through Exa. Provide a query and optionally one domain filter.",
         schema: r#"{"type":"object","properties":{"query":{"type":"string","minLength":1},"allowed_domains":{"type":"array","items":{"type":"string"}},"blocked_domains":{"type":"array","items":{"type":"string"}}},"required":["query"],"additionalProperties":false}"#,
     },
     ToolSpec {
@@ -192,13 +192,13 @@ const DONT_ASK_GUIDANCE: &str = "You may try other tools that fit the task in an
 #[derive(Clone, Default)]
 pub struct Cancel {
     cancelled: Arc<AtomicBool>,
-    interrupt: Option<super::retry::Interrupt>,
+    interrupt: super::retry::Interrupt,
 }
 
 impl Cancel {
     pub fn with_interrupt(interrupt: super::retry::Interrupt) -> Self {
         Self {
-            interrupt: Some(interrupt),
+            interrupt,
             ..Self::default()
         }
     }
@@ -208,8 +208,7 @@ impl Cancel {
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::SeqCst)
-            || self.interrupt.as_ref().is_some_and(|stop| stop.is_set())
+        self.cancelled.load(Ordering::SeqCst) || self.interrupt.is_set()
     }
 }
 
@@ -275,6 +274,14 @@ pub trait Effects {
     fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String>;
     /// What a Grep search finds, or the search program's message when it refuses.
     fn search(&mut self, query: &LineQuery) -> Result<Vec<FileHits>, String>;
+    /// A checked query released by the WebSearch permission decision.
+    fn web_search(
+        &mut self,
+        _search: &web_search::Search<'_>,
+        _interrupt: &super::retry::Interrupt,
+    ) -> Result<Vec<web_search::Hit>, String> {
+        Err("WebSearch is unavailable.".into())
+    }
     /// A page requested by an allowed WebFetch Action.
     fn fetch(
         &mut self,
@@ -306,7 +313,7 @@ pub enum Report {
         shell: Option<ShellRun>,
         change: Option<Change>,
     },
-    /// The search completed. A provider may answer without a server-side search.
+    /// Service requests for the transcript, separate from Provider usage.
     Searched { grant: Grant, requests: u64 },
     /// WebFetch received a page and reported its response metadata.
     Fetched {
@@ -563,6 +570,14 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).search(query)
     }
 
+    fn web_search(
+        &mut self,
+        search: &web_search::Search<'_>,
+        interrupt: &super::retry::Interrupt,
+    ) -> Result<Vec<web_search::Hit>, String> {
+        (**self).web_search(search, interrupt)
+    }
+
     fn fetch(
         &mut self,
         fetch: &web_fetch::Fetch<'_>,
@@ -641,6 +656,7 @@ pub struct Judgement {
     pub places: Places,
     /// How many additional working directories still precede the primary directory's grant.
     root_granted: Option<usize>,
+    web_search: web_search::Service,
 }
 
 /// A Session's [`Judgement`], shared by its Actions and the shell.
@@ -664,6 +680,11 @@ impl Judgement {
         true
     }
 
+    fn disabled(&self, name: &str) -> bool {
+        (name == "WebSearch" && self.web_search == web_search::Service::Off)
+            || self.policy.disables(name)
+    }
+
     /// The tools offered: those Ryuzi runs, less any a deny rule disables, and Bash only with a
     /// `shell`; none without a workspace to judge calls against.
     pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
@@ -673,7 +694,7 @@ impl Judgement {
         TOOLS
             .into_iter()
             .filter(|tool| !deferred(tool.name))
-            .filter(|tool| !self.policy.disables(tool.name))
+            .filter(|tool| !self.disabled(tool.name))
             .filter(|tool| tool.name != "Bash" || shell)
             .collect()
     }
@@ -879,6 +900,7 @@ impl<E: Effects> Actions<E> {
                 policy,
                 places,
                 root_granted: None,
+                web_search: web_search::Service::default(),
             })),
             effects,
             read: Reads::default(),
@@ -890,6 +912,11 @@ impl<E: Effects> Actions<E> {
             session: None,
             tasks: Vec::new(),
         }
+    }
+
+    pub fn with_web_search(self, service: web_search::Service) -> Self {
+        self.judged().web_search = service;
+        self
     }
 
     /// Runs commands with `timeouts`.
@@ -1441,7 +1468,7 @@ impl<E: Effects> Actions<E> {
         let judged = self.judged();
         judged.places.root().is_some()
             && TOOLS.iter().any(|tool| tool.name == name)
-            && !judged.policy.disables(name)
+            && !judged.disabled(name)
             && (name != "Bash" || self.effects.has_shell())
     }
 
@@ -2254,6 +2281,14 @@ fn valid_numbers(call: &ToolUse) -> Result<(), Option<String>> {
     Ok(())
 }
 
+fn permission_tool(tool: &str) -> std::borrow::Cow<'_, str> {
+    if tool == "WebSearch" {
+        format!("WebSearch via {}", web_search::DESTINATION).into()
+    } else {
+        tool.into()
+    }
+}
+
 /// The text a denial gives the Model.
 fn denial_text(tool: &str, denial: &Denial) -> String {
     match denial {
@@ -2279,7 +2314,8 @@ fn denial_text(tool: &str, denial: &Denial) -> String {
         Denial::Plan(path) => format!("Cannot write to {} while in plan mode.", path.display()),
         Denial::DontAsk => format!(
             "Permission to use {tool} has been denied because Ryuzi is running in don't ask \
-             mode. {DONT_ASK_GUIDANCE}"
+             mode. {DONT_ASK_GUIDANCE}",
+            tool = permission_tool(tool)
         ),
     }
 }
@@ -2334,7 +2370,10 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             path.display()
         ),
         Ask::Rule | Ask::WebSearch(_) | Ask::WebFetch { .. } | Ask::Command(_) => {
-            format!("Ryuzi requested permissions to use {tool}, but you haven't granted it yet.")
+            format!(
+                "Ryuzi requested permissions to use {tool}, but you haven't granted it yet.",
+                tool = permission_tool(tool)
+            )
         }
     }
 }
@@ -2403,20 +2442,7 @@ pub struct Turn {
 
 pub enum TurnRequest<'a> {
     Conversation(&'a [Message]),
-    Helper(HelperRequest<'a>),
-}
-
-#[derive(Clone, Copy)]
-pub enum HelperRequest<'a> {
     WebFetch(&'a str),
-    WebSearch(&'a web_search::Search<'a>),
-}
-
-/// The actual responder determines which server tools are available, including
-/// when a Combo has failed over to a different Provider.
-pub struct TurnResponse {
-    pub provider: String,
-    pub reply: Reply,
 }
 
 /// Record a message with the file change that succeeded, if any, so the
@@ -2444,7 +2470,7 @@ type RecordMessage<'a> = dyn FnMut(&Message, Option<&Change>) -> Result<(), Stri
 pub fn run_turn<E: Effects>(
     actions: &mut Actions<E>,
     messages: &[Message],
-    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<TurnResponse, TurnError>,
+    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
     ask: &mut dyn FnMut(&ToolUse, &Question) -> Answer,
     observe: &mut dyn FnMut(Step<'_>),
     cancel: &Cancel,
@@ -2461,7 +2487,7 @@ pub fn run_turn<E: Effects>(
     let mut denials = Vec::new();
     let mut total: Option<Reply> = None;
     loop {
-        let TurnResponse { provider, reply } = send(TurnRequest::Conversation(&wire))?;
+        let reply = send(TurnRequest::Conversation(&wire))?;
         let calls: Vec<ToolUse> = reply
             .content
             .iter()
@@ -2514,27 +2540,18 @@ pub fn run_turn<E: Effects>(
             let mut run = |actions: &mut Actions<E>, grant| {
                 observe(Step::Running);
                 if call.name == "WebSearch" {
-                    web_search::run(call, grant, cancel, |request| {
-                        send(TurnRequest::Helper(request)).map(|response| response.reply)
+                    web_search::run(call, grant, cancel, |search, interrupt| {
+                        actions.effects.web_search(search, interrupt)
                     })
                 } else if call.name == "WebFetch" {
                     actions.run_web_fetch(call, grant, cancel, |prompt| {
-                        send(TurnRequest::Helper(HelperRequest::WebFetch(prompt)))
-                            .map(|response| response.reply)
+                        send(TurnRequest::WebFetch(prompt))
                     })
                 } else {
                     actions.run(call, grant, cancel)
                 }
             };
-            let check = if call.name == "WebSearch" && provider != "anthropic" {
-                Check::Refuse(
-                    ToolResult::not_run(&call.id, "WebSearch is available only through Anthropic."),
-                    Report::Refused,
-                )
-            } else {
-                actions.check(call)
-            };
-            let (answered, report) = match check {
+            let (answered, report) = match actions.check(call) {
                 Check::Run(grant) => run(actions, grant),
                 Check::Refuse(result, report) => (result, report),
                 Check::Ask(question) => match ask(call, &question) {
@@ -2641,11 +2658,8 @@ mod tests {
             actions,
             messages,
             &mut |request| match request {
-                TurnRequest::Conversation(messages) => send(messages).map(|reply| TurnResponse {
-                    provider: "anthropic".into(),
-                    reply,
-                }),
-                TurnRequest::Helper(_) => unreachable!("no helper requests in these tests"),
+                TurnRequest::Conversation(messages) => send(messages),
+                TurnRequest::WebFetch(_) => unreachable!("no helper requests in these tests"),
             },
             ask,
             observe,

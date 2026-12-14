@@ -12,6 +12,7 @@ pub mod commands;
 pub mod credentials;
 mod digest;
 pub mod enrollment;
+mod exa;
 pub mod files;
 mod front_matter;
 pub mod git;

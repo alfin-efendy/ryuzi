@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::retry::{Interrupt, Retrying};
-use super::tools::{self, web_search::Search, HelperRequest, ToolSpec};
+use super::tools::{self, web_search::Search, ToolSpec};
 use crate::domain::action::ToolUse;
 use crate::domain::context::{self, Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
@@ -23,7 +23,9 @@ use crate::domain::turn::{Event, Reply, TurnError};
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
 pub trait Provider: Send + Sync {
-    /// Only the Anthropic adapter implements this operation (ADR 0053).
+    // WebSearch through a search service (2026-12-14): the owner removes this
+    // unused method together with the hosted adapter implementation.
+    #[allow(dead_code)]
     fn web_search(
         &self,
         _model: &str,
@@ -359,15 +361,8 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
-    pub fn responder(&self) -> Option<&str> {
-        match &self.attempts {
-            Some(attempts) => attempts.responder().map(|(provider, _, _)| provider.id()),
-            None => Some(self.recipient()),
-        }
-    }
-
     /// An approved helper request stays with the Provider already handling the Turn.
-    pub fn helper<'a>(&'a self, request: HelperRequest<'a>) -> Option<Helper<'a>> {
+    pub fn helper<'a>(&'a self, prompt: &'a str) -> Option<Helper<'a>> {
         let (provider, credential, model) = match &self.attempts {
             Some(attempts) => attempts.responder()?,
             None => (
@@ -376,14 +371,13 @@ impl Outgoing {
                 self.request.model.as_str(),
             ),
         };
-        let model = if matches!(request, HelperRequest::WebFetch(_)) && provider.id() == "anthropic"
-        {
+        let model = if provider.id() == "anthropic" {
             self.anthropic_fetch_model.as_deref().unwrap_or(model)
         } else {
             model
         };
         Some(Helper {
-            request,
+            prompt,
             provider,
             credential,
             model: model.to_owned(),
@@ -441,7 +435,7 @@ impl Outgoing {
 }
 
 pub struct Helper<'a> {
-    request: HelperRequest<'a>,
+    prompt: &'a str,
     provider: &'a dyn Provider,
     credential: &'a Credential,
     pub model: String,
@@ -453,18 +447,10 @@ impl Helper<'_> {
     }
 
     pub fn send(&self, interrupt: &Interrupt) -> Result<Reply, TurnError> {
-        let prompt = match self.request {
-            HelperRequest::WebSearch(search) => {
-                return self
-                    .provider
-                    .web_search(&self.model, search, self.credential, interrupt)
-            }
-            HelperRequest::WebFetch(prompt) => prompt,
-        };
         self.provider.stream(
             &Request {
                 model: self.model.clone(),
-                messages: vec![Message::User(prompt.to_owned())],
+                messages: vec![Message::User(self.prompt.to_owned())],
                 tools: Vec::new(),
                 context: Arc::default(),
             },

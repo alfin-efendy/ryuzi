@@ -1445,11 +1445,8 @@ fn combo_fallback_is_bounded_by_the_first_delta_and_pins_tool_followups() {
             continue;
         }
         assert_eq!(reply.unwrap().model, "anthropic-default");
-        let search = Search {
-            query: "garden birds",
-            domains: None,
-        };
-        let helper = outgoing.helper(HelperRequest::WebSearch(&search)).unwrap();
+        // Owner decision 2026-12-14 leaves only WebFetch on the responder.
+        let helper = outgoing.helper("Summarize the page.").unwrap();
         assert_eq!(helper.recipient(), "anthropic");
         assert_eq!(helper.model, "anthropic-default");
         assert_eq!(helper.credential.secret(), "b");
@@ -1552,23 +1549,4 @@ fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
         Denied::AwaitingPrompt
     );
     assert!(f.anthropic.requests().is_empty());
-}
-
-#[test]
-fn websearch_never_switches_providers_to_send_a_query() {
-    let mut f = fixture();
-    f.chat.login("openai").unwrap();
-    let outgoing = f.chat.submit("First prompt.").unwrap();
-    let search = Search {
-        query: "garden birds",
-        domains: None,
-    };
-    let helper = outgoing.helper(HelperRequest::WebSearch(&search)).unwrap();
-    assert_eq!(helper.recipient(), "openai");
-    assert!(matches!(
-        helper.send(&Interrupt::default()),
-        Err(TurnError::Invalid(_))
-    ));
-    assert!(f.anthropic.requests().is_empty());
-    assert!(f.openai.requests().is_empty());
 }

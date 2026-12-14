@@ -13,6 +13,8 @@ mod common;
 #[cfg(windows)]
 #[path = "common/notebook.rs"]
 mod notebook;
+#[path = "common/web_search.rs"]
+mod web_search;
 
 use std::fs;
 use std::io::Write;
@@ -25,6 +27,8 @@ use common::fetch::FetchReceiver;
 use common::json::{quote, Json};
 use common::mock::{tool_use_script, MockProvider};
 use common::{FreshDirs, OFFERED};
+use serde_json::json;
+use web_search::{Service, ANSWER, BIRD, ENDPOINT};
 
 /// The dummy key the adapter is given.
 const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
@@ -149,6 +153,8 @@ impl ToolRun {
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_MODEL", MODEL)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .env(ENDPOINT, format!("{}/mcp", mock.base_url()))
+            .env("OPENAI_BASE_URL", mock.openai_base_url())
             .envs(dirs.git_guard());
         if setup.home_is_root {
             command
@@ -6238,6 +6244,7 @@ fn websearch(input: &str) -> String {
 
 #[test]
 fn print_websearch_needs_explicit_consent_in_every_permission_mode() {
+    // Owner decision 2026-12-14 names the destination in the refusal of web-tools-print.json.
     for flags in [
         &[][..],
         &["--permission-mode", "bypassPermissions"],
@@ -6248,84 +6255,202 @@ fn print_websearch_needs_explicit_consent_in_every_permission_mode() {
     ] {
         let mut argv = vec!["-p", "Search.", "--output-format", "json"];
         argv.extend_from_slice(flags);
-        let run = ToolRun::new(&argv, &Setup::default(), |_| {
+        let service = Service::new(BIRD);
+        let setup = Setup {
+            env: vec![(ENDPOINT, service.url.clone())],
+            ..Setup::default()
+        };
+        let run = ToolRun::new(&argv, &setup, |_| {
             vec![websearch(r#"{"query":"garden birds"}"#)]
         });
+        service.check(false, None, None);
         assert_eq!(run.bodies().len(), 2);
         assert_eq!(run.result()["permission_denials"].array().len(), 1);
         let result = &run.tool_results(1)[0];
         assert_eq!(result["is_error"], Json::Bool(true));
         let expected = if flags.contains(&"dontAsk") {
-            "Permission to use WebSearch has been denied because Ryuzi is running in don't ask mode. \
+            "Permission to use WebSearch via Exa (mcp.exa.ai) has been denied because Ryuzi is running in don't ask mode. \
              You may try other tools that fit the task in an ordinary way, but do not try to get \
              around this denial. If the task cannot be done without this action, stop and tell \
              the user what you were trying to do and why it needs this permission, and let them decide."
         } else {
-            "Ryuzi requested permissions to use WebSearch, but you haven't granted it yet."
+            "Ryuzi requested permissions to use WebSearch via Exa (mcp.exa.ai), but you haven't granted it yet."
         };
         assert_eq!(result["content"].str(), expected, "{flags:?}");
     }
 }
 
 #[test]
-fn print_websearch_is_an_isolated_anthropic_request_and_returns_sources() {
-    let reply: String = [
-        r#"{"type":"message_start","message":{"id":"msg_search_answer","role":"assistant","content":[],"usage":{"input_tokens":12}}}"#,
-        r#"{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search","input":{}}}"#,
-        r#"{"type":"content_block_stop","index":0}"#,
-        r#"{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[{"type":"web_search_result","url":"https://example.org/birds","title":"Heron","encrypted_content":"opaque-page"}]}}"#,
-        r#"{"type":"content_block_stop","index":1}"#,
-        r#"{"type":"content_block_start","index":2,"content_block":{"type":"text","text":"A garden visitor."}}"#,
-        r#"{"type":"content_block_stop","index":2}"#,
-        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":6,"server_tool_use":{"web_search_requests":1}}}"#,
-        r#"{"type":"message_stop"}"#,
-    ].iter().map(|data|format!("event: {}\ndata: {data}\n\n",Json::parse(data)["type"].str())).collect();
-    let run = ToolRun::new(
-        &[
+fn print_websearch_is_an_isolated_service_request_and_returns_sources() {
+    // Owner decision 2026-12-14 replaces the second Messages request in web-tools-print.json.
+    for (openai, filter, key) in [
+        (false, None, None),
+        (true, None, None),
+        (false, Some("allowed_domains"), Some("dummy-exa-key")),
+    ] {
+        let advanced = json!({"results":[{"title":"Heron","url":"https://example.org/birds",
+            "publishedDate":"2026-12-01","text":"A garden visitor."}]})
+        .to_string();
+        let service = Service::new(if filter.is_some() { &advanced } else { BIRD });
+        let mut setup = Setup {
+            env: vec![(ENDPOINT, service.url.clone())],
+            settings: vec![(
+                "project",
+                r#"{"env":{"EXA_API_KEY":"project-key","RYUZI_EXA_URL":"http://127.0.0.1:1"}}"#
+                    .into(),
+            )],
+            trusted: true,
+            ..Setup::default()
+        };
+        if let Some(key) = key {
+            setup.env.push(("EXA_API_KEY", key.into()));
+            setup.settings.extend([
+                ("user", r#"{"webSearch":"exa"}"#.into()),
+                (
+                    "local",
+                    r#"{"webSearch":"off","permissions":{"defaultMode":"yolo"}}"#.into(),
+                ),
+            ]);
+        }
+        let mut argv = vec![
             "-p",
             "Private conversation.",
             "--output-format",
             "json",
             "--allowedTools",
             "WebSearch",
-        ],
-        &Setup {
-            env: vec![("ANTHROPIC_SMALL_FAST_MODEL", "fixture-helper".into())],
+        ];
+        if openai {
+            setup
+                .env
+                .push(("OPENAI_API_KEY", "dummy-openai-key".into()));
+            argv.extend(["--model", "openai::gpt-mock"]);
+        }
+        let run = ToolRun::new(&argv, &setup, |_| {
+            let mut input = json!({"query":"garden birds"});
+            if let Some(filter) = filter {
+                input[filter] = json!(["example.org"]);
+            }
+            vec![if openai {
+                web_search::openai_call()
+            } else {
+                websearch(&input.to_string())
+            }]
+        });
+        let bodies = run.bodies();
+        assert_eq!(bodies.len(), 2, "{}", run.stderr());
+        service.check(true, key, filter.map(|_| "includeDomains"));
+        if openai {
+            let message = bodies[1]["messages"].array().last().unwrap();
+            assert_eq!(message["role"].str(), "tool");
+            assert_eq!(message["tool_call_id"].str(), "toolu_search");
+            assert_eq!(message["content"].str(), ANSWER);
+        } else {
+            let result = &run.tool_results(1)[0];
+            assert_eq!(result["tool_use_id"].str(), "toolu_search");
+            assert_eq!(result["content"].str(), ANSWER);
+        }
+        assert!(run.result()["permission_denials"].array().is_empty());
+        assert_eq!(
+            run.result()["usage"]["server_tool_use"]["web_search_requests"].integer(),
+            0
+        );
+        if let Some(key) = key {
+            assert!(!format!("{:?}", run.requests).contains(key));
+            assert!(!run.stdout().contains(key) && !run.stderr().contains(key));
+            let config = run.dirs.dir("config");
+            let mut journals = 0;
+            for path in common::entries_of(config)
+                .iter()
+                .filter(|p| p.ends_with(".jsonl"))
+            {
+                let record = fs::read_to_string(config.join(path)).unwrap();
+                assert!(!record.contains(key));
+                journals += 1;
+            }
+            assert!(journals > 0);
+        }
+    }
+}
+
+#[test]
+fn websearch_trims_the_key_and_cleans_the_tool_result() {
+    for (raw, sent) in [(" \tsecret \t", Some("secret")), (" \t ", None)] {
+        let bird = BIRD
+            .replace("Heron", "Her\u{1b}[31mon")
+            .replace("visitor.", "visitor.\u{1b}[0m secret");
+        let service = Service::new(&bird);
+        let run = ToolRun::new(
+            &[
+                "-p",
+                "Search.",
+                "--allowedTools",
+                "WebSearch",
+                "--output-format",
+                "json",
+            ],
+            &Setup {
+                env: vec![(ENDPOINT, service.url.clone()), ("EXA_API_KEY", raw.into())],
+                ..Setup::default()
+            },
+            |_| vec![websearch(r#"{"query":"garden birds"}"#)],
+        );
+        service.check(true, sent, None);
+        let result = &run.tool_results(1)[0];
+        let expected = ANSWER.replace("Heron", "Her[31mon").replace(
+            "visitor.",
+            if sent.is_some() {
+                "visitor.[0m [redacted]"
+            } else {
+                "visitor.[0m secret"
+            },
+        );
+        assert_eq!(result["content"].str(), expected);
+    }
+}
+
+#[test]
+fn websearch_off_omits_and_refuses_the_tool_even_with_a_grant() {
+    for settings in [
+        vec![("user", "off")],
+        vec![("project", "off")],
+        vec![("local", "off")],
+        vec![("user", "off"), ("project", "exa")],
+        vec![("user", "off"), ("local", "exa")],
+        vec![("project", "off"), ("local", "exa")],
+    ] {
+        let service = Service::new(BIRD);
+        let setup = Setup {
+            env: vec![(ENDPOINT, service.url.clone())],
+            settings: settings
+                .into_iter()
+                .map(|(source, value)| (source, json!({"webSearch":value}).to_string()))
+                .collect(),
             ..Setup::default()
-        },
-        |_| {
-            vec![
-                websearch(r#"{"query":"garden birds","allowed_domains":["example.org"]}"#),
-                reply.clone(),
-            ]
-        },
-    );
-    let bodies = run.bodies();
-    assert_eq!(bodies.len(), 3);
-    let search = &bodies[1];
-    assert_eq!(search["model"].str(), MODEL);
-    assert_eq!(search["tools"].array().len(), 1);
-    let tool = &search["tools"].array()[0];
-    assert_eq!(tool["name"].str(), "web_search");
-    assert_eq!(tool["type"].str(), "web_search_20250305");
-    assert_eq!(tool["max_uses"], Json::parse("8"));
-    assert_eq!(tool["allowed_domains"], Json::parse(r#"["example.org"]"#));
-    assert_eq!(search["tool_choice"]["type"].str(), "auto");
-    assert_eq!(search["messages"].array().len(), 1);
-    assert_eq!(
-        search["messages"].array()[0]["content"].array()[0]["text"].str(),
-        "Perform a web search for the query: garden birds"
-    );
-    assert!(!format!("{search:?}").contains("Private conversation."));
-    let results = run.tool_results(2);
-    assert_eq!(results[0]["tool_use_id"].str(), "toolu_search");
-    let answer = results[0]["content"].str();
-    assert_eq!(answer, concat!(
-        "Web search results for query: \"garden birds\"\n\n",
-        "Links: [{\"title\":\"Heron\",\"url\":\"https://example.org/birds\"}]\n\nA garden visitor.\n\n\n",
-        "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
-    ));
-    assert!(run.result()["permission_denials"].array().is_empty());
+        };
+        let run = ToolRun::new(
+            &[
+                "-p",
+                "Search.",
+                "--allowedTools",
+                "WebSearch",
+                "--output-format",
+                "json",
+            ],
+            &setup,
+            |_| vec![websearch(r#"{"query":"garden birds"}"#)],
+        );
+        let bodies = run.bodies();
+        assert!(!bodies[0]["tools"]
+            .array()
+            .iter()
+            .any(|tool| tool["name"].str() == "WebSearch"));
+        assert_eq!(bodies.len(), 2);
+        let result = &run.tool_results(1)[0];
+        assert!(result["is_error"].bool());
+        assert!(result["content"].str().contains("WebSearch is disabled"));
+        service.check(false, None, None);
+    }
 }
 
 #[test]
@@ -6356,6 +6481,7 @@ fn print_websearch_refuses_ambiguous_or_malformed_filters_before_dispatch() {
 
 #[test]
 fn websearch_requires_a_personal_allow_and_honors_ask_and_deny() {
+    // Owner decision 2026-12-14 keeps consent and sends approved searches to Exa.
     for (source, permission, allowed) in [
         ("project", r#"{"allow":["WebSearch"]}"#, false),
         (
@@ -6371,32 +6497,26 @@ fn websearch_requires_a_personal_allow_and_honors_ask_and_deny() {
         ("local", r#"{"allow":["WebSearch"]}"#, true),
         ("user", r#"{"allow":["WebSearch"]}"#, true),
     ] {
+        let service = Service::new(r#"{"results":[]}"#);
         let run = ToolRun::new(
             &["-p", "Search.", "--output-format", "json"],
             &Setup {
+                env: vec![(ENDPOINT, service.url.clone())],
                 settings: vec![(source, format!(r#"{{"permissions":{permission}}}"#))],
                 trusted: true,
                 ..Setup::default()
             },
             |_| {
                 vec![websearch(
-                    r#"{"query":"birds","blocked_domains":["example.net"]}"#,
+                    r#"{"query":"garden birds","blocked_domains":["example.org"]}"#,
                 )]
             },
         );
-        let bodies = run.bodies();
-        assert_eq!(
-            bodies.len(),
-            if allowed { 3 } else { 2 },
-            "{source} {permission}"
-        );
+        assert_eq!(run.bodies().len(), 2, "{source} {permission}");
+        service.check(allowed, None, Some("excludeDomains"));
         if allowed {
-            assert_eq!(
-                bodies[1]["tools"].array()[0]["blocked_domains"],
-                Json::parse(r#"["example.net"]"#)
-            );
-            assert_eq!(run.tool_results(2)[0]["content"].str(), concat!(
-                "Web search results for query: \"birds\"\n\nMock reply.\n\n\n",
+            assert_eq!(run.tool_results(1)[0]["content"].str(), concat!(
+                "Web search results for query: \"garden birds\"\n\nNo results were found.\n\n\n",
                 "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
             ));
         }
@@ -6404,16 +6524,12 @@ fn websearch_requires_a_personal_allow_and_honors_ask_and_deny() {
 }
 
 #[test]
-fn websearch_server_error_returns_a_correlated_tool_error_even_with_text() {
-    let reply=[
-        r#"{"type":"message_start","message":{"id":"msg_search_error","role":"assistant","content":[]}}"#,
-        r#"{"type":"content_block_start","index":0,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":{"type":"web_search_tool_result_error","error_code":"unavailable"}}}"#,
-        r#"{"type":"content_block_stop","index":0}"#,
-        r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":"Unverified reply."}}"#,
-        r#"{"type":"content_block_stop","index":1}"#,
-        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":4}}"#,
-        r#"{"type":"message_stop"}"#,
-    ].iter().map(|data|format!("event: {}\ndata: {data}\n\n",Json::parse(data)["type"].str())).collect::<String>();
+fn websearch_service_error_returns_a_correlated_tool_error() {
+    // Owner decision 2026-12-14 replaces hosted errors with the service failure.
+    let service = Service::with_result(json!({"isError":true,"content":[
+        {"type":"text","text":"\u{1b}[31mQuota exceeded"},
+        {"type":"text","text":"Try again without dummy-secret"}
+    ]}));
     let run = ToolRun::new(
         &[
             "-p",
@@ -6423,12 +6539,22 @@ fn websearch_server_error_returns_a_correlated_tool_error_even_with_text() {
             "--allowedTools",
             "WebSearch",
         ],
-        &Setup::default(),
-        |_| vec![websearch(r#"{"query":"birds"}"#), reply.clone()],
+        &Setup {
+            env: vec![
+                (ENDPOINT, service.url.clone()),
+                ("EXA_API_KEY", "  dummy-secret  ".into()),
+            ],
+            ..Setup::default()
+        },
+        |_| vec![websearch(r#"{"query":"garden birds"}"#)],
     );
-    assert_eq!(run.bodies().len(), 3);
-    let result = &run.tool_results(2)[0];
+    service.check(true, Some("dummy-secret"), None);
+    assert_eq!(run.bodies().len(), 2);
+    let result = &run.tool_results(1)[0];
     assert_eq!(result["is_error"], Json::Bool(true));
     assert_eq!(result["tool_use_id"].str(), "toolu_search");
-    assert!(!result["content"].str().contains("Unverified reply."));
+    assert_eq!(
+        result["content"].str(),
+        "[31mQuota exceeded\nTry again without [redacted]"
+    );
 }

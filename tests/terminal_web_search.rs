@@ -2,38 +2,50 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "common/web_search.rs"]
+mod web_search;
+use web_search::{Service, ANSWER, BIRD, ENDPOINT};
 
 use std::fs;
 
 use common::json::Json;
 use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
-    assert_drawn_cursor, exit_by_ctrl_c_twice, keys, row, text, wait_for, Probe, PRODUCT, VERSION,
+    assert_drawn_cursor, exit_by_ctrl_c_twice, keys, post, row, text, wait_for, Probe, PRODUCT,
+    VERSION,
 };
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() {
-    for (keys_to_press, allowed, saved, cli) in [
-        (&["Enter"][..], true, false, false),
-        (&["Down", "Enter"], true, true, false),
-        (&["Down", "Down", "Enter"], false, false, false),
-        (&["Esc"], false, false, false),
-        (&[], true, false, true),
+    // Owner decision 2026-12-14 adds a destination to web-tools-120x40.json and uses Exa.
+    for (keys_to_press, allowed, saved, cli, openai) in [
+        (&["Enter"][..], true, false, false, false),
+        (&["Down", "Enter"], true, true, false, false),
+        (&["Down", "Down", "Enter"], false, false, false, false),
+        (&["Esc"], false, false, false, false),
+        (&[], true, false, true, false),
+        (&["Enter"], true, false, false, true),
+        (&["Down", "Down", "Enter"], false, false, false, true),
     ] {
         let probe = Probe::new();
         let ws = probe.dir(r"home\ws");
         probe.seed_profile(&[&ws]);
+        let service = Service::new(BIRD);
         let root = probe.dir("mock");
         let script = root.join("action.sse");
         fs::write(
             &script,
-            tool_use_script(
-                "msg_search",
-                "toolu_search",
-                "WebSearch",
-                r#"{"query":"garden birds"}"#,
-            ),
+            if openai {
+                web_search::openai_call()
+            } else {
+                tool_use_script(
+                    "msg_search",
+                    "toolu_search",
+                    "WebSearch",
+                    r#"{"query":"garden birds"}"#,
+                )
+            },
         )
         .unwrap();
         let mock = MockProvider::start_with(
@@ -45,24 +57,35 @@ fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() 
                 "Mock reply.",
             ],
         );
-        let mut steps = vec![
+        let mut steps = Vec::new();
+        if openai {
+            steps.extend([
+                wait_for("key", "Do you want to use this API key?"),
+                keys("accept-key", &["Up", "Enter"]),
+            ]);
+        }
+        steps.extend([
             wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
             text("query", "Find a bird."),
             keys("submit", &["Enter"]),
-        ];
+        ]);
         let mut argv = vec!["--permission-mode", "default"];
+        if openai {
+            argv.extend(["--model", "openai::gpt-mock"]);
+        }
         if cli {
             argv.extend(["--allowedTools", "WebFetch(domain:127.0.0.1)", "WebSearch"]);
         } else {
             steps.extend([
                 wait_for("approval", "Do you want to proceed?"),
+                post("no-search-yet", &format!("{}/assert-idle", service.url)),
                 keys("decision", keys_to_press),
             ]);
         }
         steps.push(wait_for(
             "result",
             if allowed {
-                "Did no searches"
+                "Did 1 search"
             } else {
                 "Interrupted"
             },
@@ -77,6 +100,16 @@ fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() 
             (120, 40),
             &steps,
             &[
+                ("OPENAI_BASE_URL", mock.openai_base_url()),
+                (
+                    "OPENAI_API_KEY",
+                    if openai {
+                        "dummy-openai-key".into()
+                    } else {
+                        String::new()
+                    },
+                ),
+                (ENDPOINT, service.url.clone()),
                 ("ANTHROPIC_BASE_URL", mock.base_url()),
                 ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
             ],
@@ -85,7 +118,7 @@ fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() 
         if !cli {
             let approval = cap.screen("approval");
             let no = (28..39).find(|i| row(approval, *i) == "   3. No").unwrap();
-            let title = (27..no).find(|i| row(approval, *i) == " Tool use").unwrap();
+            let title = (25..no).find(|i| row(approval, *i) == " Tool use").unwrap();
             assert_eq!(row(approval, title - 1), "─".repeat(120));
             assert_eq!(
                 row(approval, title + 1),
@@ -93,10 +126,11 @@ fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() 
             );
             assert_eq!(row(approval, title + 2), "╌".repeat(120));
             assert_eq!(row(approval, title + 3), " Web Search(\"garden birds\")");
-            assert_eq!(row(approval, title + 4), "╌".repeat(120));
-            assert_eq!(row(approval, title + 5), " Do you want to proceed?");
-            assert_eq!(row(approval, title + 6), " ❯ 1. Yes");
-            let saved_label = (title + 7..no)
+            assert_eq!(row(approval, title + 4), " Send query to Exa (mcp.exa.ai)");
+            assert_eq!(row(approval, title + 5), "╌".repeat(120));
+            assert_eq!(row(approval, title + 6), " Do you want to proceed?");
+            assert_eq!(row(approval, title + 7), " ❯ 1. Yes");
+            let saved_label = (title + 8..no)
                 .map(|i| row(approval, i).trim().to_owned())
                 .collect::<Vec<_>>()
                 .join(" ");
@@ -112,29 +146,23 @@ fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() 
             assert_eq!(row(approval, 39), " Esc to cancel · Tab to amend");
         }
         let requests = mock.finish();
-        assert_eq!(requests.len(), if allowed { 3 } else { 1 });
-        if allowed {
-            let search = Json::parse(requests[1]["bodyUtf8"].str());
-            assert_eq!(
-                search,
-                Json::parse(concat!(
-                    r#"{"model":"claude-opus-5-5","system":"Use web search to answer the query. Cite the pages you rely on.","#,
-                    r#""messages":[{"role":"user","content":[{"type":"text","text":"Perform a web search for the query: garden birds"}]}],"#,
-                    r#""tools":[{"type":"web_search_20250305","name":"web_search","max_uses":8}],"#,
-                    r#""tool_choice":{"type":"auto"},"max_tokens":32000,"stream":true}"#,
-                ))
-            );
-            let continued = Json::parse(requests[2]["bodyUtf8"].str());
+        service.check(allowed, None, None);
+        assert_eq!(requests.len(), if allowed { 2 } else { 1 });
+        if allowed && openai {
+            let continued = Json::parse(requests[1]["bodyUtf8"].str());
+            let message = continued["messages"].array().last().unwrap();
+            assert_eq!(message["role"].str(), "tool");
+            assert_eq!(message["tool_call_id"].str(), "toolu_search");
+            assert_eq!(message["content"].str(), ANSWER);
+        } else if allowed {
+            let continued = Json::parse(requests[1]["bodyUtf8"].str());
             let content = continued["messages"].array().last().unwrap()["content"].array();
             let result = content
                 .iter()
                 .find(|block| block["type"].str() == "tool_result")
                 .unwrap();
             assert_eq!(result["tool_use_id"].str(), "toolu_search");
-            assert_eq!(result["content"].str(), concat!(
-                "Web search results for query: \"garden birds\"\n\nMock reply.\n\n\n",
-                "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
-            ));
+            assert_eq!(result["content"].str(), ANSWER);
         }
         let file = ws.join(r".ryuzi\settings.local.json");
         assert_eq!(file.exists(), saved);
@@ -158,6 +186,7 @@ fn websearch_only_sends_the_query_after_approval_and_only_persists_choice_two() 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn websearch_amended_answers_send_the_users_words() {
+    // Owner decision 2026-12-14 replaces the hosted call in web-tools-120x40.json.
     for (focus, placeholder, column, words, allowed) in [
         (
             &[][..],
@@ -177,6 +206,7 @@ fn websearch_amended_answers_send_the_users_words() {
         let probe = Probe::new();
         let ws = probe.dir(r"home\ws");
         probe.seed_profile(&[&ws]);
+        let service = Service::new(BIRD);
         let root = probe.dir("mock");
         let script = root.join("action.sse");
         fs::write(
@@ -220,6 +250,7 @@ fn websearch_amended_answers_send_the_users_words() {
             (120, 40),
             &steps,
             &[
+                (ENDPOINT, service.url.clone()),
                 ("ANTHROPIC_BASE_URL", mock.base_url()),
                 ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
             ],
@@ -235,7 +266,8 @@ fn websearch_amended_answers_send_the_users_words() {
         let label = &placeholder[..placeholder.find(',').unwrap()];
         assert_eq!(row(typed, choice), format!("{label}, {words}"));
         let requests = mock.finish();
-        assert_eq!(requests.len(), if allowed { 3 } else { 2 });
+        service.check(allowed, None, None);
+        assert_eq!(requests.len(), 2);
         let continued = Json::parse(requests.last().unwrap()["bodyUtf8"].str());
         let content = continued["messages"].array().last().unwrap()["content"].array();
         let at = content
@@ -245,14 +277,7 @@ fn websearch_amended_answers_send_the_users_words() {
         let result = &content[at];
         assert_eq!(result["tool_use_id"].str(), "toolu_search");
         if allowed {
-            assert_eq!(
-                Json::parse(requests[1]["bodyUtf8"].str())["messages"][0]["content"][0]["text"]
-                    .str(),
-                "Perform a web search for the query: garden birds"
-            );
-            assert!(result["content"]
-                .str()
-                .starts_with("Web search results for query: \"garden birds\"\n\nMock reply."));
+            assert_eq!(result["content"].str(), ANSWER);
             let said = &content[at + 1];
             assert_eq!(said["type"].str(), "text");
             assert_eq!(said["text"].str(), words);
@@ -261,7 +286,7 @@ fn websearch_amended_answers_send_the_users_words() {
             // Bash case of bash-prompt-amend-120x40.json; not measured for a search).
             let done = cap.screen("complete");
             let receipt = (0..38)
-                .find(|i| row(done, *i) == "  ⎿ \u{a0}Did no searches")
+                .find(|i| row(done, *i) == "  ⎿ \u{a0}Did 1 search")
                 .expect("the search's receipt");
             assert_eq!(row(done, receipt + 2), format!("❯ {words}"));
         } else {

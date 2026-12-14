@@ -7567,6 +7567,7 @@ fn bird_search_prompt(focus: usize) -> Vec<String> {
         " │ Ryuzi wants to search the web for: garden birds".to_owned(),
         "╌".repeat(WIDTH),
         " Web Search(\"garden birds\")".to_owned(),
+        " Send query to Exa (mcp.exa.ai)".to_owned(),
         "╌".repeat(WIDTH),
         " Do you want to proceed?".to_owned(),
     ];
@@ -7593,26 +7594,27 @@ fn bird_search_prompt(focus: usize) -> Vec<String> {
 /// placeholders are 'tell Claude what to do next' and 'tell Claude what to do differently').
 #[test]
 fn the_websearch_prompt_offers_tab_to_amend_on_yes_and_no() {
+    // Owner decision 2026-12-14 adds the destination to web-tools-120x40.json.
     let mut boot = Boot::default();
     let turns = vec![vec![bird_search()]];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
     shell.enter("Find a bird.");
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
-    assert_eq!(shell.screen()[28..], bird_search_prompt(0));
+    assert_eq!(shell.screen()[27..], bird_search_prompt(0));
     shell.key(Key::Tab);
     let screen = shell.screen();
     assert_eq!(screen[35], " ❯ 1. Yes, tell Ryuzi what to do next");
     assert_eq!(screen[39], " Esc to cancel");
     assert_eq!(shell.inverse(), [(35, 11)]);
     shell.key(Key::Tab);
-    assert_eq!(shell.screen()[28..], bird_search_prompt(0));
+    assert_eq!(shell.screen()[27..], bird_search_prompt(0));
     assert_eq!(shell.inverse(), []);
     shell.key(Key::Down);
-    assert_eq!(shell.screen()[28..], bird_search_prompt(1));
+    assert_eq!(shell.screen()[27..], bird_search_prompt(1));
     shell.key(Key::Tab);
-    assert_eq!(shell.screen()[28..], bird_search_prompt(1));
+    assert_eq!(shell.screen()[27..], bird_search_prompt(1));
     shell.key(Key::Down);
-    assert_eq!(shell.screen()[28..], bird_search_prompt(2));
+    assert_eq!(shell.screen()[27..], bird_search_prompt(2));
     shell.key(Key::Tab);
     let screen = shell.screen();
     assert_eq!(screen[37], " ❯ 3. No, tell Ryuzi what to do differently");
@@ -7627,10 +7629,11 @@ fn the_websearch_prompt_offers_tab_to_amend_on_yes_and_no() {
 /// the same message, as an amended Yes does for any tool (the comparator's bundle passes an
 /// allow's feedback on as a text block whatever the tool; bash-prompt-amend-120x40.json, the Yes
 /// case, measured it on Bash). The words are drawn as a prompt row under the call's row. This
-/// shell's Provider answers no search, so the result is the search's failure; the pseudo-console
-/// test websearch_amended_answers_send_the_users_words covers a search that is answered.
+/// shell has no search service. The pseudo-console test websearch_amended_answers_send_the_users_words
+/// covers a successful search.
 #[test]
 fn a_websearch_yes_with_words_runs_the_search_and_sends_them_after_its_result() {
+    // Owner decision 2026-12-14 replaces the hosted search with a service.
     let mut boot = Boot::default();
     let call = bird_search();
     let turns = vec![vec![call.clone()], text("Search done.")];
@@ -7657,7 +7660,7 @@ fn a_websearch_yes_with_words_runs_the_search_and_sends_them_after_its_result() 
             &blocks[..],
             [Content::ToolResult(result), Content::Text(words)]
                 if result.tool_use_id == "toolu_search"
-                    && result.content.starts_with("WebSearch requires a successful search")
+                    && result.content == "WebSearch is unavailable."
                     && words == "Then cite the pages."
         ),
         "{blocks:?}"
@@ -7741,41 +7744,4 @@ fn the_webfetch_prompt_offers_no_amend() {
     }
     shell.key(Key::Esc);
     shell.wait(|shell| !shell.conversation.busy());
-}
-
-#[test]
-fn websearch_does_not_offer_a_saved_grant_to_an_unsupported_provider() {
-    let mut boot = Boot::default();
-    let provider = openai()
-        .turns(vec![vec![search_action()], text("Done.")])
-        .shared();
-    let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
-    let places = Places {
-        working: vec![PathBuf::from(r"D:\p\ws")],
-        home: None,
-    };
-    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
-        ran: Default::default(),
-        held: None,
-        files: Default::default(),
-        ended: Default::default(),
-    });
-    let actions = Arc::new(Mutex::new(Actions::new(Policy::default(), places, effects)));
-    let mut shell = shell(
-        &mut boot,
-        conversation.with_actions(actions, Box::new(|_| panic!("must not save a grant"))),
-    );
-    shell.enter("/login openai");
-    shell.enter("Birds");
-    shell.wait(|shell| {
-        !shell.conversation.busy() || shell.conversation.panel_at(WIDTH, HEIGHT).is_some()
-    });
-    let prompted = shell.conversation.panel_at(WIDTH, HEIGHT).is_some();
-    if prompted {
-        shell.key(Key::Esc);
-    }
-    assert!(!prompted);
-    let requests = provider.requests();
-    assert_eq!(requests.len(), 2);
-    assert!(format!("{:?}", requests[1].messages).contains("only through Anthropic"));
 }

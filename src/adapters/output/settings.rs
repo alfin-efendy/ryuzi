@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use super::profile;
+use crate::application::tools::web_search::Service;
 use crate::domain::permission::{Kind, Mode, Rule, Source, SourceSettings};
 use crate::domain::plugin::Scope;
 use crate::domain::renderer::Renderer;
@@ -607,26 +608,30 @@ fn model(settings: &Value) -> Option<String> {
     Some(settings.get("model")?.as_str()?.to_owned())
 }
 
-/// The permission settings of the user, project and local files of `workspace`, in that order,
+/// The search service and permission settings of the user, project and local files of `workspace`, in that order,
 /// each with its source (ADR 0004, ADR 0005). A missing or unreadable file, or one that is not a
 /// JSON object, sets nothing. A file whose `permissions.defaultMode` or
 /// `permissions.disableBypassPermissionsMode` is invalid is skipped, as the comparator skips a
 /// file with a schema error (fixtures/settings/permission-default-mode-print.json and
 /// disable-bypass-permissions-mode-print.json).
-pub fn permission_settings(workspace: &Path) -> Vec<(Source, SourceSettings)> {
-    let project = workspace.join(".ryuzi");
-    let files = [
-        (Source::User, user_settings_file()),
-        (Source::Project, Some(project.join("settings.json"))),
-        (Source::Local, Some(project.join("settings.local.json"))),
-    ];
-    files
+pub fn tool_settings(workspace: &Path) -> (Service, Vec<(Source, SourceSettings)>) {
+    let mut service = Service::default();
+    let sources = [Source::User, Source::Project, Source::Local]
         .into_iter()
-        .filter_map(|(source, file)| {
-            let settings = serde_json::from_slice::<Value>(&fs::read(file?).ok()?).ok()?;
-            Some((source, permissions(&settings)?))
+        .filter_map(|source| {
+            let file = source_file(workspace, source)?;
+            let settings = serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok()?;
+            let permissions = permissions(&settings)?;
+            // Either workspace file may disable search. Only the user may enable it.
+            match settings.get("webSearch").and_then(Value::as_str) {
+                Some("off") => service = Service::Off,
+                Some("exa") if source == Source::User => service = Service::Exa,
+                _ => {}
+            }
+            Some((source, permissions))
         })
-        .collect()
+        .collect();
+    (service, sources)
 }
 
 /// A settings object's permission settings; `None` when one of them is invalid.
