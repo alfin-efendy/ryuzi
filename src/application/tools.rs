@@ -520,7 +520,8 @@ const MODIFIED: &str = " (note: the file had been modified on disk since you las
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offer {
     /// Allows this rule from now on, saved in the workspace's local settings: for a command
-    /// without a path target, its first word with a wildcard, `Bash(ping *)`.
+    /// without a path target, its first word with a wildcard (`Bash(ping *)`), or its first two
+    /// plain words (`Bash({w1} {w2} *)`, fixtures/authorization/prompt-choice-wrap-120x40-80x24.json).
     Rule(Rule),
     /// Adds this directory to the Session's working directories, which the next request
     /// announces: for a command that changes a path in a working directory, the path when it is
@@ -667,17 +668,49 @@ pub enum Step<'a> {
     Loaded(&'a str, &'a [String]),
 }
 
+/// Whether `word` is a plain command or subcommand word (neither a flag nor a path, URL, quote,
+/// assignment or wildcard) eligible for the measured two-word Bash prefix rule.
+fn plain_prefix_word(word: &str) -> bool {
+    !word.is_empty()
+        && !word.starts_with('-')
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
 /// The rule a prompt's second choice saves for a command without a path target: its first word
-/// with a wildcard, `Bash(ping *)` (fixtures/authorization/bash-repeat-approval-120x40.json). A
-/// command whose text hides what it does gets none, since the rule would not allow it.
-fn lasting_rule(part: &str) -> Option<Rule> {
+/// with a wildcard (`Bash(ping *)`, fixtures/authorization/bash-repeat-approval-120x40.json), or
+/// its first two words when a single command begins with two plain words separated by a space
+/// (`Bash({w1} {w2} *)`, fixtures/authorization/prompt-choice-wrap-120x40-80x24.json; comparator
+/// `d9s`/`eMr`/`tMr` in `chunk-apeq4vjx.js`). A command whose text hides what it does gets none,
+/// since the rule would not allow it.
+fn lasting_rule(part: &str, single_command: bool) -> Option<Rule> {
     if permission::hidden(part) {
         return None;
     }
-    let word = part.split_whitespace().next()?;
+    let first = part.split_whitespace().next()?;
+    if single_command && plain_prefix_word(first) {
+        if let Some(after_first) = part
+            .strip_prefix(first)
+            .and_then(|rest| rest.strip_prefix(' '))
+        {
+            if let Some(second) = after_first.split_whitespace().next() {
+                if plain_prefix_word(second)
+                    && after_first
+                        .strip_prefix(second)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+                {
+                    return Some(Rule {
+                        tool: "Bash".to_owned(),
+                        content: Some(format!("{first} {second} *")),
+                    });
+                }
+            }
+        }
+    }
     Some(Rule {
         tool: "Bash".to_owned(),
-        content: Some(format!("{word} *")),
+        content: Some(format!("{first} *")),
     })
 }
 
@@ -1562,12 +1595,18 @@ impl<E: Effects> Actions<E> {
             (Ask::ShellPath { path, command, .. } | Ask::ShellOutside { path, command, .. }, _) => {
                 let folder = folder(path);
                 match folder.display().to_string().chars().count() > FOLDER_CHOICE_CAP {
-                    true => lasting_rule(command).map_or(Offer::Nothing, Offer::Rule),
+                    true => lasting_rule(command, false).map_or(Offer::Nothing, Offer::Rule),
                     false => Offer::Directory(folder),
                 }
             }
-            (Ask::Command(part) | Ask::ShellFlags(part), _) => {
-                lasting_rule(part).map_or(Offer::Nothing, Offer::Rule)
+            (Ask::Command(part), _) => {
+                let single = call.text("command").is_some_and(|raw| {
+                    raw.trim() == part && permission::split_command(raw).len() == 1
+                });
+                lasting_rule(part, single).map_or(Offer::Nothing, Offer::Rule)
+            }
+            (Ask::ShellFlags(part), _) => {
+                lasting_rule(part, false).map_or(Offer::Nothing, Offer::Rule)
             }
             (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
             (Ask::ToolSearch { rule, .. }, _) => Offer::Rule(rule.clone()),
@@ -7182,6 +7221,154 @@ mod tests {
             picture.image.map(|image| image.media_type),
             Some("image/png".to_owned())
         );
+    }
+
+    /// fixtures/authorization/prompt-choice-wrap-120x40-80x24.json: for a single command whose
+    /// first two words are plain command/subcommand words (`{w1} {w2} --probe`), choice 2 offers
+    /// and saves the two-word prefix `Bash({w1} {w2} *)`, while the folder cases keep their folder
+    /// offer up to 160 characters and fall back to `Bash(mkdir *)` past it. Unmeasured shapes (one
+    /// word, flag as second word, compound command, path in first or second word) keep Ryuzi's
+    /// existing first-word rule. The saved two-word rule covers the same two words and does not
+    /// cover a different second word or the same two words inside a compound command.
+    #[test]
+    fn choice_two_offers_the_measured_two_word_bash_prefix_and_bounds_what_it_covers() {
+        let words = |w1: usize, w2: usize| {
+            (
+                format!("c08wrap-{}", "a".repeat(w1 - 8)),
+                format!("sub-{}", "b".repeat(w2 - 4)),
+            )
+        };
+        // All six rule cases of prompt-choice-wrap-120x40-80x24.json.
+        for (l1, l2) in [(40, 40), (40, 41), (41, 41), (48, 49), (20, 21)] {
+            let (w1, w2) = words(l1, l2);
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let cmd = call(
+                "t1",
+                "Bash",
+                &format!(r#"{{"command": "{w1} {w2} --probe"}}"#),
+            );
+            let Check::Ask(question) = actions.check(&cmd) else {
+                panic!("command needs approval")
+            };
+            assert_eq!(
+                question.offer,
+                Offer::Rule(Rule::parse(&format!("Bash({w1} {w2} *)")).unwrap())
+            );
+        }
+
+        // Folder cases of prompt-choice-wrap-120x40-80x24.json: folder114, folder160, folder161,
+        // and bash80-L30/L36/L44 keep their folder choice up to 160 chars and Bash(mkdir *) past it.
+        let root = PathBuf::from(format!(r"D:\{}\ws", "p".repeat(27)));
+        for (d_len, over_cap) in [(80, false), (126, false), (127, true)] {
+            let mut memory = Memory::default();
+            let places = Places {
+                working: vec![root.clone()],
+                home: None,
+            };
+            let mut actions = Actions::new(Policy::default(), places, &mut memory);
+            let d = "d".repeat(d_len);
+            let mkdir = call(
+                "t1",
+                "Bash",
+                &format!(r#"{{"command": "mkdir -p {d}/marker"}}"#),
+            );
+            let Check::Ask(question) = actions.check(&mkdir) else {
+                panic!("mkdir needs approval")
+            };
+            match over_cap {
+                false => assert_eq!(question.offer, Offer::Directory(root.join(&d))),
+                true => assert_eq!(
+                    question.offer,
+                    Offer::Rule(Rule::parse("Bash(mkdir *)").unwrap())
+                ),
+            }
+        }
+        for root_len in [30usize, 36, 44] {
+            let ws = PathBuf::from(format!(r"D:\{}\ws", "p".repeat(root_len - 3)));
+            let mut memory = Memory::default();
+            let places = Places {
+                working: vec![ws.clone()],
+                home: None,
+            };
+            let mut actions = Actions::new(Policy::default(), places, &mut memory);
+            let mkdir = call("t1", "Bash", r#"{"command": "mkdir marker"}"#);
+            let Check::Ask(question) = actions.check(&mkdir) else {
+                panic!("mkdir marker needs approval")
+            };
+            assert_eq!(question.offer, Offer::Directory(ws));
+        }
+
+        // Unmeasured shapes leave Ryuzi's existing first-word rule unchanged.
+        for (command, expected) in [
+            ("c08wrap", "Bash(c08wrap *)"),
+            ("ping -n 1 127.0.0.1", "Bash(ping *)"),
+            ("c08wrap --probe", "Bash(c08wrap *)"),
+            ("c08wrap sub --probe && other", "Bash(c08wrap *)"),
+            ("echo ok && c08wrap sub --probe", "Bash(c08wrap *)"),
+            ("./c08wrap sub --probe", "Bash(./c08wrap *)"),
+            ("c08wrap dir/sub --probe", "Bash(c08wrap *)"),
+            ("c08wrap dir\\sub --probe", "Bash(c08wrap *)"),
+            ("c08wrap script.py --probe", "Bash(c08wrap *)"),
+        ] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let input = serde_json::json!({ "command": command }).to_string();
+            let cmd = call("t1", "Bash", &input);
+            let Check::Ask(question) = actions.check(&cmd) else {
+                panic!("{command} needs approval")
+            };
+            assert_eq!(
+                question.offer,
+                Offer::Rule(Rule::parse(expected).unwrap()),
+                "{command}"
+            );
+        }
+
+        // Once saved, the two-word rule allows the same two words and does not allow a different
+        // second word or the same two words inside a compound command.
+        let (w1, w2) = words(40, 40);
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let probe = call(
+            "t1",
+            "Bash",
+            &format!(r#"{{"command": "{w1} {w2} --probe"}}"#),
+        );
+        let Check::Ask(question) = actions.check(&probe) else {
+            panic!("probe needs approval")
+        };
+        let (grant, added) = judged(&actions.judgement()).accept(&question.offer);
+        assert_eq!(grant, Grant::Rule(crate::domain::permission::Source::Local));
+        assert!(added.is_none());
+
+        assert_eq!(
+            actions.check(&probe),
+            Check::Run(Grant::Rule(crate::domain::permission::Source::Local))
+        );
+        let other_flag = call(
+            "t2",
+            "Bash",
+            &format!(r#"{{"command": "{w1} {w2} --other"}}"#),
+        );
+        assert_eq!(
+            actions.check(&other_flag),
+            Check::Run(Grant::Rule(crate::domain::permission::Source::Local))
+        );
+        for uncovered in [
+            format!("{w1} other --probe"),
+            format!("{w1} {w2}x --probe"),
+            format!("{w1} {w2} --probe && other-cmd"),
+            format!("other-cmd && {w1} {w2} --probe"),
+            format!("{w1} {w2} --probe; other-cmd"),
+            format!("{w1} {w2} --probe && {w1} other --probe"),
+        ] {
+            let cmd = call("t3", "Bash", &format!(r#"{{"command": "{uncovered}"}}"#));
+            assert!(
+                matches!(actions.check(&cmd), Check::Ask(_)),
+                "saved two-word rule must not cover {uncovered:?}"
+            );
+        }
     }
 
     /// Without a workspace to judge calls against, no tool is offered and every call is refused.

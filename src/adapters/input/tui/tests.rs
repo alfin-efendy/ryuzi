@@ -4999,6 +4999,219 @@ fn choice_two_saves_a_rule_for_the_commands_first_word() {
     assert_eq!(screen[26], "● Third done.");
 }
 
+/// fixtures/authorization/prompt-choice-wrap-120x40-80x24.json: for `{w1} {w2} --probe`, choice 2
+/// offers and saves `Bash({w1} {w2} *)` with the measured rows and cursor cell. After saving it,
+/// the same two-word command runs unasked, while a different second word and the same two words
+/// inside a compound command still prompt.
+#[test]
+fn choice_two_saves_the_measured_two_word_bash_prefix() {
+    let w1 = format!("c08wrap-{}", "a".repeat(32));
+    let w2 = format!("sub-{}", "b".repeat(36));
+    let probe = format!("{w1} {w2} --probe");
+    let different_second = format!("{w1} other --probe");
+    let compound = format!("{w1} {w2} --probe && other-cmd");
+    let expected_rule = format!("Bash({w1} {w2} *)");
+
+    let mut boot = Boot::default();
+    let turns = vec![
+        vec![bash_call("t1", &probe, "Run the long probe command")],
+        text("First done."),
+        vec![bash_call("t2", &probe, "Run the long probe command")],
+        text("Second done."),
+        vec![bash_call(
+            "t3",
+            &different_second,
+            "Run with another subcommand",
+        )],
+        vec![bash_call("t4", &compound, "Run a compound probe command")],
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
+
+    // First call: rule83 at 120x40 offers `{w1} {w2} *`, focused cursor at column 119.
+    shell.enter("Run the probe.");
+    shell.wait(|shell| shell.conversation.panel_at(WIDTH, HEIGHT).is_some());
+    let screen = shell.screen();
+    assert_eq!(
+        screen[36],
+        format!("   2. Yes, and don\u{2019}t ask again for: {w1} {w2} *")
+    );
+    shell.key(Key::Down);
+    let screen = shell.screen();
+    assert_eq!(
+        screen[36],
+        format!(" ❯ 2. Yes, and don\u{2019}t ask again for: {w1} {w2} *")
+    );
+    assert_eq!(shell.inverse(), [(36, 119)]);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.rules(), [expected_rule.as_str()]);
+    assert_eq!(record.ran(), [probe.as_str()]);
+
+    // Repeat with the same two words: runs without a prompt.
+    shell.prompt("Again.");
+    assert!(shell.conversation.panel_at(WIDTH, HEIGHT).is_none());
+    assert_eq!(record.ran(), [probe.as_str(), probe.as_str()]);
+
+    // Different second word: must still ask and must not run.
+    shell.enter("Different second word.");
+    shell.wait(|shell| {
+        shell.conversation.panel_at(WIDTH, HEIGHT).is_some() || !shell.conversation.busy()
+    });
+    assert!(
+        shell.conversation.panel_at(WIDTH, HEIGHT).is_some(),
+        "saved two-word rule must not cover {different_second:?}"
+    );
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), [probe.as_str(), probe.as_str()]);
+
+    // Same two words inside a compound command: must still ask and must not run.
+    shell.enter("Compound command.");
+    shell.wait(|shell| {
+        shell.conversation.panel_at(WIDTH, HEIGHT).is_some() || !shell.conversation.busy()
+    });
+    assert!(
+        shell.conversation.panel_at(WIDTH, HEIGHT).is_some(),
+        "saved two-word rule must not cover {compound:?}"
+    );
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.ran(), [probe.as_str(), probe.as_str()]);
+    assert_eq!(record.rules(), [expected_rule.as_str()]);
+}
+
+/// fixtures/authorization/prompt-choice-wrap-120x40-80x24.json: the wrap cases (rule84, rule85,
+/// rule100 at 120x40; rule44-80 and rule100-80 at 80x24) end to end through the shell, driven by
+/// the rule `Actions` derives from `{w1} {w2} --probe`.
+#[test]
+fn prompt_choice_wrap_cases_derive_the_two_word_rule_in_the_shell() {
+    let label = "2. Yes, and don\u{2019}t ask again for:";
+    let pad = " ".repeat(36);
+    for (w1_len, w2_len, width, height, unfocused, focused, cursor) in [
+        (
+            40,
+            41,
+            120,
+            40,
+            vec![
+                format!(
+                    "   {label} c08wrap-{} sub-{}",
+                    "a".repeat(32),
+                    "b".repeat(37)
+                ),
+                "      *".to_owned(),
+            ],
+            vec![format!(
+                " ❯ {label} c08wrap-{} sub-{} …",
+                "a".repeat(32),
+                "b".repeat(37)
+            )],
+            Some(vec![]),
+        ),
+        (
+            41,
+            41,
+            120,
+            40,
+            vec![
+                format!(
+                    "   {label} c08wrap-{} sub-{}",
+                    "a".repeat(33),
+                    "b".repeat(37)
+                ),
+                "      *".to_owned(),
+            ],
+            vec![
+                format!(
+                    " ❯ {label} c08wrap-{} sub-{}",
+                    "a".repeat(33),
+                    "b".repeat(37)
+                ),
+                format!("{pad}*"),
+            ],
+            Some(vec![(36, 37)]),
+        ),
+        (
+            48,
+            49,
+            120,
+            40,
+            vec![
+                format!("   {label} c08wrap-{}", "a".repeat(40)),
+                format!("      sub-{} *", "b".repeat(45)),
+            ],
+            vec![
+                format!(" ❯ {label} c08wrap-{}", "a".repeat(40)),
+                format!("{pad}sub-{} *", "b".repeat(45)),
+            ],
+            Some(vec![(36, 87)]),
+        ),
+        (
+            20,
+            21,
+            80,
+            24,
+            vec![
+                format!(
+                    "   {label} c08wrap-{} sub-{}",
+                    "a".repeat(12),
+                    "b".repeat(17)
+                ),
+                "      *".to_owned(),
+            ],
+            vec![format!(
+                " ❯ {label} c08wrap-{} sub-{} …",
+                "a".repeat(12),
+                "b".repeat(17)
+            )],
+            None,
+        ),
+        (
+            48,
+            49,
+            80,
+            24,
+            vec![
+                format!("   {label}"),
+                format!("      c08wrap-{}", "a".repeat(40)),
+                format!("      sub-{} *", "b".repeat(45)),
+            ],
+            vec![
+                format!(" ❯ {label} c08wrap-{}", "a".repeat(36)),
+                format!("{pad}{} sub-{}", "a".repeat(4), "b".repeat(35)),
+                format!("{pad}{} *", "b".repeat(10)),
+            ],
+            None,
+        ),
+    ] {
+        let w1 = format!("c08wrap-{}", "a".repeat(w1_len - 8));
+        let w2 = format!("sub-{}", "b".repeat(w2_len - 4));
+        let cmd = format!("{w1} {w2} --probe");
+        let mut boot = Boot::default();
+        let turns = vec![vec![bash_call("t1", &cmd, "Run the long probe command")]];
+        let (mut shell, _) = tool_shell(&mut boot, turns, Policy::default(), None);
+        shell.enter("Run the probe.");
+        shell.wait(|shell| shell.conversation.panel_at(width, height).is_some());
+
+        let choice2 = |rows: &[String]| {
+            let start = rows
+                .iter()
+                .position(|row| row.starts_with("   2. ") || row.starts_with(" ❯ 2. "))
+                .unwrap();
+            let end = rows.iter().position(|row| row.contains("3. No")).unwrap();
+            rows[start..end].to_vec()
+        };
+        assert_eq!(choice2(&shell.screen_at(width, height)), unfocused);
+        shell.key_at(Key::Down, width, height);
+        assert_eq!(choice2(&shell.screen_at(width, height)), focused);
+        if let Some(expected_cursor) = cursor {
+            assert_eq!(shell.inverse(), expected_cursor);
+        }
+        shell.key_at(Key::Esc, width, height);
+        shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
 /// A folder outside the working directories and longer than 160 characters: choice 2 is the rule
 /// for the command's first word, and the saved rule does not cover that folder. The same command
 /// asks again with the same choices, and a mkdir in the workspace then runs without a prompt.
