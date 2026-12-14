@@ -1,0 +1,838 @@
+{
+ "case": "tool-search-select-print",
+ "family": "F07",
+ "status": "characterized",
+ "evidenceId": "727c8742-0359-4eaa-b297-74e782f36636",
+ "platform": "Windows",
+ "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before the first and after the last run of the batch)",
+ "conditions": [
+  "fresh profile, home, application-data and temporary folders per run; the profile's .claude.json trusts the workspace (interactive runs also carry completed onboarding and the approved key tail, and user settings {\"theme\": \"auto\"})",
+  "environment: DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, HTTPS_PROXY and HTTP_PROXY at a loopback port where nothing listens, NO_PROXY=127.0.0.1,localhost, ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}, ANTHROPIC_API_KEY={dummyKey}; a case's own variables are listed under its environment",
+  "the mock Provider answers the case's mockTargetModel from scriptedReplies in order and every other request (other Models, count_tokens) with a short default; an entry with status is answered as that HTTP error with that JSON body",
+  "one run per case; no MCP server is configured, so the deferred pool holds built-in tools only"
+ ],
+ "summary": "ToolSearch by exact selection in print mode: duplicates, an unknown name, a repeat, an eager name, then a call of a discovered tool.",
+ "expected": {
+  "announcement": "request 1 carries the deferred names in messages[1] (role system), in a paragraph of its own inside the environment text (kept in full under keptParagraphs with its paragraph number): the sentence 'The following deferred tools are now available via ToolSearch. ...' and then one name per line, sorted. The names are in neither the top-level system member nor the tools array. The announcement is not repeated after a search.",
+  "definition": "ToolSearch is an ordinary entry of the tools array with name, description and input_schema (observed.definitions.ToolSearch). DeferredToolPlaceholder is sent with defer_loading:true from the first request.",
+  "selection": "select:WebFetch,WebSearch,WebFetch,Unknown returns two tool_reference blocks (WebFetch, WebSearch): a duplicate name is returned once, an unknown name is dropped without an error. A text block 'Tool loaded.' follows the tool_result in the same user message.",
+  "repeat": "a second select:WebFetch returns the reference again, with 'Tool loaded.'.",
+  "unknownOnly": "select:Unknown alone returns the string 'No matching deferred tools found', not an error, with no 'Tool loaded.' block.",
+  "eagerName": "select:Read (a tool already in the tools array) returns a tool_reference to Read with 'Tool loaded.'; the tools array does not change.",
+  "nextRequest": "the request after the first search carries 16 entries: the 14 of request 1 plus WebFetch and WebSearch, each complete and with defer_loading:true, placed in name order among the others. Later requests keep them.",
+  "call": "WebFetch called after discovery, with no grant in print mode, is answered 'Claude requested permissions to use WebFetch, but you haven't granted it yet.' (is_error): discovery grants nothing."
+ },
+ "normalizations": [
+  "{root} is the run folder (also HOME and USERPROFILE), {ws} its workspace, {profile} the configuration folder; 127.0.0.1:{mockPort} is the mock Provider.",
+  "observed.launches[].requests lists the requests that carry a tool list (and any request answered with an error), in order. tools gives the names in the order sent; '(defer_loading)' marks an entry sent with defer_loading:true. newMessages holds the messages after the prefix shared with the request before (cache_control ignored in that comparison, shown where sent).",
+  "A text longer than 700 characters is given as textStart, length, sha256 and keptParagraphs: the paragraphs (split at blank lines, numbered from 0) that name deferred tools, ToolSearch or the task and question tools, in full.",
+  "observed.definitions holds the complete entries, as sent, of ToolSearch, DeferredToolPlaceholder and every entry sent with defer_loading; the other entries are named with the sha256 of their JSON (sorted keys) under otherDefinitionsSha256.",
+  "Interactive steps give the keys and text sent since the step before and the screen rows with trailing blanks and trailing empty rows removed. Clock times and the spinner verb on a 'done' row vary between runs."
+ ],
+ "coverage": "One run per case. Only the comparator is recorded.",
+ "cases": [
+  {
+   "name": "s1-select",
+   "environment": {},
+   "mockTargetModel": "claude-opus-5-5",
+   "scriptedReplies": [
+    {
+     "toolUse": {
+      "id": "toolu_b2_s1a",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:WebFetch,WebSearch,WebFetch,Unknown"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_b2_s1b",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:WebFetch"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_b2_s1c",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:Unknown"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_b2_s1d",
+      "name": "ToolSearch",
+      "input": {
+       "query": "select:Read"
+      }
+     }
+    },
+    {
+     "toolUse": {
+      "id": "toolu_b2_s1e",
+      "name": "WebFetch",
+      "input": {
+       "url": "http://127.0.0.1:19349/page",
+       "prompt": "Summarize the page."
+      }
+     }
+    },
+    {
+     "text": "Done."
+    }
+   ],
+   "observed": {
+    "launches": [
+     {
+      "argv": [
+       "-p",
+       "Find the web tools.",
+       "--output-format",
+       "stream-json",
+       "--verbose"
+      ],
+      "exitCode": 0,
+      "stdout": [
+       {
+        "type": "system",
+        "subtype": "init",
+        "tools": [
+         "Task",
+         "Bash",
+         "CronCreate",
+         "CronDelete",
+         "CronList",
+         "Edit",
+         "EnterWorktree",
+         "ExitWorktree",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Monitor",
+         "NotebookEdit",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "SendMessage",
+         "Skill",
+         "TaskStop",
+         "ToolSearch",
+         "WebFetch",
+         "WebSearch",
+         "Workflow",
+         "Write"
+        ],
+        "model": "claude-opus-5-5",
+        "permissionMode": "default"
+       },
+       {
+        "type": "assistant",
+        "content": [
+         {
+          "type": "tool_use",
+          "id": "toolu_b2_s1a",
+          "name": "ToolSearch",
+          "input": {
+           "query": "select:WebFetch,WebSearch,WebFetch,Unknown"
+          }
+         }
+        ]
+       },
+       {
+        "type": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_b2_s1a",
+          "content": [
+           {
+            "type": "tool_reference",
+            "tool_name": "WebFetch"
+           },
+           {
+            "type": "tool_reference",
+            "tool_name": "WebSearch"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "assistant",
+        "content": [
+         {
+          "type": "tool_use",
+          "id": "toolu_b2_s1b",
+          "name": "ToolSearch",
+          "input": {
+           "query": "select:WebFetch"
+          }
+         }
+        ]
+       },
+       {
+        "type": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_b2_s1b",
+          "content": [
+           {
+            "type": "tool_reference",
+            "tool_name": "WebFetch"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "assistant",
+        "content": [
+         {
+          "type": "tool_use",
+          "id": "toolu_b2_s1c",
+          "name": "ToolSearch",
+          "input": {
+           "query": "select:Unknown"
+          }
+         }
+        ]
+       },
+       {
+        "type": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_b2_s1c",
+          "content": "No matching deferred tools found"
+         }
+        ]
+       },
+       {
+        "type": "assistant",
+        "content": [
+         {
+          "type": "tool_use",
+          "id": "toolu_b2_s1d",
+          "name": "ToolSearch",
+          "input": {
+           "query": "select:Read"
+          }
+         }
+        ]
+       },
+       {
+        "type": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "toolu_b2_s1d",
+          "content": [
+           {
+            "type": "tool_reference",
+            "tool_name": "Read"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "assistant",
+        "content": [
+         {
+          "type": "tool_use",
+          "id": "toolu_b2_s1e",
+          "name": "WebFetch",
+          "input": {
+           "url": "http://127.0.0.1:19349/page",
+           "prompt": "Summarize the page."
+          }
+         }
+        ]
+       },
+       {
+        "type": "system",
+        "subtype": "permission_denied"
+       },
+       {
+        "type": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "content": "Claude requested permissions to use WebFetch, but you haven't granted it yet.",
+          "is_error": true,
+          "tool_use_id": "toolu_b2_s1e"
+         }
+        ]
+       },
+       {
+        "type": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "Done."
+         }
+        ]
+       },
+       {
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 6,
+        "result": "Done.",
+        "stop_reason": "end_turn",
+        "permission_denials": [
+         {
+          "tool_name": "WebFetch",
+          "tool_use_id": "toolu_b2_s1e",
+          "tool_input": {
+           "url": "http://127.0.0.1:19349/page",
+           "prompt": "Summarize the page."
+          }
+         }
+        ]
+       }
+      ],
+      "stderrUtf8": "",
+      "requests": [
+       {
+        "n": 1,
+        "model": "claude-opus-5-5",
+        "anthropicBeta": [
+         "claude-code-20250219",
+         "interleaved-thinking-2025-05-14",
+         "context-management-2025-06-27",
+         "per-turn-control-2026-07-01",
+         "mid-conversation-tool-changes-2026-07-01",
+         "thinking-token-count-2026-05-13",
+         "advanced-tool-use-2025-11-20",
+         "effort-2025-11-24",
+         "thinking-display-updates-2026-08-18"
+        ],
+        "toolCount": 14,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 2,
+        "messagesKeptFromTheRequestBefore": 0,
+        "newMessages": [
+         {
+          "index": 0,
+          "role": "user",
+          "content": [
+           {
+            "type": "text",
+            "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n- End pull request descriptions with:\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n</system-reminder>\n"
+           },
+           {
+            "type": "text",
+            "text": "Find the web tools."
+           }
+          ]
+         },
+         {
+          "index": 1,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": {
+             "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+             "length": 9202,
+             "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+             "paragraphs": 8,
+             "keptParagraphs": [
+              {
+               "paragraph": 2,
+               "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+              }
+             ]
+            },
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": [
+         "Agent",
+         "Bash",
+         "Edit",
+         "Glob",
+         "Grep",
+         "ListAgents",
+         "Read",
+         "ReportFindings",
+         "ScheduleWakeup",
+         "Skill",
+         "ToolSearch",
+         "WebFetch (defer_loading)",
+         "WebSearch (defer_loading)",
+         "Workflow",
+         "DeferredToolPlaceholder (defer_loading)",
+         "Write"
+        ],
+        "messageCount": 4,
+        "messagesKeptFromTheRequestBefore": 1,
+        "newMessages": [
+         {
+          "index": 1,
+          "role": "system",
+          "content": {
+           "textStart": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: {ws}\n - Is a git reposi",
+           "length": 9202,
+           "sha256": "79ac7a0acfb281f0b4ef4e00f832daf085ffa2e9b5ef49ef5edcab012f57de91",
+           "paragraphs": 8,
+           "keptParagraphs": [
+            {
+             "paragraph": 2,
+             "text": "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nCronCreate\nCronDelete\nCronList\nEnterWorktree\nExitWorktree\nMonitor\nNotebookEdit\nSendMessage\nTaskStop\nWebFetch\nWebSearch"
+            }
+           ]
+          }
+         },
+         {
+          "index": 2,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_s1a",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:WebFetch,WebSearch,WebFetch,Unknown"
+            }
+           }
+          ]
+         },
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_s1a",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "WebFetch"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "WebSearch"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 3,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": "as in the request before",
+        "messageCount": 6,
+        "messagesKeptFromTheRequestBefore": 3,
+        "newMessages": [
+         {
+          "index": 3,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_s1a",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "WebFetch"
+             },
+             {
+              "type": "tool_reference",
+              "tool_name": "WebSearch"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded."
+           }
+          ]
+         },
+         {
+          "index": 4,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_s1b",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:WebFetch"
+            }
+           }
+          ]
+         },
+         {
+          "index": 5,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_s1b",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "WebFetch"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 4,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": "as in the request before",
+        "messageCount": 8,
+        "messagesKeptFromTheRequestBefore": 5,
+        "newMessages": [
+         {
+          "index": 5,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_s1b",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "WebFetch"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded."
+           }
+          ]
+         },
+         {
+          "index": 6,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_s1c",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:Unknown"
+            }
+           }
+          ]
+         },
+         {
+          "index": 7,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_s1c",
+            "content": "No matching deferred tools found",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 5,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": "as in the request before",
+        "messageCount": 10,
+        "messagesKeptFromTheRequestBefore": 7,
+        "newMessages": [
+         {
+          "index": 7,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_s1c",
+            "content": "No matching deferred tools found"
+           }
+          ]
+         },
+         {
+          "index": 8,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_s1d",
+            "name": "ToolSearch",
+            "input": {
+             "query": "select:Read"
+            }
+           }
+          ]
+         },
+         {
+          "index": 9,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_s1d",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "Read"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "n": 6,
+        "model": "claude-opus-5-5",
+        "toolCount": 16,
+        "tools": "as in the request before",
+        "messageCount": 13,
+        "messagesKeptFromTheRequestBefore": 9,
+        "newMessages": [
+         {
+          "index": 9,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "tool_use_id": "toolu_b2_s1d",
+            "content": [
+             {
+              "type": "tool_reference",
+              "tool_name": "Read"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "text": "Tool loaded."
+           }
+          ]
+         },
+         {
+          "index": 10,
+          "role": "assistant",
+          "content": [
+           {
+            "type": "tool_use",
+            "id": "toolu_b2_s1e",
+            "name": "WebFetch",
+            "input": {
+             "url": "http://127.0.0.1:19349/page",
+             "prompt": "Summarize the page."
+            }
+           }
+          ]
+         },
+         {
+          "index": 11,
+          "role": "user",
+          "content": [
+           {
+            "type": "tool_result",
+            "content": "Claude requested permissions to use WebFetch, but you haven't granted it yet.",
+            "is_error": true,
+            "tool_use_id": "toolu_b2_s1e"
+           }
+          ]
+         },
+         {
+          "index": 12,
+          "role": "system",
+          "content": [
+           {
+            "type": "text",
+            "text": "The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan.",
+            "cache_control": {
+             "type": "ephemeral"
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "definitions": {
+     "ToolSearch": {
+      "name": "ToolSearch",
+      "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in a message from the system. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.",
+         "type": "string"
+        },
+        "max_results": {
+         "description": "Maximum number of results to return (default: 5)",
+         "default": 5,
+         "type": "number"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "DeferredToolPlaceholder": {
+      "name": "DeferredToolPlaceholder",
+      "description": "Reserved placeholder that keeps deferred tool loading active; never call this tool.",
+      "input_schema": {
+       "type": "object",
+       "properties": {}
+      },
+      "defer_loading": true
+     },
+     "WebFetch": {
+      "name": "WebFetch",
+      "description": "Fetches a URL, converts the page to markdown, and answers `prompt` against it using a small fast model.\n\n- Fails on authenticated/private URLs — use an authenticated MCP tool or `gh` for those instead.\n- Fails on localhost and other hostnames without a dot; for a local server, use curl via Bash.\n- HTTP is upgraded to HTTPS. Cross-host redirects are returned to you rather than followed; call again with the redirect URL.\n- Responses are cached for 15 minutes per URL.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "url": {
+         "description": "The URL to fetch content from",
+         "type": "string",
+         "format": "uri"
+        },
+        "prompt": {
+         "description": "The prompt to run on the fetched content",
+         "type": "string"
+        },
+        "offset": {
+         "description": "Character position in the page text to start reading from. Use it to read on through a page too long for one call, with the value the previous result gave.",
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "url",
+        "prompt"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     },
+     "WebSearch": {
+      "name": "WebSearch",
+      "description": "Search the web. Returns result blocks with titles and URLs. US-only.\n\n- The current month is (provided in the conversation below) — use this when searching for recent information.\n- `allowed_domains` / `blocked_domains` filter results.\n- After answering from results, end with a \"Sources:\" list of the URLs you used as markdown links.",
+      "input_schema": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "query": {
+         "description": "The search query to use",
+         "type": "string",
+         "minLength": 2
+        },
+        "allowed_domains": {
+         "description": "Only include search results from these domains",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "blocked_domains": {
+         "description": "Never include search results from these domains",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "additionalProperties": false
+      },
+      "defer_loading": true
+     }
+    },
+    "otherDefinitionsSha256": {
+     "Agent": "6df81d0a12394f8e52738aa02122f30df6f04f2ad1847b604844429c635e4e5d",
+     "Bash": "bbad6f355c2b3614d07c7d0f64e3d53760d7200912409fe25e70af54cf28d38b",
+     "Edit": "5cc2775d29fe278bd064ede0ef6fda386f0543ad8292dc7201c2a5eb1df47830",
+     "Glob": "0fa27408bfa96848b533f53aa21a80816e61c8db99e3e7845e9e5ed75de0cc96",
+     "Grep": "9969d1219bb3a63e113aeebbff8d57d190c4732a3866c0f80f6696c1d298830d",
+     "ListAgents": "6018f11a10b32e3a3b4715fa482ea441a101fd4d611714a5c165ca653ab483b6",
+     "Read": "e8ab0edb614a376cb9b2339698a59a90f14616d69200f393b2fb559ef8909fb1",
+     "ReportFindings": "25e38b30f0ebcd2df532c540c63d9a049716f27732ec3849cccc3fcbc8eeda27",
+     "ScheduleWakeup": "be99643732b5b8512fb447720f11c6c040377d2731f16ea0d35eb2c6031827ac",
+     "Skill": "d382dce36efb4b8cc707c69a91a543b52110a51af145fb5362921fde5b4d662d",
+     "Workflow": "0c23aecadf646552a36658cb9dd3c97ec272f85e7c626029392bfdf7a541687c",
+     "Write": "8c510431918d1574d5d6d6a2f79c660f71c127a6ba5d83185ca86e8bf4150292"
+    }
+   }
+  }
+ ]
+}
