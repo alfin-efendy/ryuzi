@@ -97,6 +97,8 @@ pub struct Conversation {
     /// How many prompts were started on this journal, the next [`Point::index`].
     prompts: usize,
     pub(super) restored_prompt: Option<String>,
+    pub(super) previous: Option<String>,
+    pub(super) resume: Option<String>,
     approved_command: Option<Invocation>,
     /// The notice under the header naming the file the Session's Model came from, while that
     /// Model is the Session's: its ID and the notice.
@@ -900,7 +902,12 @@ fn worked_row(elapsed: Duration, clock: &str) -> String {
 /// esc-interrupt-resume-120x40.json, resume-picker-and-continue-120x40.json). What the Session
 /// owed and wrote later, such as 'No response requested.', is not shown. A call's file is shown as
 /// `places` show it.
-fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
+fn transcript(
+    records: &[Record],
+    places: Option<&Places>,
+    recorder: &Recorder,
+    points: &mut Vec<Point>,
+) -> Vec<Entry> {
     let mut entries = Vec::new();
     let mut calls: Vec<(String, Call)> = Vec::new();
     let unrecorded = |calls: &mut Vec<(String, Call)>, entries: &mut Vec<Entry>| {
@@ -908,7 +915,34 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
             entries.push(Entry::Rows(call.stopped("No result recorded for 1 call")));
         }
     };
-    for record in records {
+    let mut checkpoints = recorder
+        .checkpoints()
+        .iter()
+        .copied()
+        .enumerate()
+        .peekable();
+    for (at, record) in records.iter().enumerate() {
+        if let Some((index, _)) = checkpoints.next_if(|&(_, position)| position == at) {
+            let source = if matches!(record, Record::Message(Message::Summary(_))) {
+                records.get(at + 1).unwrap_or(record)
+            } else {
+                record
+            };
+            if let Record::Prompt {
+                message: Message::User(line) | Message::ExpandedPrompt { line, .. },
+                ..
+            }
+            | Record::Command { line, .. } = source
+            {
+                points.push(Point {
+                    line: line.clone(),
+                    sent: Instant::now(),
+                    history: None,
+                    transcript: entries.len(),
+                    index,
+                });
+            }
+        }
         match record {
             Record::Message(Message::Summary(summary)) => {
                 entries.push(Entry::Summary(summary.clone()))
@@ -951,7 +985,9 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                                 started: Instant::now(),
                                 loaded: Vec::new(),
                                 declined: None,
-                                change: None,
+                                change: points
+                                    .last()
+                                    .and_then(|point| recorder.recorded_change(point.index, call)),
                                 hunks: Vec::new(),
                                 failed: false,
                                 content: String::new(),
@@ -970,7 +1006,15 @@ fn transcript(records: &[Record], places: Option<&Places>) -> Vec<Entry> {
                     else {
                         continue;
                     };
-                    let (_, call) = calls.remove(at);
+                    let (_, mut call) = calls.remove(at);
+                    if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
+                        if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
+                            let mut rows = vec![format!("● {header}")];
+                            rows.extend(call.done(&change));
+                            entries.push(Entry::Rows(rows));
+                            continue;
+                        }
+                    }
                     entries.push(match result.outcome {
                         Outcome::Ran(failed) => Entry::Row(
                             Call {
@@ -1474,7 +1518,20 @@ impl Conversation {
                     .unwrap_or_default()
             })
             .collect();
-        self.panel = Some(Panel::Rewind(Picker::new(self.points.len(), changes)));
+        self.panel = Some(Panel::Rewind(Picker::new(self.previous.clone(), changes)));
+    }
+
+    /// Local command checkpoints remain outside Conversation History (ADR 0013,
+    /// ADR 0027, rewind-edges-120x40.json).
+    pub fn command_point(&mut self, line: String, transcript: usize) {
+        self.points.push(Point {
+            line,
+            sent: Instant::now(),
+            history: None,
+            transcript,
+            index: self.prompts,
+        });
+        self.prompts += 1;
     }
 
     pub fn show_memory(&mut self) {
@@ -1585,9 +1642,12 @@ impl Conversation {
                     }
                 }
                 self.chat.compact(summary.clone());
-                // Going back to a prompt from before the summary needs its original messages
-                // again, which a restore does not fetch yet: those prompts are not offered.
-                self.points.clear();
+                if self.journal.is_some() {
+                    for point in &mut self.points {
+                        point.history = None;
+                    }
+                    self.command_point(op.line.clone(), transcript.len());
+                }
                 transcript.push(Entry::Summary(summary));
                 result
             }
@@ -1804,6 +1864,8 @@ impl Conversation {
             points: Vec::new(),
             prompts: 0,
             restored_prompt: None,
+            previous: None,
+            resume: None,
             approved_command: None,
             origin: None,
             launch_error: None,
@@ -1901,8 +1963,18 @@ impl Conversation {
             }
             self.chat.restore(reopened.history.clone());
         }
+        let mut points = Vec::new();
+        let rows = transcript(
+            &reopened.records,
+            self.places.as_ref(),
+            &recorder,
+            &mut points,
+        );
+        let prompts = recorder.checkpoints().len();
         self.install_recorder(recorder);
-        transcript(&reopened.records, self.places.as_ref())
+        self.prompts = prompts;
+        self.points = points;
+        rows
     }
 
     fn install_recorder(&mut self, mut recorder: Recorder) {
@@ -1922,6 +1994,12 @@ impl Conversation {
 
     /// Switches to a fresh journal after /clear has been recorded there.
     pub fn clear(&mut self, recorder: Recorder) {
+        self.reset_session();
+        self.install_recorder(recorder);
+    }
+
+    pub fn reset_session(&mut self) {
+        self.previous = None;
         self.chat.restore(Vec::new());
         if let Some((actions, _)) = &self.actions {
             let mut actions = actions.lock().unwrap_or_else(|e| e.into_inner());
@@ -1939,7 +2017,6 @@ impl Conversation {
             }
             self.places = Some(places);
         }
-        self.install_recorder(recorder);
         self.placeholder = None;
     }
 
@@ -2063,27 +2140,68 @@ impl Conversation {
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
     pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
         match &mut self.panel {
-            Some(Panel::Rewind(picker)) => match picker.key(key, self.points.len()) {
+            Some(Panel::Rewind(picker)) => match picker.key(key) {
                 Decision::Stay => {}
                 Decision::Close => self.panel = None,
-                Decision::Restore(at) => {
-                    let point = &self.points[at];
-                    self.chat.restore(crate::domain::rewind::cut(
-                        self.chat.history(),
-                        point.history,
-                    ));
-                    transcript.truncate(point.transcript);
-                    self.restored_prompt = Some(point.line.clone());
-                    self.prompts = point.index;
-                    if let Some(journal) = &self.journal {
-                        journal
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .rewind(point.index);
-                    }
-                    self.points.truncate(at);
-                    self.placeholder = None;
+                Decision::Previous(id) => {
                     self.panel = None;
+                    self.resume = Some(id);
+                }
+                Decision::Restore {
+                    at,
+                    files,
+                    conversation,
+                } => {
+                    let point = &self.points[at];
+                    let mut failure = None;
+                    let mut restored = None;
+                    let mut history = None;
+                    if let Some(journal) = &self.journal {
+                        let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
+                        if files {
+                            match journal.restore_files(point.index) {
+                                Ok(changes) => restored = Some(changes),
+                                Err(count) => failure = Some(count),
+                            }
+                        }
+                        if conversation {
+                            history = journal.rewind(point.index);
+                        }
+                    }
+                    // If the journal cannot supply an earlier turn, the successful
+                    // file restore still needs the same notes as Restore code.
+                    let missing_history = point.history.is_none() && history.is_none();
+                    if let Some(changes) = restored.filter(|_| !conversation || missing_history) {
+                        for change in changes {
+                            self.chat.changed_on_disk(&change);
+                        }
+                        if conversation {
+                            picker.conversation_failure();
+                            return true;
+                        }
+                    }
+                    if conversation {
+                        // Preserve the live messages before masking (ADR 0054). Earlier
+                        // launches and compacted turns need the journal's original chain.
+                        if let Some(count) = point.history {
+                            self.chat
+                                .restore(crate::domain::rewind::cut(self.chat.history(), count));
+                        } else if let Some(history) = history {
+                            self.chat.restore(history);
+                        } else {
+                            return true;
+                        }
+                        transcript.truncate(point.transcript);
+                        self.restored_prompt = Some(point.line.clone());
+                        self.prompts = point.index;
+                        self.points.truncate(at);
+                        self.placeholder = None;
+                    }
+                    if let Some(count) = failure {
+                        picker.failure(count);
+                    } else {
+                        self.panel = None;
+                    }
                 }
             },
             Some(Panel::Memory(browser)) => {
@@ -2965,7 +3083,7 @@ impl Conversation {
                 self.points.push(Point {
                     line: line.clone(),
                     sent: now,
-                    history: self.chat.history().len(),
+                    history: Some(self.chat.history().len()),
                     transcript: transcript.len(),
                     index: self.prompts,
                 });
@@ -3057,7 +3175,7 @@ impl Conversation {
         self.points.push(Point {
             line: ended.prompt.clone(),
             sent: now,
-            history: self.chat.history().len(),
+            history: Some(self.chat.history().len()),
             transcript: transcript.len() - 1,
             index: self.prompts,
         });

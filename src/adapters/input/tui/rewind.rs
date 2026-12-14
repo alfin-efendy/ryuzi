@@ -9,10 +9,10 @@ pub struct Point {
     pub line: String,
     pub sent: Instant,
     /// How many messages the history held before the prompt.
-    pub history: usize,
+    pub history: Option<usize>,
     /// How many transcript entries stood above the prompt.
     pub transcript: usize,
-    /// The prompt's number among those the journal took since it was installed, which is how
+    /// The prompt's number on the current journal chain, which is how
     /// the journal finds it: the list of points can be shorter than the journal's.
     pub index: usize,
 }
@@ -20,13 +20,20 @@ pub struct Point {
 pub enum Decision {
     Stay,
     Close,
-    Restore(usize),
+    Previous(String),
+    Restore {
+        at: usize,
+        files: bool,
+        conversation: bool,
+    },
 }
 
 pub struct Picker {
+    previous: Option<String>,
     changes: Vec<Entry>,
     focus: usize,
     option: Option<usize>,
+    failed: Option<[String; 2]>,
 }
 
 #[derive(Clone, Copy)]
@@ -57,9 +64,13 @@ impl Action {
 const CONTEXT: &str = ": add context (optional)";
 
 impl Picker {
+    fn offset(&self) -> usize {
+        usize::from(self.previous.is_some())
+    }
+
     fn with_files(&self) -> bool {
         self.changes
-            .get(self.focus)
+            .get(self.focus - self.offset())
             .is_some_and(|entry| entry.restore.changed())
     }
 
@@ -71,13 +82,19 @@ impl Picker {
         }
     }
 
-    /// P26 step 5 delivers Code and step 6 Both. The two summarize actions
-    /// have no measured behavior beyond their rows (rewind-confirmation-120x40.json).
+    /// The summarize actions have no measured behavior beyond their rows
+    /// (rewind-confirmation-120x40.json).
     fn choose(&mut self, action: Action) -> Decision {
         match action {
             Cancel => self.option = None,
-            Conversation => return Decision::Restore(self.focus),
-            Both | Code | From | Until => {}
+            Conversation | Code | Both => {
+                return Decision::Restore {
+                    at: self.focus - self.offset(),
+                    files: matches!(action, Code | Both),
+                    conversation: matches!(action, Conversation | Both),
+                }
+            }
+            From | Until => {}
         }
         Decision::Stay
     }
@@ -116,7 +133,7 @@ impl Picker {
                     "  The conversation will be unchanged."
                 }.into());
                 rows.push(if matches!(selected, Both | Code) {
-                    format!("  {}", self.changes[self.focus].restore.preview())
+                    format!("  {}", self.changes[self.focus - self.offset()].restore.preview())
                 } else {
                     "  The code will be unchanged.".into()
                 });
@@ -143,15 +160,42 @@ impl Picker {
         }
     }
 
-    pub fn new(count: usize, changes: Vec<Entry>) -> Self {
+    pub fn new(previous: Option<String>, changes: Vec<Entry>) -> Self {
         Self {
+            focus: changes.len() + usize::from(previous.is_some()),
+            previous,
             changes,
-            focus: count,
             option: None,
+            failed: None,
         }
     }
 
-    pub fn key(&mut self, key: Key, count: usize) -> Decision {
+    pub fn failure(&mut self, count: usize) {
+        self.option = None;
+        let noun = if count == 1 { "file" } else { "files" };
+        self.failed = Some([
+            "  ✘ Failed to restore the code:".into(),
+            format!("    No files were restored: {count} {noun} failed (backup missing, or the file could not be updated)"),
+        ]);
+    }
+
+    pub fn conversation_failure(&mut self) {
+        self.option = None;
+        self.failed = Some([
+            "  ✘ Failed to restore the conversation.".into(),
+            "    The code was restored. The conversation is unchanged.".into(),
+        ]);
+    }
+
+    pub fn key(&mut self, key: Key) -> Decision {
+        let count = self.changes.len() + self.offset();
+        if self.failed.is_some() {
+            return if key == Key::Esc {
+                Decision::Close
+            } else {
+                Decision::Stay
+            };
+        }
         if let Some(focus) = self.option {
             let options = self.options();
             let n = options.len();
@@ -171,6 +215,9 @@ impl Picker {
         }
         match key {
             Key::Esc => return Decision::Close,
+            Key::Enter if self.focus < self.offset() => {
+                return Decision::Previous(self.previous.take().unwrap())
+            }
             Key::Enter if self.focus < count => self.option = Some(0),
             Key::Enter if count > 0 && self.focus == count => return Decision::Close,
             Key::Up | Key::CtrlP | Key::Char('k') => self.focus = self.focus.saturating_sub(1),
@@ -184,11 +231,16 @@ impl Picker {
 
     pub fn rows(&self, points: &[Point], width: usize) -> Vec<String> {
         let mut rows = vec!["▔".repeat(width), "  Rewind".into(), String::new()];
-        if let Some(focus) = self.option {
-            self.confirmation(&mut rows, &points[self.focus], focus);
+        if let Some(failed) = &self.failed {
+            rows.extend(failed.iter().cloned());
+            rows.extend([String::new(), "  Esc to cancel".into()]);
             return rows;
         }
-        if points.is_empty() {
+        if let Some(focus) = self.option {
+            self.confirmation(&mut rows, &points[self.focus - self.offset()], focus);
+            return rows;
+        }
+        if points.is_empty() && self.previous.is_none() {
             rows.extend([
                 "  Nothing to rewind to yet.".into(),
                 String::new(),
@@ -199,17 +251,27 @@ impl Picker {
         rows.push("  Restore the code and/or conversation to the point before…".into());
         rows.push(String::new());
         let marker = |i| if i == self.focus { '❯' } else { ' ' };
+        if let Some(id) = &self.previous {
+            rows.extend([
+                format!("  {} /resume {id} (previous session)", marker(0)),
+                String::new(),
+                String::new(),
+            ]);
+        }
         for (i, point) in points.iter().enumerate() {
             let summary = self
                 .changes
                 .get(i)
                 .map(|entry| entry.turn.summary())
                 .unwrap_or_else(|| "No code changes".into());
-            rows.push(format!("  {} {}", marker(i), point.line));
+            rows.push(format!("  {} {}", marker(i + self.offset()), point.line));
             rows.push(format!("    {summary}"));
             rows.push(String::new());
         }
-        rows.push(format!("  {} (current)", marker(points.len())));
+        rows.push(format!(
+            "  {} (current)",
+            marker(points.len() + self.offset())
+        ));
         rows.extend([String::new(), String::new(), String::new()]);
         rows.push("  ↑/↓ to navigate · Enter to continue · Esc to cancel".into());
         rows

@@ -356,6 +356,41 @@ pub struct Change {
     pub cell: Option<Box<CellChange>>,
 }
 
+impl Change {
+    /// Redraw a successful call from its saved input and checkpoint, including
+    /// the last turn with no following snapshot (rewind-edges-120x40.json, clear).
+    pub fn recorded(call: &ToolUse, path: PathBuf, before: Option<Vec<u8>>) -> Option<Self> {
+        let after = match call.name.as_str() {
+            "Write" => call.text("content")?.as_bytes().to_vec(),
+            "Edit" => {
+                let old = call.text("old_string")?.as_bytes();
+                let new = call.text("new_string")?.as_bytes();
+                let bytes = before.as_deref().unwrap_or_default();
+                if old.is_empty() {
+                    if !String::from_utf8_lossy(bytes).trim().is_empty() {
+                        return None;
+                    }
+                    new.to_vec()
+                } else {
+                    let all = call.input.get("replace_all").and_then(Value::as_bool) == Some(true);
+                    let count = occurrences(bytes, old);
+                    if count == 0 || (count > 1 && !all) {
+                        return None;
+                    }
+                    replace_bytes(bytes, old, new)
+                }
+            }
+            _ => return None,
+        };
+        (before.as_ref() != Some(&after)).then_some(Self {
+            path,
+            before,
+            after,
+            cell: None,
+        })
+    }
+}
+
 /// What running a Write or an Edit makes of its file: the change, and the note its result ends
 /// with; or nothing written, with the text the call fails with.
 enum Applying {

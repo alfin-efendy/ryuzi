@@ -44,16 +44,9 @@ fn prompt_steps(prompt: &str, reply: &str) -> Vec<Step> {
     steps
 }
 
-/// sessions/rewind-conversation-120x40.json, launch 1. ADR 0025 omits the four
-/// auto-mode rows, so transcript rows above the composer move up four places.
-#[test]
-#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn rewind_conversation_keeps_files_and_branches_on_the_next_prompt() {
+fn rewind_launch(probe: &Probe, both: bool) -> (MockProvider, Capture) {
     use common::mock::{text_script, tool_use_script};
-    use common::shell::{assert_drawn_cursor, assert_rows};
-    use serde_json::{json, Value};
-
-    let probe = Probe::new();
+    use serde_json::json;
     let ws = probe.dir(r"home\ws-a");
     probe.seed_profile(&[&ws]);
     probe.write_settings(r#"{"permissions":{"allow":["Edit","Write","Read"]}}"#);
@@ -79,6 +72,8 @@ fn rewind_conversation_keeps_files_and_branches_on_the_next_prompt() {
         ),
         text_script("msg_5", "Charlie reply."),
         text_script("msg_6", "Echo reply."),
+        text_script("msg_7", "Foxtrot reply."),
+        text_script("msg_8", "Golf reply."),
     ];
     let dir = probe.dir("queue");
     let mut args = Vec::new();
@@ -108,9 +103,14 @@ fn rewind_conversation_keeps_files_and_branches_on_the_next_prompt() {
         text("command", "/rewind"),
         keys("open", &["Enter"]),
         wait_for("picker", "(current)"),
-        keys("choose", &["Up", "Enter"]),
+        keys("choose", if both { &["Up", "Up"] } else { &["Up"] }),
+        keys("confirm", &["Enter"]),
         wait_for("confirmation", "Restore code and conversation"),
-        keys("conversation", &["Down"]),
+    ]);
+    if !both {
+        steps.push(keys("conversation", &["Down"]));
+    }
+    steps.extend([
         keys("restored", &["Enter"]),
         keys("edit draft", &["Backspace"]),
         keys("clear draft", &["Backspace"; 24]),
@@ -125,39 +125,78 @@ fn rewind_conversation_keeps_files_and_branches_on_the_next_prompt() {
     steps.extend(exit_by_ctrl_c_twice());
     let capture = probe.launch_with(&[], &ws, SIZE, &steps, &environment(&mock));
     assert_eq!(capture.exit_code(), 0);
-    let fixture = common::fixture("sessions/rewind-conversation-120x40.json");
-    let check = |label: &str, step: usize| {
-        let Json::Object(rows) = &fixture["launches"][0]["steps"][step]["rows"] else {
-            unreachable!()
+    (mock, capture)
+}
+
+fn rewind_screen(
+    capture: &Capture,
+    fixture: &Json,
+    launch: usize,
+    label: &str,
+    step: usize,
+    shifted: bool,
+) {
+    let Json::Object(rows) = &fixture["launches"][launch]["steps"][step]["rows"] else {
+        unreachable!()
+    };
+    let screen = capture.screen(label);
+    for (key, expected) in rows {
+        let Ok(mut at) = key.parse::<usize>() else {
+            continue;
         };
-        let screen = capture.screen(label);
-        for (key, expected) in rows {
-            let Ok(mut at) = key.parse::<usize>() else {
-                continue;
-            };
-            let expected = expected
-                .str()
-                .replace("{topRuleFullWidth}", &"▔".repeat(120))
-                .replace("{ruleFullWidth}", &"─".repeat(120));
-            if (3..=4).contains(&step) {
-                match at {
-                    1..=3 | 39 => continue,
-                    6..=35 => at -= 4,
-                    _ => {}
-                }
-            }
-            if expected.contains("{age}") {
-                assert!(row(screen, at).starts_with("  │ ("));
-            } else if expected.contains("{verb}") {
-                assert!(row(screen, at).starts_with("✻ Worked for "));
-            } else {
-                assert_eq!(
-                    row(screen, at).replace('\u{a0}', " "),
-                    expected.replace('\u{a0}', " "),
-                    "{label}, row {at}"
-                );
+        let expected = expected
+            .str()
+            .replace("{topRuleFullWidth}", &"▔".repeat(120))
+            .replace("{ruleFullWidth}", &"─".repeat(120));
+        if label == "history" && matches!(at, 1..=3 | 39) {
+            continue;
+        }
+        if shifted {
+            match at {
+                1..=3 | 39 => continue,
+                6..=35 => at -= 4,
+                _ => {}
             }
         }
+        if expected.contains("{age}") {
+            assert!(row(screen, at).starts_with("  │ ("));
+        } else if expected.contains("{verb}") {
+            assert!(row(screen, at).starts_with("✻ Worked for "));
+        } else {
+            assert_eq!(
+                row(screen, at).replace('\u{a0}', " "),
+                expected.replace('\u{a0}', " "),
+                "{label}, row {at}"
+            );
+        }
+    }
+}
+
+fn rewind_requests(mock: &MockProvider) -> Vec<serde_json::Value> {
+    mock.log()
+        .iter()
+        .filter(|r| r["type"].str() == "request")
+        .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
+        .collect()
+}
+
+/// sessions/rewind-conversation-120x40.json, launch 1. ADR 0025 omits the four
+/// auto-mode rows, so transcript rows above the composer move up four places.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rewind_conversation_keeps_files_and_branches_on_the_next_prompt() {
+    use common::shell::{assert_drawn_cursor, assert_rows};
+    use serde_json::{json, Value};
+
+    let probe = Probe::new();
+    let (mock, capture) = rewind_launch(&probe, false);
+    let ws = probe.dir(r"home\ws-a");
+    let notes = ws.join("notes.txt");
+    let new = ws.join("new.txt");
+    let created = "new file line 1\nnew file line 2\n";
+    let fixture = common::fixture("sessions/rewind-conversation-120x40.json");
+    let check = |label: &str, step: usize| {
+        rewind_screen(&capture, &fixture, 0, label, step, (3..=4).contains(&step))
     };
     check("confirmation", 1);
     check("conversation", 2);
@@ -183,12 +222,7 @@ fn rewind_conversation_keeps_files_and_branches_on_the_next_prompt() {
     );
     assert_eq!(fs::read_to_string(&new).unwrap(), created);
 
-    let requests: Vec<Value> = mock
-        .log()
-        .iter()
-        .filter(|r| r["type"].str() == "request")
-        .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
-        .collect();
+    let requests = rewind_requests(&mock);
     assert_eq!(requests.len(), 6);
     let messages = requests[5]["messages"].as_array().unwrap();
     let prior = requests[4]["messages"].as_array().unwrap();
@@ -283,6 +317,170 @@ fn rewind_conversation_keeps_files_and_branches_on_the_next_prompt() {
             .unwrap(),
         created
     );
+}
+
+/// sessions/rewind-both-120x40.json, including the snapshot of the new branch.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rewind_both_restores_the_files_and_branches() {
+    use serde_json::Value;
+    let probe = Probe::new();
+    let (mock, capture) = rewind_launch(&probe, true);
+    let fixture = common::fixture("sessions/rewind-both-120x40.json");
+    for (step, label) in ["choose", "confirmation", "restored", "next", "new list"]
+        .into_iter()
+        .enumerate()
+    {
+        rewind_screen(
+            &capture,
+            &fixture,
+            0,
+            label,
+            step + 1,
+            matches!(step, 2 | 3),
+        );
+    }
+    let ws = probe.dir(r"home\ws-a");
+    let original = "line one\nline two\nline three\n";
+    assert_eq!(fs::read_to_string(ws.join("notes.txt")).unwrap(), original);
+    assert!(!ws.join("new.txt").exists());
+    let requests = rewind_requests(&mock);
+    assert_eq!(requests.len(), 6);
+    let messages = requests[5]["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 4);
+    assert_eq!(
+        messages[..3],
+        requests[1]["messages"].as_array().unwrap()[..3]
+    );
+    assert_eq!(messages[3]["content"][0]["text"], "After restore.");
+    let raw =
+        fs::read_to_string(probe.profile.join("projects").join(&journals(&probe)[0])).unwrap();
+    let records: Vec<Value> = raw
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let user = |s: &str| {
+        records
+            .iter()
+            .find(|r| r["message"]["content"] == s)
+            .unwrap()
+    };
+    let next = user("After restore.");
+    assert_eq!(next["parentUuid"], user("Edit the notes.")["parentUuid"]);
+    let snapshot = records
+        .iter()
+        .find(|r| r["type"] == "file-history-snapshot" && r["messageId"] == next["uuid"])
+        .unwrap();
+    let files = &snapshot["snapshot"]["trackedFileBackups"];
+    assert_eq!(files["notes.txt"]["version"], 3);
+    assert_eq!(files["new.txt"]["version"], 2);
+    assert!(files["new.txt"]["backupFileName"].is_null());
+    let dir = probe
+        .profile
+        .join("file-history")
+        .join(next["sessionId"].as_str().unwrap());
+    let name = files["notes.txt"]["backupFileName"].as_str().unwrap();
+    assert!(name.ends_with("@v3"));
+    assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), original);
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 3);
+}
+
+/// sessions/rewind-reopen-120x40.json. Both branches survive --resume and --continue.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rewind_reopen_keeps_the_branch_on_resume_and_continue() {
+    let fixture = common::fixture("sessions/rewind-reopen-120x40.json");
+    for first in [0, 2] {
+        let probe = Probe::new();
+        let (mock, _) = rewind_launch(&probe, first == 2);
+        let ws = probe.dir(r"home\ws-a");
+        let kept = journals(&probe);
+        let id = Path::new(&kept[0]).file_stem().unwrap().to_str().unwrap();
+        for (i, (args, prompt, reply)) in [
+            (vec!["--resume", id], "After resume.", "Foxtrot reply."),
+            (vec!["--continue"], "After continue.", "Golf reply."),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut steps = vec![
+                wait_for(
+                    "history",
+                    if i == 0 {
+                        "Echo reply."
+                    } else {
+                        "Foxtrot reply."
+                    },
+                ),
+                text("command", "/rewind"),
+                keys("panel", &["Enter"]),
+                keys("cancel", &["Esc"]),
+                text("prompt", prompt),
+                keys("send", &["Enter"]),
+                wait_for("reply", reply),
+            ];
+            steps.extend(exit_by_ctrl_c_twice());
+            let capture = probe.launch_with(&args, &ws, SIZE, &steps, &environment(&mock));
+            assert_eq!(capture.exit_code(), 0);
+            let launch = first + i;
+            rewind_screen(
+                &capture,
+                &fixture,
+                launch,
+                "panel",
+                usize::from(launch != 3),
+                false,
+            );
+            let screen = capture.screen("history");
+            for at in 0..40 {
+                assert!(!row(screen, at).contains("Charlie reply."));
+                assert!(!row(screen, at).contains("Write a new file."));
+            }
+            if launch != 3 {
+                rewind_screen(&capture, &fixture, launch, "history", 0, false);
+            }
+            let requests = rewind_requests(&mock);
+            assert_eq!(requests.len(), 7 + i);
+            let previous = requests[5 + i]["messages"].as_array().unwrap();
+            let messages = requests[6 + i]["messages"].as_array().unwrap();
+            assert_eq!(messages.len(), previous.len() + 2);
+            // Compare the fixture's roles and blocks across processes. Request-specific
+            // environment and cache metadata can differ between launches.
+            for (now, then) in messages.iter().zip(previous) {
+                assert_eq!(now["role"], then["role"]);
+            }
+            assert!(messages[0].to_string().contains("Alpha topic."));
+            assert_eq!(messages[1]["role"], "system");
+            assert!(messages[2].to_string().contains("Alpha reply."));
+            if first == 0 {
+                assert!(messages[3].to_string().contains("Edit the notes."));
+                assert_eq!(messages[4]["content"][0]["id"], "toolu_p26_0002");
+                assert_eq!(messages[5]["content"][0]["tool_use_id"], "toolu_p26_0002");
+                assert!(messages[6].to_string().contains("Bravo reply."));
+            }
+            assert!(messages[if first == 0 { 7 } else { 3 }]
+                .to_string()
+                .contains("After restore."));
+            if i == 1 {
+                assert!(messages[previous.len() - 2]
+                    .to_string()
+                    .contains("Echo reply."));
+                assert!(messages[previous.len() - 1]
+                    .to_string()
+                    .contains("After resume."));
+            }
+            for absent in ["Write a new file.", "toolu_p26_0004", "Charlie reply."] {
+                assert!(!requests[6 + i]["messages"].to_string().contains(absent));
+            }
+            assert!(messages[previous.len()].to_string().contains(if i == 0 {
+                "Echo reply."
+            } else {
+                "Foxtrot reply."
+            }));
+            assert_eq!(messages.last().unwrap()["content"][0]["text"], prompt);
+            assert_eq!(journals(&probe), kept);
+        }
+    }
 }
 
 /// The probe's mock and Model, for each launch's environment.

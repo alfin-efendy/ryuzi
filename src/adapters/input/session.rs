@@ -63,11 +63,22 @@ pub fn open(
     cwd: &Path,
     recipient: Option<String>,
 ) -> Result<Opened, String> {
+    open_in(profile::data_dir(), reopen, opener, persist, cwd, recipient)
+}
+
+pub fn open_in(
+    data: Option<std::path::PathBuf>,
+    reopen: &Reopen,
+    opener: Opener,
+    persist: bool,
+    cwd: &Path,
+    recipient: Option<String>,
+) -> Result<Opened, String> {
     let entrypoint = match opener {
         Opener::Print => Entrypoint::Print,
         Opener::Shell => Entrypoint::Shell,
     };
-    let store = profile::data_dir().map(|data| Projects {
+    let store = data.map(|data| Projects {
         data,
         workspace: cwd.to_owned(),
         entrypoint,

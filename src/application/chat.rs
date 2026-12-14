@@ -553,6 +553,44 @@ impl Chat {
         let _ = self.login(&id);
     }
 
+    /// rewind-files-120x40.json. A files-only restore keeps the earlier tool results.
+    /// Multiple hunks, hunks covering only part of a file and the context width
+    /// were not measured. Use the same hunks as the edit preview.
+    pub fn changed_on_disk(&mut self, change: &tools::Change) {
+        use crate::domain::patch::{hunks, Kind};
+        use std::fmt::Write;
+
+        let mut note = format!(
+            "Note: {} changed on disk since you last read it. That's usually deliberate, \
+             so take it as the current state rather than reverting it; if the change looks \
+             wrong, say so rather than undoing it yourself — otherwise no need to call it \
+             out. Here are the relevant changes (shown with line numbers):",
+            change.path.display()
+        );
+        let before = String::from_utf8_lossy(change.before.as_deref().unwrap_or_default());
+        let after = String::from_utf8_lossy(&change.after);
+        let mut offset = 0isize;
+        for (i, hunk) in hunks(&before, &after).into_iter().enumerate() {
+            if i > 0 {
+                note.push_str("\n...");
+            }
+            let mut number = hunk.old_start as isize + offset;
+            for line in hunk.lines {
+                match line.kind {
+                    Kind::Removed => {
+                        offset -= 1;
+                        continue;
+                    }
+                    Kind::Added => offset += 1,
+                    Kind::Context => {}
+                }
+                write!(note, "\n{number}\t{}", line.text).unwrap();
+                number += 1;
+            }
+        }
+        self.session.note(Message::System(note));
+    }
+
     /// Sends `context` with every submitted prompt from now on.
     pub fn set_context(&mut self, context: Context) {
         self.context = Arc::new(context);

@@ -17,24 +17,39 @@ fn overline() -> String {
     "▔".repeat(WIDTH)
 }
 
+const REWIND_ID: &str = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+
+fn rewind_path(ws: &Path) -> PathBuf {
+    crate::adapters::output::journal::path(ws, ws, REWIND_ID)
+}
+
 /// Run the picker fixture's prompts, mirroring the in-memory tools to disk between turns.
 fn rewind_shell<'a>(
     boot: &'a mut Boot,
     scratch: &Scratch,
     count: usize,
 ) -> (Shell<'a>, ToolRecord) {
+    rewind_turns(boot, scratch, count, vec![])
+}
+
+fn rewind_turns<'a>(
+    boot: &'a mut Boot,
+    scratch: &Scratch,
+    count: usize,
+    extra: Vec<Vec<Content>>,
+) -> (Shell<'a>, ToolRecord) {
     let ws = &scratch.0;
     let notes = ws.join("notes.txt");
     let new = ws.join("new.txt");
     let policy = Policy::new(
         &Launch {
-            allow: vec![rule("Edit"), rule("Write")],
+            allow: vec![rule("Edit"), rule("Write"), rule("Bash")],
             ..Default::default()
         },
         &[],
         true,
     );
-    let turns = vec![
+    let mut turns = vec![
         text("Alpha reply."),
         vec![edit_call(
             "toolu_p26_0002",
@@ -52,6 +67,8 @@ fn rewind_shell<'a>(
         text("Charlie reply."),
         text("Delta reply."),
     ];
+    turns.truncate([0, 1, 3, 5, 6][count]);
+    turns.extend(extra);
     let (mut shell, record) = tool_shell_in(
         boot,
         turns,
@@ -63,8 +80,10 @@ fn rewind_shell<'a>(
         },
         vec![(notes, b"line one\nline two\nline three\n".to_vec())],
     );
-    let mut writer = Writer::create(ws.join("s1.jsonl"), ws, Entrypoint::Shell);
-    writer.backup_root(ws.join("file-history/s1"));
+    shell.session_data = Some(ws.clone());
+    shell.workspace = ws.clone();
+    shell.session = REWIND_ID.into();
+    let writer = Writer::create(rewind_path(ws), ws, Entrypoint::Shell);
     shell
         .conversation
         .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
@@ -86,17 +105,24 @@ fn rewind_shell<'a>(
 }
 
 fn rewind_rows(shell: &Shell, fixture: &str, step: usize, first: usize) {
+    rewind_launch_rows(shell, fixture, 0, step, first);
+}
+
+fn rewind_launch_rows(shell: &Shell, fixture: &str, launch: usize, step: usize, first: usize) {
     let fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
     let screen = shell.screen();
-    for (key, expected) in fixture["launches"][0]["steps"][step]["rows"]
+    for (key, expected) in fixture["launches"][launch]["steps"][step]["rows"]
         .as_object()
         .unwrap()
     {
-        let row = key.parse::<usize>().unwrap();
+        let Ok(row) = key.parse::<usize>() else {
+            continue;
+        };
         if row >= first {
             let expected = expected
                 .as_str()
                 .unwrap()
+                .replace("{S1}", REWIND_ID)
                 .replace("{topRuleFullWidth}", &overline());
             if expected.contains("{age}") {
                 assert!(screen[row].starts_with("  │ (") && screen[row].ends_with(" ago)"));
@@ -110,6 +136,535 @@ fn rewind_rows(shell: &Shell, fixture: &str, step: usize, first: usize) {
 const PICKER: &str =
     include_str!("../../../../../fixtures/sessions/rewind-picker-open-cancel-120x40.json");
 const EDGES: &str = include_str!("../../../../../fixtures/sessions/rewind-edges-120x40.json");
+
+/// rewind-files-120x40.json, files and filesbash. Mirror the shell's append on disk.
+#[test]
+fn rewind_files_keeps_the_transcript_and_reports_only_the_rewritten_file() {
+    const FILES: &str = include_str!("../../../../../fixtures/sessions/rewind-files-120x40.json");
+    for (case, count, prompt, command) in [
+        (0, 3, "Append to the log.", "echo x >> log.txt"),
+        (1, 2, "Append to the notes.", "echo y >> notes.txt"),
+    ] {
+        let scratch = Scratch::new("rewind-files");
+        let ws = &scratch.0;
+        let mut boot = Boot::default();
+        let (mut shell, record) = rewind_turns(
+            &mut boot,
+            &scratch,
+            count,
+            vec![
+                vec![bash_call("append", command, "Append")],
+                text("Done."),
+                text("Next."),
+            ],
+        );
+        shell.prompt(prompt);
+        let notes = ws.join("notes.txt");
+        let extra = if case == 0 { "user line" } else { "y" };
+        std::fs::write(
+            &notes,
+            format!("line one\nline 2 edited\nline three\n{extra}\n"),
+        )
+        .unwrap();
+        std::fs::write(ws.join("log.txt"), "log start\nx\n").unwrap();
+        std::fs::write(ws.join("user.txt"), "user changed\n").unwrap();
+        let before = shell.screen();
+        let journal = || std::fs::read(rewind_path(ws)).unwrap();
+        let bytes = journal();
+        shell.enter("/rewind");
+        rewind_launch_rows(&shell, FILES, case, [2, 1][case], 18);
+        shell.key(Key::Home);
+        shell.key(Key::Down);
+        for key in [Key::Enter, Key::Down, Key::Down] {
+            shell.key(key);
+        }
+        rewind_launch_rows(&shell, FILES, case, 3, 20);
+        shell.key(Key::Enter);
+        assert_eq!(
+            std::fs::read_to_string(&notes).unwrap(),
+            "line one\nline two\nline three\n"
+        );
+        assert!(!ws.join("new.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(ws.join("log.txt")).unwrap(),
+            "log start\nx\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(ws.join("user.txt")).unwrap(),
+            "user changed\n"
+        );
+        assert_eq!(shell.screen(), before);
+        assert_eq!(journal(), bytes);
+        shell.prompt("After restore.");
+        let requests = record.provider.requests();
+        let messages = &requests.last().unwrap().messages;
+        let prior = &requests[requests.len() - 2].messages;
+        assert_eq!(messages[..prior.len()], prior[..]);
+        assert_eq!(
+            messages[messages.len() - 2],
+            Message::User("After restore.".into())
+        );
+        assert!(
+            matches!(messages.last(), Some(Message::System(note)) if note.starts_with(
+            &format!("Note: {} changed on disk since you last read it.", notes.display())
+        ) && !note.contains("new.txt"))
+        );
+        shell.enter("/rewind");
+        if case == 0 {
+            rewind_rows(&shell, FILES, 6, 20);
+        } else {
+            assert_eq!(shell.screen()[30], "    notes.txt +1 -1");
+        }
+    }
+}
+
+/// Exact notes from files and filesbash, run 1. In filesbash the four-line
+/// version was reported after Bash, so use that version as the restore target.
+#[test]
+fn rewind_disk_notes_number_the_restored_lines() {
+    for (target, current, expected) in [
+        (
+            "line one\nline two\nline three\n",
+            "line one\nline 2 edited\nline three\nuser line\n",
+            "1\tline one\n2\tline two\n3\tline three",
+        ),
+        (
+            "line one\nline 2 edited\nline three\ny\n",
+            "line one\nline 2 edited\nline three\n",
+            "1\tline one\n2\tline 2 edited\n3\tline three\n4\ty",
+        ),
+        (
+            "extra\na\nb\nc\nd\ne\nf\ng\nh\ni\nj\nend\n",
+            "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nold\n",
+            "1\textra\n2\ta\n3\tb\n4\tc\n...\n9\th\n10\ti\n11\tj\n12\tend",
+        ),
+    ] {
+        let scratch = Scratch::new("rewind-note");
+        let mut boot = Boot::default();
+        let (mut shell, record) = rewind_turns(
+            &mut boot,
+            &scratch,
+            2,
+            vec![text("Charlie reply."), text("Delta reply.")],
+        );
+        let notes = scratch.0.join("notes.txt");
+        std::fs::write(&notes, target).unwrap();
+        shell.prompt("Checkpoint.");
+        std::fs::write(&notes, current).unwrap();
+        shell.enter("/rewind");
+        for key in [Key::Up, Key::Enter, Key::Char('3')] {
+            shell.key(key);
+        }
+        assert_eq!(std::fs::read_to_string(&notes).unwrap(), target);
+        shell.prompt("After restore.");
+        let requests = record.provider.requests();
+        assert_eq!(
+            requests.last().unwrap().messages.last(),
+            Some(&Message::System(format!(
+                "Note: {} changed on disk since you last read it. That's usually deliberate, \
+                 so take it as the current state rather than reverting it; if the change looks \
+                 wrong, say so rather than undoing it yourself — otherwise no need to call it \
+                 out. Here are the relevant changes (shown with line numbers):\n{expected}",
+                notes.display()
+            )))
+        );
+    }
+}
+
+#[test]
+fn rewind_recorded_edit_resolves_the_relative_path() {
+    let scratch = Scratch::new("rewind-relative");
+    let mut boot = Boot::default();
+    drop(rewind_shell(&mut boot, &scratch, 2));
+    let ws = &scratch.0;
+    let elsewhere = ws.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let (writer, kept) = Writer::open(rewind_path(ws), &elsewhere, Entrypoint::Shell).unwrap();
+    let recorder = Recorder::reopened(Box::new(writer), &journal::reopen(kept));
+    let Content::ToolUse(call) = edit_call("edit", "dir/../notes.txt", "two", "2", None) else {
+        unreachable!()
+    };
+    let change = recorder.recorded_change(1, &call).unwrap();
+    assert_eq!(change.path, ws.join("notes.txt"));
+    assert_eq!(change.after, b"line one\nline 2\nline three\n");
+}
+
+#[test]
+fn rewind_recorded_edit_requires_replace_all_for_multiple_matches() {
+    use crate::application::tools::Change;
+    for all in [Some(true), Some(false), None] {
+        let Content::ToolUse(call) = edit_call("edit", "notes.txt", "a", "b", all) else {
+            unreachable!()
+        };
+        let change = Change::recorded(&call, "notes.txt".into(), Some(b"a a".to_vec()));
+        if all == Some(true) {
+            assert_eq!(change.unwrap().after, b"b b");
+        } else {
+            assert!(change.is_none());
+        }
+    }
+}
+
+#[test]
+fn rewind_both_reports_restored_files_when_the_journal_cannot_supply_history() {
+    let scratch = Scratch::new("rewind-no-history");
+    let ws = &scratch.0;
+    let mut boot = Boot::default();
+    drop(rewind_shell(&mut boot, &scratch, 3));
+    let (mut shell, _) = tool_shell(&mut boot, vec![], allow_bash(), None);
+    let (writer, kept) = Writer::open(rewind_path(ws), ws, Entrypoint::Shell).unwrap();
+    let reopened = journal::reopen(kept);
+    shell.transcript = shell
+        .conversation
+        .open_journal(Recorder::reopened(Box::new(writer), &reopened), &reopened);
+    let before = shell.screen();
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Up, Key::Enter] {
+        shell.key(key);
+    }
+    std::fs::write(rewind_path(ws), "").unwrap();
+    shell.key(Key::Enter);
+    assert!(!ws.join("new.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(ws.join("notes.txt")).unwrap(),
+        "line one\nline two\nline three\n"
+    );
+    let failed = shell.screen();
+    assert!(failed
+        .iter()
+        .any(|row| row.contains("Failed to restore the conversation")));
+    assert!(failed
+        .iter()
+        .any(|row| row.contains("The code was restored.")));
+    assert!(!failed
+        .iter()
+        .any(|row| row.contains("Restore code and conversation")));
+    shell.key(Key::Enter);
+    assert_eq!(shell.screen(), failed);
+    shell.key(Key::Esc);
+    assert_eq!(shell.screen(), before);
+}
+
+/// rewind-both-120x40.json. The branch has no disk-change note from its discarded turns.
+#[test]
+fn rewind_both_restores_files_and_the_prompt() {
+    const BOTH: &str = include_str!("../../../../../fixtures/sessions/rewind-both-120x40.json");
+    let scratch = Scratch::new("rewind-both");
+    let mut boot = Boot::default();
+    let (mut shell, record) = rewind_turns(&mut boot, &scratch, 3, vec![text("Echo reply.")]);
+    let journal = || std::fs::read(rewind_path(&scratch.0)).unwrap();
+    let before = journal();
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    rewind_rows(&shell, BOTH, 1, 21);
+    shell.key(Key::Enter);
+    rewind_rows(&shell, BOTH, 2, 20);
+    shell.key(Key::Enter);
+    assert_eq!(shell.composer.draft().text(), "Edit the notes.");
+    assert_eq!(
+        std::fs::read_to_string(scratch.0.join("notes.txt")).unwrap(),
+        "line one\nline two\nline three\n"
+    );
+    assert!(!scratch.0.join("new.txt").exists());
+    assert_eq!(journal(), before);
+    shell.key(Key::Esc);
+    shell.key(Key::Esc);
+    shell.prompt("After restore.");
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[5].messages,
+        requests[1]
+            .messages
+            .iter()
+            .take(2)
+            .cloned()
+            .chain([Message::User("After restore.".into())])
+            .collect::<Vec<_>>()
+    );
+    shell.enter("/rewind");
+    rewind_rows(&shell, BOTH, 5, 24);
+}
+
+/// rewind-edges-120x40.json, missing, readonly, nobackup and nobackupboth.
+fn rewind_edge(case: usize) {
+    use std::fs;
+    let scratch = Scratch::new(&format!("rewind-edges-{case}"));
+    let ws = &scratch.0;
+    let mut boot = Boot::default();
+    let (mut shell, record) = rewind_shell(&mut boot, &scratch, 3);
+    let notes = ws.join("notes.txt");
+    let new = ws.join("new.txt");
+    let original = fs::metadata(&notes).unwrap().permissions();
+    match case {
+        4 => fs::remove_file(&notes).unwrap(),
+        5 => {
+            let mut locked = original.clone();
+            locked.set_readonly(true);
+            fs::set_permissions(&notes, locked).unwrap();
+        }
+        _ => {
+            for copy in fs::read_dir(ws.join("file-history").join(REWIND_ID)).unwrap() {
+                fs::remove_file(copy.unwrap().path()).unwrap();
+            }
+        }
+    }
+    let journal = || fs::read(rewind_path(ws)).unwrap();
+    let before = journal();
+    shell.enter("/rewind");
+    if matches!(case, 4 | 6) {
+        rewind_launch_rows(&shell, EDGES, case, 1, 26);
+    }
+    for key in [Key::Up, Key::Up, Key::Enter] {
+        shell.key(key);
+    }
+    if matches!(case, 5 | 6) {
+        rewind_launch_rows(&shell, EDGES, case, if case == 5 { 1 } else { 2 }, 25);
+    }
+    if case != 7 {
+        shell.key(Key::Down);
+        shell.key(Key::Down);
+    }
+    if case == 4 {
+        rewind_launch_rows(&shell, EDGES, case, 2, 25);
+    }
+    shell.key(Key::Enter);
+    if case == 5 {
+        assert!(fs::metadata(&notes).unwrap().permissions().readonly());
+        fs::set_permissions(&notes, original).unwrap();
+    }
+    assert_eq!(record.provider.requests().len(), 5);
+    assert_eq!(journal(), before);
+    if case == 4 {
+        assert_eq!(
+            fs::read_to_string(&notes).unwrap(),
+            "line one\nline two\nline three\n"
+        );
+        assert!(!new.exists());
+        assert!(shell.screen().iter().any(|r| r.contains("Charlie reply.")));
+        return;
+    }
+    assert_eq!(
+        fs::read_to_string(&notes).unwrap(),
+        "line one\nline 2 edited\nline three\n"
+    );
+    assert_eq!(
+        fs::read_to_string(&new).unwrap(),
+        "new file line 1\nnew file line 2\n"
+    );
+    let step = [2, 3, 0][case - 5];
+    rewind_launch_rows(&shell, EDGES, case, step, 33);
+    shell.key(Key::Enter);
+    rewind_launch_rows(&shell, EDGES, case, step, 33);
+    shell.key(Key::Esc);
+    assert!(!shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("Failed to restore")));
+    assert_eq!(
+        shell.screen().iter().any(|r| r.contains("Charlie reply.")),
+        case != 7
+    );
+    assert_eq!(
+        shell.composer.draft().text(),
+        if case == 7 { "Edit the notes." } else { "" }
+    );
+}
+
+#[test]
+fn rewind_edge_missing() {
+    rewind_edge(4);
+}
+#[test]
+fn rewind_edge_readonly() {
+    rewind_edge(5);
+}
+#[test]
+fn rewind_edge_nobackup() {
+    rewind_edge(6);
+}
+#[test]
+fn rewind_edge_nobackupboth() {
+    rewind_edge(7);
+}
+
+/// rewind-reopen-120x40.json, conv and both, launches 2 and 3.
+#[test]
+fn rewind_reopen_offers_only_the_surviving_chain() {
+    const REOPEN: &str = include_str!("../../../../../fixtures/sessions/rewind-reopen-120x40.json");
+    for (first, up, choice) in [(0, 1, '2'), (2, 2, '1')] {
+        let scratch = Scratch::new("rewind-reopen");
+        let ws = &scratch.0;
+        let mut boot = Boot::default();
+        let (mut shell, _) = rewind_turns(&mut boot, &scratch, 3, vec![text("Echo reply.")]);
+        shell.enter("/rewind");
+        for _ in 0..up {
+            shell.key(Key::Up);
+        }
+        for key in [Key::Enter, Key::Char(choice), Key::Esc, Key::Esc] {
+            shell.key(key);
+        }
+        shell.prompt("After restore.");
+        drop(shell);
+        for launch in first..first + 2 {
+            let (mut shell, record) =
+                tool_shell(&mut boot, vec![text("Foxtrot reply.")], allow_bash(), None);
+            let (writer, kept) = Writer::open(rewind_path(ws), ws, Entrypoint::Shell).unwrap();
+            let reopened = journal::reopen(kept);
+            shell.transcript = shell
+                .conversation
+                .open_journal(Recorder::reopened(Box::new(writer), &reopened), &reopened);
+            assert!(!shell.screen().iter().any(|r| r.contains("Charlie reply.")));
+            shell.enter("/rewind");
+            rewind_launch_rows(&shell, REOPEN, launch, usize::from(launch != 3), 21);
+            if launch == first {
+                shell.key(Key::Home);
+                shell.key(Key::Enter);
+                rewind_launch_rows(&shell, REOPEN, launch, 2, 20);
+                shell.key(Key::Esc);
+            }
+            shell.key(Key::Esc);
+            shell.prompt(if launch == first {
+                "After resume."
+            } else {
+                "After continue."
+            });
+            let requests = record.provider.requests();
+            assert_eq!(
+                requests[0].messages[..reopened.history.len()],
+                reopened.history
+            );
+        }
+    }
+}
+
+/// rewind-edges-120x40.json, clear and clearrestore.
+#[test]
+fn rewind_clear_reopens_the_previous_session_or_restores_within_the_new_one() {
+    for resume in [true, false] {
+        let scratch = Scratch::new("rewind-clear");
+        let mut boot = Boot::default();
+        let (mut shell, record) = rewind_turns(
+            &mut boot,
+            &scratch,
+            2,
+            vec![text("Charlie reply."), text("Delta reply.")],
+        );
+        let previous = std::fs::read(rewind_path(&scratch.0)).unwrap();
+        let effects = shell.enter("/clear");
+        let line = effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::Clear(line) => Some(line),
+                _ => None,
+            })
+            .unwrap();
+        assert!(shell.clear(line));
+        let current = shell.session.clone();
+        assert_ne!(current, REWIND_ID);
+        shell.prompt("Charlie topic.");
+        shell.enter("/rewind");
+        rewind_launch_rows(&shell, EDGES, 1, 1, 21);
+        for key in [Key::Up, Key::Up, Key::Enter] {
+            shell.key(key);
+        }
+        rewind_launch_rows(&shell, EDGES, 1, 2, 30);
+        if resume {
+            for key in [Key::Esc, Key::Home, Key::Enter] {
+                shell.key(key);
+            }
+            assert_eq!(shell.session, REWIND_ID);
+            let fixture: serde_json::Value = serde_json::from_str(EDGES).unwrap();
+            let expected = &fixture["launches"][1]["steps"][3]["rows"];
+            for row in ["18", "19"] {
+                assert!(
+                    shell
+                        .screen()
+                        .iter()
+                        .any(|r| r.replace('\u{a0}', " ") == expected[row].as_str().unwrap()),
+                    "{row}"
+                );
+            }
+            assert!(shell.screen().iter().any(|r| r.contains("Bravo reply.")));
+            assert!(!shell.screen().iter().any(|r| r.contains("Charlie reply.")));
+            assert!(shell.composer.draft().is_empty());
+            shell.enter("/rewind");
+            rewind_launch_rows(&shell, EDGES, 1, 4, 29);
+        } else {
+            shell.key(Key::Enter);
+            assert_eq!(shell.session, current);
+            assert!(shell.transcript.is_empty());
+            assert_eq!(shell.composer.draft().text(), "/clear ");
+            assert_eq!(shell.composer.hint().as_deref(), Some("[name]"));
+            for _ in 0..10 {
+                shell.key(Key::Backspace);
+            }
+            shell.enter("/rewind");
+            rewind_launch_rows(&shell, EDGES, 2, 1, 27);
+            shell.key(Key::Esc);
+            shell.prompt("After restore.");
+            assert_eq!(
+                record.provider.requests().last().unwrap().messages,
+                [Message::User("After restore.".into())]
+            );
+            shell.enter("/rewind");
+            rewind_launch_rows(&shell, EDGES, 2, 3, 29);
+        }
+        assert_eq!(std::fs::read(rewind_path(&scratch.0)).unwrap(), previous);
+        assert_eq!(record.provider.requests().len(), if resume { 4 } else { 5 });
+    }
+}
+
+/// rewind-edges-120x40.json, compact. A restore sends the original turn again.
+#[test]
+fn rewind_compact_restores_the_original_messages() {
+    let scratch = Scratch::new("rewind-compact");
+    let mut boot = Boot::default();
+    let (mut shell, record) = rewind_turns(
+        &mut boot,
+        &scratch,
+        2,
+        vec![
+            text("<summary>The user asked for an edit of notes.txt, and it was made.</summary>"),
+            text("Charlie reply."),
+            text("Delta reply."),
+        ],
+    );
+    shell.prompt("/compact");
+    shell.prompt("Charlie topic.");
+    assert!(matches!(
+        record.provider.requests().last().unwrap().messages.first(),
+        Some(Message::Summary(_))
+    ));
+    let before = std::fs::read(rewind_path(&scratch.0)).unwrap();
+    shell.enter("/rewind");
+    rewind_launch_rows(&shell, EDGES, 3, 1, 18);
+    shell.key(Key::Home);
+    shell.key(Key::Enter);
+    rewind_launch_rows(&shell, EDGES, 3, 2, 25);
+    for key in [Key::Esc, Key::Down, Key::Enter, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    assert_eq!(shell.composer.draft().text(), "Edit the notes.");
+    assert!(!shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("Compacted") || r.contains("Charlie reply.")));
+    assert_eq!(std::fs::read(rewind_path(&scratch.0)).unwrap(), before);
+    shell.key(Key::Esc);
+    shell.key(Key::Esc);
+    shell.prompt("After restore.");
+    let requests = record.provider.requests();
+    let messages = &requests.last().unwrap().messages;
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0], Message::User("Alpha topic.".into()));
+    assert!(
+        matches!(&messages[1], Message::AssistantBlocks(blocks) if blocks == &text("Alpha reply."))
+    );
+    assert_eq!(messages[2], Message::User("After restore.".into()));
+    shell.enter("/rewind");
+    rewind_launch_rows(&shell, EDGES, 3, 5, 29);
+}
 
 /// rewind-edges-120x40.json, oneprompt.
 #[test]
@@ -137,7 +692,7 @@ fn rewind_picker_moves_without_wrapping_and_cancels_without_writing() {
     let mut boot = Boot::default();
     let scratch = Scratch::new("picker");
     let (mut shell, record) = rewind_shell(&mut boot, &scratch, 3);
-    let journal = || std::fs::read(scratch.0.join("s1.jsonl")).unwrap();
+    let journal = || std::fs::read(rewind_path(&scratch.0)).unwrap();
     let before = journal();
     let original = shell.screen();
     for command in ["/rewind", "/undo", "/checkpoint"] {
@@ -213,7 +768,7 @@ fn rewind_confirmation_previews_the_restore_and_keeps_the_picker_focus() {
     let mut boot = Boot::default();
     let scratch = Scratch::new("confirm");
     let (mut shell, record) = rewind_shell(&mut boot, &scratch, 4);
-    let journal = || std::fs::read(scratch.0.join("s1.jsonl")).unwrap();
+    let journal = || std::fs::read(rewind_path(&scratch.0)).unwrap();
     let before = journal();
     shell.enter("/rewind");
     shell.key(Key::Up);
@@ -241,13 +796,9 @@ fn rewind_confirmation_previews_the_restore_and_keeps_the_picker_focus() {
         shell.key(key);
     }
     rewind_rows(&shell, CONFIRM, 7, 20);
-    for key in [
-        Key::Enter,
-        Key::Char('1'),
-        Key::Char('3'),
-        Key::Char('4'),
-        Key::Char('5'),
-    ] {
+    // Only the summarize options stay here. Enter/1 and 3 now perform the
+    // restores in rewind-both-120x40.json and rewind-files-120x40.json.
+    for key in [Key::Char('4'), Key::Char('5')] {
         shell.key(key);
         rewind_rows(&shell, CONFIRM, 7, 20);
     }
@@ -298,9 +849,8 @@ fn rewind_metadata_masks_known_credentials_without_changing_backup_bytes() {
     let ws = &scratch.0;
     let path = ws.join(ANTHROPIC_KEY).join("notes.txt");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let mut writer = Writer::create(ws.join("s1.jsonl"), ws, Entrypoint::Shell);
-    let root = ws.join("file-history/s1");
-    writer.backup_root(root.clone());
+    let writer = Writer::create(rewind_path(ws), ws, Entrypoint::Shell);
+    let root = ws.join("file-history").join(REWIND_ID);
     let mut recorder = Recorder::new(Box::new(writer));
     let mut chat = chat(&[anthropic().shared()]);
     chat.login("anthropic").unwrap();
@@ -319,7 +869,7 @@ fn rewind_metadata_masks_known_credentials_without_changing_backup_bytes() {
     std::fs::write(&change.path, &change.after).unwrap();
     recorder.track(&change).unwrap();
     recorder.prompt("Next.", model).unwrap();
-    let journal = std::fs::read_to_string(ws.join("s1.jsonl")).unwrap();
+    let journal = std::fs::read_to_string(rewind_path(ws)).unwrap();
     assert!(!journal.contains(ANTHROPIC_KEY));
     assert_eq!(journal.matches("<token>").count(), 4);
     let mut versions: Vec<_> = std::fs::read_dir(root)
@@ -360,10 +910,10 @@ fn rewind_does_not_offer_a_withdrawn_prompt() {
     drop(release);
 }
 
-/// The prompts from before a summary are not offered, and a prompt sent after it is still found
-/// in the journal by its own number: the prompt after a restore to it takes its parent.
+/// rewind-edges-120x40.json, compact. Earlier prompts remain and the later
+/// prompt is still found by its own number when choosing its parent.
 #[test]
-fn rewind_after_a_summary_offers_only_the_later_prompts() {
+fn rewind_after_a_summary_keeps_the_later_prompts_parent() {
     let scratch = Scratch::new("rewind-summary");
     let path = scratch.0.join("session.jsonl");
     let mut boot = Boot::default();
@@ -384,12 +934,8 @@ fn rewind_after_a_summary_offers_only_the_later_prompts() {
     shell.prompt("/compact");
     shell.enter("/rewind");
     let screen = shell.screen();
-    assert!(
-        screen
-            .iter()
-            .any(|row| row == "  Nothing to rewind to yet."),
-        "{screen:#?}"
-    );
+    assert_eq!(screen[29], "    Alpha topic.");
+    assert_eq!(screen[32], "    /compact");
     shell.key(Key::Esc);
     shell.prompt("Bravo topic.");
     shell.enter("/rewind");
@@ -419,10 +965,10 @@ fn rewind_conversation_by_digit_does_not_write() {
     let mut boot = Boot::default();
     let scratch = Scratch::new("rewind-digit");
     let (mut shell, record) = rewind_shell(&mut boot, &scratch, 3);
-    let journal = || std::fs::read(scratch.0.join("s1.jsonl")).unwrap();
+    let journal = || std::fs::read(rewind_path(&scratch.0)).unwrap();
     let before = journal();
     let copies = || {
-        std::fs::read_dir(scratch.0.join("file-history/s1"))
+        std::fs::read_dir(scratch.0.join("file-history").join(REWIND_ID))
             .unwrap()
             .count()
     };

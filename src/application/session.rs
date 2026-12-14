@@ -20,8 +20,30 @@ pub trait Journal: Send {
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
 
+    fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {
+        self.append(record)
+    }
+
     /// Select the parent for the next prompt without writing (rewind-conversation-120x40.json).
-    fn rewind(&mut self, _index: usize) {}
+    fn rewind(&mut self, _index: usize) -> Option<Reopened> {
+        None
+    }
+
+    fn checkpoints(&self) -> &[usize] {
+        &[]
+    }
+
+    fn file_before(
+        &self,
+        _index: usize,
+        _path: &std::path::Path,
+    ) -> Option<(PathBuf, Option<Vec<u8>>)> {
+        None
+    }
+
+    fn restore_files(&mut self, _index: usize) -> Result<Vec<super::tools::Change>, usize> {
+        Err(1)
+    }
 
     fn changes(&self) -> Vec<crate::domain::rewind::Entry> {
         Vec::new()
@@ -392,8 +414,41 @@ impl Recorder {
         })
     }
 
-    pub fn rewind(&mut self, index: usize) {
-        self.journal.rewind(index);
+    /// A local command at a Session boundary (rewind-edges-120x40.json).
+    pub fn checkpoint_command(&mut self, line: &str) -> Result<(), String> {
+        let mut record = Record::Command {
+            line: line.into(),
+            result: Vec::new(),
+        };
+        protect_record(&mut record, &self.mask);
+        self.journal.append_checkpoint(&record)?;
+        self.kept |= self.journal.keeps();
+        Ok(())
+    }
+
+    pub fn rewind(&mut self, index: usize) -> Option<Vec<Message>> {
+        let restored = self.journal.rewind(index)?;
+        self.owed = restored.repairs;
+        Some(restored.history)
+    }
+
+    pub fn checkpoints(&self) -> &[usize] {
+        self.journal.checkpoints()
+    }
+
+    pub fn recorded_change(
+        &self,
+        index: usize,
+        call: &crate::domain::action::ToolUse,
+    ) -> Option<super::tools::Change> {
+        let (path, before) = self
+            .journal
+            .file_before(index, std::path::Path::new(call.file_path()?))?;
+        super::tools::Change::recorded(call, path, before)
+    }
+
+    pub fn restore_files(&mut self, index: usize) -> Result<Vec<super::tools::Change>, usize> {
+        self.journal.restore_files(index)
     }
 
     pub fn changes(&self) -> Vec<crate::domain::rewind::Entry> {

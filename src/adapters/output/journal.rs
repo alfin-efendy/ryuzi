@@ -27,6 +27,7 @@ use crate::application::chat::CredentialMask;
 use crate::application::session::{
     Journal, Opened, Recorder, Refusal, Saved, Store, Unopened, Unsaved,
 };
+use crate::application::tools::Change;
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Count, Reading};
 use crate::domain::journal::{self, Record, Reopened, NO_RESPONSE};
@@ -363,6 +364,10 @@ pub struct Writer {
     backups: backups::Backups,
     assistant: String,
     prompt_parents: Vec<Option<String>>,
+    /// Record positions on the reopened chain, in journal prompt order.
+    checkpoints: Vec<usize>,
+    /// Relative tool paths refer to the working directory at the recorded prompt.
+    checkpoint_dirs: Vec<PathBuf>,
     rewound: bool,
     /// The uuid of the last record, the next record's parent.
     leaf: Option<String>,
@@ -397,17 +402,14 @@ impl Writer {
             journal,
             assistant: String::new(),
             prompt_parents: Vec::new(),
+            checkpoints: Vec::new(),
+            checkpoint_dirs: Vec::new(),
             rewound: false,
             leaf: None,
             open_line: false,
             fork: None,
             prompt_id: None,
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn backup_root(&mut self, root: PathBuf) {
-        self.backups.root = Some(root);
     }
 
     /// Takes the lock of the existing journal at `path` and reads its valid records; the writer
@@ -421,7 +423,38 @@ impl Writer {
         acquire(&writer.lock, &writer.nonce)?;
         writer.owned = true;
         let bytes = fs::read(&writer.journal).map_err(OpenError::Io)?;
-        let (records, recipient, leaf) = decode_records(&bytes, |_| {});
+        let mut prompts = Vec::new();
+        let mut at = 0;
+        let (records, recipient, leaf) = decode_records(&bytes, |row| {
+            if entrypoint != Entrypoint::Shell {
+                return;
+            }
+            let Some(record) = record_from(&row) else {
+                return;
+            };
+            if matches!(record, Record::Prompt { .. })
+                || row.get("checkpoint") == Some(&Value::Bool(true))
+            {
+                writer.checkpoints.push(at);
+                writer.prompt_parents.push(
+                    row.get("parentUuid")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                );
+                prompts.push((
+                    row["uuid"].as_str().unwrap().to_owned(),
+                    row.get("cwd")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                ));
+            }
+            at += 1;
+        });
+        if !prompts.is_empty() {
+            writer.backups.rebuild(&bytes, &prompts);
+            writer.checkpoint_dirs = prompts.into_iter().map(|(_, cwd)| cwd.into()).collect();
+        }
         writer.recipient = recipient;
         writer.leaf = leaf;
         writer.open_line = bytes.last().is_some_and(|byte| *byte != b'\n');
@@ -544,8 +577,11 @@ impl Writer {
     }
 
     /// The line of `record`, with `uuid`.
-    fn encode(&self, record: &Record, uuid: &str) -> String {
+    fn encode(&self, record: &Record, uuid: &str, checkpoint: bool) -> String {
         let mut object = Map::new();
+        if checkpoint {
+            object.insert("checkpoint".into(), Value::Bool(true));
+        }
         let message = |role: &str, content: Value| json!({"role": role, "content": content});
         let (kind, members): (&str, Vec<(&str, Value)>) = match record {
             Record::Title(title) => ("title", vec![("title", json!(title))]),
@@ -683,7 +719,7 @@ impl Writer {
         with_checksum(object)
     }
 
-    fn write(&mut self, record: &Record) -> io::Result<()> {
+    fn write(&mut self, record: &Record, checkpoint: bool) -> io::Result<()> {
         self.own_new()?;
         self.publish_fork()?;
         let uuid = history::new_session_id();
@@ -693,16 +729,22 @@ impl Writer {
         }
         let prompt =
             self.entrypoint == Entrypoint::Shell && matches!(record, Record::Prompt { .. });
+        let checkpoint = self.entrypoint == Entrypoint::Shell && checkpoint;
         let mut snapshot = None;
-        if prompt {
+        if prompt || checkpoint {
             let value = self.backups.snapshot(&self.cwd, &uuid);
-            if value["snapshot"]["trackedFileBackups"] == json!({}) {
+            // Keep a local command at the head of the Session it starts
+            // (clear-and-export-120x40.json). Its metadata follows it.
+            if prompt
+                && (!self.checkpoints.is_empty()
+                    || value["snapshot"]["trackedFileBackups"] == json!({}))
+            {
                 metadata(&mut bytes, value);
             } else {
                 snapshot = Some(value);
             }
         }
-        bytes.extend_from_slice(self.encode(record, &uuid).as_bytes());
+        bytes.extend_from_slice(self.encode(record, &uuid, checkpoint).as_bytes());
         bytes.push(b'\n');
         if prompt && self.rewound {
             metadata(
@@ -719,8 +761,10 @@ impl Writer {
             self.backups.rewind(self.prompt_parents.len());
             return Err(error);
         }
-        if prompt {
+        if prompt || checkpoint {
             self.prompt_parents.push(self.leaf.clone());
+        }
+        if prompt {
             self.rewound = false;
         }
         if matches!(
@@ -759,13 +803,48 @@ fn metadata(bytes: &mut Vec<u8>, record: Value) {
 
 impl Journal for Writer {
     /// rewind-conversation-120x40.json: the old branch stays in the journal.
-    fn rewind(&mut self, index: usize) {
-        if let Some(parent) = self.prompt_parents.get(index) {
-            self.leaf.clone_from(parent);
-            self.rewound = true;
-            self.prompt_parents.truncate(index);
-            self.backups.rewind(index);
-        }
+    fn rewind(&mut self, index: usize) -> Option<Reopened> {
+        let parent = self.prompt_parents.get(index)?.clone();
+        let records = match parent.as_deref() {
+            None => Vec::new(),
+            Some(id) => {
+                let bytes = fs::read(&self.journal).ok()?;
+                let (records, _, leaf) = decode_through(&bytes, Some(id), |_| {});
+                if leaf.as_deref() != Some(id) {
+                    return None;
+                }
+                records
+            }
+        };
+        self.leaf = parent;
+        self.rewound = true;
+        self.prompt_parents.truncate(index);
+        self.checkpoint_dirs.truncate(index);
+        self.backups.rewind(index);
+        Some(journal::reopen(records))
+    }
+
+    fn checkpoints(&self) -> &[usize] {
+        &self.checkpoints
+    }
+
+    fn file_before(&self, index: usize, path: &Path) -> Option<(PathBuf, Option<Vec<u8>>)> {
+        let root = self
+            .checkpoint_dirs
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| self.cwd.clone().into());
+        let places = crate::domain::permission::Places {
+            working: vec![root],
+            home: None,
+        };
+        let path = places.resolve(path);
+        let before = self.backups.before(index, &path)?;
+        Some((path, before))
+    }
+
+    fn restore_files(&mut self, index: usize) -> Result<Vec<Change>, usize> {
+        self.backups.restore(&self.cwd, index)
     }
 
     fn changes(&self) -> Vec<crate::domain::rewind::Entry> {
@@ -804,8 +883,18 @@ impl Journal for Writer {
         Some(self.journal.with_extension("").join("tool-results"))
     }
 
+    fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {
+        self.write(record, true).map_err(|e| e.to_string())
+    }
+
     fn append(&mut self, record: &Record) -> Result<(), String> {
-        self.write(record).map_err(|error| match error.to_string() {
+        // A summary is the first record of a successful compaction, before
+        // the command row (rewind-edges-120x40.json).
+        self.write(
+            record,
+            matches!(record, Record::Message(Message::Summary(_))),
+        )
+        .map_err(|error| match error.to_string() {
             reason if reason == NOT_OWNER => reason,
             reason => format!("{}: {reason}", self.journal.display()),
         })
@@ -912,16 +1001,30 @@ fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
 /// Read the recipient from the same bytes as the history, including for a transient resume.
 fn decode_records(
     bytes: &[u8],
+    copy: impl FnMut(Map<String, Value>),
+) -> (Vec<Record>, Option<String>, Option<String>) {
+    decode_through(bytes, None, copy)
+}
+
+/// Follow a chosen prompt's parent even across a summary (rewind-edges-120x40.json).
+fn decode_through(
+    bytes: &[u8],
+    through: Option<&str>,
     mut copy: impl FnMut(Map<String, Value>),
 ) -> (Vec<Record>, Option<String>, Option<String>) {
     let mut records = Vec::new();
     let mut common = None;
     let mut leaf = None;
-    let objects: Vec<(String, Map<String, Value>)> = bytes
+    let mut objects: Vec<(String, Map<String, Value>)> = bytes
         .split(|byte| *byte == b'\n')
         .filter_map(checked_object)
         .filter_map(|object| Some((object.get("uuid")?.as_str()?.to_owned(), object)))
         .collect();
+    if let Some(id) = through {
+        if let Some(at) = objects.iter().position(|(uuid, _)| uuid == id) {
+            objects.truncate(at + 1);
+        }
+    }
     let read = on_chain(&objects);
     for ((uuid, object), read) in objects.into_iter().zip(read) {
         if !read {
@@ -962,6 +1065,9 @@ fn on_chain(objects: &[(String, Map<String, Value>)]) -> Vec<bool> {
     let mut next = objects.len().checked_sub(1);
     while let Some(at) = next {
         read[at] = true;
+        if objects[at].1.get("parentUuid") == Some(&Value::Null) {
+            break;
+        }
         let parent = objects[at].1.get("parentUuid").and_then(Value::as_str);
         next = parent
             .and_then(|parent| places.get(parent).copied())
@@ -1180,6 +1286,151 @@ mod tests {
         Record::Message(Message::User(text.into()))
     }
 
+    /// rewind-files-120x40.json and rewind-both-120x40.json, next prompt's snapshot.
+    #[test]
+    fn rewind_files_next_snapshot_versions_the_replacements() {
+        let scratch = Scratch::new("rewind-next");
+        let ws = &scratch.0;
+        let journal = path(ws, ws, "s1");
+        let mut writer = Writer::create(journal.clone(), ws, Entrypoint::Shell);
+        let submit = |writer: &mut Writer, text: &str| {
+            writer
+                .append(&Record::Prompt {
+                    message: Message::User(text.into()),
+                    model: "test".into(),
+                })
+                .unwrap()
+        };
+        let notes = ws.join("notes.txt");
+        let new = ws.join("new.txt");
+        submit(&mut writer, "Edit");
+        fs::write(&notes, "edited").unwrap();
+        writer
+            .track(
+                &Change {
+                    path: notes.clone(),
+                    before: Some(b"old".to_vec()),
+                    after: b"edited".to_vec(),
+                    cell: None,
+                },
+                &CredentialMask::default(),
+            )
+            .unwrap();
+        submit(&mut writer, "Write");
+        fs::write(&new, "created").unwrap();
+        writer
+            .track(
+                &Change {
+                    path: new,
+                    before: None,
+                    after: b"created".to_vec(),
+                    cell: None,
+                },
+                &CredentialMask::default(),
+            )
+            .unwrap();
+        submit(&mut writer, "Next");
+        let before = fs::read(&journal).unwrap();
+        assert_eq!(
+            writer.restore_files(0),
+            Ok(vec![Change {
+                path: notes,
+                before: Some(b"edited".to_vec()),
+                after: b"old".to_vec(),
+                cell: None,
+            }])
+        );
+        assert_eq!(before, fs::read(&journal).unwrap());
+        submit(&mut writer, "After");
+        let raw = fs::read_to_string(&journal).unwrap();
+        let last = raw
+            .lines()
+            .rfind(|line| line.contains("file-history-snapshot"))
+            .unwrap();
+        let row = Value::Object(checked_object(last.as_bytes()).unwrap());
+        let files = &row["snapshot"]["trackedFileBackups"];
+        assert_eq!(files["notes.txt"]["version"], 3);
+        assert_eq!(files["new.txt"]["version"], 3);
+        assert!(files["new.txt"]["backupFileName"].is_null());
+        let copy = files["notes.txt"]["backupFileName"].as_str().unwrap();
+        assert!(copy.ends_with("@v3"));
+        assert_eq!(
+            fs::read(ws.join("file-history/s1").join(copy)).unwrap(),
+            b"old"
+        );
+    }
+
+    /// rewind-reopen-120x40.json. Surviving deltas supply baselines and a new
+    /// prompt reuses the final snapshot without copying unchanged files.
+    #[test]
+    fn rewind_reopen_rebuilds_parents_snapshots_and_deltas() {
+        let scratch = Scratch::new("rewind-rebuild");
+        let ws = &scratch.0;
+        let journal = path(ws, ws, "s1");
+        let mut writer = Writer::create(journal.clone(), ws, Entrypoint::Shell);
+        let submit = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "test".into(),
+        };
+        writer.append(&submit("First")).unwrap();
+        let parent = writer.leaf.clone();
+        writer.append(&submit("Edit")).unwrap();
+        let notes = ws.join("notes.txt");
+        fs::write(&notes, "edited").unwrap();
+        writer
+            .track(
+                &crate::application::tools::Change {
+                    path: notes,
+                    before: Some(b"old".to_vec()),
+                    after: b"edited".to_vec(),
+                    cell: None,
+                },
+                &CredentialMask::default(),
+            )
+            .unwrap();
+        writer.append(&submit("Discard")).unwrap();
+        writer.rewind(2);
+        writer.append(&submit("After")).unwrap();
+        drop(writer);
+        let (mut writer, _) = Writer::open(journal.clone(), ws, Entrypoint::Shell).unwrap();
+        assert_eq!(writer.prompt_parents.len(), 3);
+        assert_eq!(writer.changes()[1].turn.summary(), "notes.txt +1 -1");
+        writer.append(&submit("Resume")).unwrap();
+        assert_eq!(fs::read_dir(ws.join("file-history/s1")).unwrap().count(), 2);
+        let raw = fs::read_to_string(&journal).unwrap();
+        let snapshot = raw
+            .lines()
+            .rfind(|l| l.contains("file-history-snapshot"))
+            .unwrap();
+        let value = Value::Object(checked_object(snapshot.as_bytes()).unwrap());
+        assert_eq!(
+            value["snapshot"]["trackedFileBackups"]["notes.txt"]["version"],
+            2
+        );
+        writer.rewind(1);
+        assert_eq!(writer.leaf, parent);
+    }
+
+    /// rewind-edges-120x40.json, clearrestore. The replacement starts a new chain
+    /// when the command had no parent (ADR 0027).
+    #[test]
+    fn rewind_to_the_root_does_not_revive_the_old_branch() {
+        let scratch = Scratch::new("rewind-root");
+        let ws = &scratch.0;
+        let journal = path(ws, ws, "s1");
+        let mut writer = Writer::create(journal.clone(), ws, Entrypoint::Shell);
+        let submit = |text: &str| Record::Prompt {
+            message: Message::User(text.into()),
+            model: "test".into(),
+        };
+        writer.append(&submit("First")).unwrap();
+        writer.rewind(0);
+        writer.append(&submit("After")).unwrap();
+        drop(writer);
+        let (_, records) = Writer::open(journal, ws, Entrypoint::Shell).unwrap();
+        assert_eq!(records, [submit("After")]);
+    }
+
     /// sessions/rewind-backups-120x40.json, all five prompts and both first changes.
     #[test]
     fn rewind_backups_and_records() {
@@ -1190,7 +1441,6 @@ mod tests {
         let journal = path(&scratch.0, &ws, "s1");
         let mut writer = Writer::create(journal.clone(), &ws, Entrypoint::Shell);
         let dir = scratch.0.join("file-history/s1");
-        writer.backup_root(dir.clone());
         let notes = ws.join("notes.txt");
         let new = ws.join("new.txt");
         let original = "line one\nline two\nline three\n";

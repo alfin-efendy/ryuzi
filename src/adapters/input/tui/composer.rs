@@ -392,6 +392,20 @@ impl Composer {
         }
     }
 
+    /// Complete a bare command so its argument hint follows the draft
+    /// (rewind-edges-120x40.json, clearrestore).
+    pub fn restore_prompt(&mut self, prompt: &str) {
+        if prompt
+            .strip_prefix('/')
+            .and_then(|name| self.catalog.find(name))
+            .is_some()
+        {
+            self.restore(&format!("{prompt} "), None);
+        } else {
+            self.restore(prompt, None);
+        }
+    }
+
     /// Offers the commands of `renderer`.
     pub fn set_renderer(&mut self, renderer: Renderer) {
         self.classic = renderer == Renderer::Classic;

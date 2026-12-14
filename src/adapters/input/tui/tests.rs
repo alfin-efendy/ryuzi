@@ -283,6 +283,7 @@ fn saved(saved: &Saved) -> Vec<String> {
 
 fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     Shell {
+        session_data: None,
         workspace: PathBuf::from("workspace"),
         shown: "~\\workspace".into(),
         session: "session".into(),

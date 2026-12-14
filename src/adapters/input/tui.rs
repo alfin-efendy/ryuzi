@@ -520,6 +520,7 @@ fn session<P: Profile>(
     let mut composer = Composer::new(catalog, Some(Box::new(paths))).with_agents(agents);
     composer.set_renderer(renderer);
     let mut shell = Shell {
+        session_data: profile::data_dir(),
         shown,
         composer,
         skills,
@@ -915,6 +916,7 @@ fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> {
 
 /// The composer, the conversation and what they need to act on their effects.
 struct Shell<'a> {
+    session_data: Option<PathBuf>,
     workspace: PathBuf,
     shown: String,
     session: String,
@@ -1009,8 +1011,29 @@ impl Shell<'_> {
                     .conversation
                     .key(key, (width, height), &mut self.transcript) =>
             {
+                if let Some(id) = self.conversation.resume.take() {
+                    match sessions::open_in(
+                        self.session_data.clone(),
+                        &cli::Reopen::Resume(id),
+                        Opener::Shell,
+                        true,
+                        &self.workspace,
+                        None,
+                    ) {
+                        Ok(opened) => {
+                            self.session = opened.id;
+                            self.conversation.reset_session();
+                            self.transcript = self
+                                .conversation
+                                .open_journal(opened.recorder, &opened.reopened);
+                            self.scroll = 0;
+                        }
+                        Err(why) => self.transcript.push(Entry::Notice(why)),
+                    }
+                    return vec![Effect::Redraw];
+                }
                 if let Some(prompt) = self.conversation.restored_prompt.take() {
-                    self.composer.restore(&prompt, None);
+                    self.composer.restore_prompt(&prompt);
                     self.scroll = 0;
                     return vec![Effect::Redraw];
                 }
@@ -1162,7 +1185,8 @@ impl Shell<'_> {
     }
 
     fn clear(&mut self, line: String) -> bool {
-        let opened = sessions::open(
+        let opened = sessions::open_in(
+            self.session_data.clone(),
             &cli::Reopen::New,
             Opener::Shell,
             true,
@@ -1174,13 +1198,19 @@ impl Shell<'_> {
             opened
                 .recorder
                 .bind_recipient(self.conversation.recipient(true).as_deref());
-            opened.recorder.command(&line, &[])?;
+            opened.recorder.checkpoint_command(&line)?;
             Ok(opened)
         });
         match opened {
             Ok(opened) => {
+                let previous = self
+                    .conversation
+                    .session_kept()
+                    .then(|| self.session.clone());
                 self.session = opened.id;
                 self.conversation.clear(opened.recorder);
+                self.conversation.previous = previous;
+                self.conversation.command_point(line.clone(), 0);
                 self.transcript.clear();
                 self.transcript.push(Entry::Submitted {
                     line,
