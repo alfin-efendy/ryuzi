@@ -1,0 +1,163 @@
+{
+  "case": "rewind-conversation-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "b8815c08-4e85-403e-a40a-578da5c7376e",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "conditions": [
+    "the conditions of rewind-picker-open-cancel-120x40.json: fresh seeded profile with its settings.json, workspace ws-a holding notes.txt 'line one\\nline two\\nline three\\n', the same environment",
+    "the mock answers the claude-opus-5-5 requests in order with the five replies of rewind-picker-open-cancel-120x40.json (text 'Alpha reply.'; Edit notes.txt, toolu_p26_0002; 'Bravo reply.'; Write new.txt, toolu_p26_0004; 'Charlie reply.'), then 'Echo reply.', 'Foxtrot reply.' and 'Golf reply.'. Title requests to claude-haiku-5-5 get 'Mock title.'",
+    "launch 1 of case conv, with no arguments. Launches 2 and 3 of the same run reopen the session: rewind-reopen-120x40.json"
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "'Restore conversation' on an earlier prompt removes that prompt and everything after it from the transcript on screen and from what the next request sends, and puts the prompt's text into the composer. No file of the workspace changes and nothing is written to the session file at that moment. The next prompt is stored as a child of the last record before the removed prompt, so the removed turns stay in the file as a branch that is no longer read.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "restore",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": "steps 1 to 3 of rewind-picker-open-cancel-120x40.json: 'Alpha topic.', 'Edit the notes.' and 'Write a new file.'",
+          "rows": "as there",
+          "sessionFile": "48 records; the chain ends with user 'Write a new file.' {P3}, assistant tool_use Write, user tool_result, assistant 'Charlie reply.', system turn_duration"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter", "Up", "Enter"], "waitFor": "Restore conversation" },
+          "rows": {
+            "20": "{topRuleFullWidth}",
+            "21": "  Rewind",
+            "23": "  Restore to the point before you sent this message:",
+            "25": "  │ Write a new file.",
+            "26": "  │ ({age})",
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be restored -2 in new.txt.",
+            "31": "  ❯ 1. Restore code and conversation",
+            "32": "    2. Restore conversation",
+            "33": "    3. Restore code",
+            "34": "    4. Summarize from here",
+            "35": "    5. Summarize up to here",
+            "36": "    6. Never mind",
+            "38": "  ⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone."
+          },
+          "note": "the confirmation of rewind-confirmation-120x40.json for the third prompt"
+        },
+        {
+          "input": { "keys": ["Down"] },
+          "rows": {
+            "28": "  The conversation goes back to before this message.",
+            "29": "  The code will be unchanged.",
+            "31": "    1. Restore code and conversation",
+            "32": "  ❯ 2. Restore conversation"
+          }
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "rows": {
+            "1": "{logo} {productName} v{version}",
+            "2": "{logo} {activeModelLabel} · {billingLabel}",
+            "3": "{logo} ~\\ws-a",
+            "5-8": "the auto-mode notice",
+            "10": "❯ Alpha topic.",
+            "12": "● Alpha reply.",
+            "14": "✻ {verb} for 0s · done {clock}",
+            "16": "❯ Edit the notes.",
+            "18": "● Update(notes.txt)",
+            "19": "  ⎿  Added 1 line, removed 1 line",
+            "20": "      1  line one",
+            "21": "      2 -line two",
+            "22": "      2 +line 2 edited",
+            "23": "      3  line three",
+            "25": "● Bravo reply.",
+            "27": "✻ {verb} for 0s · done {clock}",
+            "28-35": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Write a new file.",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the panel closes. The transcript ends with the turn before the chosen prompt, drawn from the top of the screen again (header and notice included); the chosen prompt's turn is gone and no row tells of the restore. The composer holds the chosen prompt's text, the cursor after its last character: Backspace removes the '.'",
+          "files": "none: notes.txt and new.txt keep the content of step 1 (new.txt is still there), the backups are unchanged, and the session file is byte for byte the 48 records of step 1",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Backspace x 25"], "text": "After restore.", "then": ["Enter"], "waitFor": "Echo reply." },
+          "rows": {
+            "25": "● Bravo reply.",
+            "27": "✻ {verb} for 0s · done {clock}",
+            "29": "❯ After restore.",
+            "31": "● Echo reply.",
+            "33": "✻ {verb} for 0s · done {clock}",
+            "37": "❯ "
+          },
+          "requests": [
+            "claude-haiku-5-5 session-title request for 'After restore.'",
+            "claude-opus-5-5 with the same session ID: [user: reminder, 'Alpha topic.'], [system], [assistant: 'Alpha reply.'], [user: 'Edit the notes.'], [assistant: tool_use Edit toolu_p26_0002], [user: tool_result toolu_p26_0002], [assistant: 'Bravo reply.'], [user: 'After restore.']. Nothing of the removed turn is sent: no 'Write a new file.', no Write call, no 'Charlie reply.', and no note that a restore happened"
+          ],
+          "sessionFile": "6 records appended, in this order: user 'After restore.' whose parentUuid is the system turn_duration record that ends the 'Edit the notes.' turn (the record before {P3}); {\"type\":\"last-prompt\",\"leafUuid\":\"00000000-0000-0000-0000-000000000000\",\"explicit\":true,\"sessionId\":\"{S1}\"}; api-request; assistant 'Echo reply.'; system turn_duration; file-history-snapshot for the new prompt. The five records of the removed turn ({P3} to its turn_duration) stay in the file unchanged",
+          "files": "{profile}/file-history/{S1}/{hashNew}@v2 added, holding new.txt: the new prompt's snapshot backs up the file the removed turn created, which still exists"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "21": "{topRuleFullWidth}",
+            "22": "  Rewind",
+            "24": "  Restore the code and/or conversation to the point before…",
+            "26": "    Alpha topic.",
+            "27": "    No code changes",
+            "29": "    Edit the notes.",
+            "30": "    2 files changed +3 -1",
+            "32": "    After restore.",
+            "33": "    No code changes",
+            "35": "  ❯ (current)",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "the removed prompt is no longer an entry. The entry before the cut now carries the removed turn's file change as well: 'notes.txt +1 -1' has become '2 files changed +3 -1' (new.txt +2 added)"
+        },
+        {
+          "input": { "keys": ["Esc", "Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0,
+          "sessionFile": "58 records: cost-state, last-prompt 'After restore.' (leaf the new turn_duration), api-request-route and cost-state are appended"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "rule": "a conversation restore is a cut of the in-memory history at the chosen prompt. It is not journaled by itself: the session file learns of it only through the parentUuid of the next prompt",
+    "files": {
+      "workspace": "notes.txt 'line one\\nline 2 edited\\nline three\\n' and new.txt 'new file line 1\\nnew file line 2\\n' at every mark: before the restore, after it and after the next prompt",
+      "profile": "projects/{keyA}/{S1}.jsonl: 48 records before and after the restore, 54 after the next prompt, 58 after exit. file-history/{S1}/: {hashNotes}@v1 and @v2 before and after the restore, plus {hashNew}@v2 after the next prompt. history.jsonl: the three prompts, '/rewind', 'After restore.' and '/rewind'"
+    },
+    "newSnapshot": {
+      "type": "file-history-snapshot",
+      "messageId": "{uuid of 'After restore.'}",
+      "snapshot": {
+        "messageId": "{uuid of 'After restore.'}",
+        "trackedFileBackups": {
+          "notes.txt": { "backupFileName": "{hashNotes}@v2", "version": 2, "backupTime": "{time of the third prompt's snapshot}", "realParentDir": "{workspace}" },
+          "new.txt": { "backupFileName": "{hashNew}@v2", "version": 2, "backupTime": "{time}", "realParentDir": "{workspace}" }
+        },
+        "timestamp": "{time}"
+      },
+      "isSnapshotUpdate": false
+    }
+  },
+  "negativePath": "the cancel is in rewind-picker-open-cancel-120x40.json and rewind-confirmation-120x40.json; a restore that fails is in rewind-edges-120x40.json",
+  "staticReading": "Read from the bundle and not measured: the panel has a heading 'Failed to restore the conversation:' for a conversation restore that fails; no such failure was produced",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{logo}"],
+    "undecided": {
+      "branchRecords": "the comparator keeps the removed turn's records in the session file and marks the cut only by the next prompt's parentUuid and a last-prompt record with a nil leafUuid; how Ryuzi's journal records the cut is not decided here"
+    }
+  },
+  "normalizations": [
+    "Placeholders and row conventions as in rewind-picker-open-cancel-120x40.json. {age} is the time since the chosen prompt, as rewind-confirmation-120x40.json gives it. {hashNew} names the backups of new.txt. {P3} is the uuid of the user record 'Write a new file.'.",
+    "The order of the records without a uuid within one turn (api-request, tools-used, file-history-snapshot, file-history-delta, last-prompt) is compared by kind and count; the uuid chain is compared in order."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step's rows after the normalizations, the exit status, the requests and their messages, the record sequence, the marks (workspace files, backups and their contents, session record counts before the restore, after it and after the next prompt) and the files left. Not covered: a restore to the first prompt (rewind-both-120x40.json does it together with the files), a restore while a turn is running, a second restore after the first, restoring a prompt with pasted content or an image, what the composer holds when it had a draft before /rewind, and the removed turns' records on a later compaction."
+}

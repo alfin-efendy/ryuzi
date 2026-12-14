@@ -1,0 +1,221 @@
+{
+  "case": "rewind-picker-open-cancel-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "469c3cf4-bbb6-42e8-8522-5df902ed0555",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set; not Windows Terminal itself",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 checked before and after each batch)",
+  "conditions": [
+    "the conditions of resume-picker-and-continue-120x40.json (fresh profile, home, app data and temporary directories per run under a probe root, environment built from scratch with NO_COLOR=1, onboarding completed, the key's last 20 characters approved, workspace ws-a trusted), except that HTTPS_PROXY and HTTP_PROXY point at 127.0.0.1:9 with nothing listening, and the profile has a settings.json: {\"permissions\": {\"allow\": [\"Edit\", \"Write\", \"Read\", \"Bash(echo x >> log.txt)\"]}}",
+    "before the launch the workspace holds notes.txt 'line one\\nline two\\nline three\\n' (LF) and nothing else",
+    "the mock (tools/mock-provider --reply 'Mock title.' --target-model claude-opus-5-5, one --queue-events script per queued reply) answers the claude-opus-5-5 requests in order with: text 'Alpha reply.'; Edit {ws}\\notes.txt 'line two' to 'line 2 edited' (toolu_p26_0002); text 'Bravo reply.'; Write {ws}\\new.txt 'new file line 1\\nnew file line 2\\n' (toolu_p26_0004); text 'Charlie reply.'. Every claude-haiku-5-5 request (one session-title request per prompt) gets 'Mock title.'",
+    "one launch with no arguments; keys are sent only after the screen named in each step has been drawn"
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "NO_COLOR": "1"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "/rewind (aliases /undo and /checkpoint) and Esc pressed twice on an empty composer open the same panel under the transcript: one two-row entry per prompt of the session, oldest first, each with a summary of the file changes of its turn, and a last entry '(current)' that has the focus. Up, Down, k, j, Ctrl+P, Ctrl+N, Home and End move the focus without wrapping. Esc closes the panel: the screen, the workspace files, the backups and the session file are as before, and nothing is sent.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "open-cancel",
+      "workingDirectory": "ws-a",
+      "argv": [],
+      "steps": [
+        {
+          "input": { "text": "Alpha topic.", "keys": ["Enter"], "waitFor": "Alpha reply." },
+          "rows": { "10": "❯ Alpha topic.", "12": "● Alpha reply.", "14": "✻ {verb} for 0s · done {clock}" },
+          "requests": ["claude-haiku-5-5 session-title request", "claude-opus-5-5: [user: reminder, 'Alpha topic.'], [system]"]
+        },
+        {
+          "input": { "text": "Edit the notes.", "keys": ["Enter"], "waitFor": "Bravo reply." },
+          "rows": {
+            "16": "❯ Edit the notes.",
+            "18": "● Update(notes.txt)",
+            "19": "  ⎿  Added 1 line, removed 1 line",
+            "20": "      1  line one",
+            "21": "      2 -line two",
+            "22": "      2 +line 2 edited",
+            "23": "      3  line three",
+            "25": "● Bravo reply.",
+            "27": "✻ {verb} for 0s · done {clock}"
+          },
+          "note": "the Edit runs without a prompt (allowed by the settings rule) and without a Read before it",
+          "files": "ws-a/notes.txt becomes 'line one\\nline 2 edited\\nline three\\n'; {profile}/file-history/{S1}/{hashNotes}@v1 added, holding the content from before the edit"
+        },
+        {
+          "input": { "text": "Write a new file.", "keys": ["Enter"], "waitFor": "Charlie reply." },
+          "rows": {
+            "6": "❯ Alpha topic.",
+            "8": "● Alpha reply.",
+            "10": "✻ {verb} for 0s · done {clock}",
+            "12": "❯ Edit the notes.",
+            "14": "● Update(notes.txt)",
+            "15": "  ⎿  Added 1 line, removed 1 line",
+            "16": "      1  line one",
+            "17": "      2 -line two",
+            "18": "      2 +line 2 edited",
+            "19": "      3  line three",
+            "21": "● Bravo reply.",
+            "23": "✻ {verb} for 0s · done {clock}",
+            "25": "❯ Write a new file.",
+            "27": "● Write(new.txt)",
+            "28": "  ⎿  Wrote 2 lines to new.txt",
+            "29": "      1 new file line 1",
+            "30": "      2 new file line 2",
+            "32": "● Charlie reply.",
+            "34": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the header has scrolled off; rows 1 to 4 hold the auto-mode notice",
+          "files": "ws-a/new.txt added; {profile}/file-history/{S1}/{hashNotes}@v2 added, holding notes.txt as it was when this prompt was sent. new.txt gets no backup file (rewind-backups-120x40.json)"
+        },
+        {
+          "input": { "text": "/rewind" },
+          "rows": {
+            "34": "",
+            "35": "  ❯ /rewind                     Restore earlier code, conversation, or both",
+            "37": "❯ /rewind"
+          },
+          "note": "the slash menu lists the command once; while it is drawn, row 34 (the last turn's duration row) is blank. Typing '/undo' or '/checkpoint' instead shows '  ❯ /rewind (undo)              Restore earlier code, conversation, or both' and '  ❯ /rewind (checkpoint)        Restore earlier code, conversation, or both'; Enter on either opens the same panel"
+        },
+        {
+          "input": { "keys": ["Enter"], "waitFor": "(current)" },
+          "rows": {
+            "0": "",
+            "1": "  ⎿  Added 1 line, removed 1 line",
+            "18": "● Charlie reply.",
+            "20": "✻ {verb} for 0s · done {clock}",
+            "21": "{topRuleFullWidth}",
+            "22": "  Rewind",
+            "23": "",
+            "24": "  Restore the code and/or conversation to the point before…",
+            "25": "",
+            "26": "    Alpha topic.",
+            "27": "    No code changes",
+            "28": "",
+            "29": "    Edit the notes.",
+            "30": "    notes.txt +1 -1",
+            "31": "",
+            "32": "    Write a new file.",
+            "33": "    new.txt +2",
+            "34": "",
+            "35": "  ❯ (current)",
+            "36": "",
+            "37": "",
+            "38": "",
+            "39": "  ↑/↓ to navigate · Enter to continue · Esc to cancel"
+          },
+          "note": "the panel replaces the composer and its footer and takes rows 21 to 39; the transcript's tail is drawn above it, its last row on row 20. The first frame after Enter already holds the summary rows. Each entry is the prompt text at column 4 and, on the next row, the summary of the files its turn changed: 'No code changes', '<file name> +<added> -<removed>' for one file (a part that is 0 is left out: 'new.txt +2'). The last entry is '(current)', the state as it is now, without a summary row; it has the focus when the panel opens. The focus marker is '❯' at column 2. With NO_COLOR=1 no cell of the panel carries a style",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Up", "Up", "Up", "Up"] },
+          "focusAfterEachKey": ["Write a new file. (row 32)", "Edit the notes. (row 29)", "Alpha topic. (row 26)", "Alpha topic. (row 26)"],
+          "rows": { "26": "  ❯ Alpha topic.", "29": "    Edit the notes.", "32": "    Write a new file.", "35": "    (current)" },
+          "note": "the focus moves one entry up per key and stops at the first entry: no wrap. Only the marker moves; the footer row 39 stays the same on every entry"
+        },
+        {
+          "input": { "keys": ["Down", "Down", "Down", "Down"] },
+          "focusAfterEachKey": ["Edit the notes.", "Write a new file.", "(current)", "(current)"],
+          "rows": { "26": "    Alpha topic.", "35": "  ❯ (current)" },
+          "note": "no wrap at the last entry either"
+        },
+        {
+          "input": { "keys": ["k", "j", "Ctrl+P", "Ctrl+N", "Home", "End", "PageUp", "PageDown"] },
+          "focusAfterEachKey": ["Write a new file.", "(current)", "Write a new file.", "(current)", "Alpha topic.", "(current)", "(current)", "(current)"],
+          "note": "k and Ctrl+P move up, j and Ctrl+N move down, Home goes to the first entry and End to the last. PageUp and PageDown changed nothing in this four-entry list"
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": {
+            "25": "❯ Write a new file.",
+            "32": "● Charlie reply.",
+            "34": "✻ {verb} for 0s · done {clock}",
+            "36": "{ruleFullWidth}",
+            "37": "❯ ",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏵⏵ auto mode on (shift+tab to cycle)"
+          },
+          "note": "the screen is the one from before '/rewind' was typed: no row for the command and no result row in the transcript, an empty composer",
+          "files": "none: workspace, backups and the session file (48 records) are byte for byte as before the panel was opened",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": { "37": "❯ ", "39": "  ⏵⏵ auto mode on (shift+tab to cycle)" },
+          "note": "the first Esc on an empty composer changes no cell: no hint is drawn (snapshot 200 ms after the key)"
+        },
+        {
+          "input": { "keys": ["Esc"], "waitFor": "(current)" },
+          "rows": "the panel of step 5, cell for cell, with the focus on '(current)'",
+          "note": "the second Esc, sent about 0.2 s after the first, opens the panel. The longest gap that still counts as a double press was not measured"
+        },
+        {
+          "input": { "keys": ["Up", "Esc"] },
+          "rows": "the screen of step 9",
+          "files": "none",
+          "requests": 0
+        },
+        {
+          "input": { "text": "draft", "keys": ["Esc"] },
+          "rows": {
+            "35": "{padTo100}esc again to clear",
+            "37": "❯ draft"
+          },
+          "note": "with text in the composer the first Esc draws 'esc again to clear' on row 35, columns 100 to 117"
+        },
+        {
+          "input": { "keys": ["Esc"] },
+          "rows": { "35": "", "37": "❯ " },
+          "note": "the second Esc empties the composer and does not open the panel. The discarded text goes to history.jsonl as a line of its own"
+        },
+        {
+          "input": { "text": "/rewind", "keys": ["Enter"], "waitFor": "(current)", "then": ["Enter"] },
+          "rows": "the screen of step 9",
+          "note": "Enter on '(current)' closes the panel like Esc",
+          "files": "none: workspace, backups and the session file (48 records) unchanged",
+          "requests": 0
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"] },
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "providerRequests": "eight, all before the panel is first opened: three session-title requests to claude-haiku-5-5 and five to claude-opus-5-5. Opening, moving in and closing the panel send nothing",
+    "files": {
+      "workspace": "notes.txt 'line one\\nline 2 edited\\nline three\\n' and new.txt 'new file line 1\\nnew file line 2\\n' from the two turns; unchanged by the panel",
+      "profile": "projects/{keyA}/{S1}.jsonl holds 48 records when the panel is first opened and after each Esc, and 52 after exit (cost-state, last-prompt 'Write a new file.', api-request-route and cost-state are appended at exit). file-history/{S1}/ holds {hashNotes}@v1 and {hashNotes}@v2 throughout. history.jsonl gets, in order, the three prompts, '/rewind', '/undo', '/checkpoint', 'draft' (the text the double Esc discarded) and '/rewind'; the panel opened by Esc Esc leaves no line"
+    },
+    "transcript": "no user, assistant, system or attachment record is written for the command or for a cancelled panel"
+  },
+  "negativePath": "Esc in the panel (steps 9 and 12) and Enter on '(current)' (step 15) change neither files nor history",
+  "staticReading": "Read from the bundle and not measured: the command is registered as name 'rewind' with aliases 'checkpoint' and 'undo', description 'Restore earlier code, conversation, or both', and is not offered in print mode. The panel's subtitle is 'Restore the conversation to the point before…' when file checkpointing is off (the fileCheckpointingEnabled setting or CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING), and the entries then have no summary row. Further summary forms exist: '<n> files changed' for more than one file, ', other files not checked' (seen in rewind-reopen-120x40.json), ', can't restore <n> more', 'Can't restore <file> changed while a command ran', 'Code changes unknown' and 'No code restore'. An entry for a slash command shows the command line, one for a '!' shell line shows '! <line>', and an empty prompt shows '(empty message)'",
+  "identity": {
+    "substitute": ["{productName}", "{version}", "{logo}"],
+    "undecided": {
+      "fileHistory": "the backups live under the comparator's profile directory in file-history/{sessionId}/; where Ryuzi keeps its backups is open (rewind-backups-120x40.json)"
+    }
+  },
+  "normalizations": [
+    "Placeholders as in resume-picker-and-continue-120x40.json. {S1} is the session ID, {keyA} the project key of ws-a, {hashNotes} the 16 hexadecimal characters that name the backups of notes.txt (rewind-backups-120x40.json). {topRuleFullWidth} is 120 cells of '▔' (U+2594); {ruleFullWidth} is 120 cells of '─'. {padTo100} is 100 spaces.",
+    "Rows are 0-based. Rows not listed are blank or unchanged from the previous step. The composer prompt is ❯ followed by a no-break space (U+00A0); transcript rows and panel rows use ordinary spaces.",
+    "Rows 35 and 39 of a composer frame are timed (clear-and-export-120x40.json timedEffects); every composer frame listed here came after their expiry. The animated logo and spinner cells, {verb} and {clock} are not compared."
+  ],
+  "coverage": "Two runs in separate fresh profiles agreed on every step's rows after the normalizations, the exit status, the requests, the record sequence, the marks taken before the panel and after each Esc (workspace files, backup files and their contents, session record count) and the files left. Not covered: a list longer than the panel (scrolling, PageUp and PageDown), a prompt longer than one row or with line breaks, the panel while a turn is running, the mouse, the styles of the panel with colors on (NO_COLOR=1 here: no cell of the panel is styled), the double-press time limit, and Windows Terminal itself."
+}
