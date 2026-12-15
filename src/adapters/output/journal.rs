@@ -135,11 +135,16 @@ pub fn find(data: &Path, session: &str) -> Option<PathBuf> {
 /// The journals of `workspace`'s project, modified last first.
 pub fn list(data: &Path, workspace: &Path) -> Vec<Saved> {
     let project = data.join("projects").join(project_key(workspace));
+    list_project(&project)
+}
+
+fn list_project(project: &Path) -> Vec<Saved> {
     let Ok(entries) = fs::read_dir(project) else {
         return Vec::new();
     };
     let mut listed: Vec<Saved> = entries
         .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .map(|entry| entry.path())
         .filter(|journal| journal.extension().is_some_and(|ext| ext == "jsonl"))
         .filter_map(|journal| saved(&journal))
@@ -195,25 +200,42 @@ impl Projects {
 
     /// Gdo and C0n (chunk-apeq4vjx.js) count visible Sessions, not files visited.
     pub fn picker_pages(&self) -> impl Iterator<Item = Vec<Choice>> + '_ {
-        let mut choices = self.list().into_iter().filter_map(|mut saved| {
-            let name = picker_label(&mut saved, &self.workspace)?;
-            Some(Choice { saved, name })
-        });
+        let mut choices = self
+            .list()
+            .into_iter()
+            .filter_map(|saved| picker_choice(saved, Some(&self.workspace)));
         std::iter::from_fn(move || {
             let page: Vec<_> = choices.by_ref().take(50).collect();
             (!page.is_empty()).then_some(page)
         })
     }
+
+    /// Read only the profile's journals. A foreign cwd is a display value,
+    /// never a directory to visit or a source of live branch information.
+    pub fn other_projects(&self) -> Vec<Choice> {
+        let current = project_key(&self.workspace);
+        let Ok(projects) = fs::read_dir(self.data.join("projects")) else {
+            return Vec::new();
+        };
+        projects
+            .flatten()
+            .filter(|dir| dir.file_name() != current.as_str())
+            .filter(|dir| dir.file_type().is_ok_and(|kind| kind.is_dir()))
+            .flat_map(|dir| list_project(&dir.path()))
+            .filter_map(|saved| picker_choice(saved, None))
+            .collect()
+    }
 }
 
 /// qgn via yIe and oFt: sample 64 KiB at each end. When the head has no
 /// label, finish its last line to verify the checksum and Workspace (ADR 0010).
-fn picker_label(saved: &mut Saved, workspace: &Path) -> Option<String> {
+fn picker_choice(mut saved: Saved, workspace: Option<&Path>) -> Option<Choice> {
     const WINDOW: u64 = 65536;
     let mut file = File::open(&saved.location).ok()?;
     saved.bytes = file.metadata().ok()?.len();
     let mut bytes = Vec::new();
-    let mut identified = false;
+    let mut project = None;
+    let mut branch = None;
     let mut title = None;
     let mut prompt = None;
     for offset in [0, saved.bytes.saturating_sub(WINDOW)] {
@@ -243,7 +265,7 @@ fn picker_label(saved: &mut Saved, workspace: &Path) -> Option<String> {
                 checked_object(line)
             };
             let Some(row) = row else { continue };
-            if !identified {
+            if project.is_none() {
                 if !row.contains_key("uuid") {
                     continue;
                 }
@@ -251,10 +273,13 @@ fn picker_label(saved: &mut Saved, workspace: &Path) -> Option<String> {
                     .get("forkEntrypoint")
                     .or_else(|| row.get("entrypoint"))?;
                 let cwd = row.get("forkCwd").or_else(|| row.get("cwd"))?.as_str()?;
-                if source != "cli" || !same_folder(cwd, workspace) {
+                if source != "cli" || workspace.is_some_and(|local| !same_folder(cwd, local)) {
                     return None;
                 }
-                identified = true;
+                project = Some(PathBuf::from(cwd));
+            }
+            if let Some(name) = row.get("gitBranch").and_then(Value::as_str) {
+                branch = Some(name.to_owned());
             }
             match row.get("type").and_then(Value::as_str) {
                 Some("title") => title = Some(row.get("title")?.as_str()?.to_owned()),
@@ -283,11 +308,16 @@ fn picker_label(saved: &mut Saved, workspace: &Path) -> Option<String> {
                 _ => {}
             }
         }
-        if !identified || saved.bytes <= WINDOW {
+        if project.is_none() || saved.bytes <= WINDOW {
             break;
         }
     }
-    title.or(prompt).filter(|name| !name.trim().is_empty())
+    Some(Choice {
+        saved,
+        name: title.or(prompt).filter(|name| !name.trim().is_empty())?,
+        branch: branch.unwrap_or_else(|| "HEAD".into()),
+        other_project: project.filter(|_| workspace.is_none()),
+    })
 }
 
 /// qgn -> pOo -> EPs/cIe, with uIe() true. Preserve punctuation and compare real
@@ -505,6 +535,7 @@ pub struct Writer {
     lock: PathBuf,
     session: String,
     cwd: String,
+    branch: Option<String>,
     entrypoint: Entrypoint,
     nonce: String,
     /// Whether this writer took the lock.
@@ -550,6 +581,10 @@ impl Writer {
             lock: journal.with_extension("lock"),
             session: session_of(&journal),
             cwd: cwd.to_string_lossy().into_owned(),
+            branch: match entrypoint {
+                Entrypoint::Shell => super::git::branch(cwd),
+                Entrypoint::Print => None,
+            },
             entrypoint,
             nonce: history::new_session_id(),
             owned: false,
@@ -984,6 +1019,9 @@ impl Writer {
             json!(process::iso_time(process::now_ms())),
         );
         object.insert("cwd".into(), json!(self.cwd));
+        if let Some(branch) = &self.branch {
+            object.insert("gitBranch".into(), json!(branch));
+        }
         object.insert("entrypoint".into(), json!(self.entrypoint.name()));
         if let Some(recipient) = &self.recipient {
             object.insert("recipient".into(), json!(recipient));

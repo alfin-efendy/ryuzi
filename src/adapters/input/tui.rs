@@ -498,6 +498,7 @@ fn session<P: Profile>(
     let workspace = opening.workspace().to_path_buf();
     let mut chat = launch.chat;
     let mut key = launch.key;
+    let mut initial_prompt = None;
     loop {
         let decision = opening.next_decision();
         // The environment's key is asked about once the Workspace is trusted and before the
@@ -521,11 +522,16 @@ fn session<P: Profile>(
                 root,
                 sets_environment: *sets_environment,
             },
-            Decision::InvalidSettings(error) => Dialog::Settings(error),
+            Decision::InvalidSettings(error) => Dialog::Settings(std::slice::from_ref(error)),
         };
         match ask(console, &dialog)? {
             Answer::Proceed if matches!(decision, Decision::Trust { .. }) => opening.trust()?,
-            Answer::Proceed | Answer::Approve(_) => {}
+            Answer::Approve(true) => {
+                if let Dialog::Settings(errors) = dialog {
+                    initial_prompt = Some(fix_prompt(errors));
+                }
+            }
+            Answer::Proceed | Answer::Approve(false) => {}
             Answer::End(ending) | Answer::Erase(ending) => return Ok(ending),
         }
     }
@@ -692,7 +698,7 @@ fn session<P: Profile>(
         scroll: 0,
         boot,
     };
-    shell.run(console, renderer, picked)
+    shell.run(console, renderer, picked, initial_prompt)
 }
 
 /// The conversation at launch, with the Model from `--model`, `ANTHROPIC_MODEL`, the
@@ -890,7 +896,7 @@ enum Dialog<'a> {
         root: &'a TrustRoot,
         sets_environment: bool,
     },
-    Settings(&'a SettingsError),
+    Settings(&'a [SettingsError]),
     Transfer(&'a str),
     /// Whether to add a folder `--add-dir` names to this Session's working directories.
     AddDirectory(&'a Path),
@@ -898,9 +904,25 @@ enum Dialog<'a> {
     ExternalImports(&'a [PathBuf]),
 }
 
+fn fix_prompt(errors: &[SettingsError]) -> String {
+    let mut text = String::from(
+        "A settings file could not be read, so this session started without the settings in it. \
+         Open the file, find what makes it invalid and correct that, keeping every setting it holds. \
+         Then say what you changed.\n",
+    );
+    for error in errors {
+        text.push_str(&format!(
+            "\n- Settings ({}): {}",
+            error.file.display(),
+            view::settings_problem(error)
+        ));
+    }
+    text
+}
+
 enum Answer {
     Proceed,
-    /// The environment's key is used, or not.
+    /// Whether to perform the action offered by the dialog.
     Approve(bool),
     /// Ends the shell and leaves the dialog as drawn.
     End(Ending),
@@ -952,20 +974,20 @@ impl Dialog<'_> {
         }
     }
 
-    /// What Enter on the focused choice does; `None` when it does nothing yet.
-    fn choose(&self, focus: usize) -> Option<Answer> {
+    /// What Enter on the focused choice does.
+    fn choose(&self, focus: usize) -> Answer {
         match (self, focus) {
-            (Dialog::ApiKey { .. }, focus) => Some(Answer::Approve(focus == 0)),
-            (Dialog::Transfer(_), 0) => Some(Answer::Proceed),
-            (Dialog::Transfer(_), _) => Some(Answer::Erase(quit(0))),
-            (Dialog::Trust { .. }, 0) => Some(declined(1)),
-            (Dialog::Trust { .. }, _) => Some(Answer::Proceed),
-            // Fixing with the assistant submits a Turn, which needs a Provider (ADR 0007).
-            (Dialog::Settings(_), 0) => None,
-            (Dialog::Settings(_), 1) => Some(Answer::End(quit(1))),
-            (Dialog::Settings(_), _) => Some(Answer::Proceed),
-            (Dialog::AddDirectory(_), focus) => Some(Answer::Approve(focus == 1)),
-            (Dialog::ExternalImports(_), focus) => Some(Answer::Approve(focus == 1)),
+            (Dialog::ApiKey { .. }, focus) => Answer::Approve(focus == 0),
+            (Dialog::Transfer(_), 0) => Answer::Proceed,
+            (Dialog::Transfer(_), _) => Answer::Erase(quit(0)),
+            (Dialog::Trust { .. }, 0) => declined(1),
+            (Dialog::Trust { .. }, _) => Answer::Proceed,
+            (Dialog::Settings(_), 0) => Answer::Approve(true),
+            (Dialog::Settings(_), 1) => Answer::End(quit(1)),
+            (Dialog::Settings(_), _) => Answer::Proceed,
+            (Dialog::AddDirectory(_) | Dialog::ExternalImports(_), focus) => {
+                Answer::Approve(focus == 1)
+            }
         }
     }
 
@@ -1198,7 +1220,7 @@ fn dialog_key(
         // Focus wraps from either end to the other.
         Key::Up => *focus = (*focus + choices - 1) % choices,
         Key::Down => *focus = (*focus + 1) % choices,
-        Key::Enter => return dialog.choose(*focus),
+        Key::Enter => return Some(dialog.choose(*focus)),
         Key::Esc => return Some(dialog.escape()),
         Key::CtrlC if armed.is_some() => return Some(dialog.interrupt()),
         Key::CtrlC => *armed = Some(Instant::now()),
@@ -2264,6 +2286,7 @@ impl Shell<'_> {
         console: &mut Console,
         renderer: Renderer,
         picked: bool,
+        mut initial_prompt: Option<String>,
     ) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
         if picked && renderer == Renderer::Fullscreen {
@@ -2276,7 +2299,16 @@ impl Shell<'_> {
         let mut first = picked;
         loop {
             let rewinding = self.conversation.rewind_open();
-            if let Some((width, effects)) = self.read_effects(console, &mut drawing, &mut first)? {
+            let input = if let Some(prompt) = initial_prompt.take() {
+                let (width, height) = drawing.size()?;
+                self.composer.restore_prompt(&prompt);
+                let effects =
+                    self.read_input(None, Input::Key(Key::Enter), Instant::now(), width, height);
+                Some((width, effects))
+            } else {
+                self.read_effects(console, &mut drawing, &mut first)?
+            };
+            if let Some((width, effects)) = input {
                 for effect in effects {
                     match effect {
                         Effect::History(text) => {

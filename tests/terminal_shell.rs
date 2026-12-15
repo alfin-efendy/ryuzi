@@ -1024,6 +1024,71 @@ fn two_launches_granting_trust_at_once_keep_both_records() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn invalid_project_settings_dialog_fix_with_ryuzi() {
+    // invalid-project-settings-dialog.json, launches[3]. Use a configured
+    // Model and the normal local title, with no title request (ADR 0007).
+    let probe = Probe::new();
+    let workspace = probe.dir_of_length(136 - r"\.ryuzi\settings.json".len());
+    fs::create_dir(workspace.join(".ryuzi")).unwrap();
+    let settings = workspace.join(r".ryuzi\settings.json");
+    let invalid = b"{\"model\": \"claude-opus-4-6\",\n";
+    fs::write(&settings, invalid).unwrap();
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings(r#"{"model":"claude-sonnet-4-6"}"#);
+    let mock = MockProvider::start(&probe.dir("mock"), "Mock reply.");
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        SIZE,
+        &[
+            wait_for("dialog", "Settings Error"),
+            keys("choose", &["Enter"]),
+            wait_for("reply", "Mock reply."),
+            sleep("done", 500),
+            keys("ctrl-c-1", &["Ctrl+C"]),
+            keys("ctrl-c-2", &["Ctrl+C"]),
+            wait_exit("exit"),
+        ],
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(row(capture.screen("dialog"), 10), "  ❯ 1. Fix with Ryuzi");
+    let screen = capture.screen("done");
+    let path = settings.to_string_lossy();
+    assert!(row(screen, 2).contains("claude-sonnet-4-6"));
+    let start = (0..SIZE.1)
+        .find(|&i| row(screen, i).starts_with("❯ A settings file"))
+        .unwrap();
+    assert_eq!(
+        row(screen, start + 3),
+        format!("  - Settings ({}", &path[..105])
+    );
+    assert_eq!(
+        row(screen, start + 4),
+        format!(
+            "  {}): Invalid or malformed JSON (line 2, column 1)",
+            &path[105..]
+        )
+    );
+    assert_eq!(row(screen, start + 6), "● Mock reply.");
+    assert!(row(screen, start + 8).starts_with("✻ "));
+    assert_eq!(fs::read(&settings).unwrap(), invalid);
+    let log = mock.log();
+    let requests: Vec<_> = log
+        .iter()
+        .filter(|r| r["type"].str() == "request")
+        .collect();
+    assert_eq!(requests.len(), 1);
+    let body = Json::parse(requests[0]["bodyUtf8"].str());
+    assert_eq!(body["model"].str(), "claude-sonnet-4-6");
+    assert!(body["messages"]
+        .to_text()
+        .contains("Invalid or malformed JSON (line 2, column 1)"));
+    assert!(probe.profile.join("history.jsonl").is_file());
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn invalid_project_settings_dialog_exit_escape_and_continue() {
     let fixture = common::fixture("terminal/invalid-project-settings-dialog.json");
     let dialog = &fixture["dialog"];

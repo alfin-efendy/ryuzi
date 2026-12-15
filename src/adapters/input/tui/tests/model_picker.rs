@@ -6,7 +6,13 @@ use serde_json::{json, Value};
 const IDS: [&str; 5] = ["example-model-primary", "two", "three", "four", "five"];
 
 fn picker(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>, Saved) {
-    let provider = Recording::new("anthropic", "Anthropic", &IDS, Some(IDS[0])).shared();
+    picker_with_output(boot, 0)
+}
+
+fn picker_with_output(boot: &mut Boot, tokens: u64) -> (Shell<'_>, Arc<Recording>, Saved) {
+    let mut provider = Recording::new("anthropic", "Anthropic", &IDS, Some(IDS[0]));
+    provider.output_tokens = tokens;
+    let provider = provider.shared();
     let mut chat = chat(std::slice::from_ref(&provider));
     chat.login("anthropic").unwrap();
     let (conversation, saves) = talk(chat);
@@ -17,7 +23,12 @@ fn picker(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>, Saved) {
             "defaultEffort": "medium"
         });
     }
-    let conversation = conversation.with_effort(Effort::from_settings(&config));
+    let mut conversation = conversation.with_effort(Effort::from_settings(&config));
+    if tokens > 0 {
+        let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(|_| None, false));
+        let actions = Actions::new(Policy::default(), read_places(), effects);
+        conversation = conversation.with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    }
     (shell(boot, conversation), provider, saves)
 }
 
@@ -244,6 +255,110 @@ fn empty_wrap_cancel_choose_and_reopen() {
         })
     );
     assert!(journal::history(&records).is_empty());
+}
+
+#[test]
+fn switch_digit_two_returns_to_the_active_model() {
+    let mut boot = Boot::default();
+    let (mut shell, provider, saves) = picker_with_output(&mut boot, 5);
+    shell.prompt("Reply with one line.");
+    let before = shell.transcript.clone();
+    open(&mut shell);
+    switch_question(&mut shell);
+    shell.key(Key::Char('2'));
+    check(&shell, 1, 1, 1, false);
+    assert_eq!(shell.transcript, before);
+    assert!(saved(&saves).is_empty());
+    assert_eq!(provider.requests().len(), 1);
+}
+
+// model-switch-confirmation-keys-120x40.json, cases[1]. Ryuzi's catalog IDs
+// replace the labels and its default permission mode has no startup notice.
+fn switch_question(shell: &mut Shell) {
+    for key in [Key::Down, Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/selection/model-switch-confirmation-keys-120x40.json"
+    ))
+    .unwrap();
+    let rows = shell.screen();
+    for i in 30..40 {
+        let expected = fixture["confirmationRows"][i.to_string()]
+            .as_str()
+            .unwrap_or_default()
+            .replace("{overlineFullWidth}", &"▔".repeat(WIDTH))
+            .replace("Sonnet 5.5", IDS[3]);
+        assert_eq!(rows[i], expected);
+    }
+}
+
+#[test]
+fn switch_digit_one_applies_immediately() {
+    let mut boot = Boot::default();
+    let (mut shell, provider, saves) = picker_with_output(&mut boot, 5);
+    shell.prompt("Reply with one line.");
+    open(&mut shell);
+    for cancel in [Key::Char('2'), Key::Enter, Key::Esc] {
+        switch_question(&mut shell);
+        if cancel == Key::Enter {
+            shell.key(Key::Down);
+        }
+        shell.key(cancel);
+        check(&shell, 1, 1, 1, false);
+        assert!(saved(&saves).is_empty());
+    }
+    switch_question(&mut shell);
+    shell.key(Key::Char('1'));
+    let rows = shell.screen();
+    assert_eq!(rows[2], model_row("four · API Usage Billing"));
+    assert_eq!(rows[12], "❯ /model");
+    assert_eq!(
+        rows[13],
+        "  ⎿ \u{a0}Set model to four and saved as your default for new sessions"
+    );
+    assert_eq!(rows[37], "❯\u{a0}");
+    assert_eq!(rows[39], DEFAULT_FOOTER);
+    assert_eq!(saved(&saves), ["anthropic::four"]);
+    assert_eq!(provider.requests().len(), 1);
+    shell.prompt("Second prompt.");
+    assert_eq!(provider.requests()[1].model, "four");
+}
+
+#[test]
+fn switch_digits_answer_provider_consent_without_sending() {
+    let first = anthropic().shared();
+    let second = openai().shared();
+    let mut chat = chat(&[first.clone(), second.clone()]);
+    chat.login("anthropic").unwrap();
+    chat.login("openai").unwrap();
+    let (conversation, saves) = talk(chat);
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, conversation);
+    shell.prompt("Original.");
+    for digit in ['2', '1'] {
+        open(&mut shell);
+        for key in [Key::Down, Key::Down, Key::Enter] {
+            shell.key(key);
+        }
+        assert_eq!(shell.screen()[36], "  ❯ 1. Yes, switch to openai-default");
+        if digit == '1' {
+            shell.key(Key::Down);
+        }
+        shell.key(Key::Char(digit));
+        assert!(!shell.conversation.modal());
+        assert!(second.requests().is_empty());
+        if digit == '2' {
+            assert_eq!(
+                shell.transcript.last(),
+                Some(&result("/model", "Kept model as anthropic-default"))
+            );
+            assert!(saved(&saves).is_empty());
+        }
+    }
+    assert_eq!(saved(&saves), ["openai::openai-default"]);
+    shell.prompt("Follow up.");
+    assert_eq!(second.requests()[0].messages.len(), 3);
 }
 
 #[test]

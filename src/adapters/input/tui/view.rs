@@ -206,11 +206,14 @@ pub fn external_imports_dialog(
 /// start taking half of `room` (the comparator cuts a long import path in the middle; not
 /// measured).
 fn cut_middle(text: &str, room: usize) -> String {
+    cut_path(text, room, room / 2)
+}
+
+pub(super) fn cut_path(text: &str, room: usize, start: usize) -> String {
     if wrap::cells(text) <= room {
         return text.into();
     }
     let graphemes: Vec<&str> = text.graphemes(true).collect();
-    let start = room / 2;
     let head = fitting(graphemes.iter().copied(), start);
     let mut tail = fitting(
         graphemes.iter().rev().copied(),
@@ -306,24 +309,30 @@ pub fn api_key_dialog(
     ]
 }
 
+pub(super) fn settings_problem(error: &SettingsError) -> String {
+    format!(
+        "Invalid or malformed JSON (line {}, column {})",
+        error.line, error.column
+    )
+}
+
 /// The invalid settings dialog's rows, from the blank row above its rule to its footer. `focus`
 /// indexes 'Fix with Ryuzi', 'Exit and fix manually' and 'Continue without these settings'.
 pub fn settings_dialog(
     width: usize,
-    error: &SettingsError,
+    errors: &[SettingsError],
     focus: usize,
     armed: bool,
 ) -> Vec<String> {
     let text = width.saturating_sub(4);
     let indent = |rows: Vec<String>| rows.into_iter().map(|row| format!("  {row}"));
     let mut rows = vec![String::new(), rule(width), "  Settings Error".into()];
-    rows.push(String::new());
-    rows.extend(indent(wrap::graphemes(&error.file.to_string_lossy(), text)));
-    let problem = format!(
-        "└ Invalid or malformed JSON (line {}, column {})",
-        error.line, error.column
-    );
-    rows.extend(indent(wrap::words(&problem, text)));
+    for error in errors {
+        rows.push(String::new());
+        rows.extend(indent(wrap::words(&error.file.to_string_lossy(), text)));
+        let problem = format!("└ {}", settings_problem(error));
+        rows.extend(indent(wrap::words(&problem, text)));
+    }
     rows.push(String::new());
     let skipped = "Files with errors are skipped entirely, not just the invalid settings.";
     rows.extend(indent(wrap::words(skipped, text)));
@@ -1454,7 +1463,7 @@ pub(super) mod tests {
             line: 2,
             column: 1,
         };
-        let rows = settings_dialog(120, &error, 2, false);
+        let rows = settings_dialog(120, &[error], 2, false);
         assert_eq!(rows.len(), 15);
         assert_eq!(rows[4].chars().count(), 118);
         assert_eq!(rows[5], r"  .ryuzi\settings.json");
@@ -2027,7 +2036,7 @@ pub(super) mod tests {
             line: 1,
             column: 1,
         };
-        let rows = settings_dialog(120, &error, 0, false);
+        let rows = settings_dialog(120, &[error], 0, false);
         assert_eq!(rows[4], format!(r"  D:\{}", wide.repeat(56)));
         assert_eq!(rows[5], format!("  {}", wide.repeat(14)));
     }

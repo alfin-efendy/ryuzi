@@ -662,6 +662,7 @@ impl Composer {
             | Key::PageDown
             | Key::CtrlP
             | Key::CtrlN
+            | Key::CtrlA
             | Key::CtrlB
             | Key::CtrlO
             | Key::SendNow

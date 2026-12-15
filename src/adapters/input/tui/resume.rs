@@ -6,7 +6,7 @@ use super::{backend, conversation, process, profile, settings, terminal, view, w
 use super::{
     Chat, Console, Entry, Event, Input, Key, Line, ModelSources, Models, Paragraph, Terminal,
 };
-use crate::adapters::output::journal::Projects;
+use crate::adapters::output::{git, journal::Projects};
 use crate::application::chat::Billing;
 use crate::application::session::{self, Choice, Saved};
 use crate::domain::action::Content;
@@ -82,7 +82,12 @@ pub(super) fn choose(
     let pages = store.into_iter().flat_map(Projects::picker_pages);
     let mut pages = session::picker_pages(pages, current);
     let mut loaded = pages.next().unwrap_or_default();
-    let project = workspace.file_name().unwrap_or_default().to_string_lossy();
+    let mut scope = Scope {
+        workspace,
+        all: false,
+        branch: None,
+    };
+    let mut loaded_all = false;
     let shown = view::shown_workspace(workspace, profile::home_dir().as_deref());
     let mut focus = 0;
     let mut search = Search::default();
@@ -93,15 +98,27 @@ pub(super) fn choose(
     let mut first = true;
     loop {
         let query = search.draft.text().to_lowercase();
-        if !query.is_empty() {
+        if !query.is_empty() || scope.all || scope.branch.is_some() {
             loaded.extend(pages.by_ref().flatten());
+        }
+        if scope.all && !loaded_all {
+            loaded.extend(store.into_iter().flat_map(Projects::other_projects));
+            loaded.sort_by_key(|item| std::cmp::Reverse(item.saved.modified_ms));
+            loaded_all = true;
         }
         let items: Vec<_> = loaded
             .iter()
+            .filter(|item| scope.all || item.other_project.is_none())
+            .filter(|item| {
+                scope
+                    .branch
+                    .as_ref()
+                    .is_none_or(|branch| branch == &item.branch)
+            })
             .filter(|item| {
                 query.is_empty()
                     || item.name.to_lowercase().contains(&query)
-                    || "head".contains(&query)
+                    || item.branch.to_lowercase().contains(&query)
             })
             .collect();
         let (width, height) = super::size()?;
@@ -114,7 +131,7 @@ pub(super) fn choose(
                 &items,
                 focus,
                 &search,
-                &project,
+                &scope,
                 width,
                 height,
                 current.is_some(),
@@ -172,12 +189,25 @@ pub(super) fn choose(
                 pending = Some((until, ["Ctrl-C", "Ctrl-D"][index]));
             }
             Key::Esc if preview.is_some() => preview = None,
+            Key::CtrlA if preview.is_none() => {
+                scope.all = !scope.all;
+                focus = 0;
+            }
+            Key::CtrlB if preview.is_none() => {
+                scope.branch = if scope.branch.is_none() {
+                    Some(git::branch(workspace).unwrap_or_else(|| "HEAD".into()))
+                } else {
+                    None
+                };
+                focus = 0;
+            }
             _ if search.editing => {
                 search.edit(key);
                 focus = 0;
             }
             Key::Esc => return Ok(None),
             Key::Up | Key::Down | Key::Enter if items.is_empty() => search.editing = true,
+            Key::Enter if items[focus].other_project.is_some() => {}
             Key::Enter => return Ok(Some(items[focus].saved.clone())),
             Key::Up if preview.is_some() => scroll = scroll.saturating_sub(1),
             Key::Down if preview.is_some() => scroll += 1,
@@ -186,7 +216,7 @@ pub(super) fn choose(
             Key::Up => focus -= 1,
             Key::Down => {
                 let mut count = items.len();
-                if focus + 1 == count && query.is_empty() {
+                if focus + 1 == count && query.is_empty() && !loaded_all && scope.branch.is_none() {
                     loaded.extend(pages.next().unwrap_or_default());
                     count = loaded.len();
                 }
@@ -242,11 +272,17 @@ impl Search {
     }
 }
 
+struct Scope<'a> {
+    workspace: &'a Path,
+    all: bool,
+    branch: Option<String>,
+}
+
 fn list_rows(
     items: &[&Choice],
     focus: usize,
     search: &Search,
-    project: &str,
+    scope: &Scope,
     width: usize,
     height: usize,
     in_shell: bool,
@@ -266,12 +302,33 @@ fn list_rows(
         },
     ];
     if !search.editing {
-        rows.push(format!("    {project}"));
+        if let Some(branch) = &scope.branch {
+            rows.push(format!("    {branch}"));
+        } else if !scope.all {
+            let project = scope
+                .workspace
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            rows.push(format!("    {project}"));
+        }
     }
     rows.push(String::new());
-    let shortcuts = "ctrl+a to show all projects · ctrl+b to only show current branch";
+    let projects = if scope.all {
+        "only show current repo"
+    } else {
+        "show all projects"
+    };
+    let branches = if scope.branch.is_some() {
+        "show all branches"
+    } else {
+        "only show current branch"
+    };
+    let shortcuts = format!("ctrl+a to {projects} · ctrl+b to {branches}");
     let hint = if in_shell && search.editing && items.is_empty() && !search.draft.is_empty() {
         "Esc to clear".to_owned()
+    } else if search.editing && !search.draft.is_empty() {
+        "↓ to navigate · Esc to clear".to_owned()
     } else if search.editing {
         "↓ to navigate · Esc to go back".to_owned()
     } else if items.is_empty() {
@@ -299,11 +356,21 @@ fn list_rows(
             "  {marker} {}",
             view::cut(&name, width.saturating_sub(4))
         ));
-        rows.push(format!(
-            "    {} · HEAD · {}",
-            age(item, false),
-            size(item.saved.bytes)
-        ));
+        let size = size(item.saved.bytes);
+        let mut detail = format!("    {} · {} · {size}", age(item, false), item.branch);
+        if scope.all {
+            let project = item.other_project.as_deref().unwrap_or(scope.workspace);
+            // Reserve 15 cells for age and 13 for indentation and separators.
+            // picker-project-and-branch keeps the final 56 cells at 120 columns.
+            let room = width.saturating_sub(28 + wrap::cells(&item.branch) + wrap::cells(&size));
+            let path = view::cut_path(
+                &project.to_string_lossy(),
+                room,
+                room.saturating_sub(57).max(room / 4),
+            );
+            detail.push_str(&format!(" · {path}"));
+        }
+        rows.push(detail);
         rows.push(String::new());
     }
     rows.extend(footer.into_iter().map(|line| format!("  {line}")));
@@ -402,7 +469,7 @@ fn preview_rows(
     let noun = if count == 1 { "message" } else { "messages" };
     rows.extend([
         "─".repeat(width),
-        format!("  {} · {count} {noun} · HEAD", age(item, true)),
+        format!("  {} · {count} {noun} · {}", age(item, true), item.branch),
         "  ↑/↓ to scroll · Enter to resume · Esc to go back".into(),
     ]);
     rows
@@ -456,6 +523,200 @@ mod tests {
     use crate::application::chat::Credential;
     use crate::application::session::Store;
     use crate::domain::journal::reopen;
+    use std::fs;
+
+    // picker-project-and-branch-120x40.json and picker-search-and-rename-120x40.json.
+    // Use real journals, with fixed modification times to make the order repeatable.
+    fn picker_keys(keys: &str, inline: bool) -> Vec<Vec<String>> {
+        use crate::adapters::output::journal::Entrypoint;
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new(&format!("keys-{:?}", std::thread::current().id()));
+        let home = scratch
+            .0
+            .join("p".repeat(74usize.saturating_sub(scratch.0.as_os_str().len()).max(25)));
+        let store = Projects {
+            data: scratch.0.join("profile"),
+            workspace: home.join("ws"),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        };
+        let other = Projects {
+            data: store.data.clone(),
+            workspace: home.join("ws-other"),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        };
+        let seed = |project: &Projects, name: &str, branch: &str, seconds: u64, bytes: u64| {
+            if !branch.is_empty() {
+                let git = project.workspace.join(".git");
+                fs::create_dir_all(&git).unwrap();
+                fs::write(git.join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
+            }
+            project
+                .create(name)
+                .append(&Record::Message(Message::User(name.into())))
+                .unwrap();
+            let path = project.find(name).unwrap().location;
+            let file = fs::File::options().write(true).open(path).unwrap();
+            file.set_len(bytes).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+                .unwrap();
+        };
+        if inline {
+            seed(&store, "PICK_ALPHA", "", 10, 171_200);
+            seed(&store, "PICK_MANUAL", "", 20, 173_568);
+        } else {
+            seed(&store, "BRANCH_SIDE", "probe-side", 30, 1638);
+            seed(&store, "BRANCH_MAIN", "probe-main", 10, 1638);
+            seed(&other, "BRANCH_OTHER", "probe-other", 20, 1638);
+        }
+        let foreign = other
+            .list()
+            .into_iter()
+            .map(|saved| {
+                let bytes = fs::read(&saved.location).unwrap();
+                (saved.location, bytes)
+            })
+            .collect::<Vec<_>>();
+        let mut frames = Vec::new();
+        let selected = choose(
+            &mut terminal::scripted(&format!("{keys}\x1b\x1b\x1b")),
+            &super::super::Boot::default(),
+            &store.workspace,
+            Some(&store),
+            inline.then_some("current"),
+            |_| None,
+            |mut rows, cursor| {
+                if inline {
+                    rows = view::tests::drawn(
+                        &view::Frame {
+                            panel: Some(rows),
+                            panel_cursor: cursor,
+                            ..Default::default()
+                        },
+                        120,
+                        40,
+                    )
+                    .0;
+                }
+                for row in &mut rows {
+                    if let Some((_, details)) = row.split_once(" ago · ") {
+                        *row = format!("    {{age}} · {details}");
+                    }
+                }
+                frames.push(rows);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(selected.is_none());
+        for (path, bytes) in foreign {
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            assert!(!path.with_extension("lock").exists());
+        }
+        let home = home.to_string_lossy();
+        for rows in &mut frames {
+            for row in rows {
+                for (prefix, folder) in [(20, "ws"), (19, "ws-other")] {
+                    let path = Path::new(home.as_ref()).join(folder);
+                    let path = path.to_string_lossy();
+                    let head: String = home.chars().take(prefix).collect();
+                    let tail: String = path.chars().skip(path.chars().count() - 56).collect();
+                    let shortened = format!("{head}…{tail}");
+                    *row = row.replace(&shortened, &format!("{{path}}/{folder}"));
+                }
+            }
+        }
+        frames
+    }
+
+    #[test]
+    fn picker_keys_default_project() {
+        let rows = &picker_keys("", false)[0];
+        assert_eq!(rows[1], "─".repeat(120));
+        assert_eq!(rows[2], "  Resume session");
+        assert_eq!(rows[4], "  ⌕ type to search");
+        assert_eq!(rows[5], "    ws");
+        assert_eq!(rows[7], "  ❯ BRANCH_SIDE");
+        assert_eq!(rows[8], "    {age} · probe-side · 1.6KB");
+        assert_eq!(rows[10], "    BRANCH_MAIN");
+        assert_eq!(rows[11], "    {age} · probe-main · 1.6KB");
+        assert_eq!(rows[13], "  Space to preview · Enter to resume · ctrl+a to show all projects · ctrl+b to only show current branch · ctrl+r to");
+        assert_eq!(rows[14], "  rename · Esc to close");
+    }
+
+    #[test]
+    fn picker_keys_all_projects() {
+        let rows = &picker_keys("\x01", false)[1];
+        assert_eq!(rows[6], "  ❯ BRANCH_SIDE");
+        assert_eq!(rows[7], "    {age} · probe-side · 1.6KB · {path}/ws");
+        assert_eq!(rows[9], "    BRANCH_OTHER");
+        assert_eq!(
+            rows[10],
+            "    {age} · probe-other · 1.6KB · {path}/ws-other"
+        );
+        assert_eq!(rows[12], "    BRANCH_MAIN");
+        assert_eq!(rows[13], "    {age} · probe-main · 1.6KB · {path}/ws");
+        assert_eq!(rows[15], "  Space to preview · Enter to resume · ctrl+a to only show current repo · ctrl+b to only show current branch · ctrl+r");
+        assert_eq!(rows[16], "  to rename · Esc to close");
+    }
+
+    #[test]
+    fn picker_keys_branch_only() {
+        let rows = &picker_keys("\x01\x02", false)[2];
+        assert_eq!(rows[5], "    probe-main");
+        assert_eq!(rows[7], "  ❯ BRANCH_MAIN");
+        assert_eq!(rows[8], "    {age} · probe-main · 1.6KB · {path}/ws");
+        assert_eq!(rows[10], "  Space to preview · Enter to resume · ctrl+a to only show current repo · ctrl+b to show all branches · ctrl+r to");
+        assert_eq!(rows[11], "  rename · Esc to close");
+    }
+
+    #[test]
+    fn picker_keys_projects_twice() {
+        let frames = picker_keys("\x01\x01", false);
+        assert_ne!(frames[0], frames[1]);
+        assert_eq!(frames[0], frames[2]);
+    }
+
+    #[test]
+    fn picker_keys_branch_twice() {
+        let frames = picker_keys("\x02\x02", false);
+        assert_eq!(frames[1][5], "    probe-main");
+        assert_eq!(frames[0], frames[2]);
+    }
+
+    #[test]
+    fn picker_keys_foreign_enter_stays() {
+        let frames = picker_keys("\x01\x1b[B\r", false);
+        assert_eq!(frames[2][9], "  ❯ BRANCH_OTHER");
+        assert_eq!(frames[2], frames[3]);
+    }
+
+    #[test]
+    fn picker_keys_filtered_inline() {
+        let frames = picker_keys("\x1b[APICK_ALPHA", true);
+        let rows = &frames[11];
+        assert_eq!(rows[31], "▔".repeat(120));
+        assert_eq!(rows[32], "  Resume session");
+        assert_eq!(rows[34], "  ⌕ PICK_ALPHA");
+        assert_eq!(rows[36], "  ❯ PICK_ALPHA");
+        assert_eq!(rows[37], "    {age} · HEAD · 167.2KB");
+        // permissions-panel-flows-120x40.json, screens.searchTyped.rows[39].
+        assert_eq!(rows[39], "  ↓ to navigate · Esc to clear");
+        assert_eq!(frames[12][39], "  ↓ to navigate · Esc to go back");
+    }
+
+    #[test]
+    fn picker_keys_filtered_standalone() {
+        let frames = picker_keys("B", false);
+        assert_eq!(frames[1].last().unwrap(), "  ↓ to navigate · Esc to clear");
+    }
+
+    #[test]
+    fn picker_keys_no_match_standalone() {
+        let frames = picker_keys("z", false);
+        assert_eq!(frames[1].last().unwrap(), "  ↓ to navigate · Esc to clear");
+    }
 
     // fixtures/terminal/esc-in-pickers-120x40.json, expected.resume. The two
     // search snapshots are given in prose. "zz" arrives in one write.
@@ -650,6 +911,8 @@ mod tests {
     fn picker_preview_counts_one_saved_reply_with_two_blocks() {
         let item = Choice {
             name: "Question".into(),
+            branch: "HEAD".into(),
+            other_project: None,
             saved: Saved {
                 id: "one".into(),
                 location: "one.jsonl".into(),

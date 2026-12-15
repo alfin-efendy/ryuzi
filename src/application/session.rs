@@ -330,6 +330,9 @@ fn fresh(store: Option<&dyn Store>, id: String, persist: bool) -> Opened {
 pub struct Choice {
     pub saved: Saved,
     pub name: String,
+    pub branch: String,
+    /// Only the current project's Sessions can be opened from this picker.
+    pub other_project: Option<PathBuf>,
 }
 
 /// The Session already open in the shell is never a switch target

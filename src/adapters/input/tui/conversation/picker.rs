@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::super::model_picker::{display, Decision, Model, Picker};
 use super::super::{Composer, ModelSources};
-use super::{Conversation, Entry, ModelRef, Panel};
+use super::{Conversation, Entry, ModelRef, Panel, PromptFrame, Switch, SwitchReason};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -28,6 +28,7 @@ impl Conversation {
     }
 
     pub(super) fn open_model_picker(&mut self) {
+        self.picker.pending = None;
         let mut models = Vec::new();
         let mut active = None;
         let mut seen = HashSet::new();
@@ -101,7 +102,33 @@ impl Conversation {
                 line,
                 result: vec![self.kept()],
             }),
-            Decision::Choose(selector, _) => self.model(selector, line, transcript),
+            Decision::Choose(selector, _) => {
+                // model-picker-cold-cache-120x40.json, staticOnly. Only the
+                // five-minute cache is recorded. Transfer consent never expires.
+                let warm = self.usage.cached.as_ref().filter(|(model, finished)| {
+                    self.chat.active() == Some(model)
+                        && !self.chat.is_combo()
+                        && self.running.is_none()
+                        && finished.elapsed() < std::time::Duration::from_secs(300)
+                });
+                if let Some(target) = warm.and_then(|(model, _)| {
+                    self.chat
+                        .resolve(selector)
+                        .ok()
+                        .filter(|target| target.provider == model.provider && target.id != model.id)
+                }) {
+                    self.panel = Some(Panel::Switch(Switch {
+                        drawn: PromptFrame::Pending,
+                        reason: SwitchReason::Cache,
+                        target,
+                        line,
+                        selector: selector.clone(),
+                        focus: 0,
+                    }));
+                } else {
+                    self.model(selector, line, transcript);
+                }
+            }
         }
         self.picker.pending = Some(decision);
     }

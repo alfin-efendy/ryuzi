@@ -47,7 +47,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
 use crate::domain::permission::{self, Ask, Mode, Places, Rule};
-use crate::domain::session::{Choice, Consent, Denied, Login, Message};
+use crate::domain::session::{Choice, Denied, Login, Message};
 pub use crate::domain::turn::duration;
 use crate::domain::turn::{self, is_blank, Connection, TurnError};
 
@@ -163,6 +163,7 @@ pub struct Conversation {
 /// Only count completed replies. The shell has no price for an unpriced Model.
 struct SessionUsage {
     opened: Instant,
+    cached: Option<(ModelRef, Instant)>,
     dismissed_until: Option<Instant>,
     api: Duration,
     models: std::collections::BTreeMap<String, turn::Usage>,
@@ -193,6 +194,7 @@ impl SessionUsage {
     fn new() -> Self {
         Self {
             opened: Instant::now(),
+            cached: None,
             dismissed_until: None,
             api: Duration::ZERO,
             models: Default::default(),
@@ -2161,14 +2163,17 @@ enum Panel {
     },
 }
 
-/// The consent panel: the selection waiting for an answer, the command line that made it, the
-/// target Provider's name, and the focused choice.
+enum SwitchReason {
+    Cache,
+    Transfer { name: String, messages: usize },
+}
+
 struct Switch {
     drawn: PromptFrame,
-    consent: Consent,
+    reason: SwitchReason,
+    target: ModelRef,
     line: String,
     selector: String,
-    name: String,
     focus: usize,
 }
 
@@ -3690,8 +3695,9 @@ impl Conversation {
             },
             Some(Panel::Switch(switch)) => match key {
                 Key::Up | Key::Down => switch.focus = 1 - switch.focus,
+                Key::Char('1') => self.accept(transcript),
                 Key::Enter if switch.focus == 0 => self.accept(transcript),
-                Key::Enter | Key::Esc => self.refuse(transcript),
+                Key::Char('2') | Key::Enter | Key::Esc => self.refuse(transcript),
                 _ => {}
             },
             // Focus wraps from either end to the other; Enter or an option's digit chooses it.
@@ -3976,6 +3982,11 @@ impl Conversation {
         let Some(Panel::Switch(panel)) = self.panel.take() else {
             return;
         };
+        if matches!(panel.reason, SwitchReason::Cache) {
+            self.usage.cached = None;
+            self.model(&panel.selector, panel.line, transcript);
+            return;
+        }
         let result = match self.chat.confirm() {
             Some(model) => self.set(&model, &panel.selector),
             None => vec![self.kept()],
@@ -3991,6 +4002,10 @@ impl Conversation {
         let Some(Panel::Switch(panel)) = self.panel.take() else {
             return;
         };
+        if matches!(panel.reason, SwitchReason::Cache) {
+            self.open_model_picker();
+            return;
+        }
         self.chat.cancel();
         transcript.push(Entry::Submitted {
             line: panel.line,
@@ -4258,8 +4273,11 @@ impl Conversation {
                 let name = self.chat.name(&consent.target.provider).unwrap_or_default();
                 self.panel = Some(Panel::Switch(Switch {
                     drawn: PromptFrame::Pending,
-                    name: name.to_owned(),
-                    consent,
+                    reason: SwitchReason::Transfer {
+                        name: name.to_owned(),
+                        messages: consent.messages,
+                    },
+                    target: consent.target,
                     line,
                     selector: selector.to_owned(),
                     focus: 0,
@@ -5092,6 +5110,13 @@ impl Conversation {
         }
         if let Ok(Some(turn)) = &ended {
             self.usage.add(ReplyUsage::from(&turn.reply));
+            self.usage.cached = self
+                .chat
+                .active()
+                .filter(|model| {
+                    model.provider == "anthropic" && turn.reply.usage.output_tokens > 0 && !stopped
+                })
+                .map(|model| (model.clone(), turn.reply.timeline.finished));
         }
         if ended.is_ok() && !stopped {
             running.collapse_call(transcript);
@@ -6668,20 +6693,23 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
 /// (fixtures/selection/model-picker-populated-120x40.json).
 fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
-    let target = &panel.consent.target;
-    let explanation = format!(
-        "Switching to {} on {} sends it the {} messages of this conversation with your next \
-             prompt. Nothing is sent until then.",
-        target.id, panel.name, panel.consent.messages
-    );
+    let target = &panel.target;
+    let (subtitle, explanation) = match &panel.reason {
+        SwitchReason::Cache => (
+            "  Your next response will be slower and use more tokens".to_owned(),
+            format!("This conversation is cached for the current model. Switching to {} means the full history gets re-read.", target.id),
+        ),
+        SwitchReason::Transfer { name, messages } => (
+            format!("  {name} receives this conversation with your next prompt"),
+            format!("Switching to {} on {name} sends it the {messages} messages of this conversation with your next \
+                prompt. Nothing is sent until then.", target.id),
+        ),
+    };
     let marker = |index| if panel.focus == index { '❯' } else { ' ' };
     let mut rows = vec![
         "▔".repeat(width),
         "  Switch model?".to_owned(),
-        format!(
-            "  {} receives this conversation with your next prompt",
-            panel.name
-        ),
+        subtitle,
         String::new(),
     ];
     rows.extend(

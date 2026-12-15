@@ -28,6 +28,7 @@ pub enum Key {
     /// Shift+Tab: CSI Z.
     BackTab,
     Esc,
+    CtrlA,
     CtrlB,
     CtrlC,
     CtrlD,
@@ -331,6 +332,7 @@ fn next(text: &str) -> Parsed {
         '\x1b' => escape(text),
         '\r' => key(one, Key::Enter),
         '\n' => key(one, Key::Newline),
+        '\x01' => key(one, Key::CtrlA),
         '\x02' => key(one, Key::CtrlB),
         '\x03' => key(one, Key::CtrlC),
         '\x04' => key(one, Key::CtrlD),

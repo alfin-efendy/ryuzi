@@ -42,6 +42,99 @@ const HEIGHT: usize = 40;
 const ANTHROPIC_KEY: &str = "test-anthropic-key-p06";
 const OPENAI_KEY: &str = "test-openai-key-p06";
 
+const FIX_INTRO: &str = "A settings file could not be read, so this session started without the settings in it. Open the file, find what makes it invalid and correct that, keeping every setting it holds. Then say what you changed.\n\n";
+
+fn malformed(path: &str, line: usize, column: usize) -> SettingsError {
+    SettingsError {
+        file: path.into(),
+        line,
+        column,
+    }
+}
+
+#[test]
+fn settings_fix_one_file() {
+    let errors = [malformed("project settings.json", 2, 1)];
+    assert_eq!(fix_prompt(&errors), format!("{FIX_INTRO}- Settings (project settings.json): Invalid or malformed JSON (line 2, column 1)"));
+}
+
+#[test]
+fn settings_fix_two_files_in_dialog_order() {
+    let errors = [malformed("z.json", 2, 1), malformed("a.json", 4, 15)];
+    let rows = Dialog::Settings(&errors).rows(WIDTH, 0, false);
+    assert_eq!(rows[4], "  z.json");
+    assert_eq!(rows[5], "  └ Invalid or malformed JSON (line 2, column 1)");
+    assert_eq!(rows[7], "  a.json");
+    assert_eq!(rows[8], "  └ Invalid or malformed JSON (line 4, column 15)");
+    assert_eq!(fix_prompt(&errors), format!("{FIX_INTRO}- Settings (z.json): Invalid or malformed JSON (line 2, column 1)\n- Settings (a.json): Invalid or malformed JSON (line 4, column 15)"));
+}
+
+#[test]
+fn settings_fix_enter_submits_one_turn() {
+    let error = malformed(&"x".repeat(136), 2, 1);
+    let dialog = Dialog::Settings(std::slice::from_ref(&error));
+    assert_eq!(dialog.rows(WIDTH, 0, false)[10], "  ❯ 1. Fix with Ryuzi");
+    assert!(matches!(
+        dialog_key(&dialog, Key::Enter, &mut 0, &mut None),
+        Some(super::Answer::Approve(true))
+    ));
+    let provider = anthropic().replying(&["Mock reply."]).shared();
+    let mut chat = chat(std::slice::from_ref(&provider));
+    chat.login("anthropic").unwrap();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    let prompt = fix_prompt(&[error]);
+    shell.composer.restore_prompt(&prompt);
+    assert_eq!(shell.key(Key::Enter), [Effect::History(prompt.clone())]);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(provider.requests().len(), 1);
+    assert_eq!(provider.requests()[0].messages, [user(&prompt)]);
+    let rows = shell.screen();
+    assert!(rows[6].starts_with("❯ A settings file"));
+    assert_eq!(rows[9], format!("  - Settings ({}", "x".repeat(105)));
+    assert_eq!(
+        rows[10],
+        format!(
+            "  {}): Invalid or malformed JSON (line 2, column 1)",
+            "x".repeat(31)
+        )
+    );
+    assert_eq!(rows[12], "● Mock reply.");
+    assert!(rows[14].starts_with("✻ "));
+}
+
+#[test]
+fn settings_fix_wrap_long_word_boundaries() {
+    // settings-error-fix-prompt-wrap.json, promptRule L220–L233. The
+    // dialog's location follows the problem in Ryuzi's own prompt.
+    for (length, first, second) in [
+        (220, 105, 115),
+        (221, 0, 116),
+        (231, 0, 116),
+        (232, 105, 117),
+        (233, 105, 117),
+    ] {
+        let line = fix_prompt(&[malformed(&"x".repeat(length), 2, 1)]);
+        let rows = Entry::Submitted {
+            line,
+            result: vec![],
+        }
+        .rows(WIDTH);
+        assert_eq!(
+            rows[3].trim_end(),
+            if first == 0 {
+                "  - Settings".into()
+            } else {
+                format!("  - Settings ({}", "x".repeat(first))
+            }
+        );
+        assert!(rows[4]
+            .trim_start()
+            .trim_start_matches('(')
+            .starts_with(&"x".repeat(second)));
+    }
+}
+
 fn anthropic() -> Recording {
     Recording::new(
         "anthropic",
