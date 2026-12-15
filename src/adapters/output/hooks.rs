@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::{journal::Entrypoint, settings, tools};
-use crate::application::hooks::{Blocked, Context, PromptHooks, UserPromptSubmit};
+use crate::application::hooks::{Blocked, Context, Hook, Input, Outcome, Progress, PromptHooks};
 use crate::application::retry::Interrupt;
 
 struct Handler {
@@ -17,7 +17,12 @@ struct Handler {
     timeout: Duration,
 }
 
-pub struct Commands(Vec<Handler>);
+#[derive(Default)]
+pub struct Commands {
+    startup: Vec<Handler>,
+    prompt: Vec<Handler>,
+    bash: Option<std::path::PathBuf>,
+}
 
 impl Commands {
     /// Never use merged settings here. Only the user's own file can start a process.
@@ -25,90 +30,166 @@ impl Commands {
         settings::user_settings_file()
             .and_then(|file| fs::read(file).ok())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .map_or_else(
-                || Self(Vec::new()),
-                |settings| Self::from_settings(&settings),
-            )
+            .map_or_else(Self::default, |settings| Self::from_settings(&settings))
     }
 
     fn from_settings(settings: &Value) -> Self {
-        let mut commands = Vec::new();
-        if settings["disableAllHooks"] != true {
-            for group in settings["hooks"]["UserPromptSubmit"]
-                .as_array()
-                .into_iter()
-                .flatten()
-            {
-                for handler in group["hooks"].as_array().into_iter().flatten() {
-                    if handler["type"] != "command" {
-                        continue;
-                    }
-                    if let Some(command) = handler["command"].as_str() {
-                        let timeout = handler["timeout"]
-                            .as_f64()
-                            .and_then(|s| Duration::try_from_secs_f64(s).ok())
-                            .unwrap_or(Duration::from_secs(600));
-                        commands.push(Handler {
-                            command: command.to_owned(),
-                            timeout,
-                        });
-                    }
-                }
+        if settings["disableAllHooks"] == true {
+            return Self::default();
+        }
+        let startup = handlers(&settings["hooks"]["SessionStart"], true);
+        let prompt = handlers(&settings["hooks"]["UserPromptSubmit"], false);
+        let bash = if startup.is_empty() && prompt.is_empty() {
+            None
+        } else {
+            tools::find_bash(|key| env::var(key).ok())
+        };
+        Self {
+            startup,
+            prompt,
+            bash,
+        }
+    }
+}
+
+fn handlers(groups: &Value, startup: bool) -> Vec<Handler> {
+    let mut commands = Vec::new();
+    for group in groups.as_array().into_iter().flatten() {
+        if startup
+            && group
+                .get("matcher")
+                .is_some_and(|m| !matches!(m.as_str(), Some("" | "*" | "startup")))
+        {
+            continue;
+        }
+        for handler in group["hooks"].as_array().into_iter().flatten() {
+            if handler["type"] != "command" {
+                continue;
+            }
+            if let Some(command) = handler["command"].as_str() {
+                let timeout = handler["timeout"]
+                    .as_f64()
+                    .and_then(|s| Duration::try_from_secs_f64(s).ok())
+                    .unwrap_or(Duration::from_secs(600));
+                commands.push(Handler {
+                    command: command.to_owned(),
+                    timeout,
+                });
             }
         }
-        Self(commands)
     }
+    commands
 }
 
 impl PromptHooks for Commands {
     fn run(
-        &self,
-        event: &UserPromptSubmit<'_>,
+        &mut self,
+        input: &Input<'_>,
         interrupt: &Interrupt,
+        report: &mut dyn FnMut(Progress<'_>),
     ) -> Result<Vec<Context>, Blocked> {
         let mut contexts = Vec::new();
-        if self.0.is_empty() {
+        let startup = matches!(input.hook, Hook::SessionStart);
+        let handlers = if startup { &self.startup } else { &self.prompt };
+        if handlers.is_empty() || interrupt.is_set() {
             return Ok(contexts);
         }
-        let Some(bash) = tools::find_bash(|key| env::var(key).ok()) else {
+        let Some(bash) = &self.bash else {
+            // Shell discovery is shared by both events and every Turn of this run.
+            self.startup.clear();
+            self.prompt.clear();
+            report(Progress::NoShell);
             return Ok(contexts);
         };
-        let input = json!({
-            "session_id":event.session_id,
-            "transcript_path":event.transcript_path.to_string_lossy(),
-            "cwd":event.cwd.to_string_lossy(),
-            "prompt_id":event.prompt_id,
-            "permission_mode":event.mode.name(),
-            "hook_event_name":"UserPromptSubmit",
-            "prompt":event.prompt
+        let mut stdin = json!({
+            "session_id":input.session_id,
+            "transcript_path":input.transcript_path.to_string_lossy(),
+            "cwd":input.cwd.to_string_lossy()
         });
-        let input = format!("{input}\n");
-        for handler in &self.0 {
+        let env_dir = match input.hook {
+            Hook::SessionStart => {
+                stdin["hook_event_name"] = json!("SessionStart");
+                stdin["source"] = json!("startup");
+                let dir = input.profile.join("session-env").join(input.session_id);
+                let _ = fs::create_dir_all(&dir);
+                Some(dir)
+            }
+            Hook::UserPromptSubmit {
+                prompt_id,
+                mode,
+                prompt,
+            } => {
+                stdin["prompt_id"] = json!(prompt_id);
+                stdin["permission_mode"] = json!(mode.name());
+                stdin["hook_event_name"] = json!("UserPromptSubmit");
+                stdin["prompt"] = json!(prompt);
+                None
+            }
+        };
+        let stdin = format!("{stdin}\n");
+        for (index, handler) in handlers.iter().enumerate() {
             if interrupt.is_set() {
                 break;
             }
-            let mut command = tools::child_command(&bash, None);
+            let mut command = tools::child_command(bash, None);
             command
                 .args(["-c", &handler.command])
-                .current_dir(event.cwd)
+                .current_dir(input.cwd)
                 .env("RYUZI", "1")
                 .env("RYUZI_ENTRYPOINT", Entrypoint::Print.name())
                 .env(
                     "RYUZI_PROJECT_DIR",
-                    event.cwd.to_string_lossy().replace('\\', "/"),
+                    input.cwd.to_string_lossy().replace('\\', "/"),
                 )
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            let Ok(output) = invoke(command, input.as_bytes(), handler.timeout, interrupt) else {
-                continue;
+            if let Some(dir) = &env_dir {
+                command.env(
+                    "RYUZI_ENV_FILE",
+                    dir.join(format!("sessionstart-hook-{index}.sh")),
+                );
+            }
+            report(Progress::Started);
+            let output = match invoke(command, stdin.as_bytes(), handler.timeout, interrupt) {
+                Ok(output) => output,
+                Err(error) => {
+                    let outcome = if error.kind() == io::ErrorKind::Interrupted {
+                        Outcome::Cancelled
+                    } else {
+                        Outcome::Error
+                    };
+                    report(Progress::Finished {
+                        stdout: "",
+                        stderr: "",
+                        exit_code: 1,
+                        outcome,
+                    });
+                    continue;
+                }
             };
-            match output.status.code() {
-                Some(0) => contexts.extend(String::from_utf8(output.stdout).ok().and_then(context)),
-                Some(2) => {
+            let exit_code = output.status.code().unwrap_or(1);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            report(Progress::Finished {
+                stdout: &String::from_utf8_lossy(&output.stdout),
+                stderr: &stderr,
+                exit_code,
+                outcome: if exit_code == 0 {
+                    Outcome::Success
+                } else {
+                    Outcome::Error
+                },
+            });
+            match exit_code {
+                0 => contexts.extend(
+                    std::str::from_utf8(&output.stdout)
+                        .ok()
+                        .and_then(|text| context(text, startup)),
+                ),
+                2 if !startup => {
                     return Err(Blocked {
                         command: handler.command.clone(),
-                        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+                        stderr: stderr.into_owned(),
                     })
                 }
                 _ => {}
@@ -118,12 +199,15 @@ impl PromptHooks for Commands {
     }
 }
 
-fn context(output: String) -> Option<Context> {
+fn context(output: &str, startup: bool) -> Option<Context> {
     let text = output.trim();
     if text.is_empty() {
         return None;
     }
     if text.starts_with(['{', '[']) {
+        if startup {
+            return None;
+        }
         let json: Value = serde_json::from_str(text).ok()?;
         let specific = &json["hookSpecificOutput"];
         if specific["hookEventName"] != "UserPromptSubmit" {
@@ -135,7 +219,7 @@ fn context(output: String) -> Option<Context> {
     let text = output
         .strip_suffix("\r\n")
         .or_else(|| output.strip_suffix('\n'))
-        .unwrap_or(&output);
+        .unwrap_or(output);
     Some(Context::Success(text.to_owned()))
 }
 
@@ -307,9 +391,46 @@ mod tests {
             {"type":"command","command":"sleep 660"},
             {"type":"command","command":"sleep 8","timeout":2}
         ]}]}}));
-        assert_eq!(commands.0.len(), 2);
-        assert_eq!(commands.0[0].timeout, Duration::from_secs(600));
-        assert_eq!(commands.0[1].timeout, Duration::from_secs(2));
+        assert_eq!(commands.prompt.len(), 2);
+        assert_eq!(commands.prompt[0].timeout, Duration::from_secs(600));
+        assert_eq!(commands.prompt[1].timeout, Duration::from_secs(2));
+    }
+
+    #[test]
+    fn hook_no_shell_only_once_for_runnable_commands() {
+        let scratch = Scratch::new("hook-no-shell");
+        let mut commands = Commands::from_settings(&json!({"hooks":{
+            "SessionStart":[{"hooks":[{"type":"command","command":"unused"}]}],
+            "UserPromptSubmit":[{"hooks":[{"type":"command","command":"unused"}]}]
+        }}));
+        commands.bash = None;
+        let mut notices = 0;
+        let prompt = Hook::UserPromptSubmit {
+            prompt_id: "p",
+            mode: Mode::Default,
+            prompt: "test",
+        };
+        for hook in [Hook::SessionStart, prompt, prompt] {
+            let input = Input {
+                hook,
+                session_id: "s",
+                cwd: &scratch.0,
+                profile: &scratch.0,
+                transcript_path: &scratch.0.join("s.jsonl"),
+            };
+            let mut report = |progress: Progress<'_>| {
+                assert!(matches!(progress, Progress::NoShell));
+                notices += 1;
+            };
+            commands
+                .run(&input, &Interrupt::default(), &mut report)
+                .unwrap();
+            Commands::default()
+                .run(&input, &Interrupt::default(), &mut report)
+                .unwrap();
+        }
+        assert_eq!(notices, 1);
+        assert!(!scratch.0.join("session-env").exists());
     }
 
     #[test]
@@ -321,22 +442,24 @@ mod tests {
             "(echo started > child; sleep 2; echo survived > survivor) &\nsleep 8\n",
         )
         .unwrap();
-        let commands = Commands(vec![Handler {
-            command: "bash hook.sh".into(),
-            timeout: Duration::from_secs(10),
-        }]);
-        let event = UserPromptSubmit {
+        let mut commands = Commands::from_settings(&json!({"hooks":{"UserPromptSubmit":[{"hooks":[
+            {"type":"command","command":"bash hook.sh","timeout":10}
+        ]}]}}));
+        let event = Input {
             session_id: "s",
             transcript_path: &cwd.join("s.jsonl"),
             cwd,
-            prompt_id: "p",
-            mode: Mode::Default,
-            prompt: "hello",
+            profile: cwd,
+            hook: Hook::UserPromptSubmit {
+                prompt_id: "p",
+                mode: Mode::Default,
+                prompt: "hello",
+            },
         };
         let interrupt = Interrupt::default();
         let start = Instant::now();
         thread::scope(|s| {
-            let hook = s.spawn(|| commands.run(&event, &interrupt));
+            let hook = s.spawn(|| commands.run(&event, &interrupt, &mut |_| {}));
             while !cwd.join("child").exists()
                 && !hook.is_finished()
                 && start.elapsed() < Duration::from_secs(4)

@@ -125,6 +125,7 @@ pub struct PrintOptions {
     pub output: OutputFormat,
     /// Whether the prompts are user records on stdin (`--input-format stream-json`).
     pub records: bool,
+    pub include_hook_events: bool,
     pub verbose: bool,
     /// `--dangerously-skip-permissions`, `--permission-mode`, `--allowedTools` and
     /// `--disallowedTools`, and the `--add-dir` directories, as given.
@@ -598,6 +599,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut models = vec![];
     let mut account = None;
     let mut verbose = false;
+    let mut include_hook_events = false;
     let mut permissions = Launch::default();
     let mut system = SystemPrompt::default();
     let mut reopens = vec![];
@@ -746,6 +748,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 verbose = true;
                 continue;
             }
+            "--include-hook-events" => {
+                include_hook_events = true;
+                continue;
+            }
             "--disable-slash-commands" => {
                 slash_commands = false;
                 continue;
@@ -890,6 +896,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         model,
         output,
         records,
+        include_hook_events,
         verbose,
         permissions,
         system,

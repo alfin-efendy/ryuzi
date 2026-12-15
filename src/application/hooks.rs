@@ -1,17 +1,43 @@
-//! What the user's prompt hooks contribute to a Turn.
+//! What the user's startup and prompt hooks contribute to a Turn.
 use std::path::Path;
 
 use super::retry::Interrupt;
 use crate::domain::permission::Mode;
 use crate::domain::session::Message;
 
-pub struct UserPromptSubmit<'a> {
+#[derive(Clone, Copy)]
+pub enum Hook<'a> {
+    SessionStart,
+    UserPromptSubmit {
+        prompt_id: &'a str,
+        mode: Mode,
+        prompt: &'a str,
+    },
+}
+
+pub struct Input<'a> {
     pub session_id: &'a str,
     pub transcript_path: &'a Path,
     pub cwd: &'a Path,
-    pub prompt_id: &'a str,
-    pub mode: Mode,
-    pub prompt: &'a str,
+    pub profile: &'a Path,
+    pub hook: Hook<'a>,
+}
+
+pub enum Outcome {
+    Success,
+    Error,
+    Cancelled,
+}
+
+pub enum Progress<'a> {
+    NoShell,
+    Started,
+    Finished {
+        stdout: &'a str,
+        stderr: &'a str,
+        exit_code: i32,
+        outcome: Outcome,
+    },
 }
 
 pub enum Context {
@@ -27,21 +53,26 @@ pub struct Blocked {
 
 pub trait PromptHooks {
     fn run(
-        &self,
-        event: &UserPromptSubmit<'_>,
+        &mut self,
+        input: &Input<'_>,
         interrupt: &Interrupt,
+        report: &mut dyn FnMut(Progress<'_>),
     ) -> Result<Vec<Context>, Blocked>;
 }
 
 pub fn check(
-    hooks: &dyn PromptHooks,
-    event: &UserPromptSubmit<'_>,
+    hooks: &mut dyn PromptHooks,
+    input: &Input<'_>,
     interrupt: &Interrupt,
+    report: &mut dyn FnMut(Progress<'_>),
 ) -> Result<Option<Message>, Blocked> {
     let paragraphs = hooks
-        .run(event, interrupt)?
+        .run(input, interrupt, report)?
         .into_iter()
         .map(|context| match context {
+            Context::Success(text) if matches!(input.hook, Hook::SessionStart) => {
+                format!("{STARTUP}{text}")
+            }
             Context::Success(text) => format!("{SUCCESS}{text}"),
             Context::Additional(text) => format!("{ADDITIONAL}{text}"),
         })
@@ -49,11 +80,12 @@ pub fn check(
     Ok((!paragraphs.is_empty()).then(|| Message::System(paragraphs.join("\n\n"))))
 }
 
+const STARTUP: &str = "SessionStart:startup hook success: ";
 const SUCCESS: &str = "UserPromptSubmit hook success: ";
 const ADDITIONAL: &str = "UserPromptSubmit hook additional context: ";
 
-/// The first prompt's note shares the environment block on every send, including
-/// after resume. Later prompts keep their notes immediately after their own text.
+/// The first prompt carries the startup and prompt notes in journal order.
+/// They surround the environment on every send, including after resume.
 pub fn in_environment(messages: &mut Vec<Message>, environment: &mut String) {
     let Some(first) = messages
         .iter()
@@ -61,6 +93,12 @@ pub fn in_environment(messages: &mut Vec<Message>, environment: &mut String) {
     else {
         return;
     };
+    if let Some(Message::System(text)) = messages.get(first + 1) {
+        if text.starts_with(STARTUP) {
+            environment.insert_str(0, &format!("{text}\n\n"));
+            messages.remove(first + 1);
+        }
+    }
     if let Some(Message::System(text)) = messages.get(first + 1) {
         if text.starts_with(SUCCESS) || text.starts_with(ADDITIONAL) {
             environment.push_str("\n\n");
@@ -78,11 +116,18 @@ mod tests {
 
     impl PromptHooks for Fake {
         fn run(
-            &self,
-            event: &UserPromptSubmit<'_>,
+            &mut self,
+            input: &Input<'_>,
             _: &Interrupt,
+            _: &mut dyn FnMut(Progress<'_>),
         ) -> Result<Vec<Context>, Blocked> {
-            if event.prompt == "blocked" {
+            if matches!(
+                input.hook,
+                Hook::UserPromptSubmit {
+                    prompt: "blocked",
+                    ..
+                }
+            ) {
                 return Err(Blocked {
                     command: "check".into(),
                     stderr: "reason\n".into(),
@@ -97,23 +142,27 @@ mod tests {
 
     #[test]
     fn prompt_hook_context_and_block() {
-        let mut event = UserPromptSubmit {
+        let event = |prompt| Input {
             session_id: "s",
             transcript_path: Path::new("s.jsonl"),
             cwd: Path::new("."),
-            prompt_id: "p",
-            mode: Mode::Default,
-            prompt: "hello",
+            profile: Path::new("."),
+            hook: Hook::UserPromptSubmit {
+                prompt_id: "p",
+                mode: Mode::Default,
+                prompt,
+            },
         };
         let interrupt = Interrupt::default();
         let expected = "UserPromptSubmit hook success: first\n\nUserPromptSubmit hook additional context: second";
         assert_eq!(
-            check(&Fake, &event, &interrupt).unwrap(),
+            check(&mut Fake, &event("hello"), &interrupt, &mut |_| {}).unwrap(),
             Some(Message::System(expected.into()))
         );
-        event.prompt = "blocked";
         assert_eq!(
-            check(&Fake, &event, &interrupt).unwrap_err().stderr,
+            check(&mut Fake, &event("blocked"), &interrupt, &mut |_| {})
+                .unwrap_err()
+                .stderr,
             "reason\n"
         );
     }

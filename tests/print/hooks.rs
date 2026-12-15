@@ -1,4 +1,4 @@
-//! UserPromptSubmit print cases from fixtures/extensions.
+//! SessionStart and UserPromptSubmit print cases from fixtures/extensions.
 use super::{feed, forward, state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};
 use serde_json::{json, Value};
 use std::fs;
@@ -24,13 +24,17 @@ fn user(dirs: &FreshDirs, settings: &Value) {
 }
 
 fn print(dirs: &FreshDirs, mock: &MockProvider, args: &[&str]) -> String {
+    print_input(dirs, mock, args, "")
+}
+
+fn print_input(dirs: &FreshDirs, mock: &MockProvider, args: &[&str], input: &str) -> String {
     let mut cmd = dirs.command(args);
     cmd.env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("C10_HOOK_LOG", dirs.harness())
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
         .env("ANTHROPIC_MODEL", "claude-opus-5-5")
         .env("ANTHROPIC_BASE_URL", mock.base_url());
-    let output = feed(&mut cmd, "");
+    let output = feed(&mut cmd, input);
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
     assert!(output.status.success());
     String::from_utf8(output.stdout).unwrap()
@@ -131,12 +135,7 @@ echo 'c10 UserPromptSubmit stderr line' >&2
 fn print_hook_user_untrusted_two_requests() {
     // user-and-flag-hooks-untrusted-120x40-and-print.json, print.cases user.
     let dirs = FreshDirs::new();
-    let handler = script(
-        &dirs,
-        "user",
-        "echo 'c10 User-UserPromptSubmit stdout line'\necho 'stderr line' >&2\n",
-    );
-    user(&dirs, &settings(json!([handler])));
+    both(&dirs, "User-");
     let queue = dirs.harness().join("tool.sse");
     fs::write(
         &queue,
@@ -150,7 +149,7 @@ fn print_hook_user_untrusted_two_requests() {
     .unwrap();
     let mock =
         MockProvider::start_with(dirs.harness(), &["--queue-events", queue.to_str().unwrap()]);
-    print(
+    let output = print(
         &dirs,
         &mock,
         &[
@@ -159,9 +158,17 @@ fn print_hook_user_untrusted_two_requests() {
             "--output-format",
             "stream-json",
             "--verbose",
+            "--include-hook-events",
         ],
     );
+    let records = lines(&output);
+    successful_pair(&records, "SessionStart", "User-");
+    successful_pair(&records[2..], "UserPromptSubmit", "User-");
+    assert_eq!(records[4]["subtype"], "init");
+    assert_eq!(records[5]["type"], "assistant");
+    assert_eq!(records.last().unwrap()["subtype"], "success");
     let bodies = requests(mock, 2);
+    assert_start(&bodies[0], "c10 User-SessionStart stdout line");
     check(
         &bodies[0],
         "Create the marker directory.",
@@ -188,14 +195,20 @@ fn print_hook_project_and_local_never_run() {
         fs::create_dir(&project).unwrap();
         let other = script(&dirs, "other", "echo unexpected >> ran");
         let mut settings = settings(json!([other]));
+        settings["hooks"]["SessionStart"] = settings["hooks"]["UserPromptSubmit"].clone();
         for file in ["settings.json", "settings.local.json"] {
             fs::write(project.join(file), settings.to_string()).unwrap();
         }
-        settings["hooks"]["SessionStart"] = settings["hooks"]["UserPromptSubmit"].clone();
+        settings["hooks"]["SessionStart"][0]["hooks"] =
+            json!([script(&dirs, "start", "echo startup > started")]);
         settings["hooks"]["UserPromptSubmit"][0]["hooks"] = json!([
             {"type":"prompt","command":other["command"]},script(&dirs,"own","echo user >> ran")]);
         user(&dirs, &settings);
         replay(&dirs);
+        assert_eq!(
+            fs::read_to_string(dirs.workspace.join("started")).unwrap(),
+            "startup\n"
+        );
         assert_eq!(
             fs::read_to_string(dirs.workspace.join("ran")).unwrap(),
             "user\n"
@@ -422,6 +435,574 @@ echo done > parent
     assert!(dirs.workspace.join("child").exists());
     assert!((2.0..7.0).contains(&start.elapsed().as_secs_f64()));
     assert!(!body.to_string().contains("discard"));
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(!dirs.workspace.join("survivor").exists());
+    assert!(!dirs.workspace.join("parent").exists());
+}
+
+const STREAM: &[&str] = &["-p", PROMPT, "--output-format", "stream-json", "--verbose"];
+const INCLUDE: &str = "--include-hook-events";
+
+fn lines(output: &str) -> Vec<Value> {
+    assert!(output.ends_with('\n'));
+    output
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn stream(dirs: &FreshDirs, mock: &MockProvider, include: bool) -> Vec<Value> {
+    let mut args = STREAM.to_vec();
+    if include {
+        args.push(INCLUDE);
+    }
+    lines(&print(dirs, mock, &args))
+}
+
+fn pair(records: &[Value], event: &str, stdout: &str, stderr: &str, code: i32, outcome: &str) {
+    // session-start-and-prompt-submit-hooks-print.json, cases[2].expect.records.
+    let name = if event == "SessionStart" {
+        "SessionStart:startup"
+    } else {
+        event
+    };
+    let hook = &records[0]["hook_id"];
+    assert!(!hook.as_str().unwrap().is_empty());
+    let session = &records.last().unwrap()["session_id"];
+    assert_eq!(session.as_str().unwrap().len(), 36);
+    for (i, subtype) in ["hook_started", "hook_response"].iter().enumerate() {
+        let record = &records[i];
+        let mut expected = json!({"type":"system","subtype":subtype,"hook_id":hook,
+            "hook_name":name,"hook_event":event});
+        if i == 1 {
+            expected["output"] = json!(format!("{stdout}{stderr}"));
+            expected["stdout"] = json!(stdout);
+            expected["stderr"] = json!(stderr);
+            expected["exit_code"] = json!(code);
+            expected["outcome"] = json!(outcome);
+        }
+        assert_eq!(record["uuid"].as_str().unwrap().len(), 36);
+        assert!(record["written_at"].as_str().unwrap().ends_with('Z'));
+        expected["uuid"] = record["uuid"].clone();
+        expected["session_id"] = session.clone();
+        expected["written_at"] = record["written_at"].clone();
+        // Compare serialized objects so member order counts too.
+        assert_eq!(record.to_string(), expected.to_string());
+    }
+    assert_ne!(records[0]["uuid"], records[1]["uuid"]);
+}
+
+fn successful_pair(records: &[Value], event: &str, tag: &str) {
+    pair(
+        records,
+        event,
+        &format!("c10 {tag}{event} stdout line\n"),
+        &format!("c10 {tag}{event} stderr line\n"),
+        0,
+        "success",
+    );
+}
+
+fn reply(records: &[Value], text: &str) {
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[0]["type"], "system");
+    assert_eq!(records[0]["subtype"], "init");
+    assert_eq!(records[1]["type"], "assistant");
+    assert_eq!(records[1]["message"]["content"][0]["text"], text);
+    assert_eq!(records[2]["type"], "result");
+    assert_eq!(records[2]["subtype"], "success");
+    assert_eq!(records[2]["num_turns"], 1);
+    assert_eq!(records[2]["result"], text);
+}
+
+fn startup(handlers: Value) -> Value {
+    json!({"hooks":{"SessionStart":[{"hooks":handlers}]}})
+}
+
+fn both(dirs: &FreshDirs, tag: &str) {
+    let mut config = json!({"hooks":{}});
+    for event in ["SessionStart", "UserPromptSubmit"] {
+        let handler = script(
+            dirs,
+            event,
+            &format!(
+                r#"cat > "$C10_HOOK_LOG/{event}.stdin"
+printf '%s\n' "$RYUZI" "$RYUZI_ENTRYPOINT" "$RYUZI_PROJECT_DIR" "$ANTHROPIC_API_KEY" "$RYUZI_ENV_FILE" "$RYUZI_PLUGIN_ROOT" "$RYUZI_PLUGIN_DATA" > "$C10_HOOK_LOG/{event}.env"
+echo 'c10 {tag}{event} stdout line'
+echo 'c10 {tag}{event} stderr line' >&2
+echo {event} >> "$C10_HOOK_LOG/order"
+"#
+            ),
+        );
+        config["hooks"][event] = json!([{"hooks":[handler]}]);
+    }
+    user(dirs, &config);
+}
+
+fn assert_start(body: &Value, line: &str) {
+    let text = body["messages"][1]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with(&format!(
+            "SessionStart:startup hook success: {line}\n\n# Environment\n"
+        )),
+        "{text}"
+    );
+    assert_eq!(
+        body.to_string()
+            .matches("SessionStart:startup hook")
+            .count(),
+        1
+    );
+}
+
+fn combined(include: Option<bool>) {
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    both(&dirs, "");
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    if let Some(include) = include {
+        let records = stream(&dirs, &mock, include);
+        successful_pair(&records, "SessionStart", "");
+        if include {
+            successful_pair(&records[2..], "UserPromptSubmit", "");
+            assert_ne!(records[0]["hook_id"], records[2]["hook_id"]);
+        }
+        reply(&records[if include { 4 } else { 2 }..], "Mock reply.");
+    } else {
+        assert_eq!(print(&dirs, &mock, &["-p", PROMPT]), "Mock reply.\n");
+    }
+    let body = requests(mock, 1).remove(0);
+    check(
+        &body,
+        PROMPT,
+        "\n\nUserPromptSubmit hook success: c10 UserPromptSubmit stdout line",
+    );
+    assert_start(&body, "c10 SessionStart stdout line");
+    assert!(!body.to_string().contains("stderr line"));
+    let log = |name: &str| fs::read_to_string(dirs.harness().join(name)).unwrap();
+    assert_eq!(log("order"), "SessionStart\nUserPromptSubmit\n");
+    let prompt: Value = serde_json::from_str(&log("UserPromptSubmit.stdin")).unwrap();
+    let session = prompt["session_id"].as_str().unwrap();
+    let expected = json!({"session_id":session, "transcript_path":prompt["transcript_path"],
+        "cwd":dirs.workspace, "hook_event_name":"SessionStart", "source":"startup"});
+    assert_eq!(log("SessionStart.stdin"), format!("{expected}\n"));
+    let env = format!("1\nsdk-cli\n{}\n{DUMMY_KEY}\n", forward(&dirs.workspace));
+    let file = dirs
+        .dir("config")
+        .join("session-env")
+        .join(session)
+        .join("sessionstart-hook-0.sh");
+    assert_eq!(
+        log("SessionStart.env"),
+        format!("{env}{}\n\n\n", file.display())
+    );
+    assert_eq!(log("UserPromptSubmit.env"), format!("{env}\n\n\n"));
+    let entries: Vec<_> = dirs
+        .entries("config")
+        .into_iter()
+        .filter(|s| s.starts_with("session-env"))
+        .collect();
+    assert_eq!(
+        entries,
+        ["session-env/".to_owned(), format!("session-env/{session}/")]
+    );
+}
+
+#[test]
+fn print_hook_combined_text() {
+    combined(None);
+}
+
+#[test]
+fn print_hook_combined_stream() {
+    combined(Some(false));
+}
+
+#[test]
+fn print_hook_combined_stream_include() {
+    combined(Some(true));
+}
+
+#[test]
+fn print_hook_hk_session_start() {
+    // user-prompt-submit-block-and-startup-print.json, hk-session-start.
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    user(
+        &dirs,
+        &startup(json!([script(
+            &dirs,
+            "theta",
+            "printf 'START_THETA\\r\\n'"
+        )])),
+    );
+    let mock = MockProvider::start(dirs.harness(), "Hello.");
+    let result: Value = serde_json::from_str(&print(
+        &dirs,
+        &mock,
+        &[
+            "-p",
+            "Say hello.",
+            "--model",
+            "claude-opus-5-5",
+            "--output-format",
+            "json",
+        ],
+    ))
+    .unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../fixtures/extensions/user-prompt-submit-block-and-startup-print.json"
+    ))
+    .unwrap();
+    let expected = &fixture["cases"][2]["expect"];
+    assert_eq!(
+        json!(result.as_object().unwrap().keys().collect::<Vec<_>>()),
+        expected["stdoutKeys"]
+    );
+    for (key, value) in expected["stdoutJson"].as_object().unwrap() {
+        assert_eq!(result[key], *value);
+    }
+    let body = requests(mock, 1).remove(0);
+    check(&body, "Say hello.", "");
+    assert_start(&body, "START_THETA");
+    let path = dirs
+        .entries("config")
+        .into_iter()
+        .find(|s| s.ends_with(".jsonl"))
+        .unwrap();
+    let journal = fs::read_to_string(dirs.dir("config").join(path)).unwrap();
+    let notes: Vec<_> = lines(&journal)
+        .into_iter()
+        .filter(|v| v["type"] == "system" && v["subtype"] == "message")
+        .collect();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        notes[0]["content"],
+        "SessionStart:startup hook success: START_THETA"
+    );
+}
+
+#[test]
+fn print_hook_marker_with_and_without_option() {
+    // plugin-dir-hook-data-print.json, hook_response, replayed from the user's file.
+    let dirs = FreshDirs::new();
+    user(
+        &dirs,
+        &settings(json!([script(&dirs, "marker", "echo DATA_HOOK_MARKER")])),
+    );
+    let mock = MockProvider::start(dirs.harness(), "C10_REPLY");
+    let mut args = vec![
+        "-p",
+        "C10_PROMPT",
+        "--verbose",
+        "--output-format",
+        "stream-json",
+    ];
+    reply(&lines(&print(&dirs, &mock, &args)), "C10_REPLY");
+    args.push(INCLUDE);
+    let records = lines(&print(&dirs, &mock, &args));
+    pair(
+        &records,
+        "UserPromptSubmit",
+        "DATA_HOOK_MARKER\n",
+        "",
+        0,
+        "success",
+    );
+    reply(&records[2..], "C10_REPLY");
+    for body in requests(mock, 2) {
+        check(
+            &body,
+            "C10_PROMPT",
+            "\n\nUserPromptSubmit hook success: DATA_HOOK_MARKER",
+        );
+    }
+}
+
+#[test]
+fn print_hook_block_records() {
+    let dirs = FreshDirs::new();
+    user(
+        &dirs,
+        &settings(json!([script(
+            &dirs,
+            "block2",
+            "echo before\necho reason >&2\nexit 2"
+        )])),
+    );
+    let mock = MockProvider::start(dirs.harness(), "unused");
+    let records = stream(&dirs, &mock, true);
+    requests(mock, 0);
+    pair(
+        &records,
+        "UserPromptSubmit",
+        "before\n",
+        "reason\n",
+        2,
+        "error",
+    );
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[2]["type"], "result");
+    assert_eq!(records[2]["num_turns"], 0);
+    assert!(records[2]["result"].as_str().unwrap().contains("reason\n"));
+}
+
+// hook-timeout-and-missing-command-print.json. Text and JSON also accept the flag silently.
+fn failure(timeout: bool, format: &str) {
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let handler = if timeout {
+        let mut handler = script(&dirs, "slow", "cat > attempted\nsleep 5\necho discard");
+        handler["timeout"] = json!(1);
+        handler
+    } else {
+        json!({"type":"command","command":"c10-no-such-command"})
+    };
+    user(&dirs, &settings(json!([handler])));
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    match format {
+        "stream-json" => {
+            let records = stream(&dirs, &mock, true);
+            if timeout {
+                pair(&records, "UserPromptSubmit", "", "", 1, "cancelled");
+            } else {
+                let stderr = records[1]["stderr"].as_str().unwrap();
+                assert!(
+                    stderr.ends_with("bash: line 1: c10-no-such-command: command not found\n"),
+                    "{stderr}"
+                );
+                pair(&records, "UserPromptSubmit", "", stderr, 127, "error");
+            }
+            reply(&records[2..], "Mock reply.");
+        }
+        "text" => {
+            assert_eq!(print(&dirs, &mock, &["-p", PROMPT]), "Mock reply.\n");
+            assert_eq!(
+                print(&dirs, &mock, &["-p", PROMPT, INCLUDE]),
+                "Mock reply.\n"
+            );
+        }
+        _ => {
+            let output = print(
+                &dirs,
+                &mock,
+                &["-p", PROMPT, "--output-format", "json", INCLUDE],
+            );
+            let result: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(result["result"], "Mock reply.");
+            assert_eq!(result["num_turns"], 1);
+            assert!(!output.contains("hook"));
+        }
+    }
+    for body in requests(mock, if format == "text" { 2 } else { 1 }) {
+        check(&body, PROMPT, "");
+        let text = body["messages"][1]["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("# Environment\n"));
+        assert!(!text.contains("discard") && !text.contains("c10-no-such-command"));
+    }
+    assert_eq!(dirs.workspace.join("attempted").exists(), timeout);
+}
+
+#[test]
+fn print_hook_timeout_text() {
+    failure(true, "text");
+}
+#[test]
+fn print_hook_missing_text() {
+    failure(false, "text");
+}
+#[test]
+fn print_hook_timeout_json() {
+    failure(true, "json");
+}
+#[test]
+fn print_hook_missing_json() {
+    failure(false, "json");
+}
+#[test]
+fn print_hook_timeout_stream() {
+    failure(true, "stream-json");
+}
+#[test]
+fn print_hook_missing_stream() {
+    failure(false, "stream-json");
+}
+
+#[test]
+fn print_hook_startup_matchers_and_disable() {
+    let dirs = FreshDirs::new();
+    let mut groups = vec![json!({"hooks":[script(&dirs,"absent","echo absent >> ran")]})];
+    for (i, matcher) in json!([
+        "",
+        "*",
+        "startup",
+        "resume",
+        "^startup$",
+        "Startup",
+        " startup",
+        null,
+        1
+    ])
+    .as_array()
+    .unwrap()
+    .iter()
+    .enumerate()
+    {
+        let h = script(&dirs, &format!("case{i}"), &format!("echo {i} >> ran"));
+        groups.push(json!({"matcher":matcher,"hooks":[h]}));
+    }
+    let mut config = json!({"hooks":{"SessionStart":groups}, "disableAllHooks":true});
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    user(&dirs, &config);
+    reply(&stream(&dirs, &mock, false), "Mock reply.");
+    assert!(!dirs.workspace.join("ran").exists());
+    assert!(!dirs.dir("config").join("session-env").exists());
+    config["disableAllHooks"] = json!(false);
+    user(&dirs, &config);
+    print(&dirs, &mock, &["-p", PROMPT]);
+    requests(mock, 2);
+    assert_eq!(
+        fs::read_to_string(dirs.workspace.join("ran")).unwrap(),
+        "absent\n0\n1\n2\n"
+    );
+}
+
+#[test]
+fn print_hook_continue_without_history_starts_a_new_session() {
+    // Like print_continues_the_working_directorys_newest_session in tests/sessions.rs.
+    let dirs = FreshDirs::new();
+    both(&dirs, "");
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    print(&dirs, &mock, &["-p", PROMPT, "--continue"]);
+    assert_start(&requests(mock, 1)[0], "c10 SessionStart stdout line");
+}
+
+#[test]
+fn print_hook_startup_resume_and_continue() {
+    let dirs = FreshDirs::new();
+    both(&dirs, "");
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    print(&dirs, &mock, &["-p", PROMPT]);
+    let input: Value =
+        serde_json::from_slice(&fs::read(dirs.harness().join("UserPromptSubmit.stdin")).unwrap())
+            .unwrap();
+    let session = input["session_id"].as_str().unwrap();
+    print(&dirs, &mock, &["-p", "Next.", "--resume", session]);
+    print(&dirs, &mock, &["-p", "Last.", "--continue"]);
+    let bodies = requests(mock, 3);
+    assert_eq!(
+        fs::read_to_string(dirs.harness().join("order")).unwrap(),
+        "SessionStart\nUserPromptSubmit\nUserPromptSubmit\nUserPromptSubmit\n"
+    );
+    assert_start(&bodies[0], "c10 SessionStart stdout line");
+    for body in &bodies[1..] {
+        assert_eq!(
+            body["messages"][1]["content"],
+            bodies[0]["messages"][1]["content"][0]["text"]
+        );
+        assert_eq!(
+            body.to_string()
+                .matches("SessionStart:startup hook")
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn print_hook_startup_once_for_stream_input() {
+    let dirs = FreshDirs::new();
+    both(&dirs, "");
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let record = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Hello\"}}\n";
+    let records = lines(&print_input(
+        &dirs,
+        &mock,
+        &[
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            INCLUDE,
+        ],
+        &record.repeat(2),
+    ));
+    successful_pair(&records, "SessionStart", "");
+    successful_pair(&records[2..], "UserPromptSubmit", "");
+    reply(&records[4..7], "Mock reply.");
+    successful_pair(&records[7..], "UserPromptSubmit", "");
+    reply(&records[9..], "Mock reply.");
+    for body in requests(mock, 2) {
+        assert_eq!(
+            body.to_string()
+                .matches("SessionStart:startup hook")
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn print_hook_startup_ignores_json_and_failures() {
+    let dirs = FreshDirs::new();
+    let handlers = [
+        script(
+            &dirs,
+            "json",
+            r#"echo ' {"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"discard"}}'"#,
+        ),
+        script(&dirs, "array", "echo '[discard'"),
+        script(&dirs, "one", "echo discard\necho bad >&2\nexit 1"),
+        script(&dirs, "two", "echo discard\necho bad >&2\nexit 2"),
+        script(&dirs, "plain", "echo kept"),
+    ];
+    user(&dirs, &startup(json!(handlers)));
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let records = stream(&dirs, &mock, false);
+    assert_eq!(records.len(), 13);
+    pair(
+        &records[4..],
+        "SessionStart",
+        "discard\n",
+        "bad\n",
+        1,
+        "error",
+    );
+    pair(
+        &records[6..],
+        "SessionStart",
+        "discard\n",
+        "bad\n",
+        2,
+        "error",
+    );
+    reply(&records[10..], "Mock reply.");
+    let body = requests(mock, 1).remove(0);
+    assert_start(&body, "kept");
+    assert!(!body.to_string().contains("discard"));
+}
+
+#[test]
+fn print_hook_startup_timeout_ends_sleeping_child() {
+    let dirs = FreshDirs::new();
+    let mut handler = script(
+        &dirs,
+        "start-sleep",
+        "(echo started > child; sleep 3; echo survived > survivor) &\nsleep 8\necho done > parent",
+    );
+    handler["timeout"] = json!(2);
+    user(&dirs, &startup(json!([handler])));
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let start = std::time::Instant::now();
+    let records = stream(&dirs, &mock, false);
+    assert!(dirs.workspace.join("child").exists());
+    assert!((2.0..7.0).contains(&start.elapsed().as_secs_f64()));
+    pair(&records, "SessionStart", "", "", 1, "cancelled");
+    reply(&records[2..], "Mock reply.");
+    let body = requests(mock, 1).remove(0);
+    assert!(!body.to_string().contains("SessionStart"));
     std::thread::sleep(std::time::Duration::from_secs(2));
     assert!(!dirs.workspace.join("survivor").exists());
     assert!(!dirs.workspace.join("parent").exists());

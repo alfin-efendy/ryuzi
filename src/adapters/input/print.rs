@@ -26,7 +26,7 @@ use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
-use crate::application::hooks::{self, Blocked, PromptHooks, UserPromptSubmit};
+use crate::application::hooks::{self, Blocked, Hook, Input, PromptHooks};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{Recorder, ToolRecord};
 use crate::application::tools::Notification;
@@ -114,41 +114,54 @@ impl<P: FnOnce()> Configured<P> {
         actions: &Actions<E>,
         prompt: &str,
         attached: &[Attachment],
-        output: OutputFormat,
+        options: &PrintOptions,
         started: Instant,
     ) -> Result<Outgoing, ExitCode> {
+        let output = options.output;
+        let first = self.prepare.is_some();
         if let Some(prepare) = self.prepare.take() {
             prepare();
         }
         let places = actions.places();
-        let note = if let (Some(cwd), Some(data)) = (places.root(), profile::data_dir()) {
-            let event = UserPromptSubmit {
-                session_id: &session.id,
-                transcript_path: &session
-                    .recorder
-                    .transcript_path()
-                    .unwrap_or_else(|| journal::path(&data, cwd, &session.id)),
-                cwd,
+        let mut notes = Vec::new();
+        if let (Some(cwd), Some(data)) = (places.root(), profile::data_dir()) {
+            let transcript = session
+                .recorder
+                .transcript_path()
+                .unwrap_or_else(|| journal::path(&data, cwd, &session.id));
+            let mut run = |hook| {
+                let input = Input {
+                    session_id: &session.id,
+                    transcript_path: &transcript,
+                    cwd,
+                    profile: &data,
+                    hook,
+                };
+                let mut report = records::hook(options, &session.id, hook);
+                hooks::check(self.hooks.as_mut(), &input, &self.interrupt, &mut report)
+                    .map_err(|reason| blocked(reason, prompt, output, &session.id, started))
+            };
+            // Even --continue opens a fresh Session when there is none to reopen.
+            if first && session.reopened.id.is_none() {
+                notes.extend(run(Hook::SessionStart)?);
+            }
+            notes.extend(run(Hook::UserPromptSubmit {
                 prompt_id: &uuid_v4(),
                 mode: actions.mode(),
                 prompt,
-            };
-            hooks::check(self.hooks.as_ref(), &event, &self.interrupt)
-                .map_err(|reason| blocked(reason, prompt, output, &session.id, started))?
-        } else {
-            None
-        };
+            })?);
+        }
         if self.interrupt.is_set() {
             return Err(cli::answer(EXECUTION_ERROR));
         }
-        if let Some(message) = &note {
+        for message in &notes {
             self.chat.note_prompt_context(message.clone());
         }
         let outgoing = self
             .submit(prompt, attached.to_vec())
             .map_err(|denied| refused(&denied, output))?;
         record_prompt(session, attached, prompt, &outgoing)?;
-        if let Some(message) = note {
+        for message in notes {
             session.recorder.message(&message).map_err(record_failure)?;
         }
         Ok(outgoing)
@@ -592,7 +605,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     }
     if options.records {
         return answer_records(
-            prompts, session, run, actions, &context, plugins, started, spending, attach,
+            prompts, session, run, actions, &context, plugins, started, spending, attach, &options,
         );
     }
     let mentioned = attach(prompt);
@@ -603,7 +616,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         &actions,
         prompt,
         &mentioned.attached,
-        options.output,
+        &options,
         started,
     ) {
         Ok(outgoing) => outgoing,
@@ -964,6 +977,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
     started: Instant,
     mut spending: Spending,
     attach: &Attach<'_>,
+    options: &PrintOptions,
 ) -> ExitCode {
     let mut records = Records::new(
         run.model.clone(),
@@ -983,7 +997,7 @@ fn answer_records<P: FnOnce(), E: Effects>(
             &actions,
             &prompt,
             &mentioned.attached,
-            OutputFormat::StreamJson,
+            options,
             started,
         ) {
             Ok(outgoing) => outgoing,

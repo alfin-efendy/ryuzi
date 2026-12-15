@@ -18,6 +18,7 @@ use super::{
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
 use crate::application::chat::Outgoing;
+use crate::application::hooks::{Hook, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::application::tools::{self, Actions, Effects, Report, Step};
@@ -750,6 +751,73 @@ pub(super) fn missing_resume(id: &str, message: &str) {
         ("startup_failure_reason", string("resume_target_not_found")),
         ("result_index", "0".into()),
     ]));
+}
+
+/// Startup records are always visible in stream-json. Each command has its
+/// own ID, shared only by its start and response before the Turn's init.
+pub(super) fn hook<'a>(
+    options: &super::PrintOptions,
+    session: &'a str,
+    hook: Hook<'_>,
+) -> impl FnMut(Progress<'_>) + 'a {
+    let (name, event, include) = match hook {
+        Hook::SessionStart => ("SessionStart:startup", "SessionStart", true),
+        Hook::UserPromptSubmit { .. } => (
+            "UserPromptSubmit",
+            "UserPromptSubmit",
+            options.include_hook_events,
+        ),
+    };
+    let visible = include && options.output == cli::OutputFormat::StreamJson;
+    let mut id = String::new();
+    move |progress| {
+        if matches!(progress, Progress::NoShell) {
+            cli::report("Hooks were not run: Git Bash was not found.");
+            return;
+        }
+        if !visible {
+            return;
+        }
+        let subtype = if matches!(progress, Progress::Started) {
+            id = uuid_v4();
+            "hook_started"
+        } else {
+            "hook_response"
+        };
+        let mut members = vec![
+            ("type", string("system")),
+            ("subtype", string(subtype)),
+            ("hook_id", string(&id)),
+            ("hook_name", string(name)),
+            ("hook_event", string(event)),
+        ];
+        if let Progress::Finished {
+            stdout,
+            stderr,
+            exit_code,
+            outcome,
+        } = progress
+        {
+            let outcome = match outcome {
+                Outcome::Success => "success",
+                Outcome::Error => "error",
+                Outcome::Cancelled => "cancelled",
+            };
+            members.extend([
+                ("output", string(&format!("{stdout}{stderr}"))),
+                ("stdout", string(stdout)),
+                ("stderr", string(stderr)),
+                ("exit_code", exit_code.to_string()),
+                ("outcome", string(outcome)),
+            ]);
+        }
+        members.extend([
+            ("uuid", string(&uuid_v4())),
+            ("session_id", string(session)),
+            ("written_at", string(&now())),
+        ]);
+        write(&object(&members));
+    }
 }
 
 /// Writes one record, escaped as the comparator's writer escapes it, and LF in one write; a
