@@ -629,3 +629,447 @@ fn inexact_rules() {
     assert_eq!(run.tool_results(1)[0]["is_error"].to_text(), "true");
     assert!(!log(&run).iter().any(|l| l["msg"]["method"] == "tools/call"));
 }
+
+const TS_ECHO: &str = "mcp__ts__echo";
+
+/// Ryuzi's print tools with tool search off, in order.
+const NO_TOOL_SEARCH: [&str; 11] = [
+    "Agent",
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "NotebookEdit",
+    "Read",
+    "Skill",
+    "WebFetch",
+    "WebSearch",
+    "Write",
+];
+
+fn with_tool_search_builtins() -> Vec<&'static str> {
+    let mut names = NO_TOOL_SEARCH.to_vec();
+    names.push("ToolSearch");
+    names.sort_unstable();
+    names
+}
+
+fn sorted_names(names: &[&str]) -> Vec<String> {
+    let mut names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+    names.sort();
+    names
+}
+
+fn peer_echo(name: &str) -> Value {
+    json!({
+        "name": name,
+        "description": "Echo the given text.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "Text to echo"}
+            },
+            "required": ["text"]
+        }
+    })
+}
+
+fn peer_approve(name: &str) -> Value {
+    json!({
+        "name": name,
+        "description": "Answer a permission request.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "tool_name": {"type": "string"},
+                "input": {"type": "object"},
+                "tool_use_id": {"type": "string"}
+            },
+            "required": ["tool_name", "input"]
+        }
+    })
+}
+
+fn launch_case(
+    servers: impl Fn(&Path) -> Value,
+    options: &[&str],
+    scripts: &[String],
+    setup: Setup,
+) -> ToolRun {
+    let run = ToolRun::new_with_argv(
+        |root| {
+            let path = root.join("config.json");
+            fs::write(&path, json!({"mcpServers":servers(root)}).to_string()).unwrap();
+            [
+                "-p",
+                "Use the peer.",
+                "--mcp-config",
+                path.to_str().unwrap(),
+                "--output-format",
+                "stream-json",
+                "--verbose",
+            ]
+            .into_iter()
+            .chain(options.iter().copied())
+            .map(str::to_owned)
+            .collect()
+        },
+        &setup,
+        |_| scripts.to_vec(),
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(run.stderr(), "");
+    run
+}
+
+fn server_log(run: &ToolRun, name: &str) -> Vec<Value> {
+    let log = lines(&fs::read_to_string(run.dirs.harness().join(format!("{name}.jsonl"))).unwrap());
+    assert_eq!(log[0]["type"], "start");
+    assert_eq!(log[0]["cwd"], json!(run.dirs.workspace));
+    assert_eq!(log.last().unwrap()["type"], "eof");
+    log
+}
+
+fn tool_calls(log: &[Value]) -> Vec<Value> {
+    log.iter()
+        .filter(|record| record["msg"]["method"] == "tools/call")
+        .cloned()
+        .collect()
+}
+
+fn last_record(run: &ToolRun) -> Value {
+    lines(run.stdout()).pop().unwrap()
+}
+
+fn check_tool_search_off(
+    run: &ToolRun,
+    request_builtins: &[&str],
+    request_server_tools: &[&str],
+    definitions: &[Value],
+    init_builtins: &[&str],
+) {
+    let first = body(run, 0);
+    let tools = first["tools"].as_array().unwrap();
+    let names: Vec<_> = tools
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    let expected: Vec<_> = request_builtins
+        .iter()
+        .chain(request_server_tools)
+        .copied()
+        .collect();
+    assert_eq!(names, expected);
+    assert_eq!(&tools[request_builtins.len()..], definitions);
+    assert!(!first.to_string().contains("via ToolSearch"));
+    let init: Vec<String> = lines(run.stdout())[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool.as_str().unwrap().to_owned())
+        .collect();
+    let mut expected_init: Vec<String> = init_builtins
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    expected_init.extend(sorted_names(request_server_tools));
+    assert_eq!(init, expected_init);
+}
+
+#[test]
+fn server_tools_offered_when_tool_search_disabled_by_env() {
+    // Case ts-env-false: measurement n99, evidence 1d956e57.
+    let setup = Setup {
+        trusted: true,
+        env: vec![("ENABLE_TOOL_SEARCH", "false".into())],
+        ..Setup::default()
+    };
+    let run = launch_case(
+        |root| json!({"ts":server(root,"ts",&["--tools","echo,approve"])}),
+        &["--allowedTools", TS_ECHO],
+        &[tool_use_script(
+            "msg_ts_env_false_1",
+            "toolu_ts_env_false_1",
+            TS_ECHO,
+            r#"{"text":"ts-env-false"}"#,
+        )],
+        setup,
+    );
+    let server_tools = ["mcp__ts__echo", "mcp__ts__approve"];
+    let definitions = [peer_echo("mcp__ts__echo"), peer_approve("mcp__ts__approve")];
+    check_tool_search_off(
+        &run,
+        &NO_TOOL_SEARCH,
+        &server_tools,
+        &definitions,
+        &NO_TOOL_SEARCH,
+    );
+    let result = last_record(&run);
+    assert_eq!(result["permission_denials"], json!([]));
+    assert_eq!(result["is_error"], json!(false));
+    assert_eq!(
+        run.tool_results(1)[0]["tool_use_id"].str(),
+        "toolu_ts_env_false_1"
+    );
+    assert_eq!(
+        run.tool_results(1)[0]["content"].str(),
+        "echo: ts-env-false"
+    );
+    assert!(run.tool_results(1)[0].get("is_error").is_none());
+    let calls = tool_calls(&server_log(&run, "ts"));
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["msg"]["params"]["name"], "echo");
+    assert_eq!(
+        calls[0]["msg"]["params"]["arguments"],
+        json!({"text":"ts-env-false"})
+    );
+}
+
+#[test]
+fn server_tools_offered_when_tool_search_disallowed() {
+    // Case ts-disallowed: measurement n99, evidence 1d956e57. Ryuzi omits the comparator's
+    // DeferredToolPlaceholder entry (ADR 0025).
+    let run = launch_case(
+        |root| json!({"ts":server(root,"ts",&["--tools","echo,approve"])}),
+        &["--allowedTools", TS_ECHO, "--disallowedTools", "ToolSearch"],
+        &[tool_use_script(
+            "msg_ts_disallowed_1",
+            "toolu_ts_disallowed_1",
+            TS_ECHO,
+            r#"{"text":"ts-disallowed"}"#,
+        )],
+        Setup {
+            trusted: true,
+            ..Setup::default()
+        },
+    );
+    let server_tools = ["mcp__ts__echo", "mcp__ts__approve"];
+    let definitions = [peer_echo("mcp__ts__echo"), peer_approve("mcp__ts__approve")];
+    check_tool_search_off(
+        &run,
+        &NO_TOOL_SEARCH,
+        &server_tools,
+        &definitions,
+        &NO_TOOL_SEARCH,
+    );
+    let result = last_record(&run);
+    assert_eq!(result["permission_denials"], json!([]));
+    assert_eq!(result["is_error"], json!(false));
+    assert_eq!(
+        run.tool_results(1)[0]["content"].str(),
+        "echo: ts-disallowed"
+    );
+    assert!(run.tool_results(1)[0].get("is_error").is_none());
+    let calls = tool_calls(&server_log(&run, "ts"));
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["msg"]["params"]["name"], "echo");
+}
+
+#[test]
+fn server_tools_offered_when_user_denies_tool_search() {
+    // Case ts-deny-rule: measurement n99, evidence 1d956e57. Ryuzi omits the comparator's
+    // DeferredToolPlaceholder entry (ADR 0025).
+    let setup = Setup {
+        trusted: true,
+        settings: vec![(
+            "user",
+            json!({"permissions":{"deny":["ToolSearch"]}}).to_string(),
+        )],
+        ..Setup::default()
+    };
+    let run = launch_case(
+        |root| json!({"ts":server(root,"ts",&["--tools","echo,approve"])}),
+        &["--allowedTools", TS_ECHO],
+        &[tool_use_script(
+            "msg_ts_deny_rule_1",
+            "toolu_ts_deny_rule_1",
+            TS_ECHO,
+            r#"{"text":"ts-deny-rule"}"#,
+        )],
+        setup,
+    );
+    let server_tools = ["mcp__ts__echo", "mcp__ts__approve"];
+    let definitions = [peer_echo("mcp__ts__echo"), peer_approve("mcp__ts__approve")];
+    check_tool_search_off(
+        &run,
+        &NO_TOOL_SEARCH,
+        &server_tools,
+        &definitions,
+        &NO_TOOL_SEARCH,
+    );
+    let result = last_record(&run);
+    assert_eq!(result["permission_denials"], json!([]));
+    assert_eq!(result["is_error"], json!(false));
+    assert_eq!(
+        run.tool_results(1)[0]["content"].str(),
+        "echo: ts-deny-rule"
+    );
+    assert!(run.tool_results(1)[0].get("is_error").is_none());
+    let calls = tool_calls(&server_log(&run, "ts"));
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["msg"]["params"]["name"], "echo");
+}
+
+#[test]
+#[ignore = "how the comparator decides which Models lack tool search is not read yet (measurement n99, ts-unsupported-model)"]
+fn server_tools_offered_when_model_lacks_tool_search() {
+    // Case ts-unsupported-model: measurement n99, evidence 1d956e57.
+    let run = launch_case(
+        |root| json!({"ts":server(root,"ts",&["--tools","echo,approve"])}),
+        &[
+            "--allowedTools",
+            TS_ECHO,
+            "--model",
+            "claude-3-5-sonnet-20241022",
+        ],
+        &[tool_use_script(
+            "msg_ts_unsupported_model_1",
+            "toolu_ts_unsupported_model_1",
+            TS_ECHO,
+            r#"{"text":"ts-unsupported-model"}"#,
+        )],
+        Setup {
+            trusted: true,
+            ..Setup::default()
+        },
+    );
+    assert_eq!(body(&run, 0)["model"], "claude-3-5-sonnet-20241022");
+    let server_tools = ["mcp__ts__echo", "mcp__ts__approve"];
+    let definitions = [peer_echo("mcp__ts__echo"), peer_approve("mcp__ts__approve")];
+    let init_builtins = with_tool_search_builtins();
+    check_tool_search_off(
+        &run,
+        &NO_TOOL_SEARCH,
+        &server_tools,
+        &definitions,
+        &init_builtins,
+    );
+    let result = last_record(&run);
+    assert_eq!(result["permission_denials"], json!([]));
+    assert_eq!(result["is_error"], json!(false));
+    assert_eq!(
+        run.tool_results(1)[0]["content"].str(),
+        "echo: ts-unsupported-model"
+    );
+    assert!(run.tool_results(1)[0].get("is_error").is_none());
+    let calls = tool_calls(&server_log(&run, "ts"));
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["msg"]["params"]["name"], "echo");
+}
+
+#[test]
+fn server_tools_offered_when_tool_search_disabled_with_two_servers() {
+    // Case ts-env-false-two: measurement n99, evidence 1d956e57.
+    let setup = Setup {
+        trusted: true,
+        env: vec![("ENABLE_TOOL_SEARCH", "false".into())],
+        ..Setup::default()
+    };
+    let run = launch_case(
+        |root| {
+            json!({
+                "ts":server(root,"ts",&["--tools","echo,approve"]),
+                "tu":server(root,"tu",&["--tools","echo,approve"])
+            })
+        },
+        &["--allowedTools", "mcp__ts__echo,mcp__tu__echo"],
+        &[tool_use_script(
+            "msg_ts_env_false_two_1",
+            "toolu_ts_env_false_two_1",
+            "mcp__ts__echo",
+            r#"{"text":"ts-env-false-two"}"#,
+        )],
+        setup,
+    );
+    let server_tools = [
+        "mcp__ts__echo",
+        "mcp__ts__approve",
+        "mcp__tu__echo",
+        "mcp__tu__approve",
+    ];
+    let definitions = [
+        peer_echo("mcp__ts__echo"),
+        peer_approve("mcp__ts__approve"),
+        peer_echo("mcp__tu__echo"),
+        peer_approve("mcp__tu__approve"),
+    ];
+    check_tool_search_off(
+        &run,
+        &NO_TOOL_SEARCH,
+        &server_tools,
+        &definitions,
+        &NO_TOOL_SEARCH,
+    );
+    let records = lines(run.stdout());
+    assert_eq!(
+        records[0]["mcp_servers"],
+        json!([
+            {"name":"ts","status":"connected","source":"dynamic"},
+            {"name":"tu","status":"connected","source":"dynamic"}
+        ])
+    );
+    let result = last_record(&run);
+    assert_eq!(result["permission_denials"], json!([]));
+    assert_eq!(result["is_error"], json!(false));
+    assert_eq!(
+        run.tool_results(1)[0]["content"].str(),
+        "echo: ts-env-false-two"
+    );
+    assert!(run.tool_results(1)[0].get("is_error").is_none());
+    let calls = tool_calls(&server_log(&run, "ts"));
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["msg"]["params"]["name"], "echo");
+    assert_eq!(
+        calls[0]["msg"]["params"]["arguments"],
+        json!({"text":"ts-env-false-two"})
+    );
+    assert!(tool_calls(&server_log(&run, "tu")).is_empty());
+}
+
+#[test]
+fn server_tool_call_is_denied_without_a_grant_when_tool_search_is_disabled() {
+    // Case ts-env-false-asked: measurement n99, evidence 1d956e57.
+    let setup = Setup {
+        trusted: true,
+        env: vec![("ENABLE_TOOL_SEARCH", "false".into())],
+        ..Setup::default()
+    };
+    let run = launch_case(
+        |root| json!({"ts":server(root,"ts",&["--tools","echo,approve"])}),
+        &[],
+        &[tool_use_script(
+            "msg_ts_env_false_asked_1",
+            "toolu_ts_env_false_asked_1",
+            TS_ECHO,
+            r#"{"text":"ts-env-false-asked"}"#,
+        )],
+        setup,
+    );
+    let server_tools = ["mcp__ts__echo", "mcp__ts__approve"];
+    let definitions = [peer_echo("mcp__ts__echo"), peer_approve("mcp__ts__approve")];
+    check_tool_search_off(
+        &run,
+        &NO_TOOL_SEARCH,
+        &server_tools,
+        &definitions,
+        &NO_TOOL_SEARCH,
+    );
+    let denied = &run.tool_results(1)[0];
+    assert_eq!(denied["tool_use_id"].str(), "toolu_ts_env_false_asked_1");
+    assert_eq!(denied["is_error"].to_text(), "true");
+    assert_eq!(
+        denied["content"].str(),
+        "Ryuzi requested permissions to use mcp__ts__echo, but you haven't granted it yet."
+    );
+    let result = last_record(&run);
+    assert_eq!(result["is_error"], json!(false));
+    assert_eq!(
+        result["permission_denials"],
+        json!([{
+            "tool_name": "mcp__ts__echo",
+            "tool_use_id": "toolu_ts_env_false_asked_1",
+            "tool_input": {"text": "ts-env-false-asked"}
+        }])
+    );
+    assert!(tool_calls(&server_log(&run, "ts")).is_empty());
+}

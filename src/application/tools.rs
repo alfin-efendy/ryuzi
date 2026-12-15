@@ -1178,7 +1178,9 @@ impl Judgement {
     }
 
     /// Current request definitions. Discovery keeps unloaded schemas out of the list
-    /// while the existing permission checks still govern every call.
+    /// while the existing permission checks still govern every call. With tool search
+    /// off, server tools follow the built-in tools in server configuration order
+    /// (measurement n99, evidence 1d956e57).
     pub fn offered(&self, shell: bool) -> Vec<ToolSpec> {
         if self.places.root().is_none() {
             return Vec::new();
@@ -1186,12 +1188,6 @@ impl Judgement {
         let searching = !self.pool().is_empty();
         let mut tools = TOOLS
             .into_iter()
-            .chain(
-                self.mcp_tools
-                    .iter()
-                    .copied()
-                    .filter(|t| self.discovery.loaded.contains(t.name)),
-            )
             .filter(|tool| tool.name != "ToolSearch" || searching)
             .filter(|tool| {
                 !searching || !deferred(tool.name) || self.discovery.loaded.contains(tool.name)
@@ -1200,6 +1196,23 @@ impl Judgement {
             .filter(|tool| tool.name != "Bash" || shell)
             .collect::<Vec<_>>();
         tools.sort_by_key(|tool| tool.name);
+        if searching {
+            tools.extend(
+                self.mcp_tools
+                    .iter()
+                    .copied()
+                    .filter(|t| self.discovery.loaded.contains(t.name))
+                    .filter(|tool| !self.disabled(tool.name)),
+            );
+            tools.sort_by_key(|tool| tool.name);
+        } else {
+            tools.extend(
+                self.mcp_tools
+                    .iter()
+                    .copied()
+                    .filter(|tool| !self.disabled(tool.name)),
+            );
+        }
         tools
     }
 }
