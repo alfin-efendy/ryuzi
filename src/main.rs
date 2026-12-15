@@ -256,6 +256,7 @@ fn main() -> ExitCode {
                     plugin_servers,
                     &workspace,
                     entrypoint,
+                    &mut notices,
                 ));
             }
             if options.slash_commands {

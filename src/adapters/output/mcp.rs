@@ -152,6 +152,7 @@ impl Client {
         plugins: Vec<(&Plugin, Map<String, Value>)>,
         workspace: &Path,
         entrypoint: &str,
+        notices: &mut Vec<String>,
     ) -> Self {
         for (name, _) in &dynamic {
             project.shift_remove(name);
@@ -172,17 +173,35 @@ impl Client {
         });
         let mut peers = BTreeMap::new();
         let mut servers = Vec::new();
+        let mut prefixes = BTreeMap::new();
         for (name, source, config, plugin) in project.chain(dynamic).chain(plugins) {
-            let config = config.map(|mut config| {
-                session_names(&mut config.env, workspace, entrypoint);
-                config
-            });
             let mut server = Server {
                 name,
                 source,
                 display_name: None,
                 tools: Vec::new(),
             };
+            // A failed connection still reserves the names its permission rules refer to.
+            let prefix = server.tool_prefix();
+            if let Some(earlier) = prefixes.get(&prefix) {
+                let name = &server.name;
+                if name == earlier {
+                    notices.push(format!(
+                        "MCP server {name:?} was not started: another server already has that name."
+                    ));
+                    continue;
+                }
+                notices.push(format!(
+                    "MCP server {name:?} was not started: its tool names would be the same as those of {earlier:?}."
+                ));
+                servers.push(server);
+                continue;
+            }
+            prefixes.insert(prefix, server.name.clone());
+            let config = config.map(|mut config| {
+                session_names(&mut config.env, workspace, entrypoint);
+                config
+            });
             if let Some(mut peer) = config.and_then(|c| Peer::connect(&c, workspace, plugin).ok()) {
                 let tools = if peer.info.capabilities["tools"].is_object() {
                     peer.list_tools()
@@ -310,8 +329,10 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
 
     fn initialize(&mut self, deadline: Option<Instant>) -> Result<ServerInfo, Error> {
         const VERSION: &str = "2025-11-25";
-        // Add description and websiteUrl when Ryuzi's values are decided (ADR 0037).
-        let client = json!({"name":"ryuzi", "title":"Ryuzi", "version":env!("CARGO_PKG_VERSION")});
+        let client = json!({
+            "name":"ryuzi", "title":"Ryuzi", "version":env!("CARGO_PKG_VERSION"),
+            "description":"A coding agent that works in your terminal."
+        });
         let capabilities =
             json!({"roots":{"listChanged":true}, "elicitation":{"form":{}, "url":{}}});
         let probe = json!({
@@ -513,11 +534,36 @@ mod tests {
             [json!({"type":"text","text":"echo: hello 1"})]
         );
         assert!(!answer.is_error);
+        // fixtures/protocols/mcp-client-lifecycle-print.json includes both identity fields.
+        // Ryuzi has a description but no website URL.
         let expected = lines(&log, "in")
             .replace(r#""name":"claude-code","title":"Claude Code","version":"2.1.337","description":"{productDescription}","websiteUrl":"{productUrl}""#,
-                concat!(r#""name":"ryuzi","title":"Ryuzi","version":""#, env!("CARGO_PKG_VERSION"), "\""))
+                concat!(r#""name":"ryuzi","title":"Ryuzi","version":""#, env!("CARGO_PKG_VERSION"),
+                    r#"","description":"A coding agent that works in your terminal.""#))
             .replace("claudecode/toolUseId", "ryuzi/toolUseId");
         assert_eq!(sent, expected.as_bytes());
+    }
+
+    #[test]
+    fn discovery_and_initialize_describe_ryuzi() {
+        let replies = lines(&transcript(), "out");
+        let mut sent = Vec::new();
+        Protocol::new(replies.as_bytes(), &mut sent, workspace())
+            .initialize(None)
+            .unwrap();
+        let requests: Vec<Value> = serde_json::Deserializer::from_slice(&sent)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let probe = &requests[0]["params"]["_meta"]["io.modelcontextprotocol/clientInfo"];
+        let init = &requests[1]["params"]["clientInfo"];
+        for client in [probe, init] {
+            assert_eq!(
+                client["description"],
+                "A coding agent that works in your terminal."
+            );
+            assert!(client.get("websiteUrl").is_none());
+        }
     }
 
     #[test]

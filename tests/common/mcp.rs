@@ -250,7 +250,11 @@ fn replay(i: usize) {
                 .replace("claudecode/toolUseId", "ryuzi/toolUseId"),
         )
         .unwrap();
-        let client = json!({"name":"ryuzi","title":"Ryuzi","version":env!("CARGO_PKG_VERSION")});
+        // fixtures/protocols/mcp-client-lifecycle-print.json records a description in both requests.
+        let client = json!({
+            "name":"ryuzi","title":"Ryuzi","version":env!("CARGO_PKG_VERSION"),
+            "description":"A coding agent that works in your terminal."
+        });
         if wanted["method"] == "initialize" {
             wanted["params"]["clientInfo"] = client;
         } else if wanted["method"] == "server/discover" {

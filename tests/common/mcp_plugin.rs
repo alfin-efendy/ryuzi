@@ -323,6 +323,119 @@ fn plugin_and_file_order_after_project_and_dynamic() {
 }
 
 #[test]
+fn prefix_collision() {
+    let run = colliding_servers(
+        |root| dynamic(root, json!({"plugin_x_y":server(root,"peer",&[])})),
+        "echo",
+    );
+    assert_eq!(
+        run.stderr(),
+        "MCP server \"plugin:x:y\" was not started: its tool names would be the same as those of \"plugin_x_y\".\n"
+    );
+    assert_eq!(
+        lines(run.stdout())[0]["mcp_servers"],
+        json!([
+            {"name":"plugin_x_y","source":"dynamic","status":"connected"},
+            {"name":"plugin:x:y","source":"plugin","status":"failed"}
+        ])
+    );
+}
+
+#[test]
+fn failed_server_still_blocks_a_prefix_collision() {
+    let run = stream(Setup::default(), |root| {
+        let mut args = dynamic(
+            root,
+            json!({"plugin_x_y":{"command":root.join("no-command"),"args":[]}}),
+        );
+        plugin(root, "x", json!({"y":server(root,"later",&[])}));
+        args.extend(["--plugin-dir".into(), "./x".into()]);
+        args
+    });
+    started(&run, "later", false);
+    offered(&run, "");
+    assert_eq!(
+        lines(run.stdout())[0]["mcp_servers"],
+        json!([
+            {"name":"plugin_x_y","source":"dynamic","status":"failed"},
+            {"name":"plugin:x:y","source":"plugin","status":"failed"}
+        ])
+    );
+}
+
+#[test]
+fn plugin_name_collision() {
+    let run = colliding_servers(
+        |root| {
+            let dir = plugin(root, "x", json!({"y":server(root,"peer",&[])}));
+            fs::rename(&dir, dir.with_file_name("first")).unwrap();
+            vec!["--plugin-dir".into(), "./first".into()]
+        },
+        "approve",
+    );
+    assert_eq!(
+        run.stderr(),
+        "MCP server \"plugin:x:y\" was not started: another server already has that name.\n"
+    );
+    assert_eq!(
+        lines(run.stdout())[0]["mcp_servers"],
+        json!([{"name":"plugin:x:y","source":"plugin","status":"connected"}])
+    );
+}
+
+fn colliding_servers(first: impl Fn(&Path) -> Vec<String>, later_tool: &str) -> ToolRun {
+    const ECHO: &str = "mcp__plugin_x_y__echo";
+    let run = ToolRun::new_with_argv(
+        |root| {
+            let mut args = [
+                "-p",
+                "Use the peer.",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+            ]
+            .map(str::to_owned)
+            .to_vec();
+            args.extend(first(root));
+            plugin(
+                root,
+                "x",
+                json!({"y":server(root,"later",&["--tools",later_tool])}),
+            );
+            args.extend(["--plugin-dir", "./x", "--allowedTools", ECHO].map(str::to_owned));
+            args
+        },
+        &Setup::default(),
+        |_| vec![tool_use_script("msg_echo", ID, ECHO, r#"{"text":"hello"}"#)],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    started(&run, "later", false);
+    offered(&run, &format!("\n{ECHO}"));
+    let records = lines(run.stdout());
+    let tools: Vec<_> = records[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|name| name.starts_with("mcp__"))
+        .collect();
+    assert_eq!(tools, [ECHO]);
+    assert_eq!(
+        records[2]["tool_result_meta"][0]["permission_decision"],
+        json!({"decision":"accept","source":"config","reason_type":"rule"})
+    );
+    let log = log(&run);
+    let calls: Vec<_> = log
+        .iter()
+        .filter(|e| e["msg"]["method"] == "tools/call")
+        .collect();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["msg"]["params"]["name"], "echo");
+    assert_eq!(run.tool_results(1)[0]["content"].str(), "echo: hello");
+    run
+}
+
+#[test]
 fn invalid_names_and_entries_fail_without_launching() {
     let run = stream(Setup::default(), |root| {
         plugin(root, "odd.name", json!({"peer":server(root,"odd",&[])}));
