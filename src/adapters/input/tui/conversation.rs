@@ -2434,6 +2434,15 @@ impl Conversation {
     }
 
     #[cfg(test)]
+    pub(super) fn use_saved_account(&mut self, key: Credential) {
+        let result = self.select_saved("/account anthropic work", "anthropic", "work", key, None);
+        assert_eq!(
+            result.as_deref(),
+            Some("Using anthropic account work for this Session.")
+        );
+    }
+
+    #[cfg(test)]
     pub(super) fn ask_about_saved_account(&mut self) {
         assert!(self
             .select_saved(
@@ -6796,6 +6805,10 @@ impl Conversation {
     pub(super) fn turn_control(&self) -> (Cancel, Interrupt) {
         let running = self.running.as_ref().unwrap();
         (running.cancel.clone(), running.interrupt.clone())
+    }
+
+    pub(super) fn history(&self) -> &[Message] {
+        self.chat.history()
     }
 
     pub(super) fn freeze_turn_clock(&mut self) {

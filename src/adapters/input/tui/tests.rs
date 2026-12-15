@@ -8513,7 +8513,7 @@ fn leave_background_session(shell: &mut Shell<'_>, target: &str) {
     assert!(shell.can_resume());
     shell.enter("/rewind");
     shell.key(Key::Home);
-    shell.key(Key::Enter);
+    assert!(resume_previous(shell, ""));
     assert_eq!(shell.session, target);
 }
 
@@ -10770,6 +10770,340 @@ fn waiting_transfer_delivers_once_after_consent() {
 }
 
 #[test]
+fn previous_session_transfer_account() {
+    check_previous_transfer(true, false);
+}
+
+#[test]
+fn previous_session_transfer_resume_control() {
+    for same_provider in [false, true] {
+        check_previous_transfer(same_provider, true);
+    }
+}
+
+fn saved_account(name: &str, secret: &str) -> Credential {
+    let mut key = Credential::api_key(secret);
+    key.account_id = Some(name.into());
+    key.revision = Some("1".into());
+    key
+}
+
+// Saved-account bindings use credentials::fingerprint, whose non-Windows HMAC returns None.
+#[cfg(windows)]
+#[test]
+fn previous_session_matching_binding_needs_no_question() {
+    let scratch = Scratch::new("previous-matching");
+    let mut boot = Boot::default();
+    let provider = anthropic().shared();
+    let store = Memory::default().with("anthropic", saved_account("home", ANTHROPIC_KEY));
+    let mut chat = chat_over(std::slice::from_ref(&provider), Box::new(store));
+    chat.login("anthropic").unwrap();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    shell.workspace = scratch.0.clone();
+    shell.session_data = Some(scratch.0.join("data"));
+    assert!(shell.clear("/clear".into()));
+    let original = shell.session.clone();
+    shell.prompt("Original.");
+    assert!(shell.clear("/clear".into()));
+    shell.enter("/rewind");
+    shell.key(Key::Home);
+    assert!(resume_previous(&mut shell, ""));
+    assert_eq!(shell.session, original);
+    assert_eq!(provider.requests().len(), 1);
+}
+
+fn check_previous_transfer(same_provider: bool, picker: bool) {
+    use crate::adapters::output::journal::Projects;
+    use crate::application::session::Store;
+
+    let scratch = Scratch::new(&format!("previous-transfer-{same_provider}-{picker}"));
+    let mut boot = Boot::default();
+    let first = anthropic().shared();
+    let second = openai().shared();
+    let store = Memory::default()
+        .with("anthropic", saved_account("home", ANTHROPIC_KEY))
+        .with("openai", saved_account("other", OPENAI_KEY));
+    let mut chat = chat_over(&[first.clone(), second.clone()], Box::new(store));
+    chat.login("anthropic").unwrap();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    shell.workspace = scratch.0.clone();
+    shell.session_data = Some(scratch.0.join("data"));
+    assert!(shell.clear("/clear".into()));
+    let original = shell.session.clone();
+    #[cfg(windows)]
+    let binding = shell.conversation.recipient(false).unwrap();
+    shell.prompt("Original.");
+    assert_eq!(first.keys(), [ANTHROPIC_KEY]);
+    assert!(shell.clear("/clear".into()));
+    let current = shell.session.clone();
+    let (destination, provider, key) = if same_provider {
+        let key = "synthetic-work-key";
+        shell
+            .conversation
+            .use_saved_account(saved_account("work", key));
+        (&first, "anthropic", key)
+    } else {
+        shell.enter("/login openai");
+        shell.enter("/model openai::openai-default");
+        (&second, "openai", OPENAI_KEY)
+    };
+    #[cfg(windows)]
+    assert_ne!(binding, shell.conversation.recipient(false).unwrap());
+    let before = destination.requests().len();
+    assert_eq!(before, usize::from(same_provider));
+    for (answer, proceed) in [("\r", false), ("\x1b", false), ("\x1b[A\r", true)] {
+        let switched = if picker {
+            let Some(Effect::Resume(source @ Resume::Picker(_))) = shell.enter("/resume").pop()
+            else {
+                panic!("expected Session picker");
+            };
+            let store = Projects {
+                data: shell.session_data.clone().unwrap(),
+                workspace: shell.workspace.clone(),
+                entrypoint: Entrypoint::Shell,
+                recipient: None,
+            };
+            let opened = sessions::open_selected(&store, store.find(&original).unwrap()).unwrap();
+            let mut asked = false;
+            let switched = shell
+                .resume_selected(source, Some(opened), |shell, dialog| {
+                    asked = true;
+                    assert_eq!(shell.session, current);
+                    assert_eq!(destination.requests().len(), before);
+                    let rows = dialog.rows(WIDTH, dialog.first_focus(), false);
+                    assert_eq!(
+                        rows[1],
+                        format!(" Send conversation history to {provider}?")
+                    );
+                    assert_eq!(rows[3], " ❯ No");
+                    ask_with(&mut terminal::scripted(answer), shell.boot, dialog, |_| {
+                        Ok(())
+                    })
+                })
+                .unwrap();
+            assert!(asked);
+            switched
+        } else {
+            shell.enter("/rewind");
+            shell.key(Key::Home);
+            resume_previous(&mut shell, answer)
+        };
+        assert_eq!(destination.requests().len(), before);
+        assert_eq!(switched, proceed);
+        assert_eq!(&shell.session, if switched { &original } else { &current });
+    }
+    shell.prompt("Follow up.");
+    let requests = destination.requests();
+    let sent = &requests[before..];
+    assert_eq!(sent.len(), 1);
+    assert_eq!(destination.keys()[before], key);
+    assert_eq!(
+        sent[0].messages,
+        [
+            user("Original."),
+            Message::AssistantBlocks(text("Anthropic reply 1.")),
+            user("Follow up.")
+        ]
+    );
+}
+
+fn resume_previous(shell: &mut Shell<'_>, answer: &str) -> bool {
+    let effects = shell.key(Key::Enter);
+    let [Effect::Resume(source @ Resume::Previous(_))] = effects.as_slice() else {
+        panic!("expected previous Session, got {effects:?}");
+    };
+    let mut console = terminal::scripted(answer);
+    let mut drawing = Drawing {
+        screen: Screen::Classic(0),
+        message: None,
+        shown: None,
+        printed: 0,
+    };
+    let redraw = shell
+        .resume(source.clone(), &mut console, &mut drawing)
+        .unwrap();
+    assert_eq!(console.input_frame, u64::from(!answer.is_empty()));
+    if answer == "\x1b" {
+        assert!(console.read_complete());
+        assert!(!console.holding_escape());
+    }
+    assert_eq!(
+        matches!(drawing.screen, Screen::Classic(0)),
+        answer.is_empty()
+    );
+    redraw
+}
+
+fn approve_previous(shell: &mut Shell<'_>) {
+    assert!(resume_previous(shell, "\x1b[A\r"));
+}
+
+#[test]
+fn previous_session_decline_escape_and_open_error_keep_current_state() {
+    let scratch = Scratch::new("previous-declined");
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![text("Original reply."), text("Current reply.")],
+        allow_bash(),
+        None,
+    );
+    shell.workspace = scratch.0.clone();
+    shell.session_data = Some(scratch.0.join("data"));
+    assert!(shell.clear("/clear".into()));
+    let previous = shell.session.clone();
+    shell.prompt("Original.");
+    assert!(shell.clear("/clear".into()));
+    let work = "synthetic-work-key";
+    shell
+        .conversation
+        .use_saved_account(saved_account("work", work));
+    shell.prompt("Current.");
+    shell.key(Key::BackTab);
+    let current = shell.session.clone();
+    let history = shell.conversation.history().to_vec();
+    assert!(!history.is_empty());
+    let permissions = record.judgement.lock().unwrap().clone();
+    let transcript = shell.transcript.clone();
+    let queue = Queue::from([Effect::Submit("B".into()), Effect::Submit("C".into())]);
+    let busy = |id: &str| {
+        sessions::refused(&crate::application::session::Refusal::Busy {
+            id: id.into(),
+            pid: std::process::id(),
+        })
+    };
+    let open = |id: &str| {
+        sessions::open_in(
+            Some(scratch.0.join("data")),
+            &cli::Reopen::Resume(id.into()),
+            Opener::Shell,
+            true,
+            &scratch.0,
+            None,
+        )
+    };
+    for answer in ["\r", "\x1b", ""] {
+        shell.enter("/rewind");
+        shell.key(Key::Home);
+        shell.queue = queue.clone();
+        let locked = answer.is_empty().then(|| open(&previous).unwrap());
+        assert_eq!(record.provider.keys(), [ANTHROPIC_KEY, work]);
+        assert_eq!(resume_previous(&mut shell, answer), locked.is_some());
+        let mut expected = transcript.clone();
+        if locked.is_some() {
+            expected.push(Entry::Notice(busy(&previous)));
+        } else {
+            assert_eq!(open(&previous).unwrap().id, previous);
+        }
+        assert_eq!(shell.session, current);
+        assert_eq!(shell.conversation.previous.as_ref(), Some(&previous));
+        assert_eq!(shell.conversation.history(), history);
+        assert_eq!(shell.queue, queue);
+        assert_eq!(shell.transcript, expected);
+        assert_eq!(*record.judgement.lock().unwrap(), permissions);
+        assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+        assert_eq!(record.provider.keys(), [ANTHROPIC_KEY, work]);
+        assert!(shell.composer.draft().is_empty());
+        assert_eq!(open(&current).err(), Some(busy(&current)));
+        shell.queue.clear();
+    }
+}
+
+#[test]
+fn previous_session_history_waits_for_consent_and_a_new_prompt() {
+    for (answer, proceed) in [("\r", false), ("\x1b[A\r", true)] {
+        let scratch = Scratch::new("previous-waiting-transfer");
+        let mut boot = Boot::default();
+        let source = anthropic().shared();
+        let (target, release) = openai().gated(&["Reply to B."]);
+        let target = target.shared();
+        let mut shell = shell(&mut boot, talk(chat(&[source, target.clone()])).0);
+        shell.workspace = scratch.0.clone();
+        shell.session_data = Some(scratch.0.join("data"));
+        shell.enter("/login anthropic");
+        assert!(shell.clear("/clear".into()));
+        let previous = shell.session.clone();
+        shell.prompt("Original.");
+        assert!(shell.clear("/clear".into()));
+        let current = shell.session.clone();
+        shell.enter("/login openai");
+        shell.enter("/model openai::openai-default");
+        shell.enter("/rewind");
+        shell.key(Key::Home);
+        shell.conversation.drawn();
+        shell.queue = Queue::from([Effect::Submit("B".into()), Effect::Submit("C".into())]);
+        assert!(!shell.conversation.turn_running());
+        assert!(target.requests().is_empty());
+
+        // Enter ends a console read. A direct shell.key would skip the end-of-read tick.
+        let mut enter = terminal::scripted("\r");
+        let mut drawing = Drawing {
+            screen: Screen::Classic(0),
+            message: None,
+            shown: None,
+            printed: 0,
+        };
+        let (_, effects) = shell
+            .read_effects(&mut enter, &mut drawing, &mut false)
+            .unwrap()
+            .unwrap();
+        assert!(enter.read_complete());
+        let [Effect::Resume(source @ Resume::Previous(_))] = effects.as_slice() else {
+            panic!("expected previous Session, got {effects:?}");
+        };
+        // Queued prompts run in order (fixtures/sessions/waiting-prompts-120x40.json,
+        // q-text-only). The tick starts B in the current Session before the question.
+        assert!(shell.conversation.turn_running());
+        shell.wait(|_| !target.requests().is_empty());
+        let before = target.requests();
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].messages, [user("B")]);
+
+        let mut console = terminal::scripted(answer);
+        let switched = shell
+            .resume(source.clone(), &mut console, &mut drawing)
+            .unwrap();
+        assert_eq!(console.input_frame, 1);
+        assert_eq!(switched, proceed);
+        assert_eq!(target.requests(), before);
+        if !proceed {
+            assert_eq!(shell.session, current);
+            assert_eq!(waiting_prompts(&shell.queue), ["C"]);
+            assert!(shell.composer.draft().is_empty());
+            drop(release);
+            shell.wait(|s| s.queue.is_empty() && !s.conversation.turn_running());
+            let requests = target.requests();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(
+                requests[1].messages,
+                [user("B"), assistant("Reply to B."), user("C")]
+            );
+            continue;
+        }
+
+        assert_eq!(shell.session, previous);
+        assert!(shell.queue.is_empty());
+        assert_eq!(shell.composer.draft().text(), "C");
+        drop(release);
+        shell.wait(|s| !s.conversation.turn_running());
+        assert_eq!(target.requests(), before);
+
+        shell.key(Key::Enter);
+        shell.wait(|s| !s.conversation.turn_running());
+        let requests = target.requests();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[1].messages,
+            [
+                user("Original."),
+                Message::AssistantBlocks(text("Anthropic reply 1.")),
+                user("C")
+            ]
+        );
+    }
+}
+
+#[test]
 fn waiting_previous_session_restores_draft() {
     let scratch = Scratch::new("waiting-previous");
     let mut boot = Boot::default();
@@ -10785,7 +11119,7 @@ fn waiting_previous_session_restores_draft() {
         .queue
         .extend([Effect::Submit("B".into()), Effect::Submit("C".into())]);
     shell.key(Key::Home);
-    shell.key(Key::Enter);
+    approve_previous(&mut shell);
     assert_eq!(shell.session, original);
     assert_eq!(shell.composer.draft().text(), "B\nC");
     assert!(shell.queue.is_empty());

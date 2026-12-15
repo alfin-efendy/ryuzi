@@ -56,7 +56,7 @@ use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
 use crate::domain::workspace::{Decision, SettingsError, TrustRoot};
-use composer::{Composer, Effect, Paths, EXIT_WINDOW};
+use composer::{Composer, Effect, Paths, Resume, EXIT_WINDOW};
 use conversation::{Conversation, Pin, PromptFrame, Save, SaveRule, SharedActions};
 use joined::Joined;
 use keys::{Input, Key};
@@ -1290,28 +1290,7 @@ impl Shell<'_> {
                         self.refuse_busy("/rewind".into());
                         return Vec::new();
                     }
-                    match sessions::open_in(
-                        self.session_data.clone(),
-                        &cli::Reopen::Resume(id),
-                        Opener::Shell,
-                        true,
-                        &self.workspace,
-                        None,
-                    ) {
-                        Ok(opened) => {
-                            // Ryuzi's rule until Session switches with waiting prompts
-                            // are measured. The launch picker precedes the first queue.
-                            self.recall_waiting();
-                            self.session = opened.id;
-                            self.conversation.reset_session();
-                            self.transcript = self
-                                .conversation
-                                .open_journal(opened.recorder, &opened.reopened);
-                            self.scroll = 0;
-                        }
-                        Err(why) => self.transcript.push(Entry::Notice(why)),
-                    }
-                    return vec![Effect::Redraw];
+                    return vec![Effect::Resume(Resume::Previous(id))];
                 }
                 if let Some(prompt) = self.conversation.restored_prompt.take() {
                     self.composer.restore_prompt(&prompt);
@@ -1388,7 +1367,9 @@ impl Shell<'_> {
             }
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
-                Effect::Resume(line) if !self.can_resume() => self.refuse_busy(line),
+                Effect::Resume(Resume::Picker(line)) if !self.can_resume() => {
+                    self.refuse_busy(line)
+                }
                 Effect::Clear(line) | Effect::Export { line, .. }
                     if self.conversation.busy()
                         || self.checking_skills()
@@ -1520,27 +1501,28 @@ impl Shell<'_> {
         }
     }
 
-    fn resume(
+    fn resume_panel(&self, drawing: &mut Drawing, rows: Vec<String>) -> io::Result<()> {
+        let (width, height) = size()?;
+        let (_, mut frame) = self.frame(drawing.message, width, height);
+        frame.panel = Some(rows);
+        match &mut drawing.screen {
+            Screen::Fullscreen(terminal) => {
+                terminal.draw(|area| area.render_widget(&frame, area.area()))?;
+            }
+            Screen::Classic(drawn) => {
+                rewrite_inline(drawn, &[], &view::classic_frame(width, height, &frame))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn pick_session(
         &mut self,
         console: &mut Console,
         drawing: &mut Drawing,
-        line: String,
-    ) -> io::Result<bool> {
+        line: &str,
+    ) -> io::Result<Option<Opened>> {
         let store = sessions::shell_store(&self.workspace);
-        let mut panel = |rows| {
-            let (width, height) = size()?;
-            let (_, mut frame) = self.frame(drawing.message, width, height);
-            frame.panel = Some(rows);
-            match &mut drawing.screen {
-                Screen::Fullscreen(terminal) => {
-                    terminal.draw(|area| area.render_widget(&frame, area.area()))?;
-                }
-                Screen::Classic(drawn) => {
-                    rewrite_inline(drawn, &[], &view::classic_frame(width, height, &frame))?;
-                }
-            }
-            Ok(())
-        };
         let choice = resume::choose(
             console,
             self.boot,
@@ -1548,39 +1530,93 @@ impl Shell<'_> {
             store.as_ref(),
             Some(&self.session),
             |saved| self.conversation.preview_model(saved),
-            &mut panel,
+            |rows| self.resume_panel(drawing, rows),
         )?;
         let selected = choice
             .zip(store)
             .map(|(saved, store)| sessions::open_selected(&store, saved));
         let result = match selected {
-            Some(Ok(mut opened)) => {
-                // Keep the old writer until the selected journal is locked, read
-                // and approved. Declining drops just the candidate's writer.
-                if let Some(provider) = self.conversation.transfer_target(&opened.reopened) {
-                    let answer = ask_with(console, self.boot, &Dialog::Transfer(provider), panel)?;
-                    if !matches!(answer, Answer::Proceed) {
-                        return Ok(false);
-                    }
-                }
-                opened.recorder.mark_resumed();
-                self.session = opened.id;
-                let (policy, places, service) =
-                    shell_permissions(&self.workspace, &self.permissions, &self.approved);
-                self.conversation.resume_session(policy, places, service);
-                self.transcript = self
-                    .conversation
-                    .open_journal(opened.recorder, &opened.reopened);
-                self.scroll = 0;
-                return Ok(true);
-            }
+            Some(Ok(opened)) => return Ok(Some(opened)),
             Some(Err(why)) => vec![why],
             None => vec!["Resume cancelled".into()],
         };
-        self.conversation.command(&line, &result);
-        self.transcript.push(Entry::Submitted { line, result });
+        self.conversation.command(line, &result);
+        self.transcript.push(Entry::Submitted {
+            line: line.into(),
+            result,
+        });
         self.scroll = 0;
-        Ok(false)
+        Ok(None)
+    }
+
+    fn resume(
+        &mut self,
+        source: Resume,
+        console: &mut Console,
+        drawing: &mut Drawing,
+    ) -> io::Result<bool> {
+        let picked = match &source {
+            Resume::Picker(line) => self.pick_session(console, drawing, line)?,
+            Resume::Previous(_) => None,
+        };
+        self.resume_selected(source, picked, |shell, dialog| {
+            ask_with(console, shell.boot, dialog, |rows| {
+                shell.resume_panel(drawing, rows)
+            })
+        })
+    }
+
+    fn resume_selected(
+        &mut self,
+        source: Resume,
+        picked: Option<Opened>,
+        ask: impl FnOnce(&Self, &Dialog) -> io::Result<Answer>,
+    ) -> io::Result<bool> {
+        let mut opened = match &source {
+            Resume::Picker(_) => match picked {
+                Some(opened) => opened,
+                None => return Ok(false),
+            },
+            Resume::Previous(id) => match sessions::open_in(
+                self.session_data.clone(),
+                &cli::Reopen::Resume(id.clone()),
+                Opener::Shell,
+                true,
+                &self.workspace,
+                None,
+            ) {
+                Ok(opened) => opened,
+                Err(why) => {
+                    self.transcript.push(Entry::Notice(why));
+                    return Ok(true);
+                }
+            },
+        };
+        // Keep the old writer until the selected journal is locked, read
+        // and approved. Declining drops just the candidate's writer.
+        if let Some(provider) = self.conversation.transfer_target(&opened.reopened) {
+            if !matches!(ask(self, &Dialog::Transfer(provider))?, Answer::Proceed) {
+                return Ok(false);
+            }
+        }
+        match source {
+            Resume::Picker(_) => {
+                opened.recorder.mark_resumed();
+                let (policy, places, service) =
+                    shell_permissions(&self.workspace, &self.permissions, &self.approved);
+                self.conversation.resume_session(policy, places, service);
+            }
+            Resume::Previous(_) => {
+                self.recall_waiting();
+                self.conversation.reset_session();
+            }
+        }
+        self.session = opened.id;
+        self.transcript = self
+            .conversation
+            .open_journal(opened.recorder, &opened.reopened);
+        self.scroll = 0;
+        Ok(true)
     }
 
     fn clear(&mut self, line: String) -> bool {
@@ -2083,11 +2119,12 @@ impl Shell<'_> {
                         }
                         Effect::Exit => return Ok(self.exit(width)),
                         Effect::Clear(_) | Effect::Resume(_) | Effect::Redraw => {
-                            if let Effect::Resume(line) = effect {
-                                let switched = self.resume(console, &mut drawing, line)?;
+                            if let Effect::Resume(source) = effect {
+                                let picker = matches!(source, Resume::Picker(_));
+                                let switched = self.resume(source, console, &mut drawing)?;
                                 drawing.shown = None;
-                                first = true;
-                                if matches!(drawing.screen, Screen::Fullscreen(_)) {
+                                first = picker || !switched;
+                                if picker && matches!(drawing.screen, Screen::Fullscreen(_)) {
                                     self.composer.after_picker(started, None);
                                 }
                                 if !switched {
@@ -2466,6 +2503,11 @@ fn rewrite_inline(drawn: &mut usize, printed: &[String], rows: &[String]) -> io:
 
 /// The screen's columns and rows.
 fn size() -> io::Result<(usize, usize)> {
+    // Scripted consoles also run in test processes without a terminal.
+    #[cfg(test)]
+    if !std::io::IsTerminal::is_terminal(&io::stdout()) {
+        return Ok((120, 40));
+    }
     let (width, height) = crossterm::terminal::size()?;
     Ok((usize::from(width), usize::from(height)))
 }

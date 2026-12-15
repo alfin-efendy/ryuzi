@@ -1077,6 +1077,114 @@ fn reopening_with_another_model_at_the_same_provider_needs_no_transfer_panel() {
     assert_eq!(requested(&mock), [MODEL, "second"]);
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn previous_session_asks_before_sending_history_to_another_provider() {
+    use common::shell::{post, raw};
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let first = MockProvider::start(&probe.dir("anthropic"), "Original reply.");
+    let second = MockProvider::start(&probe.dir("openai"), "Follow-up reply.");
+    let mut env = environment(&first).to_vec();
+    env.push(("OPENAI_BASE_URL", second.openai_base_url()));
+    probe.save_key(
+        &ws,
+        "openai",
+        "OpenAI",
+        "sk-test-openai-NOT-REAL-0123456789",
+        &env,
+    );
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/check", listener.local_addr().unwrap());
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        raw("first", "Original prompt.\r"),
+        wait_for("answered", "Original reply."),
+        raw("clear", "/clear\r"),
+        wait_for("cleared", "❯ /clear"),
+        raw("switch", "/model openai::gpt-mock\r"),
+        wait_for("current", "Set model to gpt-mock"),
+        raw("rewind", "/rewind\r"),
+        wait_for("previous", "(previous session)"),
+        keys("question", &["Home", "Enter"]),
+        post("before no", &url),
+        // Before the fix, this prompt reached OpenAI once before any question appeared.
+        raw("no", "Too early.\r"),
+        post("after no", &url),
+        raw("again", "/rewind\r"),
+        keys("question again", &["Home", "Enter"]),
+        post("before yes", &url),
+        keys("yes", &["Up", "Enter"]),
+        post("after yes", &url),
+        raw("follow up", "Follow up.\r"),
+        wait_for("finished", "Follow-up reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let (capture, counts) = std::thread::scope(|scope| {
+        let counts = scope.spawn(|| {
+            ["before No", "after No", "before Yes", "after Yes"].map(|step| {
+                let socket = next_post(&listener);
+                let count = rewind_requests(&second).len();
+                respond(socket);
+                eprintln!("{step}: {count} OpenAI requests");
+                count
+            })
+        });
+        let capture = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+        (capture, counts.join().unwrap())
+    });
+    assert_eq!(requested(&first), [MODEL]);
+    let question = |label| {
+        assert_rows(
+            capture.screen(label),
+            &[
+                (35, "─".repeat(SIZE.0)),
+                (36, " Send conversation history to openai?".into()),
+                (37, "   Yes".into()),
+                (38, " ❯ No".into()),
+                (39, " Enter to select · Esc to cancel".into()),
+            ],
+            label,
+        );
+    };
+    question("question");
+    assert_eq!(counts[0], 0);
+    for i in 0..39 {
+        assert_eq!(
+            row(capture.screen("no"), i),
+            row(capture.screen("current"), i),
+            "row {i}"
+        );
+    }
+    assert_eq!(counts[1], 0);
+    question("question again");
+    assert_eq!(counts[2], 0);
+    let restored = capture.screen("yes");
+    for line in ["Original prompt.", "Original reply."] {
+        assert!((0..36).any(|i| row(restored, i).contains(line)));
+    }
+    assert_eq!(counts[3], 0);
+    let requests = rewind_requests(&second);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["model"], "gpt-mock");
+    let messages: Vec<_> = requests[0]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] != "system")
+        .map(|m| (m["role"].as_str().unwrap(), m["content"].as_str().unwrap()))
+        .collect();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0].0, "user");
+    assert!(messages[0].1.ends_with("Original prompt."));
+    assert_eq!(messages[1], ("assistant", "Original reply."));
+    assert_eq!(messages[2], ("user", "Follow up."));
+}
+
 /// The exit's resume command repeats the launch's options before `--resume`, as typed, and none
 /// of them once a value would need quoting (evidence 4f6d4244-58bb-4f89-8879-73d36f3bbe7c,
 /// batch r: the comparator after `--permission-mode default --allowedTools Bash` and after a

@@ -1145,9 +1145,9 @@ fn rewind_clear_reopens_the_previous_session_or_restores_within_the_new_one() {
         }
         rewind_launch_rows(&shell, EDGES, 1, 2, 30);
         if resume {
-            for key in [Key::Esc, Key::Home, Key::Enter] {
-                shell.key(key);
-            }
+            shell.key(Key::Esc);
+            shell.key(Key::Home);
+            approve_previous(&mut shell);
             assert_eq!(shell.session, REWIND_ID);
             let fixture: serde_json::Value = serde_json::from_str(EDGES).unwrap();
             let expected = &fixture["launches"][1]["steps"][3]["rows"];
@@ -4254,6 +4254,70 @@ fn failed_turn_unsent_switch() {
     assert!(target.requests().is_empty());
     shell.prompt("B");
     assert_eq!(target.requests()[0].messages, [user("B")]);
+}
+
+#[test]
+fn previous_session_failed_turn_transfer() {
+    for changed in [true, false] {
+        // Saved-account fingerprints are only available on Windows.
+        if !changed && !cfg!(windows) {
+            continue;
+        }
+        let scratch = Scratch::new("previous-failed-transfer");
+        let mut boot = Boot::default();
+        let source = failing_source(vec![]);
+        let target = openai().shared();
+        let store = Memory::default()
+            .with("anthropic", saved_account("home", ANTHROPIC_KEY))
+            .with("openai", saved_account("other", OPENAI_KEY));
+        let mut chat = chat_over(&[source.clone(), target.clone()], Box::new(store));
+        chat.login("anthropic").unwrap();
+        let mut shell = shell(&mut boot, talk(chat).0);
+        shell.workspace = scratch.0.clone();
+        let data = scratch.0.join("data");
+        shell.session_data = Some(data.clone());
+        assert!(shell.clear("/clear".into()));
+        let previous = shell.session.clone();
+        fail_first(&mut shell, &source);
+        assert!(shell.clear("/clear".into()));
+        let path = crate::adapters::output::journal::path(&data, &scratch.0, &previous);
+        let lines = journal_lines(&path);
+        let [.., prompt, error] = lines.as_slice() else {
+            panic!("missing failed Turn");
+        };
+        assert_eq!(prompt["type"], "user");
+        assert_eq!(error["type"], "turn-error");
+        assert_eq!(error["parentUuid"], prompt["uuid"]);
+        let current = shell.session.clone();
+        if changed {
+            shell.enter("/login openai");
+            shell.enter("/model openai::openai-default");
+            for answer in ["\r", "\x1b"] {
+                shell.enter("/rewind");
+                shell.key(Key::Home);
+                assert!(target.requests().is_empty());
+                assert!(!resume_previous(&mut shell, answer));
+                assert_eq!(shell.session, current);
+                assert!(!shell.conversation.rewind_open());
+                assert!(!shell.conversation.turn_running());
+                assert!(target.requests().is_empty());
+            }
+        }
+        shell.enter("/rewind");
+        shell.key(Key::Home);
+        assert!(resume_previous(
+            &mut shell,
+            if changed { "\x1b[A\r" } else { "" }
+        ));
+        assert_eq!(shell.session, previous);
+        assert_eq!(source.requests().len(), 1);
+        assert!(target.requests().is_empty());
+        shell.prompt("B");
+        let destination = if changed { &target } else { &source };
+        let requests = destination.requests();
+        assert_eq!(requests.len(), if changed { 1 } else { 2 });
+        assert_eq!(requests.last().unwrap().messages, [user("A"), user("B")]);
+    }
 }
 
 #[test]

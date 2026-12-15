@@ -593,6 +593,58 @@ pub fn name_console() {
     let _ = write(&format!("\x1b]0;{COMMAND}\x07"));
 }
 
+#[cfg(test)]
+fn console() -> Console {
+    let (wake, received) = mpsc::channel();
+    #[cfg(unix)]
+    let resized = Arc::default();
+    Console {
+        alternate: false,
+        restored: true,
+        #[cfg(windows)]
+        modes: mode::Saved::restored(),
+        #[cfg(not(windows))]
+        modes: mode::Saved,
+        received,
+        buffered: VecDeque::new(),
+        following: None,
+        prompt_deadline: None,
+        history_ready: None,
+        history_frame_time: None,
+        #[cfg(unix)]
+        resize_handler: signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resized)).unwrap(),
+        #[cfg(unix)]
+        resized,
+        partial_char: false,
+        wake,
+        parser: Parser::default(),
+        held: None,
+        inputs: VecDeque::new(),
+        reader: Arc::default(),
+        available: || Ok(0),
+        discard_before: 0,
+        input_frame: 0,
+        frame: 0,
+        last_read: Instant::now(),
+    }
+}
+
+#[cfg(test)]
+pub(super) fn scripted(answer: &str) -> Console {
+    let mut console = console();
+    // The first frame discards reads made before the question appeared.
+    if !answer.is_empty() {
+        // An ignored NUL ends the parser's hold on a lone Escape before EOF.
+        console.buffered.push_back(Received::Text(
+            1,
+            format!("{answer}\0"),
+            Read::new(false, false),
+        ));
+    }
+    console.buffered.push_back(Received::Closed);
+    console
+}
+
 /// The console input mode.
 #[cfg(windows)]
 mod mode {
@@ -618,6 +670,14 @@ mod mode {
     }
 
     impl Saved {
+        #[cfg(test)]
+        pub(super) fn restored() -> Self {
+            Self {
+                original: 0,
+                restored: true,
+            }
+        }
+
         pub fn raw() -> io::Result<Saved> {
             let mut original = 0;
             // SAFETY: the handle is this process's stdin, and `original` is valid for writes.
@@ -665,35 +725,6 @@ mod mode {
             layout::{Position, Size},
             Terminal, TerminalOptions, Viewport,
         };
-
-        fn console() -> Console {
-            let (wake, received) = mpsc::channel();
-            Console {
-                alternate: false,
-                restored: true,
-                modes: mode::Saved {
-                    original: 0,
-                    restored: true,
-                },
-                received,
-                buffered: VecDeque::new(),
-                following: None,
-                prompt_deadline: None,
-                history_ready: None,
-                history_frame_time: None,
-                partial_char: false,
-                wake,
-                parser: Parser::default(),
-                held: None,
-                inputs: VecDeque::new(),
-                reader: Arc::default(),
-                available: || Ok(0),
-                discard_before: 0,
-                input_frame: 0,
-                frame: 0,
-                last_read: Instant::now(),
-            }
-        }
 
         fn deliver(console: &Console, text: &str) {
             let units: Vec<_> = text.encode_utf16().collect();

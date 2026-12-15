@@ -61,6 +61,14 @@ enum ExitKey {
     CtrlD,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resume {
+    /// The command line that opened the Session picker.
+    Picker(String),
+    /// The Session ID selected in the rewind dialog after /clear.
+    Previous(String),
+}
+
 /// What a key asks of the shell besides a new frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
@@ -83,7 +91,7 @@ pub enum Effect {
     Usage,
     PluginPanel(String),
     Rewind,
-    Resume(String),
+    Resume(Resume),
     Redraw,
     Context {
         line: String,
@@ -1122,7 +1130,7 @@ impl Composer {
             ("usage", "") => Effect::Usage,
             ("plugin", "") => Effect::PluginPanel(line.clone()),
             ("rewind", _) => Effect::Rewind,
-            ("resume", "") => Effect::Resume(line.clone()),
+            ("resume", "") => Effect::Resume(Resume::Picker(line.clone())),
             ("context", args) => Effect::Context {
                 line: line.clone(),
                 all: args == "all",
