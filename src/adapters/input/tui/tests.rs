@@ -30,6 +30,7 @@ mod default_footer;
 mod effort_panel;
 mod escape;
 mod help;
+mod hooks;
 mod model_picker;
 mod panel;
 mod shortcuts;
@@ -298,6 +299,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     Shell {
         session_data: None,
         plugin_failures: Arc::default(),
+        plugin_hooks: Vec::new(),
         workspace: PathBuf::from("workspace"),
         shown: "~\\workspace".into(),
         session: "session".into(),

@@ -91,6 +91,7 @@ pub enum Effect {
     Help(Vec<menu::HelpCommand>, bool),
     Usage,
     PluginPanel(String),
+    Hooks,
     Rewind,
     Resume(Resume),
     Redraw,
@@ -1131,6 +1132,11 @@ impl Composer {
             ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
             ("plugin", "") => Effect::PluginPanel(line.clone()),
+            ("hooks", "") => {
+                effects.clear(); // Browsing hooks leaves no history file.
+                self.picker_effort = None;
+                Effect::Hooks
+            }
             ("rewind", _) => Effect::Rewind,
             ("resume", "") => Effect::Resume(Resume::Picker(line.clone())),
             ("context", args) => Effect::Context {

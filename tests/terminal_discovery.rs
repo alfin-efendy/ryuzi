@@ -238,6 +238,51 @@ fn history(probe: &Probe) -> Vec<String> {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn hooks_panel_is_read_only() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let profile = probe.seed_profile(&[&workspace]);
+    let file = probe.dir("ws/.ryuzi").join("settings.json");
+    let settings = r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo sample"}]}]}}"#;
+    fs::write(&file, settings).unwrap();
+    let steps = [
+        composer(),
+        text("type", "/hooks"),
+        keys("list", &["Enter"]),
+        keys("detail", &["Enter"]),
+        keys("back", &["Esc"]),
+        keys("closed", &["Esc"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    probe.assert_no_provider_request();
+    assert_eq!(tree(&workspace), [".ryuzi", ".ryuzi/settings.json"]);
+    assert_eq!(fs::read_to_string(file).unwrap(), settings);
+    assert_eq!(tree(&probe.profile), [".ryuzi.json"]);
+    assert_eq!(fs::read(probe.global_state_path()).unwrap(), profile);
+    for label in ["list", "back"] {
+        assert_rows(
+            capture.screen(label),
+            &[
+                (30, "  1 hook on 1 event".into()),
+                (35, "  ❯ [Project] echo sample   Bash · command".into()),
+            ],
+            label,
+        );
+    }
+    assert_rows(
+        capture.screen("detail"),
+        &[(27, "  Command hook".into()), (34, "   echo sample".into())],
+        "detail",
+    );
+    assert_rows(capture.screen("closed"), &blank(9..=35), "closed");
+    assert_drawn_cursor(capture.screen("closed"), 37, 2, "closed");
+    assert_eq!(capture.exit_code(), 0);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_command_menu_in_the_fullscreen_renderer() {
     // fixtures/discovery/slash-menu-120x40.json
     let probe = Probe::new();

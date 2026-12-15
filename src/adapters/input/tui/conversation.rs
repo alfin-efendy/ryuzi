@@ -14,6 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::effort_panel;
+use super::hooks_panel;
 use super::keys::Key;
 use super::permissions::{AddDir, Host, Permissions, View};
 use super::plan::Dialog as PlanDialog;
@@ -2076,6 +2077,7 @@ enum Panel {
     Plugins(plugin_panel::Panel),
     ModelPicker(super::model_picker::Picker),
     Effort(effort_panel::Panel),
+    Hooks(hooks_panel::Panel),
     Setup {
         focus: usize,
         label: Option<String>,
@@ -3319,6 +3321,11 @@ impl Conversation {
                 }
             },
             Some(Panel::Help(panel)) => {
+                if panel.key(key) {
+                    self.panel = None;
+                }
+            }
+            Some(Panel::Hooks(panel)) => {
                 if panel.key(key) {
                     self.panel = None;
                 }
@@ -5349,6 +5356,7 @@ impl Conversation {
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
             Panel::Help(panel) => Some(panel.rows(width, height)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
+            Panel::Hooks(panel) => Some(panel.rows(width, height)),
             Panel::Setup {
                 focus,
                 label,
@@ -5447,6 +5455,10 @@ impl Conversation {
 
     pub fn show_help(&mut self, panel: super::help::Panel) {
         self.panel = Some(Panel::Help(panel));
+    }
+
+    pub fn show_hooks(&mut self, panel: hooks_panel::Panel) {
+        self.panel = Some(Panel::Hooks(panel));
     }
 
     pub fn show_plugins(&mut self, panel: plugin_panel::Panel) {

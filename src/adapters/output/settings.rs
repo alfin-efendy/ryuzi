@@ -5,6 +5,8 @@
 //! settings, and the `model` setting of the local, project and user settings files. The plugin
 //! settings of all three: `enabledPlugins`, and the marketplaces the user declares.
 
+pub mod hooks;
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};

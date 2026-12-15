@@ -10,6 +10,7 @@ mod draft;
 mod effort_panel;
 mod export;
 mod help;
+mod hooks_panel;
 mod joined;
 mod keys;
 mod markdown;
@@ -660,6 +661,7 @@ fn session<P: Profile>(
     composer.set_renderer(renderer);
     let mut shell = Shell {
         session_data: profile::data_dir(),
+        plugin_hooks: plugins::hooks(&loaded),
         plugin_failures: loaded.failures.into(),
         shown,
         composer,
@@ -1197,6 +1199,7 @@ fn dialog_key(
 struct Shell<'a> {
     session_data: Option<PathBuf>,
     plugin_failures: Arc<[crate::domain::plugin::Failure]>,
+    plugin_hooks: Vec<settings::hooks::Hook>,
     workspace: PathBuf,
     shown: String,
     session: String,
@@ -1495,6 +1498,7 @@ impl Shell<'_> {
                 | Effect::Memory
                 | Effect::Help(..)
                 | Effect::PluginPanel(_)
+                | Effect::Hooks
                 | Effect::Rewind
                 | Effect::AccountCommand(_)
                 | Effect::Login { .. }
@@ -1575,6 +1579,12 @@ impl Shell<'_> {
                         self.session_data.as_deref(),
                         self.plugin_failures.clone(),
                     ))
+                }
+                Effect::Hooks => {
+                    let mut hooks =
+                        settings::hooks::read(&self.workspace, self.session_data.as_deref());
+                    hooks.extend_from_slice(&self.plugin_hooks);
+                    self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
                 Effect::Rewind => self.conversation.show_rewind(),
                 Effect::AccountCommand(line) => self
@@ -2265,6 +2275,7 @@ impl Shell<'_> {
                         | Effect::Help(..)
                         | Effect::Usage
                         | Effect::PluginPanel(_)
+                        | Effect::Hooks
                         | Effect::Rewind
                         | Effect::AccountCommand(_)
                         | Effect::Export { .. }

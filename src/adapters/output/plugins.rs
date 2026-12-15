@@ -37,6 +37,18 @@ pub fn load(workspace: &Path, dirs: &[String]) -> Inventory {
     load_with(workspace, profile::data_dir().as_deref(), dirs, true)
 }
 
+/// The inventory counts handlers. Read their display fields only for loaded plugins.
+pub fn hooks(loaded: &Inventory) -> Vec<settings::hooks::Hook> {
+    let mut records = Vec::new();
+    for plugin in loaded.plugins.iter().filter(|plugin| plugin.hooks > 0) {
+        if let Some(file) = read_json(&plugin.root.join("hooks/hooks.json")) {
+            let source = settings::hooks::Source::Plugin(plugin.name.clone());
+            settings::hooks::collect(&file, source, &mut records);
+        }
+    }
+    records
+}
+
 /// Reloads the prompt contributions with the same plugin resolution as launch.
 pub fn prompt_commands(workspace: &Path, data_dir: Option<&Path>, dirs: &[String]) -> Vec<Command> {
     load_with(workspace, data_dir, dirs, false).commands()
@@ -742,6 +754,39 @@ fn copy_tree(from: &Path, to: &Path, copying: &mut Vec<PathBuf>) -> io::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_loaded_plugins_contribute_hooks() {
+        let scratch = profile::tests::Scratch::new("hook-plugins");
+        for name in ["active", "disabled"] {
+            let folder = scratch.0.join(name).join("hooks");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(
+                folder.join("hooks.json"),
+                r#"{"hooks":{"Stop":[{"hooks":[{},{"type":"command","command":"finish"}]}]}}"#,
+            )
+            .unwrap();
+        }
+        fs::create_dir(scratch.0.join(".ryuzi")).unwrap();
+        fs::write(
+            scratch.0.join(settings::PROJECT_FILE),
+            r#"{"enabledPlugins":{"disabled@inline":false}}"#,
+        )
+        .unwrap();
+        let loaded = load_with(
+            &scratch.0,
+            None,
+            &["active".into(), "disabled".into()],
+            true,
+        );
+        let hooks = hooks(&loaded);
+        assert_eq!(hooks.len(), 1);
+        assert_eq!(
+            hooks[0].source,
+            settings::hooks::Source::Plugin("active".into())
+        );
+        assert_eq!(hooks[0].text, "finish");
+    }
 
     #[test]
     fn a_text_loses_one_byte_order_mark_and_keeps_invalid_bytes_as_replacements() {
