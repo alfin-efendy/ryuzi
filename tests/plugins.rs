@@ -169,10 +169,13 @@ fn plugin_dir_lists_the_plugin_in_system_init() {
         "{:?}",
         plugin_entries(&dirs)
     );
-    // Nothing of the plugin reaches the request: its skill listing waits for the Skill tool and
-    // its hook line for P30.
+    // plugin-dir-print.json, expected.valid.request.systemRoleMessage, lists both
+    // contributions. This plugin has no .mcp.json, so it adds no servers or deferred tools.
+    assert!(init["mcp_servers"].array().is_empty());
     for body in text.bodies.iter().chain(&records.bodies) {
-        assert!(!body.contains("c10-plugin"), "{body}");
+        assert!(body.contains("c10-plugin:hello:"), "{body}");
+        assert!(body.contains("c10-plugin:c10-plugin-skill:"), "{body}");
+        assert!(!body.contains("mcp__plugin_c10-plugin_"), "{body}");
     }
     assert!(!dirs.workspace.join("hook-ran").exists());
 }
