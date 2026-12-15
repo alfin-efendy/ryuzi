@@ -6832,7 +6832,7 @@ fn start(
                     &mut actions,
                     &messages,
                     &mut |request| match request {
-                        TurnRequest::Conversation(wire) => outgoing
+                        TurnRequest::Conversation(wire, _) => outgoing
                             .continue_with(wire, &mut delta, &mut |_| {}, &ended)
                             .inspect_err(&mut sent_error)
                             .inspect(|reply| {
@@ -6841,6 +6841,7 @@ fn start(
                                     log.completed.push(ReplyUsage::from(reply));
                                 }
                             }),
+                        TurnRequest::Isolated(_) => unreachable!("print only"),
                         TurnRequest::WebFetch(prompt) => outgoing
                             .helper(prompt)
                             .ok_or_else(|| {

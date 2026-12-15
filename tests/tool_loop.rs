@@ -9,6 +9,8 @@
 //! C08's and C09's: a read outside the working directories, `--add-dir`,
 //! `permissions.additionalDirectories` and the Read rule forms.
 
+#[path = "tool_loop/agent.rs"]
+mod agent;
 mod common;
 #[path = "common/mcp.rs"]
 mod mcp;
@@ -791,6 +793,8 @@ fn tool_search_disabled() {
         assert_eq!(
             run.offered()[0],
             [
+                // fixtures/background/subagent-offer-print.json
+                "Agent",
                 "Bash",
                 "Edit",
                 "Glob",
@@ -847,7 +851,8 @@ fn tool_search_reopens_in_print() {
     for request in &received[2..] {
         let body = Json::parse(request["bodyUtf8"].str());
         // fixtures/extensions/skill-tool-print.json adds Skill to the eager definitions.
-        assert_eq!(body["tools"].array().len(), 11);
+        // fixtures/background/subagent-offer-print.json adds the eager Agent.
+        assert_eq!(body["tools"].array().len(), 12);
         assert_eq!(
             body["messages"]
                 .to_text()

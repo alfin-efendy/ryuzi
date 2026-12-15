@@ -31,7 +31,7 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{Recorder, ToolRecord};
 use crate::application::tools::Notification;
 use crate::application::tools::{
-    run_turn, Actions, Answer, Cancel, Effects, RecordDetail, Report, Step, TurnRequest,
+    agent, run_turn, Actions, Answer, Cancel, Effects, RecordDetail, Step, TurnRequest,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
@@ -51,6 +51,8 @@ const STREAM_JSON_NEEDS_VERBOSE: &str =
     "Error: When using --print, --output-format=stream-json requires --verbose";
 /// What text output says of a Turn the user interrupted.
 const EXECUTION_ERROR: &str = "Execution error";
+const UNMETERED_FOLLOW_UP: &str =
+    "Cannot enforce --max-budget-usd before an automatic follow-up without usage.";
 /// The user record an interrupted Turn adds (fixtures/print/interrupt-before-first-event.json).
 const INTERRUPTED: &str = "[Request interrupted by user]";
 /// ADR 0020's line for print mode without a configured Model.
@@ -196,17 +198,59 @@ impl<P: FnOnce()> Configured<P> {
         let mut rounds = 0;
         let mut skill_bodies = 0;
         let mut partial: Option<Reply> = None;
-        let mut denials = Vec::new();
         let mut reached = None;
         let bounded = self.max_turns.is_some() || spending.limit.is_some();
         let reminders = outgoing.request.context.reminders.len();
         let mut helper_error: Option<String> = None;
+        let mut isolated_usage = Usage::default();
         let outcome = run_turn(
             actions,
             &messages,
             &mut |request| {
-                let wire = match request {
-                    TurnRequest::Conversation(wire) => wire,
+                let metered = spending.limit.is_some()
+                    && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
+                let (wire, denials) = match request {
+                    TurnRequest::Conversation(wire, denials) => (wire, denials),
+                    TurnRequest::Isolated(request) => {
+                        if let Some(error) = &helper_error {
+                            return Err(TurnError::Invalid(error.clone()));
+                        }
+                        let reply = outgoing.isolated(
+                            request,
+                            &mut |part| {
+                                if metered && matches!(part, Event::FollowUp(_)) {
+                                    helper_error = Some(UNMETERED_FOLLOW_UP.into());
+                                    self.interrupt.set();
+                                }
+                            },
+                            &self.interrupt,
+                        );
+                        let reply = match reply {
+                            Ok(reply) => reply,
+                            Err(TurnError::Interrupted) => return Err(TurnError::Interrupted),
+                            Err(error) => {
+                                if let TurnError::Dropped { usage, .. } = &error {
+                                    isolated_usage = std::mem::take(&mut isolated_usage)
+                                        + usage.as_ref().clone();
+                                }
+                                return Err(TurnError::Failed(
+                                    failure::reason(&error).into_owned(),
+                                ));
+                            }
+                        };
+                        isolated_usage = std::mem::take(&mut isolated_usage) + reply.usage.clone();
+                        let responder = self.chat.combo_model();
+                        let provider = responder
+                            .as_ref()
+                            .map_or(self.model.provider.as_str(), |m| &m.provider);
+                        let error = match spending.charge(provider, &reply.model, &reply.usage) {
+                            Ok(None) => return Ok(reply),
+                            Ok(Some(limit)) => format!("Error: Exceeded USD budget ({limit})"),
+                            Err(error) => failure::reason(&error).into_owned(),
+                        };
+                        helper_error = Some(error.clone());
+                        return Err(TurnError::Invalid(error));
+                    }
                     TurnRequest::WebFetch(request) => {
                         let helper = outgoing.helper(request).ok_or_else(|| {
                             TurnError::Invalid("No active Model for the web tool.".into())
@@ -241,6 +285,7 @@ impl<P: FnOnce()> Configured<P> {
                         (
                             reply,
                             wire[messages.len()..].to_vec(),
+                            denials.to_vec(),
                             End::Budget(spending.limit.expect("budget failure")),
                         )
                     });
@@ -253,6 +298,7 @@ impl<P: FnOnce()> Configured<P> {
                         (
                             reply,
                             wire[messages.len()..].to_vec(),
+                            denials.to_vec(),
                             End::MaxTurns(rounds),
                         )
                     });
@@ -267,8 +313,6 @@ impl<P: FnOnce()> Configured<P> {
                 }
                 // Native adapters announce an empty reply's follow-up before exposing
                 // the first request's usage. Stop there if we cannot price that request.
-                let metered = spending.limit.is_some()
-                    && (self.key_source == "combo" || outgoing.recipient() != "opencode-free");
                 let mut unmetered = false;
                 let reply = dispatch(
                     &mut outgoing,
@@ -285,9 +329,7 @@ impl<P: FnOnce()> Configured<P> {
                     &self.interrupt,
                 );
                 if unmetered {
-                    return Err(TurnError::Invalid(
-                        "Cannot enforce --max-budget-usd before an automatic follow-up without usage.".into()
-                    ));
+                    return Err(TurnError::Invalid(UNMETERED_FOLLOW_UP.into()));
                 }
                 let reply = reply?;
                 rounds += 1;
@@ -303,7 +345,12 @@ impl<P: FnOnce()> Configured<P> {
                         None => reply,
                     };
                     let message = format!("Error: Exceeded USD budget ({limit})");
-                    reached = Some((reply, wire[messages.len()..].to_vec(), End::Budget(limit)));
+                    reached = Some((
+                        reply,
+                        wire[messages.len()..].to_vec(),
+                        denials.to_vec(),
+                        End::Budget(limit),
+                    ));
                     return Err(TurnError::Invalid(message));
                 }
                 // run_turn returns no partial result on a refused send. Retain the usage
@@ -317,16 +364,7 @@ impl<P: FnOnce()> Configured<P> {
                 Ok(reply)
             },
             &mut |_, _| Answer::Unanswerable,
-            &mut |step| {
-                if bounded {
-                    if let Step::Answered(call, _, Report::Denied | Report::RedirectionDenied(_)) =
-                        step
-                    {
-                        denials.push(call.clone());
-                    }
-                }
-                observe(step);
-            },
+            observe,
             &Cancel::with_interrupt(self.interrupt.clone()),
             &mut |message, detail| match detail {
                 Some(RecordDetail::Tool(detail)) => {
@@ -344,11 +382,15 @@ impl<P: FnOnce()> Configured<P> {
         } else {
             self.model.id = outgoing.request.model;
         }
+        let stats = actions.agents.stats;
         match outcome {
             Ok(turn) => {
                 self.chat.finish_with(turn.messages);
+                let mut reply = turn.reply;
+                reply.usage = isolated_usage + reply.usage;
                 Ok(Printed {
-                    reply: turn.reply,
+                    stats,
+                    reply,
                     denials: turn.denials,
                     end: if turn.stopped {
                         End::Interrupted
@@ -358,7 +400,7 @@ impl<P: FnOnce()> Configured<P> {
                 })
             }
             Err(error) => {
-                let Some((reply, mut added, end)) = reached else {
+                let Some((mut reply, mut added, denials, end)) = reached else {
                     self.chat.fail();
                     return Err(error);
                 };
@@ -373,7 +415,9 @@ impl<P: FnOnce()> Configured<P> {
                     added.push(blocks);
                 }
                 self.chat.finish_with(added);
+                reply.usage = isolated_usage + reply.usage;
                 Ok(Printed {
+                    stats,
                     reply,
                     denials,
                     end,
@@ -419,6 +463,7 @@ fn dispatch(
 }
 
 struct Printed {
+    stats: agent::Stats,
     reply: Reply,
     denials: Vec<ToolUse>,
     end: End,
@@ -572,6 +617,7 @@ pub fn run<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     let reopened = &session.reopened;
+    actions.enable_agents(&context, run.max_turns);
     actions.set_plan_profile(profile::data_dir());
     actions.reopen_tools(reopened);
     if let Err(refusal) = run.chat.reopen_headless(reopened) {
@@ -893,7 +939,7 @@ impl<'a> Failure<'a> {
             ("terminal_reason", string("api_error")),
             ("fast_mode_state", string("off")),
             ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-            ("subagent_stats", subagent_stats()),
+            ("subagent_stats", subagent_stats(agent::Stats::default())),
             ("safety_stops", zero()),
             ("is_error", "true".to_owned()),
             ("num_turns", "1".to_owned()),
@@ -1091,7 +1137,7 @@ fn blocked(
         ("permission_denials", "[]".into()),
         ("fast_mode_state", string("off")),
         ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
-        ("subagent_stats", subagent_stats()),
+        ("subagent_stats", subagent_stats(agent::Stats::default())),
         ("safety_stops", "0".into()),
         ("subtype", string("success")),
         ("result", string(&result)),
@@ -1311,6 +1357,7 @@ fn result(
 ) -> String {
     let reply = &turn.reply;
     let result = Turn {
+        stats: turn.stats,
         session,
         usage: &reply.usage,
         model_usage: model_usage(&reply.model, provider, &reply.usage, cost),
@@ -1339,6 +1386,7 @@ fn notification_result(
     let total = earlier.clone() + reply.usage.clone();
     let cost = spending.cost(provider, &reply.model, &total);
     let result = Turn {
+        stats: turn.stats,
         session,
         usage: &reply.usage,
         model_usage: model_usage(&reply.model, provider, &total, cost),
@@ -1377,6 +1425,7 @@ fn notification_origin() -> String {
 
 /// A result reports this Turn's usage and the run's totals by Model so far.
 struct Turn<'a> {
+    stats: agent::Stats,
     session: &'a str,
     usage: &'a Usage,
     model_usage: String,
@@ -1459,7 +1508,7 @@ impl Turn<'_> {
         ];
         members.extend(self.origin.clone().map(|origin| ("origin", origin)));
         members.extend([
-            ("subagent_stats", subagent_stats()),
+            ("subagent_stats", subagent_stats(self.stats)),
             ("safety_stops", zero()),
             ("is_error", (reply.is_err() || error.is_some()).to_string()),
             ("num_turns", turns.to_string()),
@@ -1624,25 +1673,37 @@ fn model_counts(model: &str, provider: &str, usage: &Usage, cost: Option<Usd>) -
 }
 
 /// A result's subagent statistics: none.
-fn subagent_stats() -> String {
+fn subagent_stats(stats: agent::Stats) -> String {
     let zero = || "0".to_owned();
+    let spawned = stats.foreground + stats.unset;
     object(&[
-        ("spawned", zero()),
+        ("spawned", spawned.to_string()),
         (
             "requested",
-            object(&zeros(&["background", "foreground", "unset"])),
+            object(&[
+                ("background", zero()),
+                ("foreground", stats.foreground.to_string()),
+                ("unset", stats.unset.to_string()),
+            ]),
         ),
         ("started_in_background", zero()),
-        ("max_depth", zero()),
+        ("max_depth", usize::from(spawned != 0).to_string()),
         ("spawned_by_subagents", zero()),
-        ("completed", zero()),
-        ("failed", zero()),
+        ("completed", stats.completed.to_string()),
+        ("failed", stats.failed.to_string()),
         ("killed", object(&zeros(&["parent", "user", "system"]))),
         (
             "refused",
             object(&zeros(&["depth_limit", "concurrency_limit", "budget"])),
         ),
-        ("by_type", "{}".to_owned()),
+        (
+            "by_type",
+            if spawned == 0 {
+                "{}".to_owned()
+            } else {
+                object(&[("general-purpose", spawned.to_string())])
+            },
+        ),
     ])
 }
 

@@ -4,6 +4,7 @@
 //! to the same destination. The short results keep the comparator's wording, with Ryuzi's name in
 //! their identity spans; tool descriptions are Ryuzi's own.
 
+pub mod agent;
 pub mod bash;
 pub mod mcp;
 pub mod plan;
@@ -50,7 +51,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 13] = [
+pub const TOOLS: [ToolSpec; 14] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -122,6 +123,7 @@ pub const TOOLS: [ToolSpec; 13] = [
             conversation, unless the user asks for it.",
         schema: r#"{"type":"object","properties":{"skill":{"type":"string","description":"The skill's name as listed, without a leading slash"},"args":{"type":"string","description":"Arguments for the skill, as one string"}},"required":["skill"],"additionalProperties":false}"#,
     },
+    agent::SPEC,
 ];
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
@@ -1018,6 +1020,7 @@ pub enum Folder {
 /// a path, never while a Turn waits for a reply, an answer or an effect.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
+    agents: agent::Scope,
     mcp_tools: Vec<ToolSpec>,
     skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
@@ -1137,7 +1140,8 @@ impl Judgement {
     }
 
     fn disabled(&self, name: &str) -> bool {
-        ((name == question::SPEC.name || name == plan::SPEC.name) && !self.interactive)
+        (name == agent::SPEC.name && (self.interactive || self.agents != agent::Scope::Main))
+            || ((name == question::SPEC.name || name == plan::SPEC.name) && !self.interactive)
             || (name == "Skill" && self.skills.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
             || self.policy.disables(name)
@@ -1149,6 +1153,18 @@ impl Judgement {
             catalog.add_discovered(previous.discovered().to_vec());
         }
         &self.skills.insert((Arc::new(catalog), listing)).0
+    }
+
+    pub(super) fn append_listings(&self, environment: &mut String, announcement: Option<&str>) {
+        let agents = (self.places.root().is_some() && !self.disabled(agent::SPEC.name))
+            .then_some(agent::LIST);
+        for text in [self.skill_listing(), agents, announcement]
+            .into_iter()
+            .flatten()
+        {
+            environment.push_str("\n\n");
+            environment.push_str(text);
+        }
     }
 
     pub(super) fn skill_listing(&self) -> Option<&str> {
@@ -1228,13 +1244,13 @@ pub fn folder(
 /// What the Session last saw of each file it read or changed. A Read replaces the earlier
 /// state, and so does a Write or an Edit that was made (static reading of the comparator's
 /// bundle, chunk-951pchen.js and chunk-apeq4vjx.js).
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Reads(Vec<(PathBuf, ReadFile)>);
 
 /// The state kept for one file: a hash of all its bytes as they were then, also after a Read
 /// of a range of lines, so that a change outside the range is noticed; and whether the Model's
 /// context holds the whole file as it was then. No hash for a file only marked as read.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ReadFile {
     hash: Option<u64>,
     in_context: bool,
@@ -1297,6 +1313,7 @@ type FindSkills = fn(&Path, &Path) -> Vec<(PathBuf, Vec<Command>)>;
 /// interactive, the Session's ID and the folder long outputs are saved in, and the background
 /// commands still running.
 pub struct Actions<E: Effects> {
+    pub agents: agent::Runner,
     mcp: Option<Box<dyn mcp::Mcp>>,
     #[cfg(test)]
     pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
@@ -1425,9 +1442,11 @@ const FOLDER_CHOICE_CAP: usize = 160;
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         Actions {
+            agents: agent::Runner::default(),
             #[cfg(test)]
             steps: None,
             judgement: Arc::new(Mutex::new(Judgement {
+                agents: agent::Scope::Disabled,
                 mcp_tools: Vec::new(),
                 skills: None,
                 interactive: false,
@@ -1624,9 +1643,11 @@ impl<E: Effects> Actions<E> {
     /// 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). The interactive shell gets none: it notifies
     /// once the Turn has ended (P24-interactive.json, narrowed.interactiveNotificationTurn).
     fn ended_within_turn(&mut self) -> Vec<String> {
-        if self.judged().interactive {
+        let judged = self.judged();
+        if judged.interactive || matches!(judged.agents, agent::Scope::Child(_)) {
             return Vec::new();
         }
+        drop(judged);
         std::iter::from_fn(|| self.notification(None))
             .map(|notification| notification.notice)
             .collect()
@@ -2198,8 +2219,12 @@ impl<E: Effects> Actions<E> {
     pub fn check(&mut self, call: &ToolUse) -> Check {
         self.skill_body = None;
         let name = call.name.as_str();
-        if !self.available(name) {
-            let known = TOOLS.iter().any(|tool| tool.name == name)
+        let absent =
+            matches!(&self.judged().agents, agent::Scope::Child(names) if !names.contains(&name));
+        if absent || !self.available(name) {
+            let known = !absent
+                && TOOLS.iter().any(|tool| tool.name == name)
+                && (name != agent::SPEC.name || !self.judged().interactive)
                 && (name != plan::SPEC.name || self.judged().interactive)
                 && !(name == "ToolSearch" && self.judged().discovery.disabled);
             let text = match known {
@@ -2375,6 +2400,7 @@ impl<E: Effects> Actions<E> {
         let judged = self.judged().clone();
         let decide = |call: Call| judged.policy.decide(call, &judged.places);
         let decision = match (name, call.text("command"), path.as_deref()) {
+            ("Agent", ..) if agent::valid(call) => Decision::Allow(Grant::Mode),
             (name, ..) if name.starts_with("mcp__") => decide(Call::Mcp(name)),
             ("ToolSearch", ..) => {
                 if let Err(issue) = tool_search::query(call) {
@@ -3447,8 +3473,11 @@ pub struct Turn {
 }
 
 pub enum TurnRequest<'a> {
-    Conversation(&'a [Message]),
+    /// History to send and denials to retain if a limit stops this round.
+    Conversation(&'a [Message], &'a [ToolUse]),
     WebFetch(&'a str),
+    /// A separate conversation pinned to this Turn's actual responder.
+    Isolated(super::chat::Request),
 }
 
 pub enum RecordDetail<'a> {
@@ -3563,7 +3592,7 @@ pub fn run_turn<E: Effects>(
                 plan_rejected: false,
             });
         }
-        let reply = send(TurnRequest::Conversation(&wire))?;
+        let reply = send(TurnRequest::Conversation(&wire, &denials))?;
         let calls: Vec<ToolUse> = reply
             .content
             .iter()
@@ -3817,6 +3846,8 @@ pub fn run_turn<E: Effects>(
                             change: None,
                         },
                     )
+                } else if call.name == agent::SPEC.name {
+                    agent::run(actions, call, grant, send, cancel, &mut denials)?
                 } else if call.name.starts_with("mcp__") {
                     actions.run_mcp(call, grant)
                 } else if call.name == "WebSearch" {
@@ -3994,8 +4025,8 @@ mod tests {
             actions,
             messages,
             &mut |request| match request {
-                TurnRequest::Conversation(messages) => send(messages),
-                TurnRequest::WebFetch(_) => unreachable!("no helper requests in these tests"),
+                TurnRequest::Conversation(messages, _) => send(messages),
+                _ => unreachable!("no helper requests in these tests"),
             },
             &mut |call, inquiry| match inquiry {
                 Inquiry::Permission(question) => ask(call, question),
@@ -4011,6 +4042,53 @@ mod tests {
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
+
+    #[test]
+    #[cfg(windows)]
+    fn agent_cannot_overwrite_a_file_changed_since_the_parent_read_it() {
+        let mut memory = Memory::default();
+        let path = Path::new(r"D:\p\ws\note.txt");
+        memory.files.insert(path.into(), b"changed".to_vec());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.enable_agents(&Default::default(), None);
+        actions.set_shell_mode(Mode::AcceptEdits);
+        actions.read.remember(path, b"original", true);
+        let write = call(
+            "w",
+            "Write",
+            r#"{"file_path":"note.txt","content":"replacement"}"#,
+        );
+        let Check::Refuse(expected, _) = actions.check(&write) else {
+            panic!("main Write must be refused");
+        };
+        assert!(expected.content.contains(CHANGED_SINCE_READ));
+        let mut replies = [
+            reply(vec![Content::ToolUse(write)], "tool_use"),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let mut answered = Vec::new();
+        agent::run(
+            &mut actions,
+            &call("a", "Agent", r#"{"description":"Write","prompt":"Write"}"#),
+            Grant::Mode,
+            &mut |request| {
+                let TurnRequest::Isolated(request) = request else {
+                    panic!()
+                };
+                answered = request.messages;
+                Ok(replies.next().unwrap())
+            },
+            &Cancel::default(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            answered[2],
+            Message::UserBlocks(vec![Content::ToolResult(expected)])
+        );
+        assert_eq!(memory.files[path], b"changed");
+    }
 
     #[test]
     fn unavailable_skill_is_refused_before_lookup() {

@@ -282,6 +282,43 @@ impl Running {
 }
 
 #[test]
+fn agent_interrupted_before_first_child_event() {
+    let scripts = FreshDirs::new();
+    let queue = scripts.harness().join("agent.sse");
+    std::fs::write(
+        &queue,
+        common::mock::tool_use_script(
+            "msg_delegate",
+            "delegate",
+            "Agent",
+            r#"{"description":"Check","prompt":"child only"}"#,
+        ),
+    )
+    .unwrap();
+    let run = Running::start(
+        &["-p", "Main", "--output-format", "stream-json", "--verbose"],
+        &["--manual-ticks", "--queue-events", queue.to_str().unwrap()],
+    );
+    run.wait_for_requests(1);
+    run.mock.tick(6);
+    run.wait_for_requests(2);
+    raise(&run.child, CTRL_BREAK_EVENT);
+    let (stdout, stderr, code, log) = run.finish();
+    assert_eq!((stderr.as_str(), code), ("", Some(0)));
+    assert!(!stdout.contains(r#""type":"result""#));
+    let requests = log
+        .iter()
+        .filter(|r| r["type"].str() == "request")
+        .collect::<Vec<_>>();
+    assert_eq!(requests.len(), 2);
+    let child = Json::parse(requests[1]["bodyUtf8"].str());
+    assert_eq!(
+        child["messages"][0]["content"][1]["text"].str(),
+        "child only"
+    );
+}
+
+#[test]
 fn transient_long_output_lives_until_exit_or_ctrl_c() {
     let interrupt = ctrl_c_delivered();
     let scripts = FreshDirs::new();

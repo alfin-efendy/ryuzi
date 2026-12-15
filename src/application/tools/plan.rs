@@ -692,7 +692,7 @@ mod exit_plan_tests {
                 &mut actions,
                 &history,
                 &mut |request| {
-                    let TurnRequest::Conversation(messages) = request else {
+                    let TurnRequest::Conversation(messages, _) = request else {
                         panic!()
                     };
                     sent.push(messages.iter().filter(|m| is_reminder(m)).count());
@@ -887,7 +887,7 @@ mod exit_plan_tests {
             &mut resumed,
             &history,
             &mut |request| {
-                let TurnRequest::Conversation(messages) = request else {
+                let TurnRequest::Conversation(messages, _) = request else {
                     panic!()
                 };
                 assert_eq!(messages.iter().filter(|m| is_reminder(m)).count(), 1);
@@ -1057,7 +1057,7 @@ mod exit_plan_tests {
                 if let Some(reply) = reply.take() {
                     return Ok(reply);
                 }
-                let TurnRequest::Conversation(messages) = req else {
+                let TurnRequest::Conversation(messages, _) = req else {
                     unreachable!()
                 };
                 let Message::AssistantBlocks(calls) = &messages[1] else {
@@ -1192,8 +1192,8 @@ mod exit_plan_tests {
             &mut actions,
             &[Message::User("Plan.".into())],
             &mut |req| match req {
-                TurnRequest::Conversation(_) => Ok(replies.next().unwrap()),
-                TurnRequest::WebFetch(_) => unreachable!(),
+                TurnRequest::Conversation(..) => Ok(replies.next().unwrap()),
+                _ => unreachable!(),
             },
             &mut |_, inquiry| match inquiry {
                 Inquiry::Plan(approval) => {

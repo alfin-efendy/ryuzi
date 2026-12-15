@@ -22,7 +22,9 @@ use json::Json;
 
 /// Initial definitions in fixtures/context/tool-search-select-print.json, restricted to Ryuzi.
 /// Skill is eager in fixtures/extensions/skill-tool-print.json, even with no listed skill.
-pub const OFFERED: [&str; 8] = [
+/// fixtures/background/subagent-offer-print.json offers Agent first.
+pub const OFFERED: [&str; 9] = [
+    "Agent",
     "Bash",
     "Edit",
     "Glob",

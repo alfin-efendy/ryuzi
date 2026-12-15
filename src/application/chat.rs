@@ -391,16 +391,33 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
-    /// An approved helper request stays with the Provider already handling the Turn.
-    pub fn helper<'a>(&'a self, prompt: &'a str) -> Option<Helper<'a>> {
-        let (provider, credential, model) = match &self.attempts {
-            Some(attempts) => attempts.responder()?,
-            None => (
+    fn responder(&self) -> Option<(&dyn Provider, &Credential, &str)> {
+        match &self.attempts {
+            Some(attempts) => attempts.responder(),
+            None => Some((
                 &*self.provider,
                 &self.credential,
                 self.request.model.as_str(),
-            ),
-        };
+            )),
+        }
+    }
+
+    /// A tool may continue only on the exact account and Model that requested it.
+    /// Never retry across Combo destinations or apply a helper Model override here.
+    pub fn isolated(
+        &self,
+        mut request: Request,
+        event: &mut dyn FnMut(Event),
+        interrupt: &Interrupt,
+    ) -> Result<Reply, TurnError> {
+        let (provider, credential, model) = self.responder().ok_or(TurnError::Cut)?;
+        model.clone_into(&mut request.model);
+        provider.stream(&request, credential, &mut |_| {}, event, interrupt)
+    }
+
+    /// An approved helper request stays with the Provider already handling the Turn.
+    pub fn helper<'a>(&'a self, prompt: &'a str) -> Option<Helper<'a>> {
+        let (provider, credential, model) = self.responder()?;
         let model = if provider.id() == "anthropic" {
             self.anthropic_fetch_model.as_deref().unwrap_or(model)
         } else {
@@ -594,12 +611,10 @@ impl Chat {
         if self.session.summarized_prefix {
             Arc::make_mut(&mut context).environment = announcement;
         } else {
-            let listing = judgement.as_ref().and_then(|j| j.skill_listing());
             if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
                 self.session.restored_skills.prepend_to(environment);
-                for text in listing.into_iter().chain(announcement.as_deref()) {
-                    environment.push_str("\n\n");
-                    environment.push_str(text);
+                if let Some(judgement) = &judgement {
+                    judgement.append_listings(environment, announcement.as_deref());
                 }
             }
         }
