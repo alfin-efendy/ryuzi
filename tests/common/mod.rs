@@ -21,16 +21,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use json::Json;
 
 /// Initial definitions in fixtures/context/tool-search-select-print.json, restricted to Ryuzi.
-pub const OFFERED: [&str; 7] = [
+/// Skill is eager in fixtures/extensions/skill-tool-print.json, even with no listed skill.
+pub const OFFERED: [&str; 8] = [
     "Bash",
     "Edit",
     "Glob",
     "Grep",
     "Read",
+    "Skill",
     "ToolSearch",
     "Write",
 ];
-/// The shell's initial definitions: the print list and AskUserQuestion, which only the shell
+/// The shell's initial definitions omit Skill and include AskUserQuestion, which only the shell
 /// offers (fixtures/authorization/ask-user-question-single-and-other-120x40.json).
 pub const SHELL_OFFERED: [&str; 8] = [
     "AskUserQuestion",

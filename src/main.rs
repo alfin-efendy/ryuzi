@@ -19,7 +19,8 @@ use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
-    files, git, git_ignore, instructions, plugins, process, repository, settings, temporary,
+    commands, files, git, git_ignore, instructions, plugins, process, repository, settings,
+    temporary,
 };
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
 use application::model::{ModelSources, Origin};
@@ -206,6 +207,13 @@ fn main() -> ExitCode {
                 options.persist,
             )
             .with_web_search(web_search);
+            if options.slash_commands {
+                let (user, project) =
+                    commands::contributions(&workspace, profile::data_dir().as_deref(), |_| true);
+                let catalog = domain::command::Catalog::new(user, project, false)
+                    .with_plugins(plugins.commands());
+                actions = actions.with_skills(catalog, commands::expand_skill);
+            }
             let offered = actions.offered();
             let offers_bash = offered.iter().any(|tool| tool.name == "Bash");
             let (context, attachments, _) = instructions::session(

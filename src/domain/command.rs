@@ -48,6 +48,13 @@ pub struct PromptFile {
     pub model_invocable: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillError {
+    Unknown,
+    Disabled,
+    Approval,
+}
+
 /// How the menu lists a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Listing {
@@ -404,6 +411,42 @@ impl Catalog {
         })
     }
 
+    /// Resolve only contributed names. Keep disabled files distinguishable from missing ones
+    /// so the tool can tell the Model when the user must invoke a command.
+    pub fn model_prompt(&self, name: &str) -> Result<&Command, SkillError> {
+        let command = self
+            .all
+            .iter()
+            .find(|c| c.name == name && c.file.is_some())
+            .ok_or(SkillError::Unknown)?;
+        if command
+            .file
+            .as_ref()
+            .is_some_and(|file| file.model_invocable)
+        {
+            Ok(command)
+        } else {
+            Err(SkillError::Disabled)
+        }
+    }
+
+    pub fn skill_listing(&self) -> String {
+        let mut listing = String::new();
+        for command in &self.all {
+            if command
+                .file
+                .as_ref()
+                .is_some_and(|file| file.model_invocable)
+            {
+                if listing.is_empty() {
+                    listing.push_str("The Skill tool can load these skills:\n");
+                }
+                listing.push_str(&format!("\n- {}: {}", command.name, command.description));
+            }
+        }
+        listing
+    }
+
     /// The commands that match `query`, best first.
     pub fn search(&self, query: &str) -> Vec<Found> {
         let query = query.trim().to_lowercase();
@@ -717,6 +760,50 @@ mod tests {
             fullscreen_only: false,
             file: None,
         }
+    }
+
+    #[test]
+    fn skill_model_lookup_uses_file_precedence_independent_of_the_menu() {
+        let mut profile = user("twin", "Profile");
+        profile.file = Some(PromptFile {
+            path: "twin/SKILL.md".into(),
+            skill: true,
+            user_invocable: false,
+            model_invocable: true,
+        });
+        let mut project = profile.clone();
+        project.origin = Origin::Project;
+        project.description = "Project".into();
+        let catalog = Catalog::new(vec![profile.clone()], vec![project], false);
+        assert!(catalog.find("twin").is_none());
+        assert_eq!(catalog.model_prompt("twin"), Ok(&profile));
+        assert_eq!(catalog.model_prompt("help"), Err(SkillError::Unknown));
+        assert_eq!(catalog.model_prompt("/twin"), Err(SkillError::Unknown));
+    }
+
+    #[test]
+    fn skill_listing_keeps_complete_descriptions_and_omits_user_only_files() {
+        let mut prompts = Vec::new();
+        let mut expected = "The Skill tool can load these skills:\n".to_owned();
+        for n in 0..=40 {
+            let name = format!("bulk-{n:02}");
+            let description = format!("BULK_{n:02} {}wz", "word ".repeat(78));
+            let mut command = user(&name, &description);
+            command.file = Some(PromptFile {
+                path: format!("{name}/SKILL.md").into(),
+                skill: true,
+                user_invocable: false,
+                model_invocable: n != 0,
+            });
+            prompts.push(command);
+            if n != 0 {
+                expected.push_str(&format!("\n- {name}: {description}"));
+            }
+        }
+        let catalog = Catalog::new(prompts, Vec::new(), false);
+        assert_eq!(catalog.model_prompt("bulk-00"), Err(SkillError::Disabled));
+        assert_eq!(catalog.skill_listing(), expected);
+        assert!(Catalog::default().skill_listing().is_empty());
     }
 
     #[test]

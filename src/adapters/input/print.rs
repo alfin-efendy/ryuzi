@@ -27,7 +27,7 @@ use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
-use crate::application::session::Recorder;
+use crate::application::session::{Recorder, ToolRecord};
 use crate::application::tools::Notification;
 use crate::application::tools::{
     run_turn, Actions, Answer, Cancel, Effects, RecordDetail, Report, Step, TurnRequest,
@@ -136,6 +136,7 @@ impl<P: FnOnce()> Configured<P> {
         let messages = std::mem::take(&mut outgoing.request.messages);
         let mut fallback = self.fallback.as_deref();
         let mut rounds = 0;
+        let mut skill_bodies = 0;
         let mut partial: Option<Reply> = None;
         let mut denials = Vec::new();
         let mut reached = None;
@@ -270,6 +271,12 @@ impl<P: FnOnce()> Configured<P> {
             },
             &Cancel::with_interrupt(self.interrupt.clone()),
             &mut |message, detail| match detail {
+                Some(RecordDetail::Tool(detail)) => {
+                    if matches!(detail, ToolRecord::Body(_)) {
+                        skill_bodies += 1;
+                    }
+                    recorder.tool(message, detail)
+                }
                 Some(RecordDetail::Exit(path, mode)) => recorder.exited_plan(message, path, mode),
                 _ => recorder.message(message),
             },
@@ -288,7 +295,7 @@ impl<P: FnOnce()> Configured<P> {
                     end: if turn.stopped {
                         End::Interrupted
                     } else {
-                        End::Completed
+                        End::Completed(skill_bodies)
                     },
                 })
             }
@@ -361,7 +368,8 @@ struct Printed {
 
 #[derive(Clone, Copy)]
 enum End {
-    Completed,
+    /// Separate skill bodies count towards num_turns without consuming a request.
+    Completed(u64),
     Interrupted,
     MaxTurns(usize),
     Budget(Usd),
@@ -606,7 +614,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     let interrupted = || interrupt.is_set();
     let mut outcome = outcome;
     while let Ok(turn) = &outcome {
-        if !matches!(turn.end, End::Completed) || !actions.running() {
+        if !matches!(turn.end, End::Completed(_)) || !actions.running() {
             break;
         }
         let usage = turn.reply.usage.clone();
@@ -1308,8 +1316,8 @@ impl Turn<'_> {
                 reply.map_or(1, |r| r.requests + 2),
                 Some(("error_during_execution", INTERRUPTED_DIAGNOSTIC.to_owned())),
             ),
-            End::Completed => match reply {
-                Ok(r) => ("completed", r.requests, None),
+            End::Completed(skill_bodies) => match reply {
+                Ok(r) => ("completed", r.requests + skill_bodies, None),
                 Err(_) => ("api_error", 1, None),
             },
         };

@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, ToolResult, ToolUse};
+use crate::domain::command::{Catalog, Command, SkillError};
 use crate::domain::context::nested_reminder;
 use crate::domain::journal::PlanFileId;
 pub use crate::domain::journal::INTERRUPTED;
@@ -48,7 +49,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 12] = [
+pub const TOOLS: [ToolSpec; 13] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -107,6 +108,19 @@ pub const TOOLS: [ToolSpec; 12] = [
     },
     question::SPEC,
     plan::SPEC,
+    ToolSpec {
+        name: "Skill",
+        description: "Loads a skill: instructions that the user, the project or a plugin prepared \
+            for one kind of task. The skills that can be loaded are listed in this conversation, \
+            one per line as \"- name: description\". Call this tool when the request fits a listed \
+            skill, or when the user names one, also written as /name. Give the name as it is listed, \
+            without a leading slash, and put what the user wrote after the name into args. The \
+            result confirms the load, and the skill's instructions follow in the same message: \
+            carry them out before you do anything else for the request. A skill that is not listed \
+            cannot be loaded. Do not load a skill again while its instructions are still in the \
+            conversation, unless the user asks for it.",
+        schema: r#"{"type":"object","properties":{"skill":{"type":"string","description":"The skill's name as listed, without a leading slash"},"args":{"type":"string","description":"Arguments for the skill, as one string"}},"required":["skill"],"additionalProperties":false}"#,
+    },
 ];
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
@@ -545,6 +559,13 @@ pub enum Report {
 /// The decision for a call before any effect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Check {
+    /// Instructions from the same file snapshot as the invocation checks.
+    LoadSkill(String),
+    /// Only a disabled skill has a known command to include in the transcript.
+    RefuseSkill {
+        result: ToolResult,
+        disabled: bool,
+    },
     /// It may run under this grant.
     Run(Grant),
     /// It is refused without asking: its result and how it is reported.
@@ -994,6 +1015,7 @@ pub enum Folder {
 /// a path, never while a Turn waits for a reply, an answer or an effect.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
+    skill_listing: Option<String>,
     pub mode_revision: u64,
     interactive: bool,
     pub policy: Policy,
@@ -1112,8 +1134,15 @@ impl Judgement {
 
     fn disabled(&self, name: &str) -> bool {
         ((name == question::SPEC.name || name == plan::SPEC.name) && !self.interactive)
+            || (name == "Skill" && self.skill_listing.is_none())
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
             || self.policy.disables(name)
+    }
+
+    pub(super) fn skill_listing(&self) -> Option<&str> {
+        self.skill_listing
+            .as_deref()
+            .filter(|text| !text.is_empty() && !self.disabled("Skill"))
     }
 
     /// Current request definitions. Discovery keeps unloaded schemas out of the list
@@ -1240,6 +1269,8 @@ fn content_hash(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
+type SkillLoader = dyn Fn(&str, &str) -> Result<String, SkillError> + Send;
+
 /// The Actions of a Session: the judgement calls are judged against, the effects they may have,
 /// the files read or written so far, the change the last checked Write or Edit proposed, with
 /// its call's ID, what a read attaches, how long a command may run, whether the shell is
@@ -1249,6 +1280,7 @@ pub struct Actions<E: Effects> {
     #[cfg(test)]
     pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
     judgement: SharedJudgement,
+    load_skill: Option<Box<SkillLoader>>,
     effects: E,
     read: Reads,
     proposed: Option<(String, Change)>,
@@ -1369,6 +1401,7 @@ impl<E: Effects> Actions<E> {
             #[cfg(test)]
             steps: None,
             judgement: Arc::new(Mutex::new(Judgement {
+                skill_listing: None,
                 interactive: false,
                 policy,
                 places,
@@ -1379,6 +1412,7 @@ impl<E: Effects> Actions<E> {
                 discovery: Default::default(),
             })),
             effects,
+            load_skill: None,
             read: Reads::default(),
             proposed: None,
             attachments: None,
@@ -1388,6 +1422,18 @@ impl<E: Effects> Actions<E> {
             session: None,
             tasks: Vec::new(),
         }
+    }
+
+    pub fn with_skills(
+        mut self,
+        catalog: Catalog,
+        expand: fn(&Command, &str) -> Result<String, SkillError>,
+    ) -> Self {
+        self.judged().skill_listing = Some(catalog.skill_listing());
+        self.load_skill = Some(Box::new(move |name, args| {
+            expand(catalog.model_prompt(name)?, args)
+        }));
+        self
     }
 
     pub fn with_tool_search(self, var: impl Fn(&str) -> Option<String>) -> Self {
@@ -2123,6 +2169,41 @@ impl<E: Effects> Actions<E> {
             let text = format!("<tool_use_error>{text}</tool_use_error>");
             Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
         };
+        if name == "Skill" {
+            let (Some(load), Some(skill)) = (&self.load_skill, call.text("skill")) else {
+                return invalid();
+            };
+            if call
+                .input
+                .iter()
+                .any(|(k, v)| !matches!(k.as_str(), "skill" | "args") || !v.is_string())
+            {
+                return invalid();
+            }
+            let (error, disabled) = match load(skill, call.text("args").unwrap_or_default()) {
+                Ok(body) => return Check::LoadSkill(body),
+                // ADR 0055. A declaration cannot grant access to itself or later calls.
+                Err(SkillError::Approval) => {
+                    return Check::Ask(self.question(&self.judged(), call, Ask::Rule, None))
+                }
+                Err(SkillError::Unknown) => (format!("Unknown skill: {skill}"), false),
+                Err(SkillError::Disabled) => (
+                    format!(
+                    "Skill {skill} cannot be used with Skill tool due to disable-model-invocation. \
+                     Only the user can start it, by typing /{skill}. Say so, and do not carry out \
+                     its steps in another way."
+                ),
+                    true,
+                ),
+            };
+            return Check::RefuseSkill {
+                result: ToolResult::not_run(
+                    &call.id,
+                    format!("<tool_use_error>{error}</tool_use_error>"),
+                ),
+                disabled,
+            };
+        }
         if let ("Bash", Some(command)) = (name, call.text("command")) {
             if command.contains(|c: char| c.is_control() && !matches!(c, '\t' | '\n')) {
                 return refused(BASH_CONTROL_ERROR.into());
@@ -3063,6 +3144,10 @@ fn permission_tool(tool: &str) -> std::borrow::Cow<'_, str> {
 /// The text a denial gives the Model.
 fn denial_text(tool: &str, denial: &Denial) -> String {
     match denial {
+        Denial::Skill(name) => format!(
+            "Execute skill: {name}. This skill declares tools of its own, so a person has to \
+             approve loading it, and nobody can be asked here."
+        ),
         Denial::Command(command) | Denial::Redirection { command, .. } => {
             format!("Permission to use Bash with command {command} has been denied.")
         }
@@ -3261,6 +3346,7 @@ pub enum TurnRequest<'a> {
 }
 
 pub enum RecordDetail<'a> {
+    Tool(super::session::ToolRecord<'a>),
     Report(&'a Report),
     Directories,
     PlanWrite(&'a Change, Option<PlanFileId>),
@@ -3297,6 +3383,7 @@ pub fn run_turn<E: Effects>(
     cancel: &Cancel,
     record: &mut RecordMessage<'_>,
 ) -> Result<Turn, TurnError> {
+    use super::session::ToolRecord;
     use crate::domain::journal::PlanDecision;
     let mut record = |message: &Message, change: Option<RecordDetail<'_>>| {
         record(message, change)
@@ -3414,6 +3501,7 @@ pub fn run_turn<E: Effects>(
         total = Some(turn);
         wire.extend(blocks);
         let mut results = Vec::new();
+        let mut skills = Vec::new();
         let mut reminders = Vec::new();
         let mut directories = Vec::new();
         let mut exited_plan = None;
@@ -3430,6 +3518,7 @@ pub fn run_turn<E: Effects>(
                 continue;
             }
             let mut review = None;
+            let mut tool_record = None;
             let mut discovered = None;
             let mut committing = None;
             let (answered, report) = loop {
@@ -3448,6 +3537,27 @@ pub fn run_turn<E: Effects>(
                     break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                 }
                 let grant = match decision {
+                    Check::LoadSkill(body) => {
+                        let name = call.text("skill").expect("validated skill name");
+                        skills.push((&call.id, Content::Text(body)));
+                        tool_record = Some(ToolRecord::Loaded(name));
+                        break (
+                            ToolResult::ran(&call.id, format!("Launching skill: {name}"), None),
+                            Report::Ran {
+                                grant: Grant::Workspace,
+                                shell: None,
+                                change: None,
+                            },
+                        );
+                    }
+                    Check::RefuseSkill { result, disabled } => {
+                        tool_record = Some(if disabled {
+                            ToolRecord::Disabled(call.text("skill").expect("validated skill name"))
+                        } else {
+                            ToolRecord::Unknown
+                        });
+                        break (result, Report::Refused);
+                    }
                     Check::Run(grant) => grant,
                     Check::Refuse(result, report) => break (result, report),
                     Check::Collect(item) => {
@@ -3500,6 +3610,15 @@ pub fn run_turn<E: Effects>(
                     }
                     Check::Ask(question) => match ask(call, Inquiry::Permission(&question)) {
                         Answer::Recheck => continue,
+                        Answer::Unanswerable if call.name == "Skill" => {
+                            let name = call.text("skill").expect("validated skill name");
+                            tool_record = Some(ToolRecord::Denied);
+                            let text = denial_text("Skill", &Denial::Skill(name.into()));
+                            break (ToolResult::not_run(&call.id, text), Report::Denied);
+                        }
+                        _ if call.name == "Skill" => {
+                            break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
+                        }
                         Answer::Unanswerable => {
                             break (
                                 ToolResult::not_run(
@@ -3616,7 +3735,9 @@ pub fn run_turn<E: Effects>(
                         .map(|change| RecordDetail::PlanWrite(change, actions.judged().plan.owned)),
                     _ => Some(RecordDetail::Report(&report)),
                 };
-                let detail = if let Some(review) = review {
+                let detail = if let Some(metadata) = tool_record {
+                    Some(RecordDetail::Tool(metadata))
+                } else if let Some(review) = review {
                     review.echo(wire.last_mut().unwrap(), &call.id);
                     review.echo(added.last_mut().unwrap(), &call.id);
                     Some(RecordDetail::Review(review))
@@ -3661,6 +3782,14 @@ pub fn run_turn<E: Effects>(
             stopped = report == Report::Rejected;
             #[cfg(test)]
             cancel.pause_step(ToolStep::Answered);
+        }
+        // The journal keeps one linked record per load. On the wire all results precede text.
+        for (id, body) in skills {
+            record(
+                &Message::UserBlocks(vec![body.clone()]),
+                Some(RecordDetail::Tool(ToolRecord::Body(id))),
+            )?;
+            results.push(body);
         }
         if !reminders.is_empty() && !actions.judged().interactive {
             record(&Message::UserBlocks(reminders.clone()), None)?;
@@ -3747,6 +3876,18 @@ mod tests {
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
+
+    #[test]
+    fn skill_is_registered_but_absent_from_interactive_requests() {
+        assert!(TOOLS.iter().any(|tool| tool.name == "Skill"));
+        let mut memory = Memory::default();
+        let actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        assert!(actions
+            .offered()
+            .iter()
+            .any(|t| t.name == "AskUserQuestion"));
+        assert!(!actions.offered().iter().any(|t| t.name == "Skill"));
+    }
 
     /// Deferred as in fixtures/context/tool-search-select-print.json. Input checks follow case 1 of
     /// fixtures/authorization/notebook-edit-print.json.

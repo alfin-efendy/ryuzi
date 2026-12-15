@@ -336,6 +336,8 @@ pub enum Grant {
 /// Why a call is refused without asking.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Denial {
+    /// Loading a skill that declares tools needs a person's approval.
+    Skill(String),
     /// A deny rule matches a part of this command.
     Command(String),
     /// A file rule denies a redirection. Report the command and the rule's source.

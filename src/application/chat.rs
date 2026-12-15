@@ -586,19 +586,20 @@ impl Chat {
 
     fn request_context(&self) -> Arc<Context> {
         let mut context = self.context.clone();
-        let announcement = self
-            .inventory
-            .as_ref()
-            .and_then(|i| tools::judged(&i.judgement).announcement());
+        let judgement = self.inventory.as_ref().map(|i| tools::judged(&i.judgement));
+        let announcement = judgement.as_ref().and_then(|j| j.announcement());
         // sum-upto-middle: DELTA gets the announcement in request 9.
         // Request 10 replays it there, even after reopening. The adapter
         // inserts it once at the first fresh prompt while that prefix survives.
         if self.session.summarized_prefix {
             Arc::make_mut(&mut context).environment = announcement;
-        } else if let Some(text) = announcement {
-            if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
-                environment.push_str("\n\n");
-                environment.push_str(&text);
+        } else {
+            let listing = judgement.as_ref().and_then(|j| j.skill_listing());
+            for text in listing.into_iter().chain(announcement.as_deref()) {
+                if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
+                    environment.push_str("\n\n");
+                    environment.push_str(text);
+                }
             }
         }
         context

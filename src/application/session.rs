@@ -15,11 +15,24 @@ use crate::domain::model::ModelRef;
 use crate::domain::permission::Mode;
 use crate::domain::session::Message;
 
+/// Additional fields on ordinary user records. Replay needs only the original message blocks.
+pub enum ToolRecord<'a> {
+    Loaded(&'a str),
+    Body(&'a str),
+    Disabled(&'a str),
+    Unknown,
+    Denied,
+}
+
 /// A Session's journal, behind a port: only its current owner appends.
 pub trait Journal: Send {
     /// Appends `record` durably, or says why it cannot: a write failed, or this process no
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
+
+    fn append_tool(&mut self, record: &Record, _detail: ToolRecord<'_>) -> Result<(), String> {
+        self.append(record)
+    }
 
     /// Store the shell mode with the prompt, under the same checksum and parent.
     fn append_prompt(&mut self, record: &Record, _mode: Option<Mode>) -> Result<(), String> {
@@ -565,6 +578,26 @@ impl Recorder {
             self.flush_owed(false)?;
         }
         self.append(Record::Message(message.clone()))
+    }
+
+    pub fn tool(&mut self, message: &Message, detail: ToolRecord<'_>) -> Result<(), String> {
+        let mut record = Record::Message(message.clone());
+        protect_record(&mut record, &self.mask);
+        let name;
+        let detail = match detail {
+            ToolRecord::Loaded(skill) => {
+                name = self.mask.redact(skill);
+                ToolRecord::Loaded(&name)
+            }
+            ToolRecord::Disabled(skill) => {
+                name = self.mask.redact(skill);
+                ToolRecord::Disabled(&name)
+            }
+            other => other,
+        };
+        self.journal.append_tool(&record, detail)?;
+        self.kept |= self.journal.keeps();
+        Ok(())
     }
 
     pub fn queued_refusal(&mut self) -> Result<(), String> {

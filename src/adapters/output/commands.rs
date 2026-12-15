@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use super::{files, front_matter, profile, settings};
-use crate::domain::command::{Command, Origin, PromptFile};
+use crate::domain::command::{Command, Origin, PromptFile, SkillError};
 use crate::domain::plugin;
 
 const MAX_PROMPT_BYTES: u64 = 1024 * 1024;
@@ -189,13 +189,7 @@ pub fn expand(command: &Command, args: &str) -> Option<(String, String)> {
     if front.get("user-invocable") == Some("false") {
         return None;
     }
-    let mut body = substitute_arguments(front.body.trim_start_matches('\n'), args);
-    if file.skill {
-        body = format!(
-            "Base directory for this skill: {}\n\n{body}",
-            super::instructions::normalize(file.path.parent()?).display()
-        );
-    }
+    let body = expanded_body(file, front.body, args)?;
     let name = &command.name;
     let mut metadata = format!(
         "<command-message>{name}</command-message>\n<command-name>/{name}</command-name>\n"
@@ -204,6 +198,31 @@ pub fn expand(command: &Command, args: &str) -> Option<(String, String)> {
         metadata.push_str(&format!("<command-args>{args}</command-args>\n"));
     }
     Some((metadata, body))
+}
+
+/// Check the same file snapshot that supplies the body, even if it changed after discovery.
+pub fn expand_skill(command: &Command, args: &str) -> Result<String, SkillError> {
+    let file = command.file.as_ref().ok_or(SkillError::Unknown)?;
+    let text = read_text(&file.path).ok_or(SkillError::Unknown)?;
+    let front = front_matter::parse(&text);
+    if front.get("disable-model-invocation") == Some("true") {
+        return Err(SkillError::Disabled);
+    }
+    if front.get("allowed-tools").is_some() {
+        return Err(SkillError::Approval);
+    }
+    expanded_body(file, front.body, args).ok_or(SkillError::Unknown)
+}
+
+fn expanded_body(file: &PromptFile, body: &str, args: &str) -> Option<String> {
+    let body = substitute_arguments(body.trim_start_matches('\n'), args);
+    if !file.skill {
+        return Some(body);
+    }
+    Some(format!(
+        "Base directory for this skill: {}\n\n{body}",
+        super::instructions::normalize(file.path.parent()?).display()
+    ))
 }
 
 /// Whole and zero-based positional arguments from the measured skill front matter fixture.

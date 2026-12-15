@@ -25,7 +25,7 @@ mod backups;
 use super::{files, history, process};
 use crate::application::chat::CredentialMask;
 use crate::application::session::{
-    Choice, Journal, Opened, Recorder, Refusal, Saved, Store, Unopened, Unsaved,
+    Choice, Journal, Opened, Recorder, Refusal, Saved, Store, ToolRecord, Unopened, Unsaved,
 };
 use crate::application::tools::Change;
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
@@ -742,7 +742,14 @@ impl Writer {
     }
 
     /// The line of `record`, with `uuid`.
-    fn encode(&self, record: &Record, uuid: &str, checkpoint: bool, mode: Option<Mode>) -> String {
+    fn encode(
+        &self,
+        record: &Record,
+        uuid: &str,
+        checkpoint: bool,
+        mode: Option<Mode>,
+        tool: Option<ToolRecord<'_>>,
+    ) -> String {
         let mut object = Map::new();
         if checkpoint {
             object.insert("checkpoint".into(), Value::Bool(true));
@@ -858,6 +865,9 @@ impl Writer {
                         ],
                     ),
                     Message::UserBlocks(blocks) => {
+                        if let Some(detail) = tool {
+                            encode_tool(&mut object, blocks, detail, &self.assistant);
+                        }
                         if let Record::PlanWrite(_, owner) = record {
                             if let Some(id) = owner {
                                 object.insert("planFileIdentity".into(), json!(id));
@@ -996,7 +1006,13 @@ impl Writer {
             .cloned()
     }
 
-    fn write(&mut self, record: &Record, checkpoint: bool, mode: Option<Mode>) -> io::Result<()> {
+    fn write(
+        &mut self,
+        record: &Record,
+        checkpoint: bool,
+        mode: Option<Mode>,
+        tool: Option<ToolRecord<'_>>,
+    ) -> io::Result<()> {
         if let Record::PermissionMode { mode: next, origin } = record {
             // An equal-valued key can replace a question switch after a picker resume.
             if self.entrypoint == Entrypoint::Shell
@@ -1031,7 +1047,10 @@ impl Writer {
                 snapshot = Some(value);
             }
         }
-        bytes.extend_from_slice(self.encode(record, &uuid, checkpoint, mode).as_bytes());
+        bytes.extend_from_slice(
+            self.encode(record, &uuid, checkpoint, mode, tool)
+                .as_bytes(),
+        );
         bytes.push(b'\n');
         if prompt && self.rewound {
             metadata(
@@ -1216,7 +1235,13 @@ impl Journal for Writer {
     }
 
     fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {
-        self.write(record, true, None).map_err(|e| e.to_string())
+        self.write(record, true, None, None)
+            .map_err(|e| e.to_string())
+    }
+
+    fn append_tool(&mut self, record: &Record, detail: ToolRecord<'_>) -> Result<(), String> {
+        self.write(record, false, None, Some(detail))
+            .map_err(|e| e.to_string())
     }
 
     fn append(&mut self, record: &Record) -> Result<(), String> {
@@ -1230,6 +1255,7 @@ impl Journal for Writer {
             record,
             matches!(record, Record::Message(Message::Summary(_))),
             mode,
+            None,
         )
         .map_err(|error| match error.to_string() {
             reason if reason == NOT_OWNER => reason,
@@ -1552,6 +1578,51 @@ fn preview_record(record: &Map<String, Value>) -> Option<Record> {
             .collect::<Vec<_>>();
         (!text.is_empty()).then_some(Record::Message(Message::UserBlocks(text)))
     })
+}
+
+// skill-tool-print.json. Keep these fields outside message.content so earlier readers
+// see ordinary results followed by user text. The checksum covers both.
+fn encode_tool(
+    object: &mut Map<String, Value>,
+    blocks: &[Content],
+    detail: ToolRecord<'_>,
+    assistant: &str,
+) {
+    if let ToolRecord::Body(id) = detail {
+        object.insert("isMeta".into(), json!(true));
+        object.insert("turnCompanion".into(), json!(true));
+        object.insert("sourceToolUseID".into(), json!(id));
+        return;
+    }
+    let [Content::ToolResult(result)] = blocks else {
+        return;
+    };
+    object.insert("sourceToolAssistantUUID".into(), json!(assistant));
+    let value = match detail {
+        ToolRecord::Loaded(name) => {
+            object.insert(
+                "permissionDecision".into(),
+                json!({"decision":"accept","source":"config"}),
+            );
+            object.insert("toolResultScreened".into(), json!(false));
+            json!({"success":true,"commandName":name})
+        }
+        ToolRecord::Disabled(name) => {
+            object.insert("toolResultTypedCommand".into(), json!(name));
+            json!(format!("Error: {}", result.content))
+        }
+        ToolRecord::Unknown => json!(format!("Error: {}", result.content)),
+        ToolRecord::Denied => {
+            object.insert("toolDenialKind".into(), json!("user-rejected"));
+            object.insert(
+                "permissionDecision".into(),
+                json!({"decision":"reject","source":"config","reasonCode":"unknown"}),
+            );
+            json!(format!("Error: {}", result.content))
+        }
+        ToolRecord::Body(_) => unreachable!(),
+    };
+    object.insert("toolUseResult".into(), value);
 }
 
 // ADR 0041, plan-dialog-no-auto-outcomes-120x40.json expected.transcript.

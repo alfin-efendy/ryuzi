@@ -30,6 +30,428 @@ use common::{FreshDirs, OFFERED};
 use serde_json::json;
 use web_search::{Service, ANSWER, BIRD, ENDPOINT};
 
+mod skill {
+    use super::*;
+    use serde_json::Value;
+
+    fn fixture(name: &str) -> Value {
+        let recorded = common::fixture(&format!("extensions/{name}.json"));
+        serde_json::from_str(&recorded.to_text()).unwrap()
+    }
+
+    fn seed(setup: &mut Setup, root: &str, files: &Value) {
+        for (file, body) in files.as_object().unwrap() {
+            setup.contents.push((
+                format!("{root}/{}", file.replace(".claude/", ".ryuzi/")),
+                body.as_str().unwrap().as_bytes().to_vec(),
+            ));
+        }
+    }
+
+    fn replay(case: &Value, setup: &Setup, calls: &[Value]) -> ToolRun {
+        let args = case["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| arg.as_str().unwrap())
+            .collect::<Vec<_>>();
+        let run = ToolRun::new(&args, setup, |_| {
+            let mut scripts = Vec::new();
+            for call in calls {
+                scripts.push(tool_use_script(
+                    &format!("msg_{}", scripts.len()),
+                    call["id"].as_str().unwrap(),
+                    call["name"].as_str().unwrap(),
+                    &call["input"].to_string(),
+                ));
+            }
+            scripts.push(common::mock::text_script("msg_done", "Done."));
+            scripts
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.stderr(), "");
+        let expect = &case["expect"];
+        assert_eq!(json!(run.requests.len()), expect["providerRequests"]);
+        let output: Value = serde_json::from_str(run.stdout()).unwrap();
+        for (key, value) in expect["stdoutJson"].as_object().unwrap() {
+            assert_eq!(&output[key], value, "{key}");
+        }
+        run
+    }
+
+    fn rooted(text: &str, dirs: &FreshDirs) -> String {
+        ryuzi_text(text, &dirs.workspace)
+            .replace("{profileDir}", &dirs.dir("config").to_string_lossy())
+            .replace(".claude", ".ryuzi")
+            .replace('\\', std::path::MAIN_SEPARATOR_STR)
+    }
+
+    fn journal(dirs: &FreshDirs) -> Vec<Value> {
+        let path = dirs
+            .entries("config")
+            .into_iter()
+            .find(|p| p.ends_with(".jsonl"))
+            .unwrap();
+        fs::read_to_string(dirs.dir("config").join(path))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    fn recorded(index: usize) {
+        let fixture = fixture("skill-tool-print");
+        let case = &fixture["cases"][index];
+        let mut setup = Setup {
+            trusted: true,
+            ..Setup::default()
+        };
+        seed(
+            &mut setup,
+            "ws",
+            case.get("contributions")
+                .unwrap_or(&fixture["contributions"]),
+        );
+        let expect = &case["expect"];
+        let mut exchanges = ["secondRequestNewMessages", "thirdRequestNewMessages"]
+            .into_iter()
+            .filter_map(|key| expect.get(key).cloned())
+            .collect::<Vec<_>>();
+        let calls = exchanges
+            .iter()
+            .map(|pair| pair[0]["content"][0].clone())
+            .collect::<Vec<_>>();
+        let run = replay(case, &setup, &calls);
+        let records = journal(&run.dirs);
+        let results = records
+            .iter()
+            .filter(|r| r["message"]["content"][0]["type"] == "tool_result")
+            .collect::<Vec<_>>();
+        assert_eq!(results.len(), calls.len());
+        let bodies = run
+            .requests
+            .iter()
+            .map(|r| serde_json::from_str::<Value>(r["bodyUtf8"].str()).unwrap())
+            .collect::<Vec<_>>();
+        let first = &bodies[0];
+        assert!(!first.to_string().contains("PROBE_SKILL_BODY"));
+        assert_eq!(first["messages"][1]["role"], "system");
+        let environment = &first["messages"][1]["content"][0]["text"];
+        let listed = !expect["prose"]["markers"].as_array().unwrap().is_empty();
+        assert_eq!(
+            environment.as_str().unwrap().contains(
+                "The Skill tool can load these skills:\n\n- probe-skill: PROBE_SKILL_DESC"
+            ),
+            listed
+        );
+        assert_eq!(
+            first.to_string().matches("PROBE_SKILL_DESC").count(),
+            usize::from(listed)
+        );
+        for body in &bodies {
+            assert_eq!(body["model"], fixture["expected"]["requestModel"]);
+            let mut definition = body["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == "Skill")
+                .expect("Skill offered")
+                .clone();
+            definition.as_object_mut().unwrap().remove("description");
+            for property in definition["input_schema"]["properties"]
+                .as_object_mut()
+                .unwrap()
+                .values_mut()
+            {
+                property.as_object_mut().unwrap().remove("description");
+            }
+            assert_eq!(definition, fixture["expected"]["definitions"][0]);
+        }
+        for (i, pair) in exchanges.iter_mut().enumerate() {
+            let messages = &bodies[i + 1]["messages"];
+            assert_eq!(&messages[1]["content"], environment);
+            let mut sent = messages.as_array().unwrap()[2 + i * 2..].to_vec();
+            for block in sent[1]["content"].as_array_mut().unwrap() {
+                block.as_object_mut().unwrap().remove("cache_control");
+            }
+            let content = &mut pair[1]["content"];
+            if let Some(text) = content[1]["text"].as_str() {
+                content[1]["text"] = json!(rooted(text, &run.dirs));
+            }
+            if let Some(head) = content[0]["content"]["startsWith"].as_str() {
+                content[0]["content"] = json!(format!("{head} Only the user can start it, by typing /probe-skill. Say so, and do not carry out its steps in another way.</tool_use_error>"));
+            } else if i == 0 && index == 5 {
+                let head = content[0]["content"].as_str().unwrap();
+                content[0]["content"] = json!(format!("{head} This skill declares tools of its own, so a person has to approve loading it, and nobody can be asked here."));
+            }
+            assert_eq!(json!(sent), *pair);
+            let result = results[i];
+            if calls[i]["name"] == "Bash" {
+                // The Bash result's metadata in skill-tool-print.json is outside this item.
+                let mut blocks = pair[1]["content"].clone();
+                blocks[0]["outcome"] = json!("ran");
+                assert_eq!(result["message"]["content"], blocks);
+                continue;
+            }
+            let expected = &expect["journalUserRecords"][i];
+            let assistant = records
+                .iter()
+                .find(|r| r["message"]["content"][0]["id"] == calls[i]["id"])
+                .unwrap();
+            assert_eq!(result["sourceToolAssistantUUID"], assistant["uuid"]);
+            assert_eq!(
+                result["message"]["content"][0]["content"],
+                pair[1]["content"][0]["content"]
+            );
+            assert_eq!(
+                result["message"]["content"][0]["tool_use_id"],
+                calls[i]["id"]
+            );
+            for key in [
+                "toolUseResult",
+                "permissionDecision",
+                "toolDenialKind",
+                "toolResultTypedCommand",
+                "toolResultScreened",
+            ] {
+                let present = expected["keys"]
+                    .as_str()
+                    .unwrap()
+                    .split(", ")
+                    .any(|k| k == key);
+                assert_eq!(result.get(key).is_some(), present, "{key}");
+                if let Some(value) = expected.get(key) {
+                    assert_eq!(&result[key], value, "{key}");
+                }
+            }
+            if let Some(body) = pair[1]["content"].get(1) {
+                let companion = records
+                    .iter()
+                    .find(|r| r["sourceToolUseID"] == calls[i]["id"])
+                    .unwrap();
+                assert_eq!(companion["parentUuid"], result["uuid"]);
+                assert_eq!(companion["message"]["content"], json!([body]));
+                assert_eq!(companion["isMeta"], true);
+                assert_eq!(companion["turnCompanion"], true);
+            }
+        }
+    }
+
+    #[test]
+    fn sk_offer() {
+        recorded(0);
+    }
+    #[test]
+    fn sk_call() {
+        recorded(1);
+    }
+    #[test]
+    fn sk_call_args() {
+        recorded(2);
+    }
+    #[test]
+    fn sk_unknown() {
+        recorded(3);
+    }
+    #[test]
+    fn sk_disabled() {
+        recorded(4);
+    }
+    #[test]
+    fn sk_allowed_tools() {
+        recorded(5);
+    }
+
+    fn discovery(index: usize) {
+        let fixture = fixture("skill-discovery-and-invocation-print");
+        let case = &fixture["cases"][index];
+        let files = &fixture["contributions"][case["name"].as_str().unwrap()];
+        let mut setup = Setup {
+            trusted: true,
+            ..Setup::default()
+        };
+        for (source, root) in [("workspace", "ws"), ("profile", "root/config")] {
+            if let Some(files) = files.get(source) {
+                seed(&mut setup, root, files);
+            }
+        }
+        let mut calls = Vec::new();
+        if let Some(queue) = case["queuedToolUse"].as_array() {
+            for item in queue {
+                calls.push(json!({"name":item["tool"], "id":item["id"], "input":item["input"]}));
+            }
+        } else {
+            let (file, body) = setup.contents.pop().unwrap();
+            let body = String::from_utf8(body)
+                .unwrap()
+                .replace("{words}", &"word ".repeat(78));
+            for n in 1..=40 {
+                let number = format!("{n:02}");
+                setup.contents.push((
+                    file.replace("NN", &number),
+                    body.replace("NN", &number).into_bytes(),
+                ));
+            }
+        }
+        let run = replay(case, &setup, &calls);
+        let bodies = run.bodies();
+        for body in &bodies {
+            assert_eq!(body["model"].str(), case["argv"][5].as_str().unwrap());
+        }
+        let env = bodies[0]["messages"][1]["content"][0]["text"].str();
+        let expect = &case["expect"];
+        if let Some(lines) = expect["request1.messages[1].content[0]"]["listing"].as_array() {
+            assert!(env.contains(lines[0].as_str().unwrap()));
+            assert!(!env.contains("TWIN_PROJECT"));
+            let mut expected = expect["request2.messages[3]"].clone();
+            let text = &mut expected["content"][1]["text"];
+            *text = json!(rooted(text.as_str().unwrap(), &run.dirs));
+            let actual: Value = serde_json::from_str(&bodies[1]["messages"][3].to_text()).unwrap();
+            assert_eq!(actual, expected);
+        } else {
+            let lines = (1..=40)
+                .map(|n| format!("- bulk-{n:02}: BULK_{n:02} {}wz", "word ".repeat(78)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(env.contains(&lines));
+        }
+    }
+
+    #[test]
+    fn s2_user_folder() {
+        discovery(0);
+    }
+    #[test]
+    fn s2_same_name() {
+        discovery(1);
+    }
+    #[test]
+    fn s2_model() {
+        discovery(3);
+    }
+    #[test]
+    fn s2_many() {
+        discovery(4);
+    }
+
+    #[test]
+    fn skill_switch_and_deny() {
+        let fixture = fixture("skill-front-matter-120x40");
+        let mut setup = Setup::default();
+        seed(&mut setup, "ws", &fixture["contributions"]["workspace"]);
+        for flags in [
+            &[][..],
+            &["--disable-slash-commands"],
+            &["--disallowedTools", "Skill"],
+        ] {
+            let mut argv = vec!["-p", "Hello."];
+            argv.extend(flags);
+            let run = ToolRun::new(&argv, &setup, |_| vec![]);
+            assert_eq!(run.code(), Some(0));
+            assert_eq!(
+                run.offered()[0].iter().any(|name| name == "Skill"),
+                flags.is_empty()
+            );
+            let bodies = run.bodies();
+            let env = bodies[0]["messages"][1]["content"][0]["text"].str();
+            for line in fixture["expected"]["messages[1].content[0]"]["listing"]
+                .as_array()
+                .unwrap()
+            {
+                assert_eq!(env.contains(line.as_str().unwrap()), flags.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn skill_input_and_approval_boundaries() {
+        let mut setup = Setup::default();
+        let fixture = fixture("skill-tool-print");
+        seed(&mut setup, "ws", &fixture["cases"][5]["contributions"]);
+        let run = ToolRun::new(
+            &[
+                "-p",
+                "Load it",
+                "--allowedTools",
+                "Skill",
+                "Skill(probe-skill)",
+            ],
+            &setup,
+            |_| {
+                [
+                    json!({}),
+                    json!({"skill":false}),
+                    json!({"skill":"probe-skill","args":null}),
+                    json!({"skill":"probe-skill","extra":"x"}),
+                    json!({"skill":"probe-skill"}),
+                ]
+                .iter()
+                .enumerate()
+                .map(|(i, input)| {
+                    tool_use_script(
+                        &format!("msg_{i}"),
+                        &format!("call_{i}"),
+                        "Skill",
+                        &input.to_string(),
+                    )
+                })
+                .collect()
+            },
+        );
+        for i in 1..=4 {
+            assert!(run.tool_results(i)[0]["content"]
+                .str()
+                .contains("InputValidationError"));
+        }
+        assert!(run.tool_results(5)[0]["content"]
+            .str()
+            .starts_with("Execute skill: probe-skill."));
+        assert!(!bodies_text(&run).contains("PROBE_SKILL_BODY"));
+    }
+
+    /// The original journal decoder and reopen logic are unchanged. The extra keys must be
+    /// ignorable and the two ordinary user records must rejoin in a single message.
+    #[test]
+    fn skill_legacy_reader_replays_saved_body_once() {
+        let dirs = FreshDirs::new();
+        let file = dirs.workspace.join(".ryuzi/skills/saved/SKILL.md");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let queue = dirs.harness().join("skill.sse");
+        fs::write(
+            &queue,
+            tool_use_script("msg_skill", "load", "Skill", r#"{"skill":"saved"}"#),
+        )
+        .unwrap();
+        let mock =
+            MockProvider::start_with(dirs.harness(), &["--queue-events", queue.to_str().unwrap()]);
+        let id = "b60c5a87-f1f9-438c-8fd0-c03fa96964fb";
+        for (flag, body) in [("--session-id", "Original"), ("--resume", "Changed")] {
+            fs::write(&file, format!("---\ndescription: Saved\n---\n{body}\n")).unwrap();
+            let mut command = dirs.command(&["-p", "Next", flag, id]);
+            command
+                .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+                .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+                .env("ANTHROPIC_MODEL", MODEL)
+                .env("ANTHROPIC_BASE_URL", mock.base_url())
+                .envs(dirs.git_guard());
+            let output = feed(&mut command);
+            assert!(output.status.success(), "{output:?}");
+        }
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 3);
+        let sent = |i: usize| serde_json::from_str::<Value>(requests[i]["bodyUtf8"].str()).unwrap();
+        let mut original = sent(1)["messages"][3].clone();
+        original["content"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("cache_control");
+        let resumed = sent(2);
+        assert_eq!(resumed["messages"][3], original);
+        assert_eq!(resumed.to_string().matches("Original").count(), 1);
+        assert!(!resumed.to_string().contains("Changed"));
+    }
+}
+
 #[test]
 fn tool_search_print() {
     let run = ToolRun::new(&["-p", "find tools"], &Setup::default(), |_| {
@@ -88,6 +510,8 @@ fn tool_search_disabled() {
                 "Grep",
                 "NotebookEdit",
                 "Read",
+                // fixtures/extensions/skill-tool-print.json offers Skill eagerly.
+                "Skill",
                 "WebFetch",
                 "WebSearch",
                 "Write",
@@ -135,7 +559,8 @@ fn tool_search_reopens_in_print() {
     assert_eq!(received.len(), 4);
     for request in &received[2..] {
         let body = Json::parse(request["bodyUtf8"].str());
-        assert_eq!(body["tools"].array().len(), 10);
+        // fixtures/extensions/skill-tool-print.json adds Skill to the eager definitions.
+        assert_eq!(body["tools"].array().len(), 11);
         assert_eq!(
             body["messages"]
                 .to_text()

@@ -167,7 +167,7 @@ impl Records {
                 usage.as_ref(),
                 Err(connection_dropped(gateway)),
                 &[][..],
-                End::Completed,
+                End::Completed(0),
             ),
             Err(error) if is_unanswered(error) => return Err(self.failed(error, started)),
             Err(TurnError::Interrupted) => return Err(self.interrupted(started)),

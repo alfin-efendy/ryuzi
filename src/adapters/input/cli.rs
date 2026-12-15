@@ -111,6 +111,7 @@ pub struct TurnOptions {
 
 /// What `-p` was given besides stdin.
 pub struct PrintOptions {
+    pub slash_commands: bool,
     pub limits: Box<TurnOptions>,
     pub account: Option<String>,
     /// The prompt argument, if there is one.
@@ -598,6 +599,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut fork = false;
     let (mut session_ids, mut names) = (vec![], vec![]);
     let mut persist = true;
+    let mut slash_commands = true;
     let mut plugin_dirs = vec![];
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
@@ -712,6 +714,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
             }
             "--verbose" => {
                 verbose = true;
+                continue;
+            }
+            "--disable-slash-commands" => {
+                slash_commands = false;
                 continue;
             }
             "--dangerously-skip-permissions" => {
@@ -847,6 +853,7 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
         _ => return Ok(Invocation::Unsupported),
     };
     Ok(Invocation::Print(PrintOptions {
+        slash_commands,
         limits: Box::new(limits),
         account,
         prompt,
