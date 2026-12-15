@@ -5,7 +5,7 @@
 //! their identity spans; tool descriptions are Ryuzi's own.
 
 pub mod bash;
-mod plan;
+pub mod plan;
 pub use plan::PlanEntry;
 pub mod question;
 mod read;
@@ -25,6 +25,7 @@ use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::context::nested_reminder;
+use crate::domain::journal::PlanFileId;
 use crate::domain::notebook::{self, CellChange, Operation, Unreadable};
 use crate::domain::permission::{
     self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
@@ -46,7 +47,7 @@ pub struct ToolSpec {
 }
 
 /// The tools Ryuzi runs. Requests sort eligible definitions by name.
-pub const TOOLS: [ToolSpec; 11] = [
+pub const TOOLS: [ToolSpec; 12] = [
     ToolSpec {
         name: "Bash",
         description: "Runs a shell command in the workspace with Git Bash and returns what it \
@@ -104,6 +105,7 @@ pub const TOOLS: [ToolSpec; 11] = [
         schema: r#"{"type":"object","properties":{"notebook_path":{"type":"string","description":"Absolute path to the .ipynb file"},"cell_id":{"type":"string","description":"ID of the cell to change or insert after. Where a cell has no ID, cell-N names the cell at position N, counted from 0. Omit it to insert at the start"},"new_source":{"type":"string","description":"New cell source"},"cell_type":{"type":"string","enum":["code","markdown"],"description":"Required for an insert. On a replace it changes the cell's type"},"edit_mode":{"type":"string","enum":["replace","insert","delete"],"description":"Replace when omitted"}},"required":["notebook_path","new_source"],"additionalProperties":false}"#,
     },
     question::SPEC,
+    plan::SPEC,
 ];
 
 /// `call` as the comparator's input parsing leaves it, before its decision and its denial records
@@ -298,13 +300,24 @@ pub trait Effects {
     fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)>;
     /// Writes `content` to `path`, making its folder if it is missing.
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()>;
-    /// Create a new file without overwriting a concurrent creation.
-    fn create_new(&mut self, _path: &Path, _content: &[u8]) -> io::Result<()> {
+    /// Create exclusively or replace the expected file. Return the writer's identity.
+    fn write_plan(
+        &mut self,
+        _path: &Path,
+        _content: &[u8],
+        _replace: Option<PlanFileId>,
+    ) -> io::Result<PlanFileId> {
         Err(io::ErrorKind::Unsupported.into())
     }
     /// Inspect a plan path without following redirects. None means unsafe or unknown.
     fn plan_entry(&self, _path: &Path) -> Option<PlanEntry> {
         None
+    }
+    fn read_plan(&mut self, path: &Path, owner: PlanFileId) -> Option<Vec<u8>> {
+        match self.plan_entry(path)? {
+            PlanEntry::File { id, .. } if id == owner => self.read(path).ok(),
+            _ => None,
+        }
     }
     /// Whether something exists at `path`.
     fn exists(&self, path: &Path) -> bool;
@@ -389,11 +402,13 @@ pub enum Check {
     /// It needs approval.
     Ask(Question),
     Collect(Vec<question::Item>),
+    ApprovePlan(plan::Approval),
 }
 
 pub enum Inquiry<'a> {
     Permission(&'a Question),
     Collect(&'a [question::Item]),
+    Plan(&'a plan::Approval),
 }
 
 /// What a call that needs approval is put to the user with: why it needs approval, what the
@@ -575,6 +590,11 @@ pub enum Offer {
 pub enum Answer {
     Selected(Vec<(String, Vec<String>)>),
     Chat(Vec<(String, Vec<String>)>),
+    /// The plan dialog approved the plan and switched the Session's mode on the shell side.
+    PlanApproved {
+        mode: Mode,
+        feedback: Option<String>,
+    },
     /// Nobody can be asked, as in print mode: the call is denied with the reason's text.
     Unanswerable,
     /// Run it.
@@ -633,12 +653,21 @@ impl Effects for Box<dyn Effects + Send> {
         (**self).write(path, content)
     }
 
-    fn create_new(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
-        (**self).create_new(path, content)
+    fn write_plan(
+        &mut self,
+        path: &Path,
+        content: &[u8],
+        replace: Option<PlanFileId>,
+    ) -> io::Result<PlanFileId> {
+        (**self).write_plan(path, content, replace)
     }
 
     fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
         (**self).plan_entry(path)
+    }
+
+    fn read_plan(&mut self, path: &Path, owner: PlanFileId) -> Option<Vec<u8>> {
+        (**self).read_plan(path, owner)
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -886,7 +915,7 @@ impl Judgement {
     }
 
     fn disabled(&self, name: &str) -> bool {
-        (name == question::SPEC.name && !self.interactive)
+        ((name == question::SPEC.name || name == plan::SPEC.name) && !self.interactive)
             || (name == "WebSearch" && self.web_search == web_search::Service::Off)
             || self.policy.disables(name)
     }
@@ -1038,7 +1067,7 @@ pub fn is_web_tool(name: &str) -> bool {
 }
 
 fn deferred(name: &str) -> bool {
-    name == "NotebookEdit" || is_web_tool(name)
+    name == "NotebookEdit" || name == plan::SPEC.name || is_web_tool(name)
 }
 
 /// The edit a NotebookEdit call asks for, or none for an input the comparator's schema refuses:
@@ -1134,6 +1163,9 @@ impl<E: Effects> Actions<E> {
 
     pub fn restore_tools(&self, records: &[crate::domain::journal::Record]) {
         use crate::domain::journal::Record;
+        if let Some(profile) = &self.plan_profile {
+            self.restore_plan(profile, records);
+        }
         let no_response = Message::AssistantBlocks(Vec::new());
         let messages = records.iter().filter_map(|record| match record {
             Record::Message(message) | Record::Prompt { message, .. } => Some((message, &[][..])),
@@ -1762,6 +1794,7 @@ impl<E: Effects> Actions<E> {
         let name = call.name.as_str();
         if !self.available(name) {
             let known = TOOLS.iter().any(|tool| tool.name == name)
+                && (name != plan::SPEC.name || self.judged().interactive)
                 && !(name == "ToolSearch" && self.judged().discovery.disabled);
             let text = match known {
                 true => format!(
@@ -1832,6 +1865,13 @@ impl<E: Effects> Actions<E> {
                 Ok(_) if self.mode() == Mode::DontAsk => denied(Denial::DontAsk),
                 Ok(item) => Check::Collect(item),
             };
+        }
+        if name == plan::SPEC.name {
+            let judged = self.judged().clone();
+            if judged.shell_mode() != Mode::Plan {
+                return refused(plan::NOT_IN_PLAN_MODE.into());
+            }
+            return Check::ApprovePlan(self.plan_approval(call, &judged));
         }
         let change = match (name, &path) {
             ("Write" | "Edit" | "NotebookEdit", Some(path)) => {
@@ -2904,6 +2944,7 @@ pub struct Turn {
     /// Whether a call was refused by the user or interrupted, which stopped the Turn; its last
     /// message then holds the rejection.
     pub stopped: bool,
+    pub plan_rejected: bool,
 }
 
 pub enum TurnRequest<'a> {
@@ -2911,9 +2952,14 @@ pub enum TurnRequest<'a> {
     WebFetch(&'a str),
 }
 
-/// Record a message with the file change that succeeded, if any, so the
-/// interactive journal can save its original bytes (rewind-backups-120x40.json).
-type RecordMessage<'a> = dyn FnMut(&Message, Option<&Change>) -> Result<(), String> + 'a;
+pub enum RecordDetail<'a> {
+    Change(&'a Change),
+    PlanWrite(&'a Change, Option<PlanFileId>),
+    Review(crate::domain::journal::PlanReview),
+    Exit(Option<String>, Mode),
+}
+
+type RecordMessage<'a> = dyn FnMut(&Message, Option<RecordDetail<'_>>) -> Result<(), String> + 'a;
 
 /// Runs a Turn from `messages`, the history and the prompt: sends them, and while a reply stops
 /// for tool use, decides each of its calls, conformed to its tool's schema, before any effect,
@@ -2942,7 +2988,8 @@ pub fn run_turn<E: Effects>(
     cancel: &Cancel,
     record: &mut RecordMessage<'_>,
 ) -> Result<Turn, TurnError> {
-    let mut record = |message: &Message, change: Option<&Change>| {
+    use crate::domain::journal::PlanDecision;
+    let mut record = |message: &Message, change: Option<RecordDetail<'_>>| {
         record(message, change)
             .map_err(|why| TurnError::Failed(format!("the Session could not be recorded: {why}")))
     };
@@ -2961,18 +3008,20 @@ pub fn run_turn<E: Effects>(
     let mut denials = Vec::new();
     let mut total: Option<Reply> = None;
     loop {
-        // The reminder belongs only to this request. It must not become
-        // history or be reused after a mode change or a plan file write.
+        // Keep a single reminder in its original position. While planning,
+        // refresh its file instruction after Write and on resume.
         let prior = wire.len();
         if let Some(text) = actions
             .plan_profile
             .as_deref()
             .and_then(|profile| actions.prepare_plan(profile, prompt))
         {
-            wire.push(Message::System(text));
+            match wire.iter().position(plan::is_reminder) {
+                Some(at) => wire[at] = Message::System(text),
+                None => wire.push(Message::System(text)),
+            }
         }
         let reply = send(TurnRequest::Conversation(&wire))?;
-        wire.truncate(prior);
         let calls: Vec<ToolUse> = reply
             .content
             .iter()
@@ -2981,6 +3030,21 @@ pub fn run_turn<E: Effects>(
                 _ => None,
             })
             .collect();
+        if wire.len() > prior {
+            let judged = actions.judged();
+            if calls.iter().any(|call| {
+                call.name == plan::SPEC.name
+                    || (matches!(call.name.as_str(), "Write" | "Edit")
+                        && call
+                            .file_path()
+                            .is_some_and(|p| judged.plan.file() == Some(Path::new(p))))
+            }) {
+                record(&wire[prior], None)?;
+                added.push(wire[prior].clone());
+            } else {
+                wire.truncate(prior);
+            }
+        }
         let tool_use = reply.stop_reason.as_deref() == Some("tool_use");
         let blocks =
             (!reply.content.is_empty()).then(|| Message::AssistantBlocks(reply.content.clone()));
@@ -3007,14 +3071,17 @@ pub fn run_turn<E: Effects>(
                 messages: added,
                 denials,
                 stopped: false,
+                plan_rejected: false,
             });
         }
         total = Some(turn);
         wire.extend(blocks);
         let mut results = Vec::new();
         let mut directories = Vec::new();
+        let mut exited_plan = None;
         let mut said = Vec::new();
         let mut stopped = false;
+        let mut plan_rejected = false;
         for call in &calls {
             if stopped {
                 let cancelled = ToolResult::not_run(&call.id, CANCELLED);
@@ -3022,6 +3089,7 @@ pub fn run_turn<E: Effects>(
                 results.push(Content::ToolResult(cancelled));
                 continue;
             }
+            let mut review = None;
             let mut discovered = None;
             let (answered, report) = loop {
                 // An answer grants this call even if the user has already cycled
@@ -3041,6 +3109,50 @@ pub fn run_turn<E: Effects>(
                     Check::Collect(item) => {
                         let answer = ask(call, Inquiry::Collect(&item));
                         break question::result(&call.id, &item, answer);
+                    }
+                    Check::ApprovePlan(approval) => {
+                        let answer = ask(call, Inquiry::Plan(&approval));
+                        match answer {
+                            Answer::Recheck => continue,
+                            Answer::Unanswerable => {
+                                break (
+                                    ToolResult::not_run(
+                                        &call.id,
+                                        unanswered_text(&call.name, &Ask::Rule),
+                                    ),
+                                    Report::Denied,
+                                )
+                            }
+                            Answer::PlanApproved { mode, feedback } => {
+                                if let Some(words) = feedback {
+                                    said.push(Content::Text(words));
+                                }
+                                exited_plan = Some((approval.path.clone(), mode));
+                                let result = plan::approved_result(&call.id, &approval);
+                                review = Some(approval.approved(mode));
+                                break (
+                                    result,
+                                    Report::Ran {
+                                        grant: Grant::Rule(Source::Session),
+                                        shell: None,
+                                        change: None,
+                                    },
+                                );
+                            }
+                            Answer::NoWith(words) => {
+                                review =
+                                    Some(approval.review(PlanDecision::Feedback(words.clone())));
+                                break (
+                                    ToolResult::not_run(&call.id, format!("{DECLINED}{words}")),
+                                    Report::Declined,
+                                );
+                            }
+                            _ => {
+                                plan_rejected = true;
+                                review = Some(approval.review(PlanDecision::Stopped));
+                                break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                            }
+                        }
                     }
                     Check::Ask(question) => match ask(call, Inquiry::Permission(&question)) {
                         Answer::Recheck => continue,
@@ -3062,7 +3174,10 @@ pub fn run_turn<E: Effects>(
                             directories.extend(added);
                             grant
                         }
-                        Answer::No | Answer::Selected(_) | Answer::Chat(_) => {
+                        Answer::No
+                        | Answer::Selected(_)
+                        | Answer::Chat(_)
+                        | Answer::PlanApproved { .. } => {
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                         }
                         Answer::NoWith(said) => {
@@ -3116,10 +3231,24 @@ pub fn run_turn<E: Effects>(
                 actions.record_search((answered, report), names, cancel, |m| record(m, None))?
             } else {
                 let change = match &report {
-                    Report::Ran { change, .. } => change.as_ref(),
+                    Report::Ran {
+                        grant: Grant::PlanFile,
+                        change,
+                        ..
+                    } if call.name == "Write" => change
+                        .as_ref()
+                        .map(|change| RecordDetail::PlanWrite(change, actions.judged().plan.owned)),
+                    Report::Ran { change, .. } => change.as_ref().map(RecordDetail::Change),
                     _ => None,
                 };
-                record(&result(&answered), change)?;
+                let detail = if let Some(review) = review {
+                    review.echo(wire.last_mut().unwrap(), &call.id);
+                    review.echo(added.last_mut().unwrap(), &call.id);
+                    Some(RecordDetail::Review(review))
+                } else {
+                    change
+                };
+                record(&result(&answered), detail)?;
                 (answered, report)
             };
             if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
@@ -3157,6 +3286,17 @@ pub fn run_turn<E: Effects>(
             results.extend(said);
         }
         let mut messages = vec![Message::UserBlocks(results)];
+        if let Some((plan_path, mode)) = exited_plan {
+            let exited = Message::System(plan::exited_plan_mode(plan_path.as_deref()));
+            record(
+                &exited,
+                Some(RecordDetail::Exit(
+                    plan_path.map(|p| p.display().to_string()),
+                    mode,
+                )),
+            )?;
+            messages.push(exited);
+        }
         if !directories.is_empty() {
             let update = Message::System(directories_added(&directories));
             record(&update, None)?;
@@ -3176,6 +3316,7 @@ pub fn run_turn<E: Effects>(
                 messages: added,
                 denials,
                 stopped: true,
+                plan_rejected,
             });
         }
         wire.extend(messages);
@@ -3204,7 +3345,7 @@ mod tests {
             },
             &mut |call, inquiry| match inquiry {
                 Inquiry::Permission(question) => ask(call, question),
-                Inquiry::Collect(_) => unreachable!("expected permission"),
+                Inquiry::Collect(_) | Inquiry::Plan(_) => unreachable!("expected permission"),
             },
             observe,
             cancel,
@@ -4341,11 +4482,17 @@ mod tests {
             Ok(())
         }
 
-        fn create_new(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
-            if self.exists(path) {
+        fn write_plan(
+            &mut self,
+            path: &Path,
+            content: &[u8],
+            replace: Option<PlanFileId>,
+        ) -> io::Result<PlanFileId> {
+            if replace.is_none() && self.exists(path) {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
-            self.write(path, content)
+            self.write(path, content)?;
+            Ok((0, [1; 16]))
         }
 
         fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
@@ -4356,7 +4503,7 @@ mod tests {
             }
             Some(match self.files.get(path) {
                 Some(bytes) => PlanEntry::File {
-                    id: (0, 1),
+                    id: (0, [1; 16]),
                     empty: bytes.is_empty(),
                 },
                 None => PlanEntry::Missing,

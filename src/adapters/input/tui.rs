@@ -15,6 +15,7 @@ mod memory;
 mod mentions;
 mod menu;
 mod permissions;
+mod plan;
 mod plugin_panel;
 mod question;
 mod resume;
@@ -1076,16 +1077,34 @@ impl Shell<'_> {
         });
     }
 
+    #[cfg(test)]
+    fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
+        self.read_input(None, input, now, width, height)
+    }
+
     /// Acts on `input` at `now` on a screen `width` columns wide and `height` rows high, and
     /// returns the effects that read or write outside the shell. A panel and the detailed
     /// transcript take keys before the composer, and a paste does not reach the draft they hide:
     /// the key panel takes it. PageUp, PageDown and Ctrl+End move the transcript.
-    fn input(&mut self, input: Input, now: Instant, width: usize, height: usize) -> Vec<Effect> {
-        if self.conversation.undrawn_prompt() {
-            if self.conversation.dropping_page_input(false) {
-                return Vec::new();
-            }
-            self.conversation.defer_prompt();
+    fn read_input(
+        &mut self,
+        before_prompt: Option<u64>,
+        input: Input,
+        now: Instant,
+        width: usize,
+        height: usize,
+    ) -> Vec<Effect> {
+        if self
+            .conversation
+            .dropping_page_input(before_prompt.is_some())
+        {
+            return Vec::new();
+        }
+        if !self.conversation.route_input(&input, before_prompt) {
+            return Vec::new();
+        }
+        if before_prompt.is_some() && input == Input::Key(Key::CtrlB) {
+            return Vec::new();
         }
         if let Some(mut dialog) = self.export.take() {
             match dialog.input(input, &self.workspace) {
@@ -1593,14 +1612,8 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
-        let effects = self.take_console_input(
-            console.before_prompt(),
-            console.typing(),
-            input,
-            now,
-            width,
-            height,
-        );
+        let earlier = console.before_prompt().then_some(console.input_frame);
+        let effects = self.take_console_input(earlier, console.typing(), input, now, width, height);
         if console.read_complete() {
             self.conversation.finish_move(AfterMove::Continue);
         }
@@ -1609,7 +1622,7 @@ impl Shell<'_> {
 
     fn take_console_input(
         &mut self,
-        before_prompt: bool,
+        before_prompt: Option<u64>,
         typing: bool,
         input: Input,
         now: Instant,
@@ -1617,16 +1630,19 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         self.composer.set_typing(typing);
-        if self.conversation.dropping_page_input(before_prompt) {
-            return Vec::new();
+        self.read_input(before_prompt, input, now, width, height)
+    }
+
+    /// Ownership of prompt input transfers only after the writer has published
+    /// the frame. A queued batch can postpone the transfer.
+    fn publish_prompt(
+        &mut self,
+        publish: impl FnOnce(&mut Self) -> io::Result<Option<u64>>,
+    ) -> io::Result<()> {
+        if let Some(frame) = publish(self)? {
+            self.conversation.drawn_at(frame);
         }
-        if before_prompt {
-            self.conversation.defer_prompt();
-            if input == Input::Key(Key::CtrlB) {
-                return Vec::new();
-            }
-        }
-        self.input(input, now, width, height)
+        Ok(())
     }
 
     /// Runs the composer until it exits.
@@ -1652,13 +1668,15 @@ impl Shell<'_> {
             // permission prompt the Turn opens during the batch takes none of its keys.
             self.conversation.show_waiting_prompt();
             if self.export.is_none() && self.conversation.undrawn_prompt() {
-                if console.draw_prompt(|| {
-                    // A covering panel may have opened and closed within one batch.
-                    drawing.shown = None;
-                    self.draw(&mut drawing).map(|_| ())
-                })? {
-                    self.conversation.drawn();
-                }
+                self.publish_prompt(|shell| {
+                    console
+                        .draw_prompt(|| {
+                            // A covering panel may have opened and closed within one batch.
+                            drawing.shown = None;
+                            shell.draw(&mut drawing).map(|_| ())
+                        })
+                        .map(|drawn| drawn.then_some(console.frame))
+                })?;
             } else {
                 console.cancel_prompt_wait();
                 if first || !console.queued() {
@@ -1683,7 +1701,10 @@ impl Shell<'_> {
             self.tick(now);
             match event {
                 None => self.composer.expire(now),
-                Some(Event::Resize) => drawing.shown = None,
+                Some(Event::Resize) => {
+                    drawing.shown = None;
+                    self.conversation.renderer_changed();
+                }
                 Some(Event::Input(input)) => {
                     let (width, height) = size()?;
                     for effect in self.console_input(console, input, now, width, height) {
@@ -1845,13 +1866,14 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> (Shown, Frame<'_>) {
+        let mut plan = None;
         let (panel, panel_cursor, panel_inverse) = match &self.export {
             Some(dialog) => {
                 let (rows, cursor) = dialog.rows(width);
                 (Some(rows), cursor, None)
             }
             None => (
-                self.conversation.panel_at(width, height),
+                self.conversation.panel_rows(width, height, &mut plan),
                 self.conversation.panel_cursor(width, height),
                 self.conversation.panel_inverse(width),
             ),
@@ -1895,6 +1917,7 @@ impl Shell<'_> {
             startup: shown.startup.clone(),
             spinner: shown.spinner.clone(),
             panel: shown.panel.clone(),
+            plan,
             panel_cursor: shown.panel_cursor,
             panel_inverse: shown.panel_inverse,
             detailed: shown.detailed,
@@ -1944,15 +1967,29 @@ impl Shell<'_> {
     /// loop takes just before the key it read, never takes a key read before it was drawn.
     /// Returns true on the first frame showing the current command's Ctrl+B hint.
     fn draw(&mut self, drawing: &mut Drawing) -> io::Result<bool> {
+        self.draw_with(drawing, size, rewrite_inline)
+    }
+
+    fn draw_with(
+        &mut self,
+        drawing: &mut Drawing,
+        mut size: impl FnMut() -> io::Result<(usize, usize)>,
+        rewrite_inline: impl FnOnce(&mut usize, &[String], &[String]) -> io::Result<()>,
+    ) -> io::Result<bool> {
         let (width, height) = size()?;
         let (shown, frame) = self.frame(drawing.message, width, height);
         if drawing.shown.as_ref() == Some(&shown) {
             return Ok(false);
         }
         let mut offered = false;
+        let mut painted = (width, height);
         match &mut drawing.screen {
             Screen::Fullscreen(terminal) => {
-                let drawn = terminal.draw(|area| area.render_widget(&frame, area.area()))?;
+                let drawn = terminal.draw(|area| {
+                    let rect = area.area();
+                    painted = (usize::from(rect.width), usize::from(rect.height));
+                    area.render_widget(&frame, rect);
+                })?;
                 // A menu, small screen or scroll position can hide the group's last row.
                 let hint = conversation::MOVE_HINT;
                 if shown
@@ -1984,10 +2021,18 @@ impl Shell<'_> {
                     .collect();
                 let rows = view::classic_frame(width, height, &frame);
                 rewrite_inline(drawn, &printed, &rows)?;
+                // Classic has no second layout pass, but the console may
+                // have resized while the inline rows were being written.
+                if let Some(plan) = &frame.plan {
+                    painted = size()?;
+                    if painted != (width, height) {
+                        plan.rendered(0, painted.0, painted.1);
+                    }
+                }
                 drawing.printed = self.transcript.len();
             }
         }
-        drawing.shown = Some(shown);
+        drawing.shown = (painted == (width, height)).then_some(shown);
         Ok(offered)
     }
 }

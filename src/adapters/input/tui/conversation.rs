@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::keys::Key;
 use super::permissions::{AddDir, Host, Permissions, View};
+use super::plan::Dialog as PlanDialog;
 use super::plugin_panel;
 use super::question::Dialog;
 use super::rewind::{Decision, Picker, Point};
@@ -390,6 +391,11 @@ impl Running {
         call.failed = failed;
         if call.tool == "AskUserQuestion" {
             super::question::error(report, content, transcript);
+            self.call = None;
+            return;
+        }
+        if call.tool == "ExitPlanMode" {
+            super::plan::error(report, content, transcript);
             self.call = None;
             return;
         }
@@ -1139,6 +1145,29 @@ fn transcript(
                     }
                 }
             }
+            Record::PlanResult {
+                message: Message::UserBlocks(blocks),
+                review,
+            } => {
+                if let Some(Content::ToolResult(result)) = blocks.first() {
+                    calls.retain(|call| call.id != result.tool_use_id);
+                    super::plan::replay(review, places, &mut entries);
+                }
+            }
+            Record::PlanWrite(Message::UserBlocks(blocks), _) => {
+                if let Some(Content::ToolResult(result)) = blocks.first() {
+                    calls.retain(|call| call.id != result.tool_use_id);
+                    entries.push(Entry::Rows(vec![
+                        "● Updated plan".into(),
+                        "  ⎿ \u{a0}/plan to preview".into(),
+                    ]));
+                }
+            }
+            Record::PlanWrite(..)
+            | Record::PlanInterruption(_)
+            | Record::PlanExit { .. }
+            | Record::PermissionMode(_)
+            | Record::PlanResult { .. } => {}
             Record::Message(Message::UserBlocks(blocks))
             | Record::InvalidResultFlags {
                 message: Message::UserBlocks(blocks),
@@ -1254,6 +1283,7 @@ enum Event {
     /// A call needs approval; the answer goes back on the sender.
     Ask(ToolUse, Question, Sender<Answer>),
     Collect(Dialog),
+    Plan(tools::plan::Approval, Sender<Answer>),
     /// The call with this ID is about to run.
     Running(String),
     /// The result and report belong to the same tool-use block, even for a refusal.
@@ -1633,6 +1663,7 @@ enum Panel {
     /// The permission prompt of a call that needs approval.
     Permission(Box<Prompt>),
     Collect(Dialog),
+    Plan(PlanDialog),
     Switch(Switch),
     /// Bare `/login`: the build's Providers, with the focused one.
     Providers {
@@ -2301,6 +2332,7 @@ impl Conversation {
     pub fn with_actions(mut self, actions: SharedActions, save_rule: SaveRule) -> Conversation {
         if let Ok(mut shared) = actions.lock() {
             self.chat.offer(&shared);
+            shared.set_plan_profile(crate::adapters::output::profile::data_dir());
             self.places = Some(shared.places());
             let launch = shared.mode();
             shared.set_shell_mode(launch);
@@ -2387,10 +2419,32 @@ impl Conversation {
         self.panel.is_some() || self.detailed
     }
 
+    /// A key can precede the latest frame even if the console delivers it
+    /// afterwards. Escape belongs to the plan from its first frame onward.
+    pub fn route_input(&mut self, input: &super::Input, before_prompt: Option<u64>) -> bool {
+        let early = before_prompt.is_some() || self.undrawn_prompt();
+        if let Some(Panel::Plan(dialog)) = &self.panel {
+            let after_first = dialog
+                .first_frame
+                .is_some_and(|first| before_prompt.is_none_or(|read| read >= first));
+            if matches!(input, super::Input::Key(Key::Esc)) || dialog.edits_feedback(input) {
+                return after_first;
+            }
+            if after_first {
+                return !early && dialog.visible.get();
+            }
+        }
+        if early {
+            self.defer_prompt();
+        }
+        true
+    }
+
     pub fn undrawn_prompt(&self) -> bool {
         match &self.panel {
             Some(Panel::Permission(prompt)) => !prompt.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
+            Some(Panel::Plan(dialog)) => !dialog.drawn,
             _ => false,
         }
     }
@@ -2407,8 +2461,11 @@ impl Conversation {
 
     /// Input already read belongs to the composer. Put the question back in
     /// the waiting slot in case that input opens a panel or withdraws the Turn.
-    pub fn defer_prompt(&mut self) {
-        if matches!(self.panel, Some(Panel::Permission(_) | Panel::Collect(_))) {
+    fn defer_prompt(&mut self) {
+        if matches!(
+            self.panel,
+            Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
+        ) {
             if let (Some(running), Some(prompt)) = (&mut self.running, self.panel.take()) {
                 running.waiting = Some(prompt);
             }
@@ -2425,6 +2482,7 @@ impl Conversation {
         match panel {
             Some(Panel::Permission(prompt)) => prompt.drawn = false,
             Some(Panel::Collect(dialog)) => dialog.drawn = false,
+            Some(Panel::Plan(dialog)) => dialog.invalidate(),
             _ => {}
         }
     }
@@ -2439,25 +2497,40 @@ impl Conversation {
                 .running
                 .as_mut()
                 .and_then(|r| r.waiting.take())
-                .filter(|panel| {
-                    if let Panel::Permission(prompt) = panel {
+                .and_then(|panel| match panel {
+                    Panel::Permission(prompt)
                         if prompt.question.mode_revision
-                            != tools::judged(&self.judgement).mode_revision
-                        {
-                            let _ = prompt.reply.send(Answer::Recheck);
-                            return false;
-                        }
+                            != tools::judged(&self.judgement).mode_revision =>
+                    {
+                        let _ = prompt.reply.send(Answer::Recheck);
+                        None
                     }
-                    true
+                    Panel::Plan(dialog)
+                        if dialog.mode_revision()
+                            != tools::judged(&self.judgement).mode_revision =>
+                    {
+                        dialog.recheck();
+                        None
+                    }
+                    panel => Some(panel),
                 });
         }
     }
 
-    /// The first frame is on screen. The prompt can now take input.
+    #[cfg(test)]
     pub fn drawn(&mut self) {
+        self.drawn_at(1);
+    }
+
+    /// Record the publication that transferred input to this prompt.
+    pub fn drawn_at(&mut self, frame: u64) {
         match &mut self.panel {
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
             Some(Panel::Collect(dialog)) => dialog.drawn = true,
+            Some(Panel::Plan(dialog)) => {
+                dialog.first_frame.get_or_insert(frame);
+                dialog.drawn = true;
+            }
             _ => {}
         }
     }
@@ -2707,6 +2780,11 @@ impl Conversation {
             },
             Some(Panel::Collect(dialog)) => {
                 if dialog.key(key, size, transcript) {
+                    self.panel = None;
+                }
+            }
+            Some(Panel::Plan(dialog)) => {
+                if dialog.key(key, size, &self.judgement, transcript) {
                     self.panel = None;
                 }
             }
@@ -3003,6 +3081,9 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => dialog.paste(text),
             Some(Panel::Key { secret, .. }) => {
                 secret.extend(text.chars().filter(|c| !matches!(c, '\r' | '\n')));
+            }
+            Some(Panel::Plan(dialog)) => {
+                dialog.paste(text.chars().filter(|c| !matches!(c, '\r' | '\n')));
             }
             Some(Panel::Permission(prompt)) => {
                 let slot = prompt.slot(prompt.focus);
@@ -3788,6 +3869,17 @@ impl Conversation {
                     true => running.waiting = Some(Panel::Collect(dialog)),
                     false => self.panel = Some(Panel::Collect(dialog)),
                 },
+                Event::Plan(approval, reply) => {
+                    if approval.mode_revision != tools::judged(&self.judgement).mode_revision {
+                        let _ = reply.send(Answer::Recheck);
+                        continue;
+                    }
+                    let dialog = PlanDialog::new(approval, self.places.as_ref(), reply);
+                    match self.panel.is_some() {
+                        true => running.waiting = Some(Panel::Plan(dialog)),
+                        false => self.panel = Some(Panel::Plan(dialog)),
+                    }
+                }
                 Event::Ask(call, question, reply) => {
                     if question.mode_revision != tools::judged(&self.judgement).mode_revision {
                         let _ = reply.send(Answer::Recheck);
@@ -3908,7 +4000,13 @@ impl Conversation {
                     // as it is (P13 differential, evidence 3cc1f419-b4cc-491a-b920-69a12d728110;
                     // fixtures/sessions/esc-interrupt-resume-120x40.json).
                     let marker = Message::UserBlocks(vec![Content::Text(INTERRUPTED.to_owned())]);
-                    self.record(|journal| journal.message(&marker));
+                    self.record(|journal| {
+                        if turn.plan_rejected {
+                            journal.append(Record::PlanInterruption(marker))
+                        } else {
+                            journal.message(&marker)
+                        }
+                    });
                 }
                 self.chat.finish_with(messages);
             }
@@ -4072,7 +4170,12 @@ impl Conversation {
                 .call
                 .as_ref()
                 .or_else(|| running.pending.last())
-                .filter(|call| !matches!(call.tool.as_str(), "ToolSearch" | "AskUserQuestion"))
+                .filter(|call| {
+                    !matches!(
+                        call.tool.as_str(),
+                        "ToolSearch" | "AskUserQuestion" | "ExitPlanMode"
+                    )
+                })
                 .map(|call| call.rows(now, &running.cancel));
         };
         let stopped = thinking.stopped?;
@@ -4102,7 +4205,17 @@ impl Conversation {
 
     /// The open panel's rows on a screen `width` columns wide and `height` rows high, from the
     /// overline down.
+    #[cfg(test)]
     pub fn panel_at(&self, width: usize, height: usize) -> Option<Vec<String>> {
+        self.panel_rows(width, height, &mut None)
+    }
+
+    pub fn panel_rows<'a>(
+        &'a self,
+        width: usize,
+        height: usize,
+        plan: &mut Option<super::plan::Layout<'a>>,
+    ) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
             Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
@@ -4196,6 +4309,11 @@ impl Conversation {
             Panel::Collect(dialog) => {
                 Some(dialog.rows(width, tools::judged(&self.judgement).plan_path()))
             }
+            Panel::Plan(dialog) => {
+                let (rows, layout) = dialog.layout(width, height);
+                *plan = Some(layout);
+                Some(rows)
+            }
             Panel::Switch(switch) => Some(switch_rows(switch, width)),
             Panel::Providers { focus } => Some(self.provider_rows(*focus, width)),
             Panel::Key { name, secret, .. } => Some(key_rows(name, secret, width)),
@@ -4256,6 +4374,7 @@ impl Conversation {
             Panel::Collect(dialog) => {
                 return dialog.cursor(tools::judged(&self.judgement).plan_path().is_some())
             }
+            Panel::Plan(dialog) => return dialog.cursor(width, height),
             Panel::Permission(prompt) => prompt,
             Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
             Panel::AddDir { dialog, .. } => return dialog.cursor(width),
@@ -5388,13 +5507,25 @@ fn start(
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));
         };
-        let mut record = |message: &Message, change: Option<&tools::Change>| match &journal {
+        let mut record = |message: &Message, detail: Option<tools::RecordDetail<'_>>| match &journal
+        {
             Some(journal) => {
                 let mut journal = journal
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                if let Some(change) = change {
-                    journal.track(change)?;
+                match detail {
+                    Some(tools::RecordDetail::Review(review)) => {
+                        return journal.reviewed(message, review)
+                    }
+                    Some(tools::RecordDetail::Exit(path, mode)) => {
+                        return journal.exited_plan(message, path, mode)
+                    }
+                    Some(tools::RecordDetail::PlanWrite(change, owner)) => {
+                        journal.track(change)?;
+                        return journal.append(Record::PlanWrite(message.clone(), owner));
+                    }
+                    Some(tools::RecordDetail::Change(change)) => journal.track(change)?,
+                    None => {}
                 }
                 journal.message(message)
             }
@@ -5415,7 +5546,6 @@ fn start(
                 let mut actions = actions
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                actions.set_plan_profile(crate::adapters::output::profile::data_dir());
                 let messages = outgoing.messages().to_vec();
                 let (asks, steps) = (send.clone(), send.clone());
                 run_turn(
@@ -5441,6 +5571,7 @@ fn start(
                             tools::Inquiry::Collect(item) => {
                                 Event::Collect(Dialog::new(item, reply))
                             }
+                            tools::Inquiry::Plan(approval) => Event::Plan(approval.clone(), reply),
                         };
                         match asks.send(event) {
                             Ok(()) => answer.recv().unwrap_or(Answer::No),

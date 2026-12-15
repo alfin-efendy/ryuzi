@@ -289,6 +289,7 @@ fn score(tool: &ToolSpec, terms: &[&str]) -> usize {
         "WebSearch" => "search the web for current information",
         "WebFetch" => "fetch and extract content from a url",
         "NotebookEdit" => "edit jupyter notebook cells (.ipynb)",
+        "ExitPlanMode" => "present plan for approval and start coding (plan mode only)",
         _ => "",
     };
     let mut score = 0;

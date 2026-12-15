@@ -443,6 +443,18 @@ impl Outgoing {
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered();
         }
+        // The environment occupies the second message. Keep the initial
+        // plan instructions there on every request, even after approval
+        // (plan-dialog-no-auto-outcomes-120x40.json, expected.requests).
+        if messages.get(1).is_some_and(tools::plan::is_reminder) {
+            if let (Some(Message::System(plan)), Some(environment)) = (
+                request.messages.get_mut(1),
+                Arc::make_mut(&mut request.context).environment.take(),
+            ) {
+                plan.push_str("\n\n");
+                plan.push_str(&environment);
+            }
+        }
         if let Some(attempts) = &self.attempts {
             return attempts.send(request, delta, event, interrupt);
         }

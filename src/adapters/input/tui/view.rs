@@ -514,6 +514,14 @@ pub enum Entry {
     Searches(usize),
     /// Rows drawn as they are, with no blank row between them.
     Rows(Vec<String>),
+    ApprovedPlan {
+        text: String,
+        path: Option<String>,
+    },
+    RejectedPlan {
+        preceding: Vec<String>,
+        text: String,
+    },
     /// A submitted prompt or command line, after '❯' and an ordinary space, each of its lines
     /// wrapped as a notice is, in a column [`ECHO_MARGIN`] cells narrower than the screen
     /// (fixtures/terminal/emoji-sequences-draft-transcript-header-120x40.json), and the rows of
@@ -521,11 +529,17 @@ pub enum Entry {
     /// (fixtures/selection/env-model-120x40.json), the others five cells in. Each result row
     /// wraps as a notice does, in a column that starts [`RESULT_INDENT`] cells in and ends at the
     /// right edge (fixtures/selection/effort-command-120x40.json rows 14-15 and 27-28).
-    Submitted { line: String, result: Vec<String> },
+    Submitted {
+        line: String,
+        result: Vec<String>,
+    },
     /// A row drawn as it is, and the rows of a result under it, wrapped as a submitted line's
     /// result is: a file change's call and its error (the comparator at 120x40, evidence
     /// ff0687ae-07e4-4d0a-95fc-ca48abef8fc2, case stale-write).
-    Answered { row: String, result: Vec<String> },
+    Answered {
+        row: String,
+        result: Vec<String>,
+    },
     /// A reply's text: '● ' before its first row and two spaces before the others
     /// (fixtures/terminal/stream-two-chunks-120x40.json), its markdown rendered.
     Reply(String),
@@ -559,6 +573,14 @@ impl Entry {
             Entry::Searches(1) => vec!["  Searched for 1 pattern".to_owned()],
             Entry::Searches(n) => vec![format!("  Searched for {n} patterns")],
             Entry::Rows(rows) => rows.clone(),
+            Entry::ApprovedPlan { text, path } => {
+                super::plan::approved_rows(text, path.as_deref(), width)
+            }
+            Entry::RejectedPlan { preceding, text } => {
+                let mut rows = preceding.clone();
+                rows.extend(super::plan::rejected_rows(text, width));
+                rows
+            }
             Entry::Submitted { line, result } => {
                 let echo = line
                     .split('\n')
@@ -618,6 +640,14 @@ pub fn export(
             Entry::Row(row) => Entry::Row(redact(row)),
             Entry::Searches(_) => entry.clone(),
             Entry::Rows(rows) => Entry::Rows(rows.iter().map(|row| redact(row)).collect()),
+            Entry::ApprovedPlan { text, path } => Entry::ApprovedPlan {
+                text: redact(text),
+                path: path.as_deref().map(redact),
+            },
+            Entry::RejectedPlan { preceding, text } => Entry::RejectedPlan {
+                preceding: preceding.iter().map(|row| redact(row)).collect(),
+                text: redact(text),
+            },
             Entry::Submitted { line, result } => Entry::Submitted {
                 line: redact(line),
                 result: result.iter().map(|row| redact(row)).collect(),
@@ -705,6 +735,7 @@ pub struct Frame<'a> {
     pub startup: Option<String>,
     pub spinner: Option<String>,
     pub panel: Option<Vec<String>>,
+    pub(super) plan: Option<super::plan::Layout<'a>>,
     /// The cursor cell the panel draws, as its row from the panel's first and its column.
     pub panel_cursor: Option<(usize, usize)>,
     /// The cells the panel draws in inverse video, as their row from the panel's first, their
@@ -768,6 +799,9 @@ impl Widget for &Frame<'_> {
         };
         if let Some(bottom) = bottom {
             let (bottom, hidden) = fitted(bottom, height);
+            if let Some(plan) = &self.plan {
+                plan.rendered(hidden, width, height);
+            }
             let top = height.saturating_sub(bottom.len());
             let skipped = above.len().saturating_sub(top);
             // Above a panel, leave row zero blank if only the last row of an entry fits
@@ -1079,6 +1113,21 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     // A panel's leading blank rows keep the fullscreen transcript off its rule; inline, the panel
     // starts at its rule.
     if let Some(panel) = &frame.panel {
+        if let Some(plan) = &frame.plan {
+            // rewrite_inline ends with CRLF. Leave that cursor row free
+            // and keep each visible panel row on one physical line.
+            let hidden = panel.len().saturating_sub(height.saturating_sub(1));
+            plan.rendered(hidden, width, height);
+            let mut rows: Vec<_> = panel[hidden..].iter().map(|row| cut(row, width)).collect();
+            if let Some((row, column)) = frame.panel_cursor {
+                if let Some(line) = row.checked_sub(hidden).and_then(|i| rows.get_mut(i)) {
+                    if column < width {
+                        *line = inverse_at(line, column);
+                    }
+                }
+            }
+            return rows;
+        }
         let mut rows: Vec<_> = panel
             .iter()
             .skip_while(|row| row.is_empty())

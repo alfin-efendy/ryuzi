@@ -10,7 +10,47 @@
 use std::collections::HashSet;
 
 use super::action::{Content, ToolResult};
+use super::permission::Mode;
 use super::session::Message;
+
+/// Volume and full file ID from the open plan handle.
+pub type PlanFileId = (u64, [u8; 16]);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanDecision {
+    Approved { shown_plan_digest: Option<String> },
+    Feedback(String),
+    Stopped,
+}
+
+/// The snapshot used for a decision, independent of later file changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanReview {
+    pub plan: Option<String>,
+    pub path: Option<String>,
+    pub decision: PlanDecision,
+}
+
+impl PlanReview {
+    // The durable start precedes any Write in this reply. Apply the snapshot
+    // at the result, both live and when reconstructing history.
+    pub fn echo(&self, message: &mut Message, id: &str) {
+        let (Some(plan), Some(path)) = (&self.plan, &self.path) else {
+            return;
+        };
+        if let Message::AssistantBlocks(blocks) = message {
+            for block in blocks {
+                if let Content::ToolUse(call) = block {
+                    if call.id == id && call.name == "ExitPlanMode" {
+                        call.input.insert("plan".into(), plan.clone().into());
+                        call.input
+                            .insert("planFilePath".into(), path.clone().into());
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// The reply that closes a Turn the journal left without one: the comparator's synthetic reply, a
 /// short functional message kept under ADR 0025.
@@ -23,6 +63,18 @@ pub enum Record {
     /// durable start of each Action it asks for), a user message of results (each Action's
     /// durable result) and interruptions, or a system message.
     Message(Message),
+    /// A fork keeps the decision without inheriting the writing handle's identity.
+    PlanWrite(Message, Option<PlanFileId>),
+    PlanInterruption(Message),
+    PlanResult {
+        message: Message,
+        review: PlanReview,
+    },
+    PlanExit {
+        message: Message,
+        path: Option<String>,
+    },
+    PermissionMode(Mode),
     /// A saved message with non-boolean result flags. History treats them as absent.
     /// Keep the block indices so replay cannot infer a successful Action from them.
     InvalidResultFlags {
@@ -32,15 +84,24 @@ pub enum Record {
     /// A Turn's prompt with the Provider-qualified Model it was sent to, `provider::id` as
     /// [`ModelRef::qualified`](super::model::ModelRef::qualified) writes it (ADR 0008, ADR 0036);
     /// a prompt recorded without one is a [`Message::User`].
-    Prompt { message: Message, model: String },
+    Prompt {
+        message: Message,
+        model: String,
+    },
     /// The title the user gave the Session (`--name`); the last one recorded names it.
     Title(String),
     /// A local command and its visible result. Neither enters Conversation History.
-    Command { line: String, result: Vec<String> },
+    Command {
+        line: String,
+        result: Vec<String>,
+    },
     /// The reply a reopened Session gives a Turn the journal left unanswered.
     NoResponse,
     /// A Turn finished after `elapsed_ms` at the local time `clock`, as its completion row says.
-    TurnEnded { elapsed_ms: u64, clock: String },
+    TurnEnded {
+        elapsed_ms: u64,
+        clock: String,
+    },
 }
 
 /// A Session read back from its journal.
@@ -102,7 +163,25 @@ pub fn history(records: &[Record]) -> Vec<Message> {
             }
             // The record can remain after credential masking dropped its only thinking block.
             Record::Message(Message::AssistantBlocks(blocks)) if blocks.is_empty() => continue,
-            Record::Message(message)
+            Record::PlanResult { message, review } => {
+                if let Message::UserBlocks(blocks) = message {
+                    if let (Some(Content::ToolResult(result)), Some(assistant)) = (
+                        blocks.first(),
+                        history
+                            .iter_mut()
+                            .rev()
+                            .find(|m| matches!(m, Message::AssistantBlocks(_))),
+                    ) {
+                        review.echo(assistant, &result.tool_use_id);
+                    }
+                }
+                message.clone()
+            }
+            Record::PermissionMode(_) => continue,
+            Record::PlanWrite(message, _)
+            | Record::PlanInterruption(message)
+            | Record::PlanExit { message, .. }
+            | Record::Message(message)
             | Record::InvalidResultFlags { message, .. }
             | Record::Prompt { message, .. } => message.clone(),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),

@@ -20,7 +20,7 @@ use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Req
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::domain::action::{Content, ToolResult, ToolUse};
-use crate::domain::journal::{self, Record, Reopened, NO_RESPONSE};
+use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
@@ -335,6 +335,9 @@ impl Shell<'_> {
         while !done(self) {
             assert!(Instant::now() < until, "timed out: {:#?}", self.screen());
             self.tick(Instant::now());
+            if self.conversation.undrawn_prompt() {
+                self.screen();
+            }
             self.conversation.drawn();
             thread::sleep(Duration::from_millis(2));
         }
@@ -3611,18 +3614,24 @@ impl Effects for MemoryEffects {
         Ok(())
     }
 
-    fn create_new(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
-        if self.exists(path) {
+    fn write_plan(
+        &mut self,
+        path: &Path,
+        content: &[u8],
+        replace: Option<PlanFileId>,
+    ) -> io::Result<PlanFileId> {
+        if replace.is_none() && self.exists(path) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        self.write(path, content)
+        self.write(path, content)?;
+        Ok((0, [1; 16]))
     }
 
     fn plan_entry(&self, path: &Path) -> Option<crate::application::tools::PlanEntry> {
         use crate::application::tools::PlanEntry;
         Some(match file(&self.files, path) {
             Some(bytes) => PlanEntry::File {
-                id: (0, 1),
+                id: (0, [1; 16]),
                 empty: bytes.is_empty(),
             },
             None => PlanEntry::Missing,
@@ -4780,9 +4789,9 @@ fn plan_disk_replay_across_two_turns() {
         let requests = provider.requests();
         assert_eq!(requests.len(), 5);
         for (i, request) in requests.iter().enumerate() {
-            // turn-keys-120x40.json, s-write-plan: each request gets its own
-            // reminder after its results, using the file as it stands now.
-            let Some(Message::System(text)) = request.messages.last() else {
+            // plan-dialog-no-auto-outcomes-120x40.json fixes the position.
+            // After a Write, the file exists even for a fresh name.
+            let Some(Message::System(text)) = request.messages.get(1) else {
                 panic!("missing reminder on request {i}");
             };
             assert_eq!(
@@ -4795,7 +4804,7 @@ fn plan_disk_replay_across_two_turns() {
                     .count(),
                 1
             );
-            let instruction = if i == 0 && !taken {
+            let instruction = if !taken && i == 0 {
                 format!("Create the plan at {path} with Write.")
             } else {
                 format!("Read the existing plan at {path} and revise it with Edit.")
@@ -4808,7 +4817,7 @@ fn plan_disk_replay_across_two_turns() {
             (3, "r", "draft"),
             (4, "e", "updated successfully"),
         ] {
-            let Some(Message::UserBlocks(blocks)) = requests[i].messages.iter().rev().nth(1) else {
+            let Some(Message::UserBlocks(blocks)) = requests[i].messages.last() else {
                 panic!("missing result for {id}");
             };
             assert!(
@@ -5599,7 +5608,7 @@ fn question_page_change_drops_before_prompt_after_draw() {
     assert!(shell.conversation.undrawn_prompt());
     shell.conversation.drawn();
     shell.take_console_input(
-        true,
+        Some(0),
         false,
         Input::Key(Key::Char('x')),
         Instant::now(),
@@ -5610,6 +5619,525 @@ fn question_page_change_drops_before_prompt_after_draw() {
     assert!(shell.composer.draft().text().is_empty());
     let q2 = shell.conversation.panel_at(WIDTH, HEIGHT).unwrap();
     assert!(q2.iter().any(|r| r == "❯ 1. [ ] A"), "{q2:?}");
+}
+
+const PLAN: &str = "## Plan\n\n1. Create the marker directory.\n2. Report back.\n";
+
+fn planning<'a>(boot: &'a mut Boot, plan: &str) -> Shell<'a> {
+    let files = Files::default();
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: files.clone(),
+        ended: Default::default(),
+    });
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    let actions = Actions::new(policy, read_places(), effects).interactive();
+    let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+    let provider = anthropic()
+        .turns(vec![
+            vec![write_call("w1", path.to_str().unwrap(), plan)],
+            vec![tool_call(
+                "e1",
+                "ExitPlanMode",
+                serde_json::json!({ "plan": plan }),
+            )],
+            text("Coding done."),
+        ])
+        .shared();
+    let conversation = talk(chat(&[provider]))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut shell = shell(boot, conversation);
+    shell.enter("/login anthropic");
+    shell
+}
+
+pub(super) fn plan_dialog_shell(boot: &mut Boot) -> Shell<'_> {
+    let mut shell = planning(boot, &PLAN.repeat(30));
+    shell.enter("Plan the marker.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    shell
+}
+
+fn publish_plan(shell: &mut Shell, height: usize) -> Vec<String> {
+    publish_plan_at(shell, height, 1)
+}
+
+fn publish_plan_at(shell: &mut Shell, height: usize, frame: u64) -> Vec<String> {
+    shell.conversation.show_waiting_prompt();
+    assert!(shell.conversation.undrawn_prompt());
+    let mut rows = Vec::new();
+    shell
+        .publish_prompt(|shell| {
+            rows = shell.screen_at(WIDTH, height);
+            Ok(Some(frame))
+        })
+        .unwrap();
+    rows
+}
+
+#[test]
+fn plan_dialog_changed_area() {
+    for classic in [false, true] {
+        for (width, height) in [(80, 10), (120, 14), (80, 12), (80, HEIGHT)] {
+            let mut boot = Boot::default();
+            let mut shell = plan_dialog_shell(&mut boot);
+            if classic {
+                let mut drawing = Drawing {
+                    screen: Screen::Classic(0),
+                    message: None,
+                    shown: None,
+                    printed: 0,
+                };
+                let size = std::cell::Cell::new((WIDTH, HEIGHT));
+                shell
+                    .draw_with(
+                        &mut drawing,
+                        || Ok(size.get()),
+                        |_, _, rows| {
+                            assert!(rows.iter().any(|row| row.contains("Report back.")));
+                            size.set((width, height));
+                            Ok(())
+                        },
+                    )
+                    .unwrap();
+                assert!(drawing.shown.is_none());
+            } else {
+                let (_, frame) = shell.frame(None, WIDTH, HEIGHT);
+                let backend = TestBackend::new(width as u16, height as u16);
+                Terminal::new(backend)
+                    .unwrap()
+                    .draw(|area| area.render_widget(&frame, area.area()))
+                    .unwrap();
+            }
+            shell.conversation.drawn();
+            shell.key_at(Key::Enter, width, height);
+            assert!(shell.conversation.modal(), "{classic} {width}x{height}");
+            shell.screen();
+            shell.key(Key::Enter);
+            assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+        }
+    }
+}
+
+#[test]
+fn plan_dialog_resize_before_escape() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    publish_plan(&mut shell, HEIGHT);
+    shell.conversation.renderer_changed();
+    shell.read_input(Some(0), Input::Key(Key::Esc), Instant::now(), WIDTH, HEIGHT);
+    assert!(shell.conversation.modal());
+    publish_plan_at(&mut shell, HEIGHT, 2);
+    shell.read_input(Some(0), Input::Key(Key::Esc), Instant::now(), WIDTH, HEIGHT);
+    assert!(shell.conversation.modal());
+    shell.read_input(Some(1), Input::Key(Key::Esc), Instant::now(), WIDTH, HEIGHT);
+    assert!(!shell.conversation.modal());
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+}
+
+#[test]
+fn plan_dialog_long_feedback() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    let before = publish_plan(&mut shell, HEIGHT);
+    shell.key(Key::Char('3'));
+    let prefix = "x".repeat(3200) + &"界".repeat(80);
+    let text = prefix.clone() + "tail!";
+    shell.input(Input::Paste(text), Instant::now(), WIDTH, HEIGHT);
+    let rows = shell.screen();
+    // The same 28 viewport rows, including the last plan line and its arrow.
+    assert_eq!(&rows[1..29], &before[3..31]);
+    assert!(rows[28].ends_with('↓'));
+    assert!(rows[34].starts_with("   ❯ 3. "));
+    assert!(rows[36].ends_with("tail!"));
+    assert!(shell.inverse().contains(&(36, 45)));
+    assert!(shell
+        .conversation
+        .route_input(&Input::Key(Key::BackTab), None));
+    shell.key(Key::Backspace);
+    assert!(shell.screen().iter().any(|row| row.ends_with("tail")));
+    shell.conversation.renderer_changed();
+    publish_plan(&mut shell, 4);
+    shell.key_at(Key::Backspace, WIDTH, 4);
+    shell.key_at(Key::Char('1'), WIDTH, 4);
+    shell.input(Input::Paste("z".into()), Instant::now(), WIDTH, 4);
+    shell.key_at(Key::BackTab, WIDTH, 4);
+    assert!(shell.conversation.modal());
+    shell.conversation.renderer_changed();
+    publish_plan(&mut shell, HEIGHT);
+    shell.key(Key::BackTab);
+    assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+    assert!(
+        matches!(shell.transcript.last(), Some(Entry::Submitted { line, .. })
+        if line == &(prefix + "tai1z"))
+    );
+}
+
+#[test]
+fn plan_dialog_classic_last_plan_row() {
+    let mut boot = Boot::default();
+    let mut shell = planning(&mut boot, &"Check the marker.\n".repeat(40));
+    shell.enter("Plan the marker.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    publish_plan(&mut shell, HEIGHT);
+    shell.key(Key::Char('3'));
+    shell.input(
+        Input::Paste("x".repeat(3200)),
+        Instant::now(),
+        WIDTH,
+        HEIGHT,
+    );
+    shell.key(Key::PageDown);
+    // Classic needs one line below the panel for the terminal cursor.
+    for height in [12, 11] {
+        let (_, frame) = shell.frame(None, WIDTH, height);
+        let rows = view::classic_frame(WIDTH, height, &frame);
+        assert!(rows[0].contains("Check the marker."));
+        assert!(rows.iter().any(|row| row.contains("\x1b[7m ")));
+    }
+    shell.conversation.drawn();
+    shell.key_at(Key::BackTab, WIDTH, 11);
+    assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+}
+
+#[test]
+fn plan_dialog_arrow_alone_cannot_approve() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    let rows = publish_plan(&mut shell, 12);
+    assert!(rows.iter().any(|row| row.trim() == "↓"));
+    assert!(rows.iter().any(|row| row.contains("auto-accept")));
+    shell.key_at(Key::BackTab, WIDTH, 12);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    assert!(shell.conversation.modal());
+}
+
+#[test]
+fn plan_dialog_clipped_body() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    let rows = publish_plan(&mut shell, 6);
+    assert!(rows.iter().any(|row| row.contains("auto-accept")));
+    assert!(!rows.iter().any(|row| row.ends_with('↓')));
+    shell.key_at(Key::Enter, WIDTH, 6);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    assert!(shell.conversation.modal());
+}
+
+#[test]
+fn plan_dialog_escape_read_before_publication() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    let early_escape = |shell: &mut Shell, frame| {
+        shell.read_input(
+            Some(frame),
+            Input::Key(Key::Esc),
+            Instant::now(),
+            WIDTH,
+            HEIGHT,
+        );
+    };
+    // Console::before_prompt also covers OS input pending at publication.
+    publish_plan(&mut shell, HEIGHT);
+    early_escape(&mut shell, 0);
+    assert!(shell.conversation.modal());
+    shell.key(Key::PageDown);
+    publish_plan_at(&mut shell, HEIGHT, 2);
+    early_escape(&mut shell, 0);
+    assert!(shell.conversation.modal());
+    early_escape(&mut shell, 1);
+    assert!(!shell.conversation.modal());
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+}
+
+#[test]
+fn plan_dialog_scroll_escape() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    publish_plan(&mut shell, HEIGHT);
+    shell.key(Key::PageDown);
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+}
+
+#[test]
+fn plan_dialog_scroll_batch() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    publish_plan(&mut shell, HEIGHT);
+    for input in keys::Parser::default().push("\x1b[6~\r") {
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    assert!(shell.conversation.undrawn_prompt());
+    assert!(publish_plan(&mut shell, HEIGHT)
+        .iter()
+        .any(|row| row.ends_with('↑')));
+    shell.key(Key::Enter);
+    assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+}
+
+#[test]
+fn plan_dialog_hidden_choices() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    assert!(!publish_plan(&mut shell, 4)
+        .iter()
+        .any(|row| row.contains("auto-accept")));
+    shell.key_at(Key::Enter, WIDTH, 4);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    assert!(shell.conversation.modal());
+    shell.key_at(Key::Esc, WIDTH, 4);
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn plan_dialog_resize_boundary() {
+    let mut boot = Boot::default();
+    let mut shell = plan_dialog_shell(&mut boot);
+    publish_plan(&mut shell, HEIGHT);
+    shell.conversation.renderer_changed();
+    publish_plan(&mut shell, 4);
+    shell.key_at(Key::Enter, WIDTH, 4);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    shell.conversation.renderer_changed();
+    shell.key(Key::Char('1'));
+    assert_eq!(shell.composer.draft().text(), "");
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    publish_plan(&mut shell, HEIGHT);
+    shell.key(Key::Enter);
+    assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+}
+
+#[test]
+fn plan_dialog_digest_precedes_masking() {
+    let scratch = Scratch::new("plan-mask");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let plan = format!("{PLAN}Dummy example: {ANTHROPIC_KEY}");
+    let mut shell = planning(&mut boot, &plan);
+    let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter("Plan the marker.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    publish_plan(&mut shell, HEIGHT);
+    shell.key(Key::BackTab);
+    shell.take_until(|s| !s.conversation.busy());
+    drop(shell);
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains(ANTHROPIC_KEY));
+    let digest = ring::digest::digest(&ring::digest::SHA256, plan.as_bytes());
+    let expected: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    assert!(saved.contains(&expected));
+}
+
+#[test]
+fn plan_dialog_short_journal() {
+    // plan-mode-120x40.json, e12-empty-yes. No digest or saved plan path.
+    let scratch = Scratch::new("plan-short");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let mut shell = planning(&mut boot, "");
+    let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter("Plan the marker.");
+    shell.take_until(|s| s.conversation.undrawn_prompt());
+    assert!(publish_plan(&mut shell, HEIGHT)
+        .iter()
+        .any(|r| r.contains("Exit plan mode?")));
+    shell.key(Key::Enter);
+    shell.take_until(|s| !s.conversation.busy());
+    assert_eq!(shell.conversation.mode(), Mode::Default);
+    drop(shell);
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("shownPlanDigest"));
+    assert!(saved.contains("\"planExists\":false"));
+    let (shell, _) = journal_shell(&mut boot, vec![], Policy::default(), None, &path);
+    assert!(shell.screen().iter().any(|row| row == "● Exited plan mode"));
+}
+
+#[test]
+fn plan_dialog_reopen_and_fork_keep_launch_mode() {
+    let scratch = Scratch::new("plan-launch");
+    let path = scratch.0.join("parent.jsonl");
+    let mut boot = Boot::default();
+    let mut parent = planning(&mut boot, PLAN);
+    let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    parent
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    parent.enter("Plan the marker.");
+    parent.wait(|s| s.conversation.modal());
+    parent.key(Key::Enter);
+    parent.wait(|s| !s.conversation.busy());
+    assert_eq!(parent.conversation.mode(), Mode::AcceptEdits);
+    drop(parent);
+    let reopened = journal::reopen(kept(&path));
+    for launch in [
+        Mode::Default,
+        Mode::Plan,
+        Mode::DontAsk,
+        Mode::AcceptEdits,
+        Mode::BypassPermissions,
+    ] {
+        let mut policy = Policy::default();
+        policy.mode = interactive_start(launch);
+        let (mut child, _) = tool_shell(&mut boot, vec![], policy.clone(), None);
+        let recorder = Recorder::forked(Box::new(crate::application::session::Unsaved), &reopened);
+        child.conversation.open_journal(recorder, &reopened);
+        let fork_mode = child.conversation.mode();
+        drop(child);
+        let (resumed, _) = journal_shell(&mut boot, vec![], policy, None, &path);
+        assert_eq!(
+            [resumed.conversation.mode(), fork_mode],
+            [interactive_start(launch); 2]
+        );
+    }
+}
+
+#[test]
+fn plan_dialog_journal() {
+    // plan-dialog-no-auto-outcomes-120x40.json, expected.transcript
+    for (i, keys) in [
+        vec![Key::Enter],
+        vec![Key::Down, Key::Enter],
+        vec![Key::BackTab],
+        vec![Key::Down, Key::Down, Key::Char('x'), Key::Enter],
+        vec![Key::Esc],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let scratch = Scratch::new("plan-journal");
+        let path = scratch.0.join("session.jsonl");
+        let mut boot = Boot::default();
+        let mut shell = planning(&mut boot, PLAN);
+        let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+        shell.enter("Plan the marker.");
+        shell.wait(|s| s.conversation.modal());
+        for key in keys {
+            shell.key(key);
+        }
+        shell.wait(|s| !s.conversation.busy());
+        drop(shell);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        let records: Vec<serde_json::Value> = saved
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let result = records
+            .iter()
+            .find(|r| r["message"]["content"][0]["tool_use_id"] == "e1")
+            .unwrap();
+        let written = records
+            .iter()
+            .find(|r| r["message"]["content"][0]["tool_use_id"] == "w1")
+            .unwrap();
+        assert_eq!(
+            written["permissionDecision"],
+            serde_json::json!({"decision":"accept","source":"config","reasonType":"other"})
+        );
+        let decision = &result["permissionDecision"];
+        if i < 3 {
+            assert_eq!(decision["source"], "user_temporary");
+            assert_eq!(decision["decision"], "accept");
+            assert_eq!(decision["grantScope"], "session");
+            if i == 1 {
+                assert!(decision.get("shownPlanDigest").is_none());
+            } else {
+                assert_eq!(
+                    decision["shownPlanDigest"],
+                    "155e493ae853b3c0a9ea4bec18d79279e2ee93c7ade7c0709084e0d51cd4302f"
+                );
+            }
+            assert_eq!(result["toolUseResult"]["plan"], PLAN);
+            assert!(records
+                .iter()
+                .any(|r| r["attachment"]["type"] == "plan_mode_exit"
+                    && r["attachment"]["planExists"] == true));
+            assert!(records.iter().any(|r| r["type"] == "permission-mode"
+                && r["permissionMode"] == if i == 1 { "default" } else { "acceptEdits" }));
+        } else {
+            assert_eq!(result["toolDenialKind"], "user-rejected");
+            if i == 3 {
+                assert_eq!(decision["source"], "user_reject");
+                assert_eq!(result["userFeedback"], "x");
+                assert_eq!(result["holdsPersonsWords"], true);
+            } else {
+                assert_eq!(result["toolDenialBeforeRun"], true);
+                assert!(records.iter().any(|r| r["rowSource"] == "harness"
+                    && r["message"]["content"][0]["text"]
+                        == "[Request interrupted by user for tool use]"));
+                assert!(result.get("permissionDecision").is_none());
+            }
+            assert!(!saved.contains("plan_mode_exit"));
+        }
+        let mut policy = Policy::default();
+        policy.mode = Mode::Plan;
+        let (shell, _) = journal_shell(&mut boot, vec![], policy, None, &path);
+        // ADR 0041 records the approval. No fixture grants it again at launch.
+        assert_eq!(shell.conversation.mode(), Mode::Plan);
+        let rows = shell.screen().join("\n");
+        assert!(
+            rows.contains(if i < 3 {
+                "Approved Ryuzi's plan"
+            } else {
+                "Rejected Ryuzi's plan"
+            }),
+            "{rows}"
+        );
+        assert!(rows.contains("Create the marker directory."));
+        assert!(rows.contains("● Updated plan"), "{rows}");
+        drop(shell);
+        let reopened = journal::reopen(kept(&path));
+        let exit = reopened
+            .history
+            .iter()
+            .find_map(|m| match m {
+                Message::AssistantBlocks(blocks) => blocks.iter().find_map(|b| match b {
+                    Content::ToolUse(call) if call.name == "ExitPlanMode" => Some(call),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(exit.text("plan"), Some(PLAN));
+        assert!(exit.text("planFilePath").is_some());
+    }
+}
+
+#[test]
+fn plan_dialog_digit_before_frame_goes_to_composer_and_does_not_approve() {
+    let mut boot = Boot::default();
+    let mut shell = planning(&mut boot, PLAN);
+    for input in keys::Parser::default().push("Plan the marker.\r1") {
+        if matches!(input, Input::Key(Key::Char('1'))) {
+            // The Turn opens its dialog between two inputs from one read.
+            shell.take_until(|s| s.conversation.undrawn_prompt());
+            shell.publish_prompt(|_| Ok(None)).unwrap();
+        }
+        shell.input(input, Instant::now(), WIDTH, HEIGHT);
+    }
+    assert_eq!(shell.composer.draft().text(), "1");
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    assert!(shell.conversation.busy());
+    assert!(publish_plan(&mut shell, HEIGHT)
+        .iter()
+        .any(|r| r.contains("Ready to code?")));
+    shell.key(Key::Char('1'));
+    shell.take_until(|s| !s.conversation.busy());
+    assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
 }
 
 #[test]
@@ -6560,7 +7088,10 @@ pub(super) fn held_shell<'a>(
         "echo ready; until test -f release; do sleep .1; done; echo done > finished"
     };
     let call = bash_call("move", command, "Wait");
-    let (mut shell, folder) = local_shell(boot, cwd, call, Some(hold));
+    // For the exit case, wait for the child before the first poll. Its output
+    // might otherwise arrive only in the final drain, after polling has ended.
+    let prefix = if exited { 0 } else { 1 };
+    let (mut shell, folder) = local_shell(boot, cwd, call, Some((prefix, hold)));
     shell.enter("Run it.");
     held.recv_timeout(Duration::from_secs(10)).unwrap();
     shell.take_until(|s| s.screen().iter().any(|row| row.contains("ctrl+b")));
@@ -6571,12 +7102,12 @@ fn local_shell<'a>(
     boot: &'a mut Boot,
     cwd: &Path,
     call: Content,
-    after_output: Option<tools::AfterOutput>,
+    after_output: Option<(usize, tools::AfterOutput)>,
 ) -> (Shell<'a>, PathBuf) {
     let turns = vec![vec![call], text("Started."), text("Notified.")];
     let (conversation, _) = talk(chat(&[anthropic().turns(turns).shared()]));
     let (mut local, folder) = tools::Local::for_task_test(cwd);
-    local.after_output = after_output.map(|hold| (1, hold));
+    local.after_output = after_output;
     let effects: Box<dyn Effects + Send> = Box::new(local);
     let places = Places {
         working: vec![cwd.to_owned()],

@@ -103,8 +103,8 @@ pub struct Console {
     available: fn() -> io::Result<usize>,
     /// Startup screens discard older reads. A Turn prompt keeps them for the composer.
     discard_before: u64,
-    input_frame: u64,
-    frame: u64,
+    pub(super) input_frame: u64,
+    pub(super) frame: u64,
     last_read: Instant,
 }
 
@@ -655,6 +655,31 @@ mod mode {
             shell.wait(|s| s.can_resume());
             assert!(!tools::listed(&folder));
             assert!(scratch.0.join("finished").exists());
+        }
+
+        #[test]
+        fn plan_digit_at_publication() {
+            use crate::adapters::input::tui::{tests::plan_dialog_shell, Boot};
+            let mut boot = Boot::default();
+            let mut shell = plan_dialog_shell(&mut boot);
+            let mut console = console();
+            // One unread OS unit at publication, delivered after the frame.
+            console.available = || Ok(1);
+            shell
+                .publish_prompt(|shell| {
+                    console
+                        .draw_prompt(|| {
+                            let (_, frame) = shell.frame(None, 120, 40);
+                            super::super::super::view::classic_frame(120, 40, &frame);
+                            Ok(())
+                        })
+                        .map(|drawn| drawn.then_some(console.frame))
+                })
+                .unwrap();
+            deliver(&console, "1");
+            take(&mut console, &mut shell);
+            assert_eq!(shell.composer.draft().text(), "1");
+            assert!(shell.conversation.busy());
         }
 
         #[test]

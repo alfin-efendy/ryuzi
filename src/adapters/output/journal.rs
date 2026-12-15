@@ -30,7 +30,8 @@ use crate::application::session::{
 use crate::application::tools::Change;
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Count, Reading};
-use crate::domain::journal::{self, Record, Reopened, NO_RESPONSE};
+use crate::domain::journal::{self, PlanDecision, PlanReview, Record, Reopened, NO_RESPONSE};
+use crate::domain::permission::Mode;
 use crate::domain::session::Message;
 
 /// The Model a reply the reopened Session wrote itself names, as the comparator's synthetic reply
@@ -407,11 +408,18 @@ impl Store for Projects {
             error: error.to_string(),
         })?;
         let mut copies = Vec::new();
-        let (records, recipient, _) = decode_records(&bytes, |object| {
+        let (mut records, recipient, _) = decode_records(&bytes, |mut object| {
             if persist {
+                // Keep the parent's history verbatim, but never copy its plan grant.
+                object.remove("planFileIdentity");
                 copies.push(object);
             }
         });
+        for record in &mut records {
+            if let Record::PlanWrite(_, owner) = record {
+                *owner = None;
+            }
+        }
         let mut reopened = journal::reopen(records);
         reopened.recipient = recipient;
         reopened.id = Some(saved.id.clone());
@@ -718,7 +726,39 @@ impl Writer {
         let message = |role: &str, content: Value| json!({"role": role, "content": content});
         let (kind, members): (&str, Vec<(&str, Value)>) = match record {
             Record::Title(title) => ("title", vec![("title", json!(title))]),
-            Record::Message(value)
+            Record::PermissionMode(mode) => (
+                "permission-mode",
+                vec![("permissionMode", json!(mode.name()))],
+            ),
+            Record::PlanExit {
+                message: Message::System(text),
+                path,
+            } => (
+                "attachment",
+                vec![
+                    (
+                        "attachment",
+                        json!({"type":"plan_mode_exit","planFilePath":path,"planExists":path.is_some()}),
+                    ),
+                    ("content", json!(text)),
+                ],
+            ),
+            Record::PlanResult {
+                message: Message::UserBlocks(blocks),
+                review,
+            } => {
+                encode_review(&mut object, blocks, review);
+                (
+                    "user",
+                    vec![("message", message("user", blocks_json(blocks)))],
+                )
+            }
+            Record::PlanResult { .. } | Record::PlanExit { .. } => {
+                unreachable!("invalid plan record")
+            }
+            Record::PlanWrite(value, _)
+            | Record::PlanInterruption(value)
+            | Record::Message(value)
             | Record::InvalidResultFlags { message: value, .. }
             | Record::Prompt { message: value, .. } => {
                 if let Record::Prompt { model, .. } = record {
@@ -754,6 +794,18 @@ impl Writer {
                         ],
                     ),
                     Message::UserBlocks(blocks) => {
+                        if let Record::PlanWrite(_, owner) = record {
+                            if let Some(id) = owner {
+                                object.insert("planFileIdentity".into(), json!(id));
+                            }
+                            object.insert(
+                                "permissionDecision".into(),
+                                json!({"decision":"accept","source":"config","reasonType":"other"}),
+                            );
+                        }
+                        if matches!(record, Record::PlanInterruption(_)) {
+                            object.insert("rowSource".into(), json!("harness"));
+                        }
                         let mut content = blocks_json(blocks);
                         if let Record::InvalidResultFlags { indices, .. } = record {
                             for &index in indices {
@@ -1252,6 +1304,72 @@ fn preview_record(record: &Map<String, Value>) -> Option<Record> {
     })
 }
 
+// ADR 0041, plan-dialog-no-auto-outcomes-120x40.json expected.transcript.
+// Decision metadata belongs only to the durable copy of the result.
+fn encode_review(object: &mut Map<String, Value>, blocks: &[Content], review: &PlanReview) {
+    let Some(Content::ToolResult(result)) = blocks.first() else {
+        return;
+    };
+    match &review.decision {
+        PlanDecision::Approved { shown_plan_digest } => {
+            object.insert(
+                "toolUseResult".into(),
+                json!({"plan":review.plan,"filePath":review.path,"isAgent":false}),
+            );
+            let mut decision = json!({"decision":"accept","source":"user_temporary","grantScope":"session","reasonCode":"unknown"});
+            if let Some(digest) = shown_plan_digest {
+                decision["shownPlanDigest"] = json!(digest);
+            }
+            object.insert("permissionDecision".into(), decision);
+        }
+        PlanDecision::Feedback(_) | PlanDecision::Stopped => {
+            object.insert("toolDenialKind".into(), json!("user-rejected"));
+            object.insert(
+                "shownPlan".into(),
+                json!({"plan":review.plan,"filePath":review.path}),
+            );
+            if let PlanDecision::Feedback(words) = &review.decision {
+                object.insert(
+                    "toolUseResult".into(),
+                    json!(format!("Error: {}", result.content)),
+                );
+                object.insert(
+                    "permissionDecision".into(),
+                    json!({"decision":"reject","source":"user_reject","reasonCode":"unknown"}),
+                );
+                object.insert("userFeedback".into(), json!(words));
+                object.insert("holdsPersonsWords".into(), json!(true));
+            } else {
+                object.insert("toolUseResult".into(), json!("User rejected tool use"));
+                object.insert("toolDenialBeforeRun".into(), json!(true));
+            }
+        }
+    }
+}
+
+fn decode_review(record: &Map<String, Value>) -> Option<PlanReview> {
+    let (snapshot, decision) = if let Some(shown) = record.get("shownPlan") {
+        let decision = match record.get("userFeedback").and_then(Value::as_str) {
+            Some(text) => PlanDecision::Feedback(text.to_owned()),
+            None => PlanDecision::Stopped,
+        };
+        (shown, decision)
+    } else {
+        let result = record.get("toolUseResult")?;
+        let permission = record.get("permissionDecision")?;
+        if result.get("isAgent")? != false || permission["decision"] != "accept" {
+            return None;
+        }
+        let shown_plan_digest = permission["shownPlanDigest"].as_str().map(str::to_owned);
+        (result, PlanDecision::Approved { shown_plan_digest })
+    };
+    Some(PlanReview {
+        plan: snapshot["plan"].as_str().map(str::to_owned),
+        path: snapshot["filePath"].as_str().map(str::to_owned),
+        decision,
+    })
+}
+
 fn record_from(record: &Map<String, Value>) -> Option<Record> {
     let message = record.get("message");
     let content = || message?.get("content");
@@ -1277,7 +1395,26 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
         }
         "user" => match content()? {
             Value::String(text) => prompt(Message::User(text.clone())),
-            Value::Array(blocks) => user_blocks_from(blocks)?,
+            Value::Array(blocks) => match (user_blocks_from(blocks)?, decode_review(record)) {
+                (Record::Message(message), Some(review)) => Record::PlanResult { message, review },
+                (Record::Message(message), None)
+                    if record.get("rowSource").is_some_and(|s| s == "harness") =>
+                {
+                    Record::PlanInterruption(message)
+                }
+                (Record::Message(message), None)
+                    if record
+                        .get("permissionDecision")
+                        .is_some_and(|d| d["source"] == "config" && d["reasonType"] == "other") =>
+                {
+                    let owner = match record.get("planFileIdentity") {
+                        Some(value) => Some(serde_json::from_value(value.clone()).ok()?),
+                        None => None,
+                    };
+                    Record::PlanWrite(message, owner)
+                }
+                (other, _) => other,
+            },
             _ => return None,
         },
         "assistant" if message?.get("model").and_then(Value::as_str) == Some(SYNTHETIC) => {
@@ -1304,6 +1441,25 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
             _ => return None,
         },
         "title" => Record::Title(record.get("title")?.as_str()?.to_owned()),
+        "permission-mode" => {
+            Record::PermissionMode(match record.get("permissionMode")?.as_str()? {
+                "default" => Mode::Default,
+                "acceptEdits" => Mode::AcceptEdits,
+                _ => return None,
+            })
+        }
+        "attachment"
+            if record
+                .get("attachment")
+                .is_some_and(|a| a["type"] == "plan_mode_exit") =>
+        {
+            Record::PlanExit {
+                message: Message::System(record.get("content")?.as_str()?.to_owned()),
+                path: record["attachment"]["planFilePath"]
+                    .as_str()
+                    .map(str::to_owned),
+            }
+        }
         "attachment" => Record::Message(Message::Attached(
             record
                 .get("files")?

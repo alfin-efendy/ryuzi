@@ -1,0 +1,655 @@
+//! Interactive plan approval dialog (`Ready to code?` and `Exit plan mode?`),
+//! ADR 0041, fixtures/authorization/plan-dialog-no-auto{,-outcomes}-120x40.json.
+use super::composer::editor_name;
+use super::conversation::web_permission_text;
+use super::keys::Key;
+use super::markdown;
+use super::view::{self, Entry};
+use super::wrap;
+use crate::application::tools::{self, plan::Approval, Answer, Report, SharedJudgement};
+use crate::domain::permission::{Mode, Places};
+use std::cell::Cell;
+use std::path::Path;
+use std::sync::mpsc::Sender;
+
+pub(super) struct Dialog {
+    approval: Approval,
+    shown_path: Option<String>,
+    focus: usize,
+    past: usize,
+    scroll: usize,
+    feedback: String,
+    pub drawn: bool,
+    pub first_frame: Option<u64>,
+    pub visible: Cell<bool>,
+    reply: Sender<Answer>,
+}
+
+/// Both renderers show a suffix of the panel. The first required row is
+/// the last nonblank plan line, or choice 1 on the short panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Layout<'a> {
+    size: (usize, usize),
+    first_required: Option<usize>,
+    choice_width: usize,
+    visible: &'a Cell<bool>,
+}
+
+impl Layout<'_> {
+    pub fn rendered(&self, hidden: usize, width: usize, height: usize) {
+        self.visible.set(
+            self.size == (width, height)
+                && self.first_required.is_some_and(|row| row >= hidden)
+                && width >= self.choice_width,
+        );
+    }
+}
+
+fn shown(text: &str) -> std::borrow::Cow<'_, str> {
+    web_permission_text(text, false)
+}
+
+fn home_relative(path: &Path, places: Option<&Places>) -> String {
+    if let Some(rest) = places
+        .and_then(|p| p.home.as_deref())
+        .and_then(|home| path.strip_prefix(home).ok())
+        .filter(|rest| !rest.as_os_str().is_empty())
+    {
+        return format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display());
+    }
+    path.display().to_string()
+}
+
+fn trimmed(text: &str) -> Option<String> {
+    let s = text.trim();
+    (!s.is_empty()).then(|| s.to_owned())
+}
+
+fn with_indicator(row: &str, width: usize, indicator: char) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    let limit = width - 1;
+    let cells = wrap::cells(row);
+    if cells >= limit {
+        let cut = view::cut(row, limit);
+        let pad = limit.saturating_sub(wrap::cells(&cut));
+        format!("{cut}{}{indicator}", " ".repeat(pad))
+    } else {
+        format!("{row}{}{indicator}", " ".repeat(limit - cells))
+    }
+}
+
+impl Dialog {
+    pub fn new(approval: Approval, places: Option<&Places>, reply: Sender<Answer>) -> Self {
+        let shown_path = approval
+            .path
+            .as_deref()
+            .map(|path| home_relative(path, places));
+        Self {
+            approval,
+            shown_path,
+            focus: 0,
+            past: 0,
+            scroll: 0,
+            feedback: String::new(),
+            drawn: false,
+            first_frame: None,
+            visible: Cell::new(false),
+            reply,
+        }
+    }
+
+    pub fn mode_revision(&self) -> u64 {
+        self.approval.mode_revision
+    }
+
+    pub fn recheck(self) {
+        let _ = self.reply.send(Answer::Recheck);
+    }
+
+    fn has_plan(&self) -> bool {
+        self.approval.plan.is_some()
+    }
+
+    pub fn paste(&mut self, chars: impl Iterator<Item = char>) {
+        if self.has_plan() && self.focus == 2 {
+            self.feedback.extend(chars);
+        }
+    }
+
+    pub fn invalidate(&mut self) {
+        self.drawn = false;
+    }
+
+    pub fn edits_feedback(&self, input: &super::Input) -> bool {
+        self.focus == 2
+            && matches!(
+                input,
+                super::Input::Paste(_) | super::Input::Key(Key::Char(_) | Key::Backspace)
+            )
+    }
+
+    // svt (chunk-mj5w9p1s.js) passes no maxVisibleLines to NI
+    // (chunk-vd2jpngb.js). Keep the last three rows, including the cursor.
+    fn feedback_rows(&self, width: usize, height: usize) -> Vec<String> {
+        const MAX_FEEDBACK_ROWS: usize = 3;
+        // At minimum height reserve eight fixed rows, one plan line and
+        // the classic renderer's trailing cursor row. The top rule may clip.
+        let limit = height.saturating_sub(10).clamp(1, MAX_FEEDBACK_ROWS);
+        let room = width.saturating_sub(9).max(1);
+        let mut lines = wrap::graphemes(&shown(&self.feedback), room);
+        let skip = lines.len().saturating_sub(limit);
+        lines.drain(..skip);
+        lines
+    }
+
+    fn viewport(height: usize) -> usize {
+        // The two spare rows can hold feedback without displacing the plan.
+        height.saturating_sub(12).max(1)
+    }
+
+    fn content(&self, width: usize) -> (Vec<String>, std::ops::Range<usize>) {
+        let rule = "─".repeat(width.saturating_sub(4));
+        let dashed = "╌".repeat(width.saturating_sub(4));
+        let mut lines = vec![
+            String::new(),
+            format!("  {rule}"),
+            "   Ready to code?".into(),
+            format!("   Here is {}'s plan:", view::PRODUCT),
+            String::new(),
+            format!("  {dashed}"),
+        ];
+        let first = lines.len();
+        let body_width = width.saturating_sub(5).max(1);
+        let plan = self.approval.plan.as_deref().unwrap_or_default();
+        for line in markdown::rows(plan, body_width) {
+            if line.is_empty() {
+                lines.push(String::new());
+            } else {
+                lines.push(format!("   {}", shown(&line)));
+            }
+        }
+        let text = first..lines.len();
+        lines.push(format!("  {dashed}"));
+        (lines, text)
+    }
+
+    #[cfg(test)]
+    fn rows(&self, width: usize, height: usize) -> Vec<String> {
+        self.layout(width, height).0
+    }
+
+    pub fn layout(&self, width: usize, height: usize) -> (Vec<String>, Layout<'_>) {
+        let rule = "─".repeat(width.saturating_sub(4));
+        let marker = |index| if index == self.focus { '❯' } else { ' ' };
+        let mut layout = Layout {
+            size: (width, height),
+            first_required: None,
+            choice_width: 0,
+            visible: &self.visible,
+        };
+        if !self.has_plan() {
+            let mut rows = vec![
+                "▔".repeat(width),
+                String::new(),
+                format!("  {rule}"),
+                "   Exit plan mode?".into(),
+                String::new(),
+                format!("   {} wants to exit plan mode", view::PRODUCT),
+                String::new(),
+            ];
+            layout.first_required = Some(rows.len());
+            let choices = [
+                format!(
+                    "   {} 1. Yes, and switch to default (ask each time) for this session",
+                    marker(0)
+                ),
+                format!("   {} 2. No", marker(1)),
+            ];
+            layout.choice_width = choices.iter().map(|s| wrap::cells(s)).max().unwrap();
+            rows.extend(choices);
+            return (rows, layout);
+        }
+        let feedback = self.feedback_rows(width, height);
+        let viewport = Self::viewport(height);
+        let (lines, text) = self.content(width);
+        let max_scroll = lines.len().saturating_sub(viewport);
+        let start = self.scroll.min(max_scroll);
+        let end = (start + viewport).min(lines.len());
+        let mut body: Vec<String> = lines[start..end].to_vec();
+        // Count only text from the plan, before adding scroll indicators.
+        layout.first_required = body
+            .iter()
+            .enumerate()
+            .rposition(|(i, row)| text.contains(&(start + i)) && !row.trim().is_empty())
+            .map(|i| 1 + i); // The top rule precedes the viewport.
+        body.resize(viewport, String::new());
+        if start > 0 && !body.is_empty() {
+            body[0] = with_indicator(&body[0], width, '↑');
+        }
+        if end < lines.len() && !body.is_empty() {
+            let last = body.len() - 1;
+            body[last] = with_indicator(&body[last], width, '↓');
+        }
+        let footer = match &self.shown_path {
+            Some(path) => format!("   ctrl+g to edit in {} · {}", editor_name(), shown(path)),
+            None => format!("   ctrl+g to edit in {}", editor_name()),
+        };
+        let mut rows = Vec::with_capacity(viewport + 10);
+        rows.push("▔".repeat(width));
+        rows.extend(body);
+        rows.extend([
+            format!("  {rule}"),
+            "   Would you like to proceed?".into(),
+            String::new(),
+        ]);
+        let mut choices = [
+            format!("   {} 1. Yes, auto-accept edits", marker(0)),
+            format!("   {} 2. Yes, manually approve edits", marker(1)),
+            format!("   {} 3. Tell {} what to change", marker(2), view::PRODUCT),
+        ];
+        layout.choice_width = choices.iter().map(|s| wrap::cells(s)).max().unwrap();
+        if !self.feedback.is_empty() {
+            choices[2] = format!("   {} 3. {}", marker(2), feedback[0]);
+        }
+        rows.extend(choices);
+        rows.extend(
+            feedback
+                .iter()
+                .skip(1)
+                .map(|line| format!("        {line}")),
+        );
+        rows.extend([
+            "        shift+tab to approve with this feedback".into(),
+            String::new(),
+            footer,
+        ]);
+        (rows, layout)
+    }
+
+    pub fn cursor(&self, width: usize, height: usize) -> Option<(usize, usize)> {
+        (self.has_plan() && self.focus == 2).then(|| {
+            let feedback = self.feedback_rows(width, height);
+            let row = Self::viewport(height) + 5 + feedback.len();
+            (row, 8 + wrap::cells(feedback.last().unwrap()))
+        })
+    }
+
+    pub fn key(
+        &mut self,
+        key: Key,
+        (width, height): (usize, usize),
+        judgement: &SharedJudgement,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
+        if !self.has_plan() {
+            match key {
+                Key::Up if self.past > 0 => self.past -= 1,
+                Key::Up => self.focus = (self.focus + 1) % 2,
+                Key::Down if self.focus == 1 => self.past += 1,
+                Key::Down => self.focus = 1,
+                Key::Enter if self.focus == 0 => {
+                    self.approve(Mode::Default, None, judgement, transcript);
+                    return true;
+                }
+                Key::Char('1') => {
+                    self.approve(Mode::Default, None, judgement, transcript);
+                    return true;
+                }
+                Key::Enter | Key::Char('2') | Key::Esc => {
+                    self.reject(Answer::No, transcript);
+                    return true;
+                }
+                _ => {}
+            }
+            return false;
+        }
+        match key {
+            Key::PageDown => {
+                let viewport = Self::viewport(height);
+                let step = (viewport / 2).max(1);
+                let max_scroll = self.content(width).0.len().saturating_sub(viewport);
+                let next = (self.scroll + step).min(max_scroll);
+                if next != self.scroll {
+                    self.scroll = next;
+                    self.invalidate();
+                }
+            }
+            Key::PageUp => {
+                let step = (Self::viewport(height) / 2).max(1);
+                if self.scroll != 0 {
+                    self.scroll = self.scroll.saturating_sub(step);
+                    self.invalidate();
+                }
+            }
+            Key::Down if self.focus == 2 => self.past += 1,
+            Key::Down => self.focus += 1,
+            Key::Up if self.past > 0 => self.past -= 1,
+            Key::Up => self.focus = (self.focus + 2) % 3,
+            Key::BackTab => {
+                self.approve(
+                    Mode::AcceptEdits,
+                    trimmed(&self.feedback),
+                    judgement,
+                    transcript,
+                );
+                return true;
+            }
+            Key::Esc => {
+                self.reject(Answer::No, transcript);
+                return true;
+            }
+            Key::Char(c) if self.focus == 2 => self.feedback.push(c),
+            Key::Backspace if self.focus == 2 => {
+                self.feedback.pop();
+            }
+            Key::Enter if self.focus == 2 => {
+                let answer = match trimmed(&self.feedback) {
+                    Some(words) => Answer::NoWith(words),
+                    None => Answer::No,
+                };
+                self.reject(answer, transcript);
+                return true;
+            }
+            Key::Enter if self.focus == 0 => {
+                self.approve(
+                    Mode::AcceptEdits,
+                    trimmed(&self.feedback),
+                    judgement,
+                    transcript,
+                );
+                return true;
+            }
+            Key::Enter => {
+                self.approve(
+                    Mode::Default,
+                    trimmed(&self.feedback),
+                    judgement,
+                    transcript,
+                );
+                return true;
+            }
+            Key::Char('1') => {
+                self.approve(
+                    Mode::AcceptEdits,
+                    trimmed(&self.feedback),
+                    judgement,
+                    transcript,
+                );
+                return true;
+            }
+            Key::Char('2') => {
+                self.approve(
+                    Mode::Default,
+                    trimmed(&self.feedback),
+                    judgement,
+                    transcript,
+                );
+                return true;
+            }
+            Key::Char('3') => {
+                if let Some(words) = trimmed(&self.feedback) {
+                    self.reject(Answer::NoWith(words), transcript);
+                    return true;
+                }
+                self.focus = 2;
+                self.past = 0;
+            }
+            _ => {}
+        }
+        false
+    }
+
+    fn approve(
+        &self,
+        mode: Mode,
+        feedback: Option<String>,
+        judgement: &SharedJudgement,
+        transcript: &mut Vec<Entry>,
+    ) {
+        // Apply through the exact same path as Shift+Tab so later calls in the
+        // running Turn see the new mode before the reply goes back.
+        tools::judged(judgement).cycle_to(mode);
+        approved(
+            self.approval.plan.as_deref(),
+            self.shown_path.as_deref(),
+            transcript,
+        );
+        if let Some(line) = &feedback {
+            transcript.push(Entry::Submitted {
+                line: line.clone(),
+                result: Vec::new(),
+            });
+        }
+        let _ = self.reply.send(Answer::PlanApproved { mode, feedback });
+    }
+
+    fn reject(&self, answer: Answer, transcript: &mut Vec<Entry>) {
+        let text = self
+            .approval
+            .plan
+            .as_deref()
+            .unwrap_or(&self.approval.fallback);
+        rejected(text, transcript);
+        let _ = self.reply.send(answer);
+    }
+}
+
+pub(super) fn replay(
+    review: &crate::domain::journal::PlanReview,
+    places: Option<&Places>,
+    transcript: &mut Vec<Entry>,
+) {
+    let path = review
+        .path
+        .as_deref()
+        .map(|p| home_relative(Path::new(p), places));
+    match review.decision {
+        crate::domain::journal::PlanDecision::Approved { .. } => {
+            approved(review.plan.as_deref(), path.as_deref(), transcript)
+        }
+        _ => rejected(
+            review.plan.as_deref().unwrap_or("No plan found"),
+            transcript,
+        ),
+    }
+}
+
+fn approved(plan: Option<&str>, shown_path: Option<&str>, transcript: &mut Vec<Entry>) {
+    if let Some(plan) = plan {
+        transcript.push(Entry::ApprovedPlan {
+            text: plan.to_owned(),
+            path: shown_path.map(str::to_owned),
+        });
+    } else {
+        transcript.push(Entry::Row("● Exited plan mode".into()));
+    }
+}
+
+fn rejected(text: &str, transcript: &mut Vec<Entry>) {
+    let preceding = if let Some(Entry::Rows(rows)) = transcript.last_mut() {
+        let rows = std::mem::take(rows);
+        transcript.pop();
+        rows
+    } else {
+        Vec::new()
+    };
+    transcript.push(Entry::RejectedPlan {
+        preceding,
+        text: text.to_owned(),
+    });
+}
+
+pub(super) fn approved_rows(plan: &str, shown_path: Option<&str>, width: usize) -> Vec<String> {
+    let mut rows = vec![format!("● Approved {}'s plan", view::PRODUCT)];
+    if let Some(path) = shown_path {
+        rows.push(format!(
+            "  ⎿ \u{a0}Plan saved to: {} · /plan to edit",
+            shown(path)
+        ));
+    }
+    for line in markdown::rows(plan, width.saturating_sub(5).max(1)) {
+        if line.is_empty() {
+            rows.push(String::new());
+        } else {
+            rows.push(format!("     {}", shown(&line)));
+        }
+    }
+    rows
+}
+
+pub(super) fn rejected_rows(text: &str, width: usize) -> Vec<String> {
+    let body_width = width.saturating_sub(9).max(1);
+    let rendered: Vec<String> = markdown::rows(text, body_width)
+        .into_iter()
+        .map(|line| shown(&line).into_owned())
+        .collect();
+    let inner = rendered
+        .iter()
+        .map(|line| wrap::cells(line))
+        .max()
+        .unwrap_or(0);
+    let border = "─".repeat(inner + 2);
+    let mut rows = vec![
+        format!("  ⎿ \u{a0}Rejected {}'s plan:", view::PRODUCT),
+        format!("     ╭{border}╮"),
+    ];
+    for line in rendered {
+        let pad = inner.saturating_sub(wrap::cells(&line));
+        rows.push(format!("     │ {line}{} │", " ".repeat(pad)));
+    }
+    rows.push(format!("     ╰{border}╯"));
+    rows
+}
+
+pub(super) fn error(report: &Report, content: &str, transcript: &mut Vec<Entry>) {
+    let text = content
+        .strip_prefix("<tool_use_error>")
+        .and_then(|s| s.strip_suffix("</tool_use_error>"))
+        .unwrap_or(content);
+    let reason = match report {
+        Report::Refused | Report::Denied => format!("Error: {text}"),
+        _ => return,
+    };
+    transcript.push(Entry::Refusal(reason));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::tools::Judgement;
+    use std::path::PathBuf;
+    use std::sync::{mpsc, Arc, Mutex};
+
+    fn sample_dialog(plan: Option<&str>) -> (Dialog, mpsc::Receiver<Answer>, SharedJudgement) {
+        let (tx, rx) = mpsc::channel();
+        let mut judgement = Judgement::default();
+        judgement.cycle_to(Mode::Plan);
+        let shared = Arc::new(Mutex::new(judgement));
+        let path = plan.map(|_| PathBuf::from(r"D:\p\profile\plans\plan-the-marker-airy-alder.md"));
+        let approval = Approval {
+            mode_revision: 1,
+            plan: plan.map(str::to_owned),
+            path,
+            fallback: "## Plan\n\n1. Fallback.\n".into(),
+        };
+        let places = Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: Some(PathBuf::from(r"D:\p")),
+        };
+        (Dialog::new(approval, Some(&places), tx), rx, shared)
+    }
+
+    #[test]
+    fn plan_replay_wraps() {
+        use crate::domain::journal::{PlanDecision, PlanReview};
+        for decision in [
+            PlanDecision::Approved {
+                shown_plan_digest: None,
+            },
+            PlanDecision::Stopped,
+        ] {
+            let text = "check the marker and report back ".repeat(6);
+            let review = PlanReview {
+                plan: Some(text.clone()),
+                path: None,
+                decision,
+            };
+            let mut entries = Vec::new();
+            replay(&review, None, &mut entries);
+            for width in [80, 46] {
+                let live = match review.decision {
+                    PlanDecision::Approved { .. } => approved_rows(&text, None, width),
+                    _ => rejected_rows(&text, width),
+                };
+                assert_eq!(entries[0].rows(width), live);
+                assert!(live.iter().all(|row| wrap::cells(row) <= width));
+            }
+        }
+    }
+
+    #[test]
+    fn arrows_digits_scroll_and_feedback_behave_as_measured() {
+        let mut tall = String::from("## Tall plan\n\n");
+        for i in 1..=60 {
+            tall.push_str(&format!("{i}. Step {i} of the tall plan.\n"));
+        }
+        let (mut dialog, rx, judgement) = sample_dialog(Some(&tall));
+        let mut transcript = Vec::new();
+        let rows = dialog.rows(120, 40);
+        assert_eq!(rows.len(), 38);
+        assert!(rows[28].ends_with('↓'));
+        assert!(!rows[1].ends_with('↑'));
+        // PageDown twice, PageUp once.
+        assert!(!dialog.key(Key::PageDown, (120, 40), &judgement, &mut transcript));
+        let rows = dialog.rows(120, 40);
+        assert!(rows[1].starts_with("   7. Step 7 of the tall plan.") && rows[1].ends_with('↑'));
+        assert!(
+            rows[28].starts_with("   34. Step 34 of the tall plan.") && rows[28].ends_with('↓')
+        );
+        assert!(!dialog.key(Key::PageDown, (120, 40), &judgement, &mut transcript));
+        assert!(!dialog.key(Key::PageUp, (120, 40), &judgement, &mut transcript));
+        assert_eq!(dialog.rows(120, 40)[1], rows[1]);
+        // Digit '3' with empty feedback focuses choice 3 instead of submitting.
+        assert!(!dialog.key(Key::Char('3'), (120, 40), &judgement, &mut transcript));
+        assert_eq!(dialog.cursor(120, 40), Some((34, 8)));
+        // Typing on choice 3 updates cursor and ignores digits as shortcuts.
+        assert!(!dialog.key(Key::Char('1'), (120, 40), &judgement, &mut transcript));
+        assert_eq!(dialog.cursor(120, 40), Some((34, 9)));
+        assert!(!dialog.key(Key::Backspace, (120, 40), &judgement, &mut transcript));
+        dialog.paste("Add a test.".chars());
+        assert_eq!(dialog.cursor(120, 40), Some((34, 19)));
+        // Shift+Tab approves into acceptEdits with the typed feedback.
+        assert!(dialog.key(Key::BackTab, (120, 40), &judgement, &mut transcript));
+        assert_eq!(tools::judged(&judgement).shell_mode(), Mode::AcceptEdits);
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::PlanApproved {
+                mode: Mode::AcceptEdits,
+                feedback: Some("Add a test.".into())
+            }
+        );
+    }
+
+    #[test]
+    fn empty_plan_renders_exit_plan_mode_and_switches_to_default() {
+        let (mut dialog, rx, judgement) = sample_dialog(None);
+        let mut transcript = Vec::new();
+        let rows = dialog.rows(120, 40);
+        assert_eq!(rows.len(), 9);
+        assert_eq!(rows[3], "   Exit plan mode?");
+        assert_eq!(rows[5], "   Ryuzi wants to exit plan mode");
+        assert!(dialog.cursor(120, 40).is_none());
+        assert!(dialog.key(Key::Enter, (120, 40), &judgement, &mut transcript));
+        assert_eq!(tools::judged(&judgement).shell_mode(), Mode::Default);
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Answer::PlanApproved {
+                mode: Mode::Default,
+                feedback: None
+            }
+        );
+        assert_eq!(transcript, [Entry::Row("● Exited plan mode".into())]);
+    }
+}

@@ -21,6 +21,7 @@ use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery};
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{bash, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task};
+use crate::domain::journal::PlanFileId;
 
 mod transient;
 use transient::Transient;
@@ -39,6 +40,8 @@ pub struct Local {
     pub after_output: Option<(usize, AfterOutput)>,
     #[cfg(test)]
     move_writer: Option<MoveWriter>,
+    #[cfg(test)]
+    on_plan_open: Option<fn(&Path)>,
     bash: Option<PathBuf>,
     shell_home: Option<String>,
     pages: Pages,
@@ -92,6 +95,8 @@ impl Local {
             after_output: None,
             #[cfg(test)]
             move_writer: None,
+            #[cfg(test)]
+            on_plan_open: None,
             pages: Pages::new(var("SSL_CERT_FILE").map(PathBuf::from)),
             shell_home: var("HOME"),
             bash: find_bash(var),
@@ -512,6 +517,62 @@ fn redirected(entry: &fs::Metadata) -> bool {
     entry.is_symlink()
 }
 
+fn plan_parent(path: &Path) -> Option<()> {
+    if !path.is_absolute() {
+        return None;
+    }
+    // Only the plans directory may still need creating. Check the whole
+    // chain even then, before trusting a missing leaf under it.
+    let folder = path.parent()?;
+    let mut existing = folder;
+    for dir in folder.ancestors() {
+        match fs::symlink_metadata(dir) {
+            Ok(entry) if entry.is_dir() && !redirected(&entry) => {}
+            Err(e) if dir == folder && e.kind() == io::ErrorKind::NotFound => {
+                existing = dir.parent()?;
+            }
+            _ => return None,
+        }
+    }
+    fs::canonicalize(existing).ok()?;
+    Some(())
+}
+
+fn plan_options() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    options
+}
+
+fn plan_identity(file: &fs::File, meta: &fs::Metadata) -> Option<PlanFileId> {
+    if !meta.is_file() || redirected(meta) {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        let info = winapi_util::file::information(file).ok()?;
+        let id = transient::identity(file)?;
+        (info.number_of_links() == 1 && id.1 != [0; 16]).then_some(id)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = file;
+        (meta.nlink() == 1).then(|| (meta.dev(), u128::from(meta.ino()).to_le_bytes()))
+    }
+    #[cfg(not(any(windows, unix)))]
+    None
+}
+
 impl Effects for Local {
     fn shell_home(&self) -> Option<&str> {
         self.shell_home.as_deref()
@@ -554,6 +615,10 @@ impl Effects for Local {
                 lines: 0,
                 requested: None,
             });
+        }
+        #[cfg(test)]
+        if let Some((_, hold)) = self.after_output.take_if(|(n, _)| *n == 0) {
+            hold(&mut child);
         }
         let (code, interrupted, timed_out) = loop {
             if cancel.is_cancelled() {
@@ -711,6 +776,23 @@ impl Effects for Local {
         Ok((file.metadata()?.len(), Box::new(file)))
     }
 
+    fn read_plan(&mut self, path: &Path, owner: PlanFileId) -> Option<Vec<u8>> {
+        use crate::domain::notebook::READ_LIMIT;
+        // The directory check is independent of the leaf. Never follow a
+        // replacement link, even if it points back to the original file.
+        plan_parent(path)?;
+        let file = plan_options().read(true).open(path).ok()?;
+        let meta = file.metadata().ok()?;
+        if meta.len() > READ_LIMIT as u64 || plan_identity(&file, &meta)? != owner {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(READ_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        (bytes.len() <= READ_LIMIT).then_some(bytes)
+    }
+
     fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
@@ -718,37 +800,45 @@ impl Effects for Local {
         fs::write(path, content)
     }
 
-    fn create_new(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+    fn write_plan(
+        &mut self,
+        path: &Path,
+        content: &[u8],
+        replace: Option<PlanFileId>,
+    ) -> io::Result<PlanFileId> {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        fs::File::create_new(path)?.write_all(content)
+        let mut file = plan_options()
+            .write(true)
+            .create_new(replace.is_none())
+            .open(path)?;
+        #[cfg(test)]
+        if let Some(hook) = self.on_plan_open.take() {
+            hook(path);
+        }
+        let id = plan_identity(&file, &file.metadata()?).ok_or(io::ErrorKind::PermissionDenied)?;
+        if let Some(expected) = replace {
+            if id != expected {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            file.set_len(0)?;
+        }
+        file.write_all(content)?;
+        Ok(id)
     }
 
     fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
-        if !path.is_absolute() {
-            return None;
-        }
-        // Only the plans directory may still need creating. Check the whole
-        // chain even then, before trusting a missing leaf under it.
-        let folder = path.parent()?;
-        let mut existing = folder;
-        for dir in folder.ancestors() {
-            match fs::symlink_metadata(dir) {
-                Ok(entry) if entry.is_dir() && !redirected(&entry) => {}
-                Err(e) if dir == folder && e.kind() == io::ErrorKind::NotFound => {
-                    existing = dir.parent()?;
-                }
-                _ => return None,
-            }
-        }
-        fs::canonicalize(existing).ok()?;
-        match fs::symlink_metadata(path) {
+        plan_parent(path)?;
+        match plan_options().read(true).open(path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Some(PlanEntry::Missing),
-            Ok(entry) if entry.is_file() && !redirected(&entry) => Some(PlanEntry::File {
-                id: super::files::file_identity(path)?,
-                empty: entry.len() == 0,
-            }),
+            Ok(file) => {
+                let meta = file.metadata().ok()?;
+                Some(PlanEntry::File {
+                    id: plan_identity(&file, &meta)?,
+                    empty: meta.len() == 0,
+                })
+            }
             _ => None,
         }
     }
@@ -1174,6 +1264,40 @@ mod tests {
             Some((task.id, 0))
         );
         assert_eq!(fs::read(file).unwrap(), [b'p', 0]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn plan_file_identity_uses_full_id() {
+        let root = Scratch::new("plan-id");
+        let path = root.0.join("draft.md");
+        let mut local = Local::new(|_| None, false);
+        let owner = local.write_plan(&path, b"draft", None).unwrap();
+        let id = transient::identity(&fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!(owner, id);
+        assert_eq!(local.read_plan(&path, owner).unwrap(), b"draft");
+        let mut different = owner;
+        different.1[15] ^= 1;
+        assert!(local.read_plan(&path, different).is_none());
+        assert!(local.write_plan(&path, b"other", Some(different)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"draft");
+    }
+
+    #[test]
+    fn plan_writer_handle() {
+        let root = Scratch::new("plan-writer");
+        let path = root.0.join("draft.md");
+        let mut local = Local::new(|_| None, false);
+        local.on_plan_open = Some(|path| {
+            fs::rename(path, path.with_extension("old")).unwrap();
+            fs::write(path, b"replacement").unwrap();
+        });
+        let owner = local.write_plan(&path, b"draft", None).unwrap();
+        assert_eq!(
+            local.read_plan(&path.with_extension("old"), owner).unwrap(),
+            b"draft"
+        );
+        assert!(local.read_plan(&path, owner).is_none());
     }
 
     #[test]

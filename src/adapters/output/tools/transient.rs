@@ -80,14 +80,14 @@ const DELETE: u32 = 0x10000;
 
 #[cfg(windows)]
 #[repr(C)]
-#[derive(Default, PartialEq)]
+#[derive(Default)]
 struct FileIdInfo {
     volume_serial_number: u64,
     file_id: [u8; 16],
 }
 
 #[cfg(windows)]
-fn identity(file: &File) -> Option<FileIdInfo> {
+pub(super) fn identity(file: &File) -> Option<(u64, [u8; 16])> {
     use std::os::windows::io::AsRawHandle;
     #[link(name = "kernel32")]
     extern "system" {
@@ -109,7 +109,7 @@ fn identity(file: &File) -> Option<FileIdInfo> {
             size_of::<FileIdInfo>() as u32,
         )
     };
-    (ok != 0).then_some(info)
+    (ok != 0).then_some((info.volume_serial_number, info.file_id))
 }
 
 #[cfg(windows)]

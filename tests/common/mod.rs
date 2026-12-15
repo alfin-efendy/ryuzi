@@ -44,6 +44,8 @@ pub const SHELL_OFFERED: [&str; 8] = [
 ];
 
 pub const ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nNotebookEdit\nWebFetch\nWebSearch";
+// fixtures/authorization/plan-mode-120x40.json: ExitPlanMode is deferred in the shell.
+pub const SHELL_ANNOUNCEMENT: &str = "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nExitPlanMode\nNotebookEdit\nWebFetch\nWebSearch";
 
 pub fn select_all() -> String {
     mock::tool_use_script(
@@ -83,6 +85,11 @@ pub fn check_discovery_with(requests: &[Json], offered: &[&str]) {
             .find(|t| t["name"] == name)
             .unwrap()
     }
+    let announcement = if offered.contains(&"AskUserQuestion") {
+        SHELL_ANNOUNCEMENT
+    } else {
+        ANNOUNCEMENT
+    };
     for request in [&first, &second] {
         let environment = &request["messages"][1];
         assert_eq!(environment["role"], "system");
@@ -90,7 +97,7 @@ pub fn check_discovery_with(requests: &[Json], offered: &[&str]) {
         let text = content
             .as_str()
             .unwrap_or_else(|| content[0]["text"].as_str().unwrap());
-        assert!(text.ends_with(&format!("\n\n{ANNOUNCEMENT}")));
+        assert!(text.ends_with(&format!("\n\n{announcement}")));
         assert_eq!(
             request
                 .to_string()

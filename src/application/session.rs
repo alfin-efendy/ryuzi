@@ -540,7 +540,31 @@ impl Recorder {
         })
     }
 
-    fn append(&mut self, mut record: Record) -> Result<(), String> {
+    pub fn reviewed(
+        &mut self,
+        message: &Message,
+        review: crate::domain::journal::PlanReview,
+    ) -> Result<(), String> {
+        self.append(Record::PlanResult {
+            message: message.clone(),
+            review,
+        })
+    }
+
+    pub fn exited_plan(
+        &mut self,
+        message: &Message,
+        path: Option<String>,
+        mode: crate::domain::permission::Mode,
+    ) -> Result<(), String> {
+        self.append(Record::PlanExit {
+            message: message.clone(),
+            path,
+        })?;
+        self.append(Record::PermissionMode(mode))
+    }
+
+    pub(crate) fn append(&mut self, mut record: Record) -> Result<(), String> {
         protect_record(&mut record, &self.mask);
         self.journal.append(&record)?;
         self.kept |= self.journal.keeps();
@@ -553,7 +577,28 @@ impl Recorder {
 fn protect_record(record: &mut Record, mask: &CredentialMask) {
     let redact = |s: &mut String| *s = mask.redact(s);
     let message = match record {
-        Record::Prompt { message, .. }
+        Record::PermissionMode(_) => return,
+        Record::PlanResult { message, review } => {
+            if let Some(plan) = &mut review.plan {
+                redact(plan);
+            }
+            if let Some(path) = &mut review.path {
+                redact(path);
+            }
+            if let crate::domain::journal::PlanDecision::Feedback(words) = &mut review.decision {
+                redact(words);
+            }
+            message
+        }
+        Record::PlanExit { message, path } => {
+            if let Some(path) = path {
+                redact(path);
+            }
+            message
+        }
+        Record::PlanWrite(message, _)
+        | Record::PlanInterruption(message)
+        | Record::Prompt { message, .. }
         | Record::InvalidResultFlags { message, .. }
         | Record::Message(message) => message,
         Record::Command { line, result } => {

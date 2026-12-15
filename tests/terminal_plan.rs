@@ -4,11 +4,18 @@
 mod common;
 
 use common::json::Json;
-use common::mock::{tool_use_script, MockProvider};
+use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, row, text, tree, wait_for, Probe, PRODUCT, VERSION,
+    assert_drawn_cursor, exit_by_ctrl_c_twice, fixture_rows, inverse_cells, keys, post, quick, row,
+    text, tree, wait_for, Probe, PRODUCT, VERSION,
 };
+use serde_json::Value;
+use std::collections::VecDeque;
 use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 
 const PLAN: &str = "  ⏸ plan mode on (shift+tab to cycle)";
 
@@ -239,4 +246,1312 @@ fn plan_questions() {
             assert_eq!(fs::read_to_string(ws.join("new.txt")).unwrap(), "hello\n");
         }
     }
+}
+
+const PLAN_TEXT: &str = "## Plan\n\n1. Create the marker directory.\n2. Report back.\n";
+const PLAN_TEXT_2: &str =
+    "## Plan\n\n1. Create the marker directory.\n2. Add a test step.\n3. Report back.\n";
+
+enum Script {
+    WritePlan {
+        id: &'static str,
+        content: String,
+    },
+    WriteFile {
+        id: &'static str,
+        path: String,
+        content: &'static str,
+    },
+    ExitPlanMode {
+        id: &'static str,
+        plan: String,
+        hold: bool,
+    },
+    Text(&'static str),
+}
+
+/// Probe-owned loopback server matching plan-dialog-no-auto-120x40.json's mock:
+/// reads the Session's plan file path from the plan-mode reminder in each request
+/// and substitutes it into queued Write calls.
+struct PlanMock {
+    port: u16,
+    requests: Arc<Mutex<Vec<Value>>>,
+    gate: Arc<(Mutex<bool>, Condvar)>,
+    shutdown: Arc<Mutex<bool>>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl PlanMock {
+    fn start(scripts: Vec<Script>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let shutdown = Arc::new(Mutex::new(false));
+        let queue = Arc::new(Mutex::new(VecDeque::from(scripts)));
+        let reqs = requests.clone();
+        let g = gate.clone();
+        let stop = shutdown.clone();
+        let thread = thread::spawn(move || {
+            let mut plan_path: Option<String> = None;
+            let mut seq = 0usize;
+            for stream in listener.incoming().flatten() {
+                let Some((method, target, body)) = read_http(&stream) else {
+                    continue;
+                };
+                if method == "POST" && target == "/__mock/shutdown" {
+                    *stop.lock().unwrap() = true;
+                    write_empty(stream);
+                    break;
+                }
+                if method == "POST" && target == "/__mock/release" {
+                    let (lock, cvar) = &*g;
+                    *lock.lock().unwrap() = true;
+                    cvar.notify_all();
+                    write_empty(stream);
+                    continue;
+                }
+                if let Some(found) = extract_plan_path(&body) {
+                    plan_path = Some(found);
+                }
+                let parsed: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                reqs.lock().unwrap().push(parsed);
+                let next = queue.lock().unwrap().pop_front();
+                seq += 1;
+                let msg = format!("msg_plan_{seq}");
+                let sse = match next {
+                    Some(Script::WritePlan { id, content }) => {
+                        let path = plan_path.clone().expect("plan file path in request");
+                        let input = serde_json::json!({ "file_path": path, "content": content });
+                        tool_use_script(&msg, id, "Write", &input.to_string())
+                    }
+                    Some(Script::WriteFile { id, path, content }) => {
+                        let input = serde_json::json!({ "file_path": path, "content": content });
+                        tool_use_script(&msg, id, "Write", &input.to_string())
+                    }
+                    Some(Script::ExitPlanMode { id, plan, hold }) => {
+                        let input = serde_json::json!({ "plan": plan });
+                        let sse = tool_use_script(&msg, id, "ExitPlanMode", &input.to_string());
+                        if hold {
+                            let gate = g.clone();
+                            thread::spawn(move || {
+                                let (lock, cvar) = &*gate;
+                                let mut open = lock.lock().unwrap();
+                                while !*open {
+                                    open = cvar.wait(open).unwrap();
+                                }
+                                write_sse(stream, &sse);
+                            });
+                            continue;
+                        }
+                        sse
+                    }
+                    Some(Script::Text(reply)) => text_script(&msg, reply),
+                    None => text_script(&msg, "ok"),
+                };
+                write_sse(stream, &sse);
+            }
+        });
+        Self {
+            port,
+            requests,
+            gate,
+            shutdown,
+            thread: Some(thread),
+        }
+    }
+
+    fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn release_url(&self) -> String {
+        format!("http://127.0.0.1:{}/__mock/release", self.port)
+    }
+
+    fn finish(mut self) -> Vec<Value> {
+        {
+            let (lock, cvar) = &*self.gate;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+        }
+        *self.shutdown.lock().unwrap() = true;
+        if let Ok(mut conn) = TcpStream::connect(("127.0.0.1", self.port)) {
+            let _ = conn.write_all(
+                b"POST /__mock/shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            let _ = conn.read_to_end(&mut Vec::new());
+        }
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Drop for PlanMock {
+    fn drop(&mut self) {
+        if self.thread.is_some() {
+            let (lock, cvar) = &*self.gate;
+            *lock.lock().unwrap() = true;
+            cvar.notify_all();
+            if let Ok(mut conn) = TcpStream::connect(("127.0.0.1", self.port)) {
+                let _ = conn.write_all(
+                    b"POST /__mock/shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+            if let Some(handle) = self.thread.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+}
+
+fn read_http(mut stream: &TcpStream) -> Option<(String, String, String)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        let n = stream.read(&mut chunk).ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
+        }
+    };
+    let head = String::from_utf8_lossy(&buf[..header_end]);
+    let mut lines = head.lines();
+    let first = lines.next()?;
+    let mut parts = first.split_whitespace();
+    let method = parts.next()?.to_owned();
+    let target = parts.next()?.to_owned();
+    let content_len = lines
+        .find_map(|line| {
+            let (name, val) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| val.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .unwrap_or(0);
+    let body_start = header_end + 4;
+    while buf.len() < body_start + content_len {
+        let n = stream.read(&mut chunk).ok()?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let body = String::from_utf8_lossy(&buf[body_start..body_start + content_len]).into_owned();
+    Some((method, target, body))
+}
+
+fn write_empty(mut stream: TcpStream) {
+    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+}
+
+fn write_sse(mut stream: TcpStream, body: &str) {
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
+}
+
+fn extract_plan_path(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let messages = value["messages"].as_array()?;
+    let re =
+        regex::Regex::new(r"(?:Create the plan at |Read the existing plan at )([^\r\n]+?\.md)")
+            .unwrap();
+    for msg in messages {
+        let text = msg["content"]
+            .as_str()
+            .or_else(|| msg["content"][0]["text"].as_str())
+            .unwrap_or_default();
+        if let Some(cap) = re.captures(text) {
+            return Some(cap[1].to_owned());
+        }
+    }
+    None
+}
+
+fn plan_probe() -> (Probe, std::path::PathBuf) {
+    let mut probe = Probe::new();
+    probe.home = probe.profile.parent().unwrap().to_path_buf();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    (probe, ws)
+}
+
+fn plan_file_in(profile: &std::path::Path) -> std::path::PathBuf {
+    let plans = profile.join("plans");
+    let entries: Vec<_> = fs::read_dir(&plans)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(entries.len(), 1, "expected one plan file in {plans:?}");
+    entries[0].clone()
+}
+
+fn plan_shown(home: &std::path::Path, file: &std::path::Path) -> String {
+    let rel = file.strip_prefix(home).unwrap();
+    format!("~\\{}", rel.display())
+}
+
+fn plan_substitute(raw: &str, shown_path: &str, columns: usize) -> String {
+    let mut s = raw
+        .replace("Claude", PRODUCT)
+        .replace("{productName}", PRODUCT)
+        .replace("{version}", VERSION)
+        .replace("{upperRuleFullWidth}", &"▔".repeat(columns))
+        .replace("{ruleFullWidth}", &"─".repeat(columns))
+        .replace("{rule116}", &"─".repeat(columns - 4))
+        .replace("{dashedRule116}", &"╌".repeat(columns - 4))
+        .replace("{agentsSuffix}", "")
+        .replace(
+            r"~\profile\plans\plan-the-marker-{adj}-{noun}.md",
+            shown_path,
+        );
+    if let Some((prefix, suffix)) = s.split_once("{padTo119}") {
+        let pad = (columns - 1).saturating_sub(prefix.chars().count());
+        s = format!("{prefix}{}{suffix}", " ".repeat(pad));
+    }
+    s
+}
+
+fn assert_plan_rows(
+    screen: &Json,
+    rows: &Json,
+    shown_path: &str,
+    skip_default_footer: bool,
+    context: &str,
+) {
+    for (i, raw) in fixture_rows(rows, 120, "") {
+        if raw.contains("{pastVerb}")
+            || raw.contains("{logo}")
+            || raw.contains("{activeModelLabel}")
+            || raw.contains("{workspace}")
+        {
+            continue;
+        }
+        // ADR 0041 deliberate difference: Ryuzi draws nothing on row 35 for auto mode disabled.
+        if raw == "{autoModeDisabledNotice}" {
+            assert_eq!(row(screen, i), "", "{context} row {i}");
+            continue;
+        }
+        let expected = plan_substitute(&raw, shown_path, 120);
+        if skip_default_footer && i == 39 && expected.contains("manual mode on") {
+            assert_eq!(row(screen, i), "", "{context} row {i}");
+            continue;
+        }
+        let actual = row(screen, i).replace('\u{a0}', " ");
+        assert_eq!(actual, expected, "{context} row {i}");
+    }
+}
+
+fn approved_tool_result(plan_file: &std::path::Path, plan: &str) -> String {
+    format!(
+        "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\n\
+         Your plan has been saved to: {}\n\
+         You can refer back to it if needed during implementation.\n\n\
+         ## Approved Plan:\n{plan}",
+        plan_file.display()
+    )
+}
+
+fn exited_plan_mode_text(plan_file: Option<&std::path::Path>) -> String {
+    match plan_file {
+        Some(path) => format!(
+            "## Exited Plan Mode\n\nYou have exited plan mode. You can now make edits, run tools, and take actions. The plan file is located at {} if you need to reference it.",
+            path.display()
+        ),
+        None => "## Exited Plan Mode\n\nYou have exited plan mode. You can now make edits, run tools, and take actions.".into(),
+    }
+}
+
+/// Replays fixtures/authorization/plan-dialog-no-auto-120x40.json:
+/// steps (w9-e1-accept), w9-e1-shifttab, w9-e1-shifttab2, w9-e1-feedback and w9-e1-tall.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_dialog_no_auto() {
+    let fixture = common::fixture("authorization/plan-dialog-no-auto-120x40.json");
+    let steps_spec = fixture["steps"].array();
+
+    // 1. Main steps (w9-e1-accept) + verify acceptEdits applies to a later Write.
+    {
+        let (probe, ws) = plan_probe();
+        let marker = ws.join("after.txt");
+        let mock = PlanMock::start(vec![
+            Script::WritePlan {
+                id: "toolu_c08_090151",
+                content: PLAN_TEXT.into(),
+            },
+            Script::ExitPlanMode {
+                id: "toolu_c08_090152",
+                plan: PLAN_TEXT.into(),
+                hold: false,
+            },
+            Script::Text("Coding done."),
+            Script::WriteFile {
+                id: "toolu_c08_after",
+                path: marker.display().to_string(),
+                content: "auto-accepted\n",
+            },
+            Script::Text("Wrote after."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog", "Would you like to proceed?"),
+            keys("arrows", &["Down", "Down", "Down", "Up", "Up", "Up"]),
+            keys("approve", &["Enter"]),
+            wait_for("done", "Coding done."),
+            text("followup", "Write after."),
+            keys("submit2", &["Enter"]),
+            wait_for("after", "Wrote after."),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "w9-e1-accept");
+        let plan_file = plan_file_in(&probe.profile);
+        let shown = plan_shown(&probe.home, &plan_file);
+        assert_plan_rows(
+            cap.screen("dialog"),
+            &steps_spec[0]["rows"],
+            &shown,
+            false,
+            "w9-e1-accept dialog",
+        );
+        assert!(
+            inverse_cells(cap.screen("dialog")).is_empty(),
+            "w9-e1-accept drawnCursor should be null"
+        );
+        assert_plan_rows(
+            cap.screen("arrows"),
+            &steps_spec[1]["rows"],
+            &shown,
+            false,
+            "w9-e1-accept arrows",
+        );
+        assert_plan_rows(
+            cap.screen("done"),
+            &steps_spec[2]["rows"],
+            &shown,
+            false,
+            "w9-e1-accept done",
+        );
+        // The draft spacer is NBSP. row() removes ASCII padding only.
+        assert_eq!(row(cap.screen("done"), 37), "❯\u{a0}");
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "auto-accepted\n");
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 5, "w9-e1-accept requests");
+        assert_reminder(&requests);
+        let msgs = requests[2]["messages"].as_array().unwrap();
+        let sys = msgs.last().unwrap();
+        assert_eq!(sys["role"], "system");
+        assert_eq!(
+            sys["content"][0]["text"],
+            exited_plan_mode_text(Some(&plan_file))
+        );
+        let user = &msgs[msgs.len() - 2];
+        assert_eq!(user["role"], "user");
+        let result = &user["content"][0];
+        assert_eq!(result["type"], "tool_result");
+        assert_eq!(result["tool_use_id"], "toolu_c08_090152");
+        assert_eq!(
+            result["content"],
+            approved_tool_result(&plan_file, PLAN_TEXT)
+        );
+        assert!(result.get("is_error").is_none());
+    }
+
+    // 2. w9-e1-shifttab and w9-e1-shifttab2.
+    for (case_idx, id_write, id_exit, nav) in [
+        (0usize, "toolu_c08_090153", "toolu_c08_090154", &[][..]),
+        (
+            1usize,
+            "toolu_c08_090157",
+            "toolu_c08_090158",
+            &["Down"][..],
+        ),
+    ] {
+        let case = &fixture["cases"].array()[case_idx];
+        let name = case["name"].str();
+        let (probe, ws) = plan_probe();
+        let mock = PlanMock::start(vec![
+            Script::WritePlan {
+                id: id_write,
+                content: PLAN_TEXT.into(),
+            },
+            Script::ExitPlanMode {
+                id: id_exit,
+                plan: PLAN_TEXT.into(),
+                hold: false,
+            },
+            Script::Text("Coding done."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog", "Would you like to proceed?"),
+        ];
+        if !nav.is_empty() {
+            steps.push(keys("nav", nav));
+        }
+        steps.push(keys("shifttab", &["Shift+Tab"]));
+        steps.push(wait_for("done", "Coding done."));
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "{name}");
+        let plan_file = plan_file_in(&probe.profile);
+        let shown = plan_shown(&probe.home, &plan_file);
+        if !nav.is_empty() {
+            assert_plan_rows(
+                cap.screen("nav"),
+                &case["rows"]["after Down"],
+                &shown,
+                false,
+                name,
+            );
+        }
+        assert_plan_rows(
+            cap.screen("done"),
+            &case["rows"]["after Shift+Tab"],
+            &shown,
+            false,
+            name,
+        );
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 3, "{name}");
+        let msgs = requests[2]["messages"].as_array().unwrap();
+        assert_eq!(
+            msgs.last().unwrap()["content"][0]["text"],
+            exited_plan_mode_text(Some(&plan_file))
+        );
+        let content = msgs[msgs.len() - 2]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 1, "{name}");
+        assert_eq!(content[0]["tool_use_id"], id_exit);
+        assert_eq!(
+            content[0]["content"],
+            approved_tool_result(&plan_file, PLAN_TEXT)
+        );
+    }
+
+    // 3. w9-e1-feedback: Down, Down, type 'Add a test step.', Shift+Tab.
+    {
+        let case = &fixture["cases"].array()[2];
+        let (probe, ws) = plan_probe();
+        let mock = PlanMock::start(vec![
+            Script::WritePlan {
+                id: "toolu_c08_090159",
+                content: PLAN_TEXT.into(),
+            },
+            Script::ExitPlanMode {
+                id: "toolu_c08_090160",
+                plan: PLAN_TEXT.into(),
+                hold: false,
+            },
+            Script::Text("Coding done."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog", "Would you like to proceed?"),
+            keys("down", &["Down", "Down"]),
+            text("typed", "Add a test step."),
+            keys("shifttab", &["Shift+Tab"]),
+            wait_for("done", "Coding done."),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "w9-e1-feedback");
+        let plan_file = plan_file_in(&probe.profile);
+        let shown = plan_shown(&probe.home, &plan_file);
+        assert_plan_rows(
+            cap.screen("typed"),
+            &case["rows"]["after typing"],
+            &shown,
+            false,
+            "w9-e1-feedback typed",
+        );
+        assert_plan_rows(
+            cap.screen("done"),
+            &case["rows"]["after Shift+Tab"],
+            &shown,
+            false,
+            "w9-e1-feedback done",
+        );
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 3, "w9-e1-feedback");
+        let msgs = requests[2]["messages"].as_array().unwrap();
+        assert_eq!(
+            msgs.last().unwrap()["content"][0]["text"],
+            exited_plan_mode_text(Some(&plan_file))
+        );
+        let content = msgs[msgs.len() - 2]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2, "w9-e1-feedback blocks");
+        assert_eq!(content[0]["tool_use_id"], "toolu_c08_090160");
+        assert_eq!(
+            content[0]["content"],
+            approved_tool_result(&plan_file, PLAN_TEXT)
+        );
+        assert_eq!(content[1]["type"], "text");
+        assert_eq!(content[1]["text"], "Add a test step.");
+    }
+
+    // 4. w9-e1-tall: 60-line tall plan, PageDown, PageDown, PageUp, Down, Enter -> default mode.
+    {
+        let case = &fixture["cases"].array()[3];
+        let mut tall = String::from("## Tall plan\n\n");
+        for i in 1..=60 {
+            tall.push_str(&format!("{i}. Step {i} of the tall plan.\n"));
+        }
+        let (probe, ws) = plan_probe();
+        let mock = PlanMock::start(vec![
+            Script::WritePlan {
+                id: "toolu_c08_090155",
+                content: tall.clone(),
+            },
+            Script::ExitPlanMode {
+                id: "toolu_c08_090156",
+                plan: tall.clone(),
+                hold: false,
+            },
+            Script::Text("Coding done."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog", "Would you like to proceed?"),
+            keys("pd1", &["PageDown"]),
+            keys("pd2", &["PageDown"]),
+            keys("pu1", &["PageUp"]),
+            keys("down", &["Down"]),
+            keys("approve", &["Enter"]),
+            wait_for("done", "Coding done."),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "w9-e1-tall");
+        let plan_file = plan_file_in(&probe.profile);
+        let shown = plan_shown(&probe.home, &plan_file);
+        for (label, key) in [
+            ("dialog", "dialog"),
+            ("pd1", "after PageDown"),
+            ("pd2", "after the second PageDown"),
+            ("pu1", "after PageUp"),
+            ("down", "after Down"),
+            ("done", "after Enter"),
+        ] {
+            assert_plan_rows(
+                cap.screen(label),
+                &case["rows"][key],
+                &shown,
+                true,
+                &format!("w9-e1-tall {label}"),
+            );
+        }
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 3, "w9-e1-tall");
+        let msgs = requests[2]["messages"].as_array().unwrap();
+        assert_eq!(
+            msgs.last().unwrap()["content"][0]["text"],
+            exited_plan_mode_text(Some(&plan_file))
+        );
+        assert_eq!(
+            msgs[msgs.len() - 2]["content"][0]["content"],
+            approved_tool_result(&plan_file, &tall)
+        );
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_dialog_empty_shift_tab() {
+    let fixture = common::fixture("authorization/plan-dialog-no-auto-outcomes-120x40.json");
+    let case = &fixture["cases"].array()[0];
+    let (probe, ws) = plan_probe();
+    let mock = PlanMock::start(vec![
+        Script::WritePlan {
+            id: "toolu_c08_100421",
+            content: PLAN_TEXT.into(),
+        },
+        Script::ExitPlanMode {
+            id: "toolu_c08_100422",
+            plan: PLAN_TEXT.into(),
+            hold: false,
+        },
+        Script::Text("Coding done."),
+    ]);
+    let mut steps = vec![
+        wait_for("composer", "plan mode on"),
+        text("prompt", "Plan the marker."),
+        keys("submit", &["Enter"]),
+        wait_for("dialog", "Would you like to proceed?"),
+        keys("focus3", &["Down", "Down"]),
+        keys("answer", &["Shift+Tab"]),
+        wait_for("done", "Coding done."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "plan"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0, "w10-e4-shifttab3");
+    assert_eq!(
+        row(cap.screen("focus3"), 36),
+        "   ❯ 3. Tell Ryuzi what to change"
+    );
+    assert_drawn_cursor(cap.screen("focus3"), 36, 8, "w10-e4-shifttab3");
+    let plan_file = plan_file_in(&probe.profile);
+    let shown = plan_shown(&probe.home, &plan_file);
+    assert_plan_rows(
+        cap.screen("done"),
+        &case["rows"]["after Shift+Tab"],
+        &shown,
+        false,
+        "w10-e4-shifttab3",
+    );
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 3, "w10-e4-shifttab3");
+    let msgs = requests[2]["messages"].as_array().unwrap();
+    assert_eq!(
+        &msgs[msgs.len() - 2..],
+        &[
+            serde_json::json!({
+                "role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_c08_100422",
+                "content":approved_tool_result(&plan_file, PLAN_TEXT)}]
+            }),
+            serde_json::json!({
+                "role":"system","content":[{"type":"text","text":exited_plan_mode_text(Some(&plan_file)),
+                "cache_control":{"type":"ephemeral"}}]
+            }),
+        ]
+    );
+}
+
+/// Replays fixtures/authorization/plan-dialog-no-auto-outcomes-120x40.json:
+/// steps (w10-e4-enter3), w10-e4-enter3-empty, w10-e4-choice2 and Esc.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_dialog_no_auto_outcomes() {
+    let fixture = common::fixture("authorization/plan-dialog-no-auto-outcomes-120x40.json");
+    let steps_spec = fixture["steps"].array();
+
+    // 1. Main steps (w10-e4-enter3): feedback rejection -> revised plan -> approval.
+    {
+        let (probe, ws) = plan_probe();
+        let mock = PlanMock::start(vec![
+            Script::WritePlan {
+                id: "toolu_c08_100411",
+                content: PLAN_TEXT.into(),
+            },
+            Script::ExitPlanMode {
+                id: "toolu_c08_100412",
+                plan: PLAN_TEXT.into(),
+                hold: false,
+            },
+            Script::WritePlan {
+                id: "toolu_c08_100413",
+                content: PLAN_TEXT_2.into(),
+            },
+            Script::ExitPlanMode {
+                id: "toolu_c08_100414",
+                plan: PLAN_TEXT_2.into(),
+                hold: false,
+            },
+            Script::Text("Coding done."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog1", "Would you like to proceed?"),
+            keys("down", &["Down", "Down"]),
+            wait_for("focus3", "❯ 3. Tell Ryuzi what to change"),
+            text("feedback", "Add a test step."),
+            wait_for("typed", "❯ 3. Add a test step."),
+            keys("reject", &["Enter"]),
+            wait_for("dialog2", "2. Add a test step."),
+            keys("approve", &["Enter"]),
+            wait_for("done", "Coding done."),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "w10-e4-enter3");
+        let plan_file = plan_file_in(&probe.profile);
+        let shown = plan_shown(&probe.home, &plan_file);
+        assert_plan_rows(
+            cap.screen("dialog1"),
+            &steps_spec[0]["rows"],
+            &shown,
+            false,
+            "w10-e4-enter3 dialog1",
+        );
+        assert_plan_rows(
+            cap.screen("focus3"),
+            &steps_spec[1]["rows"],
+            &shown,
+            false,
+            "w10-e4-enter3 focus3",
+        );
+        assert_drawn_cursor(cap.screen("focus3"), 36, 8, "w10-e4-enter3 focus3 cursor");
+        assert_plan_rows(
+            cap.screen("typed"),
+            &steps_spec[2]["rows"],
+            &shown,
+            false,
+            "w10-e4-enter3 typed",
+        );
+        assert_drawn_cursor(cap.screen("typed"), 36, 24, "w10-e4-enter3 typed cursor");
+        assert_plan_rows(
+            cap.screen("dialog2"),
+            &steps_spec[3]["rows"],
+            &shown,
+            false,
+            "w10-e4-enter3 dialog2",
+        );
+        assert_plan_rows(
+            cap.screen("done"),
+            &steps_spec[4]["rows"],
+            &shown,
+            false,
+            "w10-e4-enter3 done",
+        );
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 5, "w10-e4-enter3 requests");
+        // Request 2 carries the feedback rejection and echoes planFilePath on ExitPlanMode.
+        let req2 = requests[2]["messages"].as_array().unwrap();
+        let echoed = req2
+            .iter()
+            .find_map(|m| {
+                m["content"]
+                    .as_array()?
+                    .iter()
+                    .find(|b| b["type"] == "tool_use" && b["id"] == "toolu_c08_100412")
+            })
+            .expect("echoed ExitPlanMode");
+        assert_eq!(echoed["input"]["plan"], PLAN_TEXT);
+        assert_eq!(
+            echoed["input"]["planFilePath"],
+            plan_file.display().to_string()
+        );
+        let rejected: Value =
+            serde_json::from_str(fixture["expected"]["wire"]["rejectedWithFeedback"].str())
+                .unwrap();
+        assert_eq!(req2.last(), Some(&rejected));
+        assert_reminder(&requests);
+        assert!(!requests[2].to_string().contains("## Exited Plan Mode"));
+        // Request 4 carries the approval of the revised plan + Exited Plan Mode.
+        let req4 = requests[4]["messages"].as_array().unwrap();
+        assert_eq!(
+            req4.last().unwrap()["content"][0]["text"],
+            exited_plan_mode_text(Some(&plan_file))
+        );
+        assert_eq!(
+            req4[req4.len() - 2]["content"][0]["content"],
+            approved_tool_result(&plan_file, PLAN_TEXT_2)
+        );
+        assert_eq!(fs::read_to_string(&plan_file).unwrap(), PLAN_TEXT_2);
+    }
+
+    // 3. w10-e4-enter3-empty (and Esc): stops Turn in plan mode; next prompt sends STOP denial.
+    for (label, answer_keys) in [
+        ("w10-e4-enter3-empty", &["Down", "Down", "Enter"][..]),
+        ("esc", &["Esc"][..]),
+    ] {
+        let case = &fixture["cases"].array()[1];
+        let (probe, ws) = plan_probe();
+        let mock = PlanMock::start(vec![
+            Script::WritePlan {
+                id: "toolu_c08_100461",
+                content: PLAN_TEXT.into(),
+            },
+            Script::ExitPlanMode {
+                id: "toolu_c08_100462",
+                plan: PLAN_TEXT.into(),
+                hold: false,
+            },
+            Script::Text("After stop."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog", "Would you like to proceed?"),
+            keys("reject", answer_keys),
+            wait_for("stopped", "plan mode on"),
+            text("next", "Second."),
+            keys("submit2", &["Enter"]),
+            wait_for("after", "After stop."),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "{label}");
+        let plan_file = plan_file_in(&probe.profile);
+        let shown = plan_shown(&probe.home, &plan_file);
+        assert_plan_rows(
+            cap.screen("stopped"),
+            &case["rows"]["after Enter"],
+            &shown,
+            false,
+            label,
+        );
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 3, "{label}");
+        let msgs = requests[2]["messages"].as_array().unwrap();
+        assert_reminder(&requests);
+        let user = msgs.last().unwrap();
+        assert_eq!(user["role"], "user");
+        let blocks = user["content"].as_array().unwrap();
+        assert_eq!(blocks[0]["type"], "tool_result");
+        assert_eq!(blocks[0]["tool_use_id"], "toolu_c08_100462");
+        assert_eq!(blocks[0]["is_error"], true);
+        assert_eq!(
+            blocks[0]["content"],
+            "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+        );
+        assert_eq!(
+            blocks[1]["text"],
+            "[Request interrupted by user for tool use]\n"
+        );
+        assert_eq!(blocks[2]["text"], "Second.");
+    }
+
+    // 4. w10-e4-choice2: approves into default mode (a follow-up Write asks).
+    {
+        let case = &fixture["cases"].array()[2];
+        let (probe, ws) = plan_probe();
+        let note = ws.join("note.txt");
+        let mock = PlanMock::start(vec![
+            Script::WritePlan {
+                id: "toolu_c08_100401",
+                content: PLAN_TEXT.into(),
+            },
+            Script::ExitPlanMode {
+                id: "toolu_c08_100402",
+                plan: PLAN_TEXT.into(),
+                hold: false,
+            },
+            Script::Text("Coding done."),
+            Script::WriteFile {
+                id: "toolu_c08_manual",
+                path: note.display().to_string(),
+                content: "manual\n",
+            },
+            Script::Text("Wrote."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog", "Would you like to proceed?"),
+            keys("choose2", &["Down", "Enter"]),
+            wait_for("done", "Coding done."),
+            text("followup", "Write note."),
+            keys("submit2", &["Enter"]),
+            wait_for("asks", "Do you want to create note.txt?"),
+            keys("cancel", &["Esc"]),
+            wait_for("rejected", "Rejected write to note.txt"),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "w10-e4-choice2");
+        let plan_file = plan_file_in(&probe.profile);
+        let shown = plan_shown(&probe.home, &plan_file);
+        assert_plan_rows(
+            cap.screen("done"),
+            &case["rows"]["after Enter"],
+            &shown,
+            true,
+            "w10-e4-choice2",
+        );
+        assert!(!note.exists(), "default mode must ask before Write");
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 4);
+        assert_reminder(&requests);
+        let messages = requests[2]["messages"].as_array().unwrap();
+        assert_eq!(
+            messages[messages.len() - 3]["content"][0]["input"],
+            serde_json::json!({
+                "plan": PLAN_TEXT, "planFilePath": plan_file
+            })
+        );
+        assert_eq!(
+            messages[messages.len() - 2],
+            serde_json::json!({
+                "role":"user", "content":[{"type":"tool_result", "tool_use_id":"toolu_c08_100402",
+                "content":approved_tool_result(&plan_file, PLAN_TEXT)}]
+            })
+        );
+        assert_eq!(
+            messages.last().unwrap(),
+            &serde_json::json!({
+                "role":"system","content":[{"type":"text","text":exited_plan_mode_text(Some(&plan_file)),
+                "cache_control":{"type":"ephemeral"}}]
+            })
+        );
+        let next = requests[3]["messages"].as_array().unwrap();
+        assert_eq!(next.last().unwrap()["content"][0]["text"], "Write note.");
+    }
+}
+
+// plan-dialog-no-auto-outcomes-120x40.json, expected.requests
+fn assert_reminder(requests: &[Value]) {
+    for request in requests {
+        let messages = &request["messages"];
+        assert_eq!(
+            messages.to_string().matches("Plan mode is active").count(),
+            1
+        );
+        assert_eq!(messages[1]["role"], "system");
+        let reminder = &messages[1]["content"];
+        assert!(
+            reminder
+                .as_str()
+                .or_else(|| reminder[0]["text"].as_str())
+                .unwrap()
+                .contains("Plan mode is active"),
+            "{messages}"
+        );
+    }
+}
+
+/// Replays fixtures/authorization/plan-mode-120x40.json's e12-empty-yes and e12-empty-esc
+/// (Exit plan mode? when no plan file exists on disk).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_dialog_without_plan_file() {
+    let fixture = common::fixture("authorization/plan-mode-120x40.json");
+    let empty_yes = &fixture["cases"].array()[3];
+
+    // Choice 1: exits to default mode.
+    {
+        let (probe, ws) = plan_probe();
+        let mock = PlanMock::start(vec![
+            Script::ExitPlanMode {
+                id: "toolu_c08_081202",
+                plan: PLAN_TEXT.into(),
+                hold: false,
+            },
+            Script::Text("Coding done."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog", "Exit plan mode?"),
+            keys("yes", &["Enter"]),
+            wait_for("done", "Coding done."),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "e12-empty-yes");
+        assert_plan_rows(
+            cap.screen("dialog"),
+            &empty_yes["rows"]["dialog"],
+            "",
+            true,
+            "e12-empty-yes dialog",
+        );
+        assert_eq!(row(cap.screen("done"), 8), "● Exited plan mode");
+        assert_eq!(row(cap.screen("done"), 10), "● Coding done.");
+        assert_eq!(row(cap.screen("done"), 39), "");
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 2);
+        let msgs = requests[1]["messages"].as_array().unwrap();
+        assert_eq!(
+            msgs.last().unwrap()["content"][0]["text"],
+            exited_plan_mode_text(None)
+        );
+        assert_eq!(
+            msgs[msgs.len() - 2]["content"][0]["content"],
+            "User has approved exiting plan mode. You can now proceed."
+        );
+    }
+
+    // Esc: stays in plan mode and stops the Turn.
+    {
+        let (probe, ws) = plan_probe();
+        let mock = PlanMock::start(vec![
+            Script::ExitPlanMode {
+                id: "toolu_c08_081202",
+                plan: PLAN_TEXT.into(),
+                hold: false,
+            },
+            Script::Text("Second answer."),
+        ]);
+        let mut steps = vec![
+            wait_for("composer", "plan mode on"),
+            text("prompt", "Plan the marker."),
+            keys("submit", &["Enter"]),
+            wait_for("dialog", "Exit plan mode?"),
+            keys("esc", &["Esc"]),
+            wait_for("stopped", "Rejected Ryuzi's plan:"),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let cap = probe.launch_with(
+            &["--permission-mode", "plan"],
+            &ws,
+            (120, 40),
+            &steps,
+            &[
+                ("ANTHROPIC_BASE_URL", mock.base_url()),
+                ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+            ],
+        );
+        assert_eq!(cap.exit_code(), 0, "e12-empty-esc");
+        assert!(row(cap.screen("stopped"), 39).starts_with(PLAN));
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 1);
+    }
+}
+
+// Exercise the console reader, publication and both renderers through Shell::run.
+fn run_plan_keys(classic: bool, clipped: bool) {
+    use common::shell::{raw, resize};
+    let (probe, ws) = plan_probe();
+    if classic {
+        probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    }
+    let plan = PLAN_TEXT.repeat(30);
+    let mock = PlanMock::start(vec![
+        Script::WritePlan {
+            id: "write",
+            content: plan.clone(),
+        },
+        Script::ExitPlanMode {
+            id: "exit",
+            plan,
+            hold: false,
+        },
+        Script::Text("Coding done."),
+    ]);
+    let mut steps = vec![
+        wait_for("composer", "plan mode on"),
+        text("prompt", "Plan the marker."),
+        keys("submit", &["Enter"]),
+        wait_for("dialog", "Would you like to proceed?"),
+    ];
+    if clipped {
+        steps.extend([
+            resize("short", 120, 6),
+            keys("answer", &["Enter"]),
+            resize("restore", 120, 40),
+            wait_for("again", "Would you like to proceed?"),
+            keys("approve", &["Enter"]),
+            wait_for("done", "Coding done."),
+        ]);
+    } else {
+        // The Left sequence ends the parser's hold on Esc in this same read.
+        steps.push(raw("answer", "\x1b[6~\x1b\x1b[D"));
+        steps.push(keys("cleanup", &["Esc"]));
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "plan"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    let screen = |label| cap.screen(label)["rows"].strings().join("\n");
+    if clipped {
+        let short = screen("short");
+        assert!(short.contains("manually approve edits"), "{short}");
+        assert!(!short.contains("marker directory"), "{short}");
+        assert_eq!(short.contains("auto-accept edits"), !classic, "{short}");
+        assert!(
+            screen("answer").contains("manually approve edits"),
+            "{}",
+            screen("answer")
+        );
+        assert!(screen("again").contains("marker directory"));
+        assert!(screen("done").contains("accept edits on"));
+    } else {
+        assert!(
+            screen("answer").contains("plan mode on"),
+            "{}",
+            screen("answer")
+        );
+    }
+    let requests = mock.finish();
+    if clipped {
+        assert_eq!(requests.len(), 3);
+        let messages = requests[2]["messages"].as_array().unwrap();
+        let result = &messages[messages.len() - 2]["content"][0];
+        assert_eq!(result["tool_use_id"], "exit");
+        assert_eq!(
+            result["content"],
+            approved_tool_result(&plan_file_in(&probe.profile), &PLAN_TEXT.repeat(30))
+        );
+    } else {
+        assert_eq!(requests.len(), 2);
+    }
+    assert_eq!(cap.exit_code(), 0);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_run_clipped_fullscreen() {
+    run_plan_keys(false, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_run_clipped_classic() {
+    run_plan_keys(true, true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_run_escape_during_redraw() {
+    run_plan_keys(false, false);
+}
+
+/// A digit sent before the plan dialog's first frame is written stays in the composer
+/// and never chooses a row (same drawn boundary as Console::draw_prompt).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_dialog_ignores_digit_sent_before_frame() {
+    use common::shell::{raw, sleep};
+    let (probe, ws) = plan_probe();
+    let mock = PlanMock::start(vec![
+        Script::WritePlan {
+            id: "toolu_c08_early1",
+            content: PLAN_TEXT.into(),
+        },
+        Script::ExitPlanMode {
+            id: "toolu_c08_early2",
+            plan: PLAN_TEXT.into(),
+            hold: true,
+        },
+        Script::Text("Coding done."),
+    ]);
+    let release = mock.release_url();
+    let mut steps = vec![
+        wait_for("composer", "plan mode on"),
+        text("prompt", "Plan the marker."),
+        keys("submit", &["Enter"]),
+        wait_for("wrote", "Updated plan"),
+        // Hold the initial paint on an incomplete paste. Complete it during
+        // draw_prompt's 50 ms drain. The digit follows the terminator in
+        // that read, so it is delivered after publication with the old frame.
+        quick(raw("begin", "\x1b[200~")),
+        quick(post("release", &release)),
+        quick(sleep("drain", 15)),
+        quick(raw("early", "\x1b[201~1")),
+        wait_for("dialog", "Would you like to proceed?"),
+        keys("approve", &["Enter"]),
+        wait_for("done", "Coding done."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "plan"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    assert_eq!(cap.exit_code(), 0);
+    assert_eq!(row(cap.screen("dialog"), 5), "   Ready to code?");
+    assert_eq!(
+        row(cap.screen("dialog"), 34),
+        "   ❯ 1. Yes, auto-accept edits"
+    );
+    assert_eq!(
+        row(cap.screen("done"), 39),
+        "  ⏵⏵ accept edits on (shift+tab to cycle)"
+    );
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 3);
 }

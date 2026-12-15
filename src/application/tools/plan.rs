@@ -1,12 +1,104 @@
-//! Interactive plan files (ADR 0041, plan-ctrlg-and-names-120x40.json).
-use super::{Actions, Change, Effects, Grant};
+//! Interactive plan files and ExitPlanMode (ADR 0041, plan-ctrlg-and-names-120x40.json,
+//! plan-dialog-no-auto-120x40.json, plan-dialog-no-auto-outcomes-120x40.json).
+use super::{Actions, Change, Effects, Grant, Judgement, ToolSpec};
+use crate::domain::action::{ToolResult, ToolUse};
+use crate::domain::journal::{PlanDecision, PlanFileId, PlanReview};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// ExitPlanMode (chunk-76wwrkmp.js, MSe): deferred in the interactive shell,
+/// reads the Session's plan file from disk when the approval dialog opens.
+pub const SPEC: ToolSpec = ToolSpec {
+    name: "ExitPlanMode",
+    description: "Present the finished plan for user approval and leave plan mode to start \
+                  coding. Write the plan to the Session's plan file first; the approval dialog \
+                  reads it from disk.",
+    schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"allowedPrompts":{"type":"array","items":{"type":"object","properties":{"tool":{"type":"string","enum":["Bash"],"description":"The tool this prompt applies to"},"prompt":{"type":"string","description":"Semantic description of the action, e.g. \"run tests\", \"install dependencies\""}},"required":["tool","prompt"],"additionalProperties":false},"description":"Deprecated: no longer used."}},"additionalProperties":true}"#,
+};
+
+/// Refusal when ExitPlanMode is called outside plan mode (chunk-76wwrkmp.js, validateInput).
+pub(super) const NOT_IN_PLAN_MODE: &str = "You are not in plan mode. To enter plan mode, call \
+    the EnterPlanMode tool first. If your plan was already approved, continue with implementation.";
+
+/// What the plan approval dialog presents: the Session's plan file as read from disk,
+/// or none when the file is missing or blank (`Exit plan mode?`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Approval {
+    pub mode_revision: u64,
+    pub plan: Option<String>,
+    pub path: Option<PathBuf>,
+    pub fallback: String,
+}
+
+impl Approval {
+    // Hash the snapshot sent to the Model before the Recorder masks its
+    // durable copy. Manual approval and a missing file never have a digest.
+    pub(super) fn approved(self, mode: crate::domain::permission::Mode) -> PlanReview {
+        let shown_plan_digest = self
+            .plan
+            .as_ref()
+            .filter(|_| mode == crate::domain::permission::Mode::AcceptEdits)
+            .map(|text| {
+                let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+                digest
+                    .as_ref()
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect()
+            });
+        self.review(PlanDecision::Approved { shown_plan_digest })
+    }
+
+    pub(super) fn review(self, decision: PlanDecision) -> PlanReview {
+        PlanReview {
+            plan: self.plan,
+            path: self.path.map(|p| p.display().to_string()),
+            decision,
+        }
+    }
+}
+
+pub(super) fn approved_result(id: &str, approval: &Approval) -> ToolResult {
+    let text = match (&approval.plan, &approval.path) {
+        (Some(plan), Some(path)) => format!(
+            "User has approved your plan. You can now start coding. Start with updating your todo \
+             list if applicable\n\n\
+             Your plan has been saved to: {}\n\
+             You can refer back to it if needed during implementation.\n\n\
+             ## Approved Plan:\n{plan}",
+            path.display()
+        ),
+        (Some(plan), None) => format!(
+            "User has approved your plan. You can now start coding. Start with updating your todo \
+             list if applicable\n\n\
+             ## Approved Plan:\n{plan}"
+        ),
+        (None, _) => "User has approved exiting plan mode. You can now proceed.".into(),
+    };
+    ToolResult::ran(id, text, None)
+}
+
+pub(crate) fn is_reminder(message: &crate::domain::session::Message) -> bool {
+    matches!(message, crate::domain::session::Message::System(text) if text.starts_with("Plan mode is active."))
+}
+
+pub(super) fn exited_plan_mode(path: Option<&Path>) -> String {
+    match path {
+        Some(path) => format!(
+            "## Exited Plan Mode\n\nYou have exited plan mode. You can now make edits, run tools, \
+             and take actions. The plan file is located at {} if you need to reference it.",
+            path.display()
+        ),
+        None => "## Exited Plan Mode\n\nYou have exited plan mode. You can now make edits, run \
+                 tools, and take actions."
+            .into(),
+    }
+}
+
 pub enum PlanEntry {
     Missing,
-    File { id: (u64, u64), empty: bool },
+    File { id: PlanFileId, empty: bool },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -14,13 +106,15 @@ pub(crate) struct Plan {
     pub active: bool,
     pub cycled: bool,
     path: Option<PathBuf>,
+    excluded: Option<PathBuf>,
     exists: bool,
-    owned: Option<(u64, u64)>,
+    pub(super) owned: Option<PlanFileId>,
 }
 
 impl Plan {
     pub fn clear(&mut self) {
         self.path = None;
+        self.excluded = None;
         self.exists = false;
         self.owned = None;
     }
@@ -54,6 +148,88 @@ impl<E: Effects> Actions<E> {
         self.plan_profile = profile;
     }
 
+    /// A recorded plan Write identifies the Session file. Never take a grant
+    /// from a Model's ExitPlanMode input or a path in reminder prose.
+    pub(super) fn restore_plan(&self, profile: &Path, records: &[crate::domain::journal::Record]) {
+        use crate::domain::action::{Content, Outcome};
+        use crate::domain::journal::Record;
+        use crate::domain::session::Message;
+
+        let mut prior = records.iter().rev();
+        let Some(Record::PlanWrite(Message::UserBlocks(results), owner)) =
+            prior.find(|r| matches!(r, Record::PlanWrite(..)))
+        else {
+            return;
+        };
+        let [Content::ToolResult(result)] = results.as_slice() else {
+            return;
+        };
+        if !matches!(result.outcome, Outcome::Ran(None | Some(false))) {
+            return;
+        }
+        let Some(calls) = prior.find_map(|r| match r {
+            Record::Message(Message::AssistantBlocks(calls)) => Some(calls),
+            _ => None,
+        }) else {
+            return;
+        };
+        let Some(path) = calls.iter().find_map(|block| match block {
+            Content::ToolUse(call) if call.id == result.tool_use_id && call.name == "Write" => {
+                call.file_path().map(Path::new)
+            }
+            _ => None,
+        }) else {
+            return;
+        };
+        let folder = self.places().resolve(&profile.join("plans"));
+        let path = self.places().resolve(path);
+        if path.parent() != Some(folder.as_path()) || path.extension().is_none_or(|ext| ext != "md")
+        {
+            return;
+        }
+        let mut judged = self.judged();
+        if let Some(id) = owner {
+            judged.plan.path = Some(path);
+            judged.plan.owned = Some(*id);
+        } else {
+            // A fork must not choose the old name, even if the file was
+            // removed or the last random candidate happens to collide.
+            judged.plan.excluded = Some(path);
+        }
+    }
+
+    fn read_plan(&mut self, plan: &Plan, path: &Path) -> Option<String> {
+        let bytes = self.effects.read_plan(path, plan.owned?)?;
+        if bytes.len() > crate::domain::notebook::READ_LIMIT {
+            return None;
+        }
+        let text = String::from_utf8(bytes).ok()?;
+        (!text.trim().is_empty()).then_some(text)
+    }
+
+    /// chunk-apeq4vjx.js, UK → PXs → ZIt. Read once at dispatch, after
+    /// earlier writes in the same reply.
+    pub(super) fn plan_approval(&mut self, call: &ToolUse, judged: &Judgement) -> Approval {
+        let (plan, path) = match judged.plan.file().map(Path::to_path_buf) {
+            Some(path) => match self.read_plan(&judged.plan, &path) {
+                Some(text) => (Some(text), Some(path)),
+                None => (None, None),
+            },
+            None => (None, None),
+        };
+        let fallback = call
+            .text("plan")
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or("No plan found")
+            .to_owned();
+        Approval {
+            mode_revision: judged.mode_revision,
+            plan,
+            path,
+            fallback,
+        }
+    }
+
     /// Name the file on the first planning request. Only a write creates the folder.
     pub fn prepare_plan(&self, profile: &Path, prompt: &str) -> Option<String> {
         let plan = self.judged().plan.clone();
@@ -63,7 +239,11 @@ impl<E: Effects> Actions<E> {
         let path = plan.path;
         let path = path.or_else(|| {
             let folder = self.places().resolve(&profile.join("plans"));
-            choose(&folder, prompt, |p| self.effects.exists(p))
+            let excluded = plan.excluded.as_deref();
+            choose(&folder, prompt, |p| {
+                Some(p) == excluded || self.effects.exists(p)
+            })
+            .filter(|p| Some(p.as_path()) != excluded)
         });
         let exists = path.as_deref().is_some_and(|p| self.effects.exists(p));
         let mut judged = self.judged();
@@ -103,22 +283,16 @@ impl<E: Effects> Actions<E> {
         if plan.file() != Some(path) {
             return self.effects.write(path, &change.after);
         }
-        if !self.plan_file(plan, path, true) {
-            if grant == Grant::PlanFile {
-                return Err(io::ErrorKind::PermissionDenied.into());
+        let replace = match self.effects.plan_entry(path) {
+            Some(PlanEntry::Missing) => None,
+            Some(PlanEntry::File { id, empty }) if empty || plan.owned == Some(id) => {
+                (!creating && change.before.is_some()).then_some(id)
             }
-            return self.effects.write(path, &change.after);
-        }
-        if creating || change.before.is_none() {
-            self.effects.create_new(path, &change.after)?;
-        } else {
-            self.effects.write(path, &change.after)?;
-        }
-        // A successful first change also claims the measured empty-file fallback.
-        self.judged().plan.owned = match self.effects.plan_entry(path) {
-            Some(PlanEntry::File { id, .. }) => Some(id),
-            _ => None,
+            _ if grant == Grant::PlanFile => return Err(io::ErrorKind::PermissionDenied.into()),
+            _ => return self.effects.write(path, &change.after),
         };
+        let id = self.effects.write_plan(path, &change.after, replace)?;
+        self.judged().plan.owned = Some(id);
         Ok(())
     }
 }
@@ -274,3 +448,646 @@ amble ascend bake balance beam bloom bounce build camp carve chase circle climb 
 cook cross dance dive draw drift explore float flow fly follow gather glide glow grow hike hum
 jump knit laugh leap listen march move paddle paint plant play read rest rise roll sail shine
 sing sketch sleep slide smile spin swim travel turn walk wander watch weave whistle write";
+
+#[cfg(test)]
+mod exit_plan_tests {
+    use super::*;
+    use crate::application::tools::{
+        judged, run_turn, Answer, Cancel, Check, Inquiry, Report, TurnRequest,
+    };
+    use crate::domain::action::{Content, Outcome};
+    use crate::domain::permission::{Mode, Places, Policy};
+    use crate::domain::session::Message;
+    use crate::domain::turn::{Reply, Timeline, Usage};
+    use serde_json::{json, Map, Value};
+    use std::collections::HashMap;
+    use std::time::Instant;
+
+    #[derive(Default)]
+    struct Disk(HashMap<PathBuf, Vec<u8>>);
+
+    impl Effects for Disk {
+        fn has_shell(&self) -> bool {
+            false
+        }
+        fn bash(
+            &mut self,
+            _: &super::super::ShellCommand<'_>,
+            _: &Cancel,
+        ) -> Result<super::super::ShellRun, String> {
+            Err("no shell".into())
+        }
+        fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+            self.0
+                .get(path)
+                .cloned()
+                .ok_or_else(|| io::ErrorKind::NotFound.into())
+        }
+        fn open_read(&mut self, path: &Path) -> io::Result<(u64, Box<dyn io::Read>)> {
+            let bytes = self.read(path)?;
+            Ok((bytes.len() as u64, Box::new(io::Cursor::new(bytes))))
+        }
+        fn write(&mut self, path: &Path, content: &[u8]) -> io::Result<()> {
+            self.0.insert(path.to_path_buf(), content.to_vec());
+            Ok(())
+        }
+        fn write_plan(
+            &mut self,
+            path: &Path,
+            _: &[u8],
+            _: Option<PlanFileId>,
+        ) -> io::Result<PlanFileId> {
+            // Another file occupies the name when the writer returns.
+            self.write(path, b"replacement")?;
+            Ok((0, [1; 16]))
+        }
+        fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
+            Some(match self.0.get(path) {
+                Some(bytes) => PlanEntry::File {
+                    id: (0, [if bytes == b"replacement" { 2 } else { 1 }; 16]),
+                    empty: bytes.is_empty(),
+                },
+                None => PlanEntry::Missing,
+            })
+        }
+        fn exists(&self, path: &Path) -> bool {
+            self.0.contains_key(path)
+        }
+        fn is_dir(&self, _: &Path) -> bool {
+            false
+        }
+        fn resolved(&self, _: &Path) -> Option<PathBuf> {
+            None
+        }
+        fn find_files(
+            &mut self,
+            _: &super::super::search::FileQuery,
+        ) -> Result<Vec<super::super::search::Found>, String> {
+            Ok(Vec::new())
+        }
+        fn search(
+            &mut self,
+            _: &super::super::search::LineQuery,
+        ) -> Result<Vec<super::super::search::FileHits>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn call(id: &str, name: &str, input: Value) -> ToolUse {
+        ToolUse {
+            id: id.into(),
+            name: name.into(),
+            input: input.as_object().cloned().unwrap_or_else(Map::new),
+        }
+    }
+
+    fn places() -> Places {
+        Places {
+            working: vec![PathBuf::from(r"D:\p\ws")],
+            home: Some(PathBuf::from(r"D:\p")),
+        }
+    }
+
+    fn make_reply(content: Vec<Content>, stop: &str) -> Reply {
+        let now = Instant::now();
+        Reply {
+            model: "m".into(),
+            text: String::new(),
+            stop_reason: Some(stop.into()),
+            usage: Usage::default(),
+            timeline: Timeline {
+                sent: now,
+                first_event: now,
+                first_text: None,
+                finished: now,
+            },
+            requests: 1,
+            content,
+        }
+    }
+
+    #[test]
+    fn exit_plan_replaced_during_write() {
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+        let write = call("w", "Write", json!({"file_path":path,"content":"ours"}));
+        assert_eq!(actions.check(&write), Check::Run(Grant::PlanFile));
+        let (_, report) = actions.run(&write, Grant::PlanFile, &Cancel::default());
+        assert!(matches!(report, Report::Ran { .. }));
+        let plan = actions.judged().plan.clone();
+        assert_eq!(actions.read_plan(&plan, &path), None);
+        assert!(!actions.plan_file(&plan, &path, false));
+    }
+
+    fn plan_records(path: &Path, owner: Option<PlanFileId>) -> [crate::domain::journal::Record; 2] {
+        use crate::domain::journal::Record;
+        let write = call("w", "Write", json!({"file_path":path,"content":"draft"}));
+        [
+            Record::Message(Message::AssistantBlocks(vec![Content::ToolUse(write)])),
+            Record::PlanWrite(
+                Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran("w", "ok", None))]),
+                owner,
+            ),
+        ]
+    }
+
+    #[test]
+    fn exit_plan_relative_write() {
+        let profile = Path::new(r"D:\p\profile");
+        let path = profile.join("plans/draft.md");
+        let mut disk = Disk::default();
+        disk.write(&path, b"draft").unwrap();
+        let mut actions = Actions::new(Policy::default(), places(), disk).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        actions.set_plan_profile(Some(profile.into()));
+        let relative = Path::new("../profile/plans/draft.md");
+        assert_eq!(actions.places().resolve(relative), path);
+        actions.restore_tools(&plan_records(relative, Some((0, [1; 16]))));
+        actions.prepare_plan(profile, "Resume");
+        assert!(actions.judged().plan.owns(&path));
+        let read = call("r", "Read", json!({"file_path":path}));
+        assert_eq!(actions.check(&read), Check::Run(Grant::PlanFile));
+    }
+
+    #[test]
+    fn exit_plan_missing_identity() {
+        let profile = Path::new(r"D:\p\profile");
+        let path = profile.join("plans/draft.md");
+        let mut disk = Disk::default();
+        disk.write(&path, b"replacement").unwrap();
+        let mut actions = Actions::new(Policy::default(), places(), disk).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        actions.set_plan_profile(Some(profile.into()));
+        actions.restore_tools(&plan_records(&path, None));
+        actions.prepare_plan(profile, "Resume");
+        let plan = actions.judged().plan.clone();
+        assert_ne!(plan.file().unwrap(), path);
+        assert_eq!(plan.owned, None);
+    }
+
+    #[test]
+    fn exit_plan_fork() {
+        use crate::adapters::output::journal::{Entrypoint, Projects};
+        use crate::adapters::output::{profile::tests::Scratch, tools::Local};
+        use crate::application::session::{Recorder, Store};
+        let scratch = Scratch::new("fork-plan");
+        let store = Projects {
+            data: scratch.0.clone(),
+            workspace: scratch.0.join("ws"),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        };
+        let path = scratch.0.join("plans/parent.md");
+        let mut local = Local::new(|_| None, false);
+        let owner = local.write_plan(&path, b"draft", None).unwrap();
+        let mut parent = Recorder::new(store.create("parent"));
+        parent.message(&Message::User("Plan".into())).unwrap();
+        for record in plan_records(&path, Some(owner)) {
+            parent.append(record).unwrap();
+        }
+        drop(parent);
+        let saved = store.find("parent").unwrap();
+        let mut child = store.fork(&saved, "child", true).unwrap();
+        child
+            .recorder
+            .message(&Message::User("Next".into()))
+            .unwrap();
+        let live = child.reopened;
+        drop(child.recorder);
+        let reopened = store.read(&store.find("child").unwrap());
+        for session in [live, reopened] {
+            let mut actions =
+                Actions::new(Policy::default(), places(), Local::new(|_| None, false))
+                    .interactive();
+            actions.set_shell_mode(Mode::Plan);
+            actions.set_plan_profile(Some(scratch.0.clone()));
+            actions.restore_tools(&session.records);
+            actions.prepare_plan(&scratch.0, "Next");
+            let plan = actions.judged().plan.clone();
+            assert_ne!(plan.file().unwrap(), path);
+            assert!(!actions.plan_file(&plan, &path, false));
+            let write = call("w2", "Write", json!({"file_path":path,"content":"changed"}));
+            assert_ne!(actions.check(&write), Check::Run(Grant::PlanFile));
+        }
+    }
+
+    #[test]
+    fn exit_plan_reopen_after_escape() {
+        use crate::adapters::output::journal::{Entrypoint, Writer};
+        use crate::adapters::output::{profile::tests::Scratch, tools::Local};
+        use crate::application::session::Recorder;
+        use crate::application::tools::RecordDetail;
+        use crate::domain::journal::{reopen, Record};
+        let scratch = Scratch::new("plan-resume");
+        let start = || {
+            let mut actions =
+                Actions::new(Policy::default(), places(), Local::new(|_| None, false))
+                    .interactive();
+            actions.set_shell_mode(Mode::Plan);
+            actions.set_plan_profile(Some(scratch.0.clone()));
+            actions
+        };
+        let mut first = start();
+        first.prepare_plan(&scratch.0, "Plan.");
+        let path = first.judged().plan.file().unwrap().to_owned();
+        let exit = || Content::ToolUse(call("e", "ExitPlanMode", json!({})));
+        let write = call("w", "Write", json!({"file_path":path,"content":"draft"}));
+        let journal = scratch.0.join("saved.jsonl");
+        let writer = Writer::create(journal.clone(), &scratch.0, Entrypoint::Shell);
+        let mut recorder = Recorder::new(Box::new(writer));
+        let prompt = Message::User("Plan.".into());
+        recorder.message(&prompt).unwrap();
+        run_turn(
+            &mut first,
+            &[prompt],
+            &mut |_| {
+                Ok(make_reply(
+                    vec![Content::ToolUse(write.clone()), exit()],
+                    "tool_use",
+                ))
+            },
+            &mut |_, _| Answer::No,
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |message, detail| match detail {
+                Some(RecordDetail::PlanWrite(_, owner)) => {
+                    recorder.append(Record::PlanWrite(message.clone(), owner))
+                }
+                Some(RecordDetail::Review(review)) => recorder.reviewed(message, review),
+                _ => recorder.message(message),
+            },
+        )
+        .unwrap();
+        drop(recorder);
+        drop(first);
+        let (_, records) = Writer::open(journal, &scratch.0, Entrypoint::Shell).unwrap();
+        let saved = reopen(records);
+        let mut history = saved.history;
+        std::fs::write(&path, "on disk").unwrap();
+        history.push(Message::User("Ready?".into()));
+        let mut resumed = start();
+        resumed.restore_tools(&saved.records);
+        let mut seen = None;
+        run_turn(
+            &mut resumed,
+            &history,
+            &mut |request| {
+                let TurnRequest::Conversation(messages) = request else {
+                    panic!()
+                };
+                assert_eq!(messages.iter().filter(|m| is_reminder(m)).count(), 1);
+                let instruction = format!(
+                    "Read the existing plan at {} and revise it with Edit.",
+                    path.display()
+                );
+                assert!(messages.iter().any(|message| matches!(message,
+                    Message::System(text) if is_reminder(message) && text.contains(&instruction)
+                )));
+                Ok(make_reply(vec![exit()], "tool_use"))
+            },
+            &mut |_, inquiry| {
+                let Inquiry::Plan(approval) = inquiry else {
+                    panic!()
+                };
+                seen = approval.plan.clone();
+                Answer::No
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(seen.as_deref(), Some("on disk"));
+        let read = call("r", "Read", json!({"file_path":path}));
+        assert_eq!(resumed.check(&read), Check::Run(Grant::PlanFile));
+        std::fs::rename(&path, path.with_extension("old")).unwrap();
+        std::fs::write(&path, "replacement").unwrap();
+        let mut other = start();
+        other.restore_tools(&saved.records);
+        other.prepare_plan(&scratch.0, "Ready?");
+        let plan = other.judged().plan.clone();
+        assert_eq!(plan.file(), Some(path.as_path()));
+        assert!(other.read_plan(&plan, &path).is_none());
+    }
+
+    #[test]
+    fn exit_plan_print_inventory_and_unknown_call() {
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default());
+        // The test disk has no shell, so Bash is absent.
+        assert_eq!(
+            actions.offered().iter().map(|t| t.name).collect::<Vec<_>>(),
+            ["Edit", "Glob", "Grep", "Read", "ToolSearch", "Write"]
+        );
+        // Pin the print definitions independently of the interactive inventory.
+        let expected = [
+            ToolSpec {
+                name: "Bash",
+                description: "Runs a shell command in the workspace with Git Bash and returns what it \
+                              printed. Describe what the command does in a few words.",
+                schema: r#"{"type":"object","properties":{"command":{"type":"string","description":"The command to run"},"description":{"type":"string","description":"What the command does, in a few words"},"timeout":{"type":"number","description":"How long the command may run, in milliseconds; at most 600000"},"run_in_background":{"type":"boolean","description":"Run the command in the background: the result comes at once, and a notification when it ends"}},"required":["command"],"additionalProperties":false}"#,
+            },
+            ToolSpec {
+                name: "Edit",
+                description: "Replaces an exact string in a file that was read in this session: one \
+                              occurrence, or every occurrence with replace_all.",
+                schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"old_string":{"type":"string","description":"The text to replace"},"new_string":{"type":"string","description":"The text to put in its place"},"replace_all":{"type":"boolean","default":false,"description":"Replace every occurrence of old_string"}},"required":["file_path","old_string","new_string"],"additionalProperties":false}"#,
+            },
+            ToolSpec {
+                name: "Glob",
+                description: "Lists the files whose paths match a glob pattern, such as **/*.rs, least \
+                              recently modified first, at most 100 of them. Searches the working \
+                              directory unless a folder is given.",
+                schema: r#"{"type":"object","properties":{"pattern":{"type":"string","description":"The glob pattern the paths must match"},"path":{"type":"string","description":"The folder to search; the working directory when left out"}},"required":["pattern"],"additionalProperties":false}"#,
+            },
+            ToolSpec {
+                name: "Grep",
+                description: "Searches the contents of files for a regular expression, as ripgrep \
+                              does, and lists the files that match (the default), the matching lines \
+                              with their numbers, or the number of matches in each file.",
+                schema: r#"{"type":"object","properties":{"pattern":{"type":"string","description":"The regular expression to search for"},"path":{"type":"string","description":"The file or folder to search; the working directory when left out"},"glob":{"type":"string","description":"Only files whose paths match this glob, such as *.rs or *.{ts,tsx}"},"output_mode":{"type":"string","enum":["content","files_with_matches","count"],"description":"files_with_matches lists the files, content the matching lines, count the matches in each file"},"-B":{"type":"number","description":"Lines of context before each match, in content mode"},"-A":{"type":"number","description":"Lines of context after each match, in content mode"},"-C":{"type":"number","description":"Lines of context before and after each match, in content mode"},"context":{"type":"number","description":"The same as -C"},"-n":{"type":"boolean","description":"Show line numbers in content mode; on unless false"},"-i":{"type":"boolean","description":"Ignore case"},"-o":{"type":"boolean","description":"Show only the matched parts of lines, in content mode"},"type":{"type":"string","description":"Only files of this type, such as rust, py or js"},"head_limit":{"type":"number","description":"Return at most this many entries; 250 when left out, all with 0"},"offset":{"type":"number","description":"Skip this many entries first"},"multiline":{"type":"boolean","description":"Let matches span lines, with . matching line ends"}},"required":["pattern"],"additionalProperties":false}"#,
+            },
+            // fixtures/context/read-tool-results-more-print.json retries big.txt with allow_large.
+            ToolSpec {
+                name: "Read",
+                description: "Reads a file and returns its lines, each numbered from 1, or a picture as \
+                              an image. Give offset and limit to read part of a long file.",
+                schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"offset":{"type":"integer","minimum":0,"description":"The first line to read, counted from 1"},"limit":{"type":"integer","exclusiveMinimum":0,"description":"How many lines to read"},"allow_large":{"type":"boolean","description":"Raise the size limit when you need the entire text file"}},"required":["file_path"],"additionalProperties":false}"#,
+            },
+            ToolSpec {
+                name: "ToolSearch",
+                description: "Load deferred tools before calling them. Use select:<name>,<name> for exact \
+                              names or search by keywords such as +web fetch. A plus marks a required \
+                              word. Each line inside <functions> gives a matching tool's name, description \
+                              and parameters.",
+                schema: r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"query":{"description":"Query to find deferred tools. Use \"select:<tool_name>\" for direct selection, or keywords to search.","type":"string"},"max_results":{"description":"Maximum number of results to return (default: 5)","default":5,"type":"number"}},"required":["query"],"additionalProperties":false}"#,
+            },
+            ToolSpec {
+                name: "Write",
+                description: "Writes a file with the given content, creating it if it does not exist.",
+                schema: r#"{"type":"object","properties":{"file_path":{"type":"string","description":"The absolute path of the file"},"content":{"type":"string","description":"The file's whole content"}},"required":["file_path","content"],"additionalProperties":false}"#,
+            },
+        ];
+        assert_eq!(actions.judged().offered(true), expected);
+        assert_eq!(actions.judged().announcement().unwrap(), "The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \"select:<name>[,<name>...]\" to load tool schemas before calling them:\nNotebookEdit\nWebFetch\nWebSearch");
+        let Check::Refuse(result, Report::Refused) =
+            actions.check(&call("e", "ExitPlanMode", json!({})))
+        else {
+            panic!("print must refuse ExitPlanMode");
+        };
+        assert_eq!(
+            result.content,
+            "<tool_use_error>Error: No such tool available: ExitPlanMode</tool_use_error>"
+        );
+    }
+
+    #[cfg(windows)]
+    fn disk_exit(case: &str) {
+        use crate::adapters::output::{profile::tests::Scratch, tools::Local};
+        use std::fs;
+
+        let scratch = Scratch::new(case);
+        let mut actions =
+            Actions::new(Policy::default(), places(), Local::new(|_| None, false)).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        let path = actions.plan_for_replay(&scratch.0, false);
+        let write = call("w", "Write", json!({"file_path":path,"content":"snapshot"}));
+        let mut blocks = Vec::new();
+        if case == "same" {
+            blocks.push(Content::ToolUse(write));
+        } else {
+            if case != "foreign" {
+                assert_eq!(actions.check(&write), Check::Run(Grant::PlanFile));
+                actions.run(&write, Grant::PlanFile, &Cancel::default());
+            }
+            match case {
+                "foreign" => {
+                    fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    fs::write(&path, "private").unwrap();
+                }
+                "symlink" | "hardlink" => {
+                    let other = scratch.0.join("other");
+                    fs::rename(&path, &other).unwrap();
+                    fs::write(&other, "private").unwrap();
+                    let link = if case == "symlink" {
+                        std::os::windows::fs::symlink_file(&other, &path)
+                    } else {
+                        fs::hard_link(&other, &path)
+                    };
+                    if let Err(error) = link {
+                        eprintln!("Skipping exit_plan_{case}: {error}");
+                        return;
+                    }
+                }
+                "large" => {
+                    let mut data = vec![b'x'; crate::domain::notebook::READ_LIMIT + 1];
+                    data[..7].copy_from_slice(b"private");
+                    fs::write(&path, data).unwrap();
+                }
+                "invalid" => fs::write(&path, b"private\xff").unwrap(),
+                _ => unreachable!(),
+            }
+        }
+        blocks.push(Content::ToolUse(call("e", "ExitPlanMode", json!({}))));
+        let mut reply = Some(make_reply(blocks, "tool_use"));
+        let mut shown = None;
+        let mut checked = false;
+        run_turn(
+            &mut actions,
+            &[Message::User("Plan.".into())],
+            &mut |req| {
+                if let Some(reply) = reply.take() {
+                    return Ok(reply);
+                }
+                let TurnRequest::Conversation(messages) = req else {
+                    unreachable!()
+                };
+                let Message::AssistantBlocks(calls) = &messages[1] else {
+                    panic!()
+                };
+                let Content::ToolUse(exit) = calls.last().unwrap() else {
+                    panic!()
+                };
+                let Message::UserBlocks(results) = &messages[2] else {
+                    panic!()
+                };
+                let Content::ToolResult(result) = results.last().unwrap() else {
+                    panic!()
+                };
+                assert!(!format!("{messages:?}").contains("private"));
+                if case == "same" {
+                    assert_eq!(exit.text("plan"), Some("snapshot"));
+                    assert_eq!(exit.text("planFilePath"), path.to_str());
+                    assert!(result.content.ends_with("## Approved Plan:\nsnapshot"));
+                } else {
+                    assert!(exit.input.is_empty());
+                    assert!(result.content.starts_with("User has approved exiting"));
+                }
+                checked = true;
+                Ok(make_reply(vec![], "end_turn"))
+            },
+            &mut |_, inquiry| {
+                let Inquiry::Plan(approval) = inquiry else {
+                    panic!()
+                };
+                shown = approval.plan.clone();
+                if case == "same" {
+                    fs::write(&path, "later").unwrap();
+                }
+                Answer::PlanApproved {
+                    mode: Mode::AcceptEdits,
+                    feedback: None,
+                }
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        assert!(checked);
+        assert_eq!(shown.as_deref(), (case == "same").then_some("snapshot"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exit_plan_symlink() {
+        disk_exit("symlink");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exit_plan_hardlink() {
+        disk_exit("hardlink");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exit_plan_foreign() {
+        disk_exit("foreign");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exit_plan_large() {
+        disk_exit("large");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exit_plan_invalid() {
+        disk_exit("invalid");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exit_plan_same_reply() {
+        disk_exit("same");
+    }
+
+    #[test]
+    fn exit_plan_mode_reads_disk_and_applies_mode_to_later_calls_in_same_reply() {
+        let mut disk = Disk::default();
+        let plan_path = PathBuf::from(r"D:\p\profile\plans\plan-the-marker-airy-alder.md");
+        disk.0
+            .insert(plan_path.clone(), b"## Plan\n\n1. From disk.\n".to_vec());
+        let mut actions = Actions::new(Policy::default(), places(), disk).interactive();
+        // Outside plan mode, ExitPlanMode is refused.
+        let outside = actions.check(&call("e0", "ExitPlanMode", json!({})));
+        assert!(
+            matches!(outside, Check::Refuse(ref r, Report::Refused) if r.content.contains("not in plan mode"))
+        );
+        // Deferred in interactive mode, absent from eager tools.
+        assert!(!actions.offered().iter().any(|t| t.name == "ExitPlanMode"));
+        assert!(actions
+            .judged()
+            .announcement()
+            .unwrap()
+            .contains("ExitPlanMode"));
+
+        // Enter plan mode and attach the Session plan file.
+        actions.set_shell_mode(Mode::Plan);
+        actions.judged().plan.path = Some(plan_path.clone());
+        actions.judged().plan.owned = Some((0, [1; 16]));
+        let shared = actions.judgement();
+        let target = PathBuf::from(r"D:\p\ws\after.txt");
+        let mut replies = vec![
+            make_reply(
+                vec![
+                    Content::ToolUse(call(
+                        "e1",
+                        "ExitPlanMode",
+                        json!({"plan": "## Plan\n\n1. Stale input.\n"}),
+                    )),
+                    Content::ToolUse(call(
+                        "w1",
+                        "Write",
+                        json!({"file_path": target.display().to_string(), "content": "ok\n"}),
+                    )),
+                ],
+                "tool_use",
+            ),
+            make_reply(vec![Content::Text("Done.".into())], "end_turn"),
+        ]
+        .into_iter();
+        let mut seen_plan = None;
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("Plan.".into())],
+            &mut |req| match req {
+                TurnRequest::Conversation(_) => Ok(replies.next().unwrap()),
+                TurnRequest::WebFetch(_) => unreachable!(),
+            },
+            &mut |_, inquiry| match inquiry {
+                Inquiry::Plan(approval) => {
+                    seen_plan = approval.plan.clone();
+                    // Apply mode change through the same cycle_to path as Shift+Tab.
+                    judged(&shared).cycle_to(Mode::AcceptEdits);
+                    Answer::PlanApproved {
+                        mode: Mode::AcceptEdits,
+                        feedback: None,
+                    }
+                }
+                Inquiry::Permission(_) | Inquiry::Collect(_) => {
+                    panic!("Write after acceptEdits approval must run unasked")
+                }
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(seen_plan.as_deref(), Some("## Plan\n\n1. From disk.\n"));
+        assert_eq!(actions.mode(), Mode::AcceptEdits);
+        assert_eq!(
+            actions.effects.0.get(&target).map(Vec::as_slice),
+            Some(&b"ok\n"[..])
+        );
+        // Echoed ExitPlanMode carries disk plan and planFilePath.
+        let Message::AssistantBlocks(blocks) = &turn.messages[0] else {
+            panic!("expected assistant blocks");
+        };
+        let Content::ToolUse(echoed) = &blocks[0] else {
+            panic!("expected tool use");
+        };
+        assert_eq!(echoed.text("plan"), Some("## Plan\n\n1. From disk.\n"));
+        assert_eq!(
+            echoed.text("planFilePath"),
+            Some(plan_path.to_str().unwrap())
+        );
+        // Approval result and Exited Plan Mode system message follow.
+        let Message::UserBlocks(results) = &turn.messages[1] else {
+            panic!("expected user blocks");
+        };
+        let Content::ToolResult(res) = &results[0] else {
+            panic!("expected tool result");
+        };
+        assert_eq!(res.outcome, Outcome::Ran(None));
+        assert!(res
+            .content
+            .contains("## Approved Plan:\n## Plan\n\n1. From disk.\n"));
+        assert_eq!(
+            turn.messages[2],
+            Message::System(exited_plan_mode(Some(&plan_path)))
+        );
+    }
+}

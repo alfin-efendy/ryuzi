@@ -163,7 +163,8 @@ fn assert_chat_request(probe: &Probe, request: &Json, messages: &[(&str, &str)])
     // fixtures/context/tool-search-select-print.json, same environment for every Provider.
     let environment = format!(
         "# Environment\nRyuzi runs in this environment:\n - Primary working directory: {}\n - Is a git repository: false\n - Platform: win32\n\n{}",
-        probe.dir("ws").display(),common::ANNOUNCEMENT
+        // authorization/plan-mode-120x40.json, toolsOffered
+        probe.dir("ws").display(),common::SHELL_ANNOUNCEMENT
     );
     assert_eq!(sent[4], ("system", environment.as_str()));
     assert_eq!(&sent[5..], &messages[1..]);
