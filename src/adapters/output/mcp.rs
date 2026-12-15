@@ -1,0 +1,381 @@
+//! The MCP client, one stdio peer at a time.
+
+// Print mode's --mcp-config will be the first caller.
+#![cfg_attr(not(test), allow(dead_code))]
+
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, ChildStdout};
+use std::time::Instant;
+
+use serde_json::{json, Value};
+
+mod stdio;
+
+pub struct StdioConfig {
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+pub struct ServerInfo {
+    pub name: String,
+    pub version: String,
+    pub capabilities: Value,
+    pub protocol_version: String,
+}
+
+pub struct Tool {
+    pub name: String,
+    pub description: Option<String>,
+    pub input_schema: Value,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct CallResult {
+    pub content: Vec<Value>,
+    pub is_error: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Error {
+    Failed(String),
+    Rpc(Value),
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Failed(error.to_string())
+    }
+}
+
+pub struct Peer {
+    pub info: ServerInfo,
+    // Fields drop in order. Close stdin before waiting for the server to exit.
+    protocol: Protocol<BufReader<ChildStdout>, ChildStdin>,
+    _process: stdio::Process,
+}
+
+impl Peer {
+    pub fn connect(config: &StdioConfig, workspace: &Path) -> Result<Self, Error> {
+        let (process, reader, writer) = stdio::start(config, workspace)?;
+        let mut protocol = Protocol::new(reader, writer, workspace);
+        let info = protocol.initialize(None)?;
+        Ok(Self {
+            info,
+            protocol,
+            _process: process,
+        })
+    }
+
+    pub fn list_tools(&mut self) -> Result<Vec<Tool>, Error> {
+        self.protocol.list_tools(None)
+    }
+
+    pub fn call_tool(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        tool_use_id: &str,
+    ) -> Result<CallResult, Error> {
+        self.protocol.call_tool(name, arguments, tool_use_id, None)
+    }
+
+    pub fn close(self) {
+        drop(self);
+    }
+}
+
+struct Protocol<R, W> {
+    writer: W,
+    reader: R,
+    workspace: PathBuf,
+    next_id: u64,
+}
+
+fn string(object: &Value, key: &str) -> Result<String, Error> {
+    object[key]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::Failed(format!("Missing {key} in MCP response")))
+}
+
+impl<R: BufRead, W: Write> Protocol<R, W> {
+    fn new(reader: R, writer: W, workspace: &Path) -> Self {
+        Self {
+            writer,
+            reader,
+            workspace: workspace.to_owned(),
+            next_id: 0,
+        }
+    }
+
+    fn initialize(&mut self, deadline: Option<Instant>) -> Result<ServerInfo, Error> {
+        const VERSION: &str = "2025-11-25";
+        // Add description and websiteUrl when Ryuzi's values are decided (ADR 0037).
+        let client = json!({"name":"ryuzi", "title":"Ryuzi", "version":env!("CARGO_PKG_VERSION")});
+        let capabilities =
+            json!({"roots":{"listChanged":true}, "elicitation":{"form":{}, "url":{}}});
+        let probe = json!({
+            "jsonrpc":"2.0", "id":"server-discover-probe-1", "method":"server/discover",
+            "params":{"_meta":{
+                "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                "io.modelcontextprotocol/clientInfo":client,
+                "io.modelcontextprotocol/clientCapabilities":capabilities
+            }}
+        });
+        // An RPC error (including method not found) still leads to initialize.
+        self.send(&probe)?;
+        self.answer(&probe["id"], deadline)?;
+        let result = self.request(
+            "initialize",
+            Some(json!({
+                "protocolVersion":VERSION, "capabilities":capabilities, "clientInfo":client
+            })),
+            deadline,
+        )?;
+        let protocol_version = string(&result, "protocolVersion")?;
+        if !matches!(
+            protocol_version.as_str(),
+            VERSION | "2025-06-18" | "2025-03-26" | "2024-11-05" | "2024-10-07"
+        ) {
+            return Err(Error::Failed(format!(
+                "Server's protocol version is not supported: {protocol_version}"
+            )));
+        }
+        let info = ServerInfo {
+            name: string(&result["serverInfo"], "name")?,
+            version: string(&result["serverInfo"], "version")?,
+            capabilities: result["capabilities"].clone(),
+            protocol_version,
+        };
+        self.send(&json!({"jsonrpc":"2.0", "method":"notifications/initialized"}))?;
+        Ok(info)
+    }
+
+    fn list_tools(&mut self, deadline: Option<Instant>) -> Result<Vec<Tool>, Error> {
+        let result = self.request("tools/list", None, deadline)?;
+        result["tools"]
+            .as_array()
+            .ok_or_else(|| Error::Failed("Missing tools list".into()))?
+            .iter()
+            .map(|tool| {
+                Ok(Tool {
+                    name: string(tool, "name")?,
+                    description: tool["description"].as_str().map(str::to_owned),
+                    input_schema: tool["inputSchema"].clone(),
+                })
+            })
+            .collect()
+    }
+
+    fn call_tool(
+        &mut self,
+        name: &str,
+        arguments: Value,
+        tool_use_id: &str,
+        deadline: Option<Instant>,
+    ) -> Result<CallResult, Error> {
+        let params = json!({
+            "name":name, "arguments":arguments,
+            "_meta":{"ryuzi/toolUseId":tool_use_id,"progressToken":self.next_id}
+        });
+        let mut result = self.request("tools/call", Some(params), deadline)?;
+        let Value::Array(content) = result["content"].take() else {
+            return Err(Error::Failed("Missing tool result content".into()));
+        };
+        Ok(CallResult {
+            content,
+            is_error: result["isError"] == true,
+        })
+    }
+
+    fn request(
+        &mut self,
+        method: &str,
+        params: Option<Value>,
+        deadline: Option<Instant>,
+    ) -> Result<Value, Error> {
+        // Keep the recorded insertion order, including the absence of params for tools/list.
+        let mut message = json!({"method":method});
+        if let Some(params) = params {
+            message["params"] = params;
+        }
+        message["jsonrpc"] = json!("2.0");
+        message["id"] = json!(self.next_id);
+        self.next_id += 1;
+        self.send(&message)?;
+        let mut reply = self.answer(&message["id"], deadline)?;
+        if let Some(error) = reply.get_mut("error") {
+            return Err(Error::Rpc(error.take()));
+        }
+        Ok(reply["result"].take())
+    }
+
+    fn send(&mut self, message: &Value) -> Result<(), Error> {
+        writeln!(self.writer, "{message}")?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    /// Only one client request is outstanding. The server has its own request IDs.
+    fn answer(&mut self, id: &Value, deadline: Option<Instant>) -> Result<Value, Error> {
+        let mut line = Vec::new();
+        loop {
+            if deadline.is_some_and(|end| Instant::now() >= end) {
+                return Err(Error::Failed("MCP request timed out".into()));
+            }
+            line.clear();
+            if self.reader.read_until(b'\n', &mut line)? == 0 {
+                return Err(Error::Failed("MCP server closed its output".into()));
+            }
+            let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+                continue;
+            };
+            if message["method"] == "roots/list" {
+                let uri = url::Url::from_file_path(&self.workspace)
+                    .map_err(|_| Error::Failed("Invalid workspace path".into()))?;
+                self.send(&json!({
+                    "result":{"roots":[{"uri":uri.as_str()}]}, "jsonrpc":"2.0", "id":message["id"]
+                }))?;
+            } else if message.get("method").is_none() && message["id"] == *id {
+                return Ok(message);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn transcript() -> Vec<Value> {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/protocols/mcp-client-lifecycle-print.json"
+        ))
+        .unwrap();
+        fixture["peerTranscript"]["lines"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn lines(log: &[Value], direction: &str) -> String {
+        log.iter()
+            .filter(|entry| entry["dir"] == direction)
+            .map(|entry| format!("{}\n", entry["line"].as_str().unwrap()))
+            .collect()
+    }
+
+    fn workspace() -> &'static Path {
+        if cfg!(windows) {
+            Path::new(r"D:\some\ws")
+        } else {
+            Path::new("/some/ws")
+        }
+    }
+
+    fn replay(version: &str) {
+        let log = transcript();
+        let replies = lines(&log, "out").replace("2025-11-25", version);
+        let mut sent = Vec::new();
+        let mut protocol = Protocol::new(replies.as_bytes(), &mut sent, workspace());
+        let info = protocol.initialize(None).unwrap();
+        assert_eq!(info.name, "peer-server");
+        assert_eq!(info.version, "0.1.0");
+        assert_eq!(info.capabilities, json!({"tools":{"listChanged":false}}));
+        assert_eq!(info.protocol_version, version);
+        let tools = protocol.list_tools(None).unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "echo");
+        assert_eq!(
+            tools[0].description.as_deref(),
+            Some("Echo the given text.")
+        );
+        let list: Value = serde_json::from_str(log[6]["line"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            tools[0].input_schema,
+            list["result"]["tools"][0]["inputSchema"]
+        );
+        let answer = protocol
+            .call_tool("echo", json!({"text":"hello 1"}), "toolu_c11_000001", None)
+            .unwrap();
+        assert_eq!(
+            answer.content,
+            [json!({"type":"text","text":"echo: hello 1"})]
+        );
+        assert!(!answer.is_error);
+        let expected = lines(&log, "in")
+            .replace(r#""name":"claude-code","title":"Claude Code","version":"2.1.337","description":"{productDescription}","websiteUrl":"{productUrl}""#,
+                concat!(r#""name":"ryuzi","title":"Ryuzi","version":""#, env!("CARGO_PKG_VERSION"), "\""))
+            .replace("claudecode/toolUseId", "ryuzi/toolUseId");
+        assert_eq!(sent, expected.as_bytes());
+    }
+
+    #[test]
+    fn lifecycle_matches_every_client_byte() {
+        replay("2025-11-25");
+    }
+
+    #[test]
+    fn older_version_keeps_the_same_exchange() {
+        replay("2024-11-05");
+    }
+
+    #[test]
+    fn unsupported_version_stops_before_the_notification() {
+        let replies = lines(&transcript(), "out").replace("2025-11-25", "1999-01-01");
+        let mut sent = Vec::new();
+        let mut protocol = Protocol::new(replies.as_bytes(), &mut sent, workspace());
+        assert!(
+            matches!(protocol.initialize(None), Err(Error::Failed(s)) if s.contains("1999-01-01"))
+        );
+        assert_eq!(String::from_utf8(sent).unwrap().lines().count(), 2);
+    }
+
+    #[test]
+    fn roots_list_during_a_request_has_one_uri_and_keeps_the_request_id() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/protocols/mcp-roots-list-print.json"
+        ))
+        .unwrap();
+        let roots = fixture["peerTranscript"]["lines"].as_array().unwrap();
+        let mut replies = lines(&transcript()[..4], "out");
+        replies.push_str(&lines(roots, "out"));
+        replies.push_str(&lines(&transcript()[6..7], "out"));
+        let mut sent = Vec::new();
+        let mut protocol = Protocol::new(replies.as_bytes(), &mut sent, workspace());
+        protocol.initialize(None).unwrap();
+        assert_eq!(protocol.list_tools(None).unwrap().len(), 1);
+        let path = if cfg!(windows) {
+            "D:/some/ws"
+        } else {
+            "some/ws"
+        };
+        assert!(sent.ends_with(lines(roots, "in").replace("{wsForward}", path).as_bytes()));
+    }
+
+    #[test]
+    fn calls_skip_noise_and_distinguish_tool_errors_rpc_errors_and_eof() {
+        let mut replies = lines(&transcript()[..7], "out");
+        replies.push_str(concat!(
+            "other output\n",
+            "{\"id\":93,\"result\":{}}\n",
+            "{\"id\":2,\"result\":{\"content\":[],\"isError\":true}}\n",
+            "{\"id\":3,\"error\":{\"code\":-32602,\"message\":\"bad input\",\"data\":42}}\n"
+        ));
+        let mut protocol = Protocol::new(replies.as_bytes(), Vec::new(), workspace());
+        protocol.initialize(None).unwrap();
+        protocol.list_tools(None).unwrap();
+        let mut call = || protocol.call_tool("echo", json!({}), "t", None);
+        assert!(call().unwrap().is_error);
+        assert_eq!(
+            call(),
+            Err(Error::Rpc(
+                json!({"code":-32602,"message":"bad input","data":42})
+            ))
+        );
+        assert!(matches!(call(), Err(Error::Failed(s)) if s.contains("output")));
+    }
+}

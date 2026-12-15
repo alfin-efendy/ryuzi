@@ -22,6 +22,7 @@ mod http;
 pub mod instructions;
 pub mod journal;
 pub mod loopback;
+pub mod mcp;
 pub mod openai;
 pub mod opencode;
 pub mod plan;

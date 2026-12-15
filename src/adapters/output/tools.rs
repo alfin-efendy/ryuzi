@@ -376,6 +376,15 @@ mod background {
 #[cfg(test)]
 pub use background::listed;
 
+/// Bash and stdio peers inherit the process environment with the selected HOME.
+pub(super) fn child_command(program: &Path, home: Option<&str>) -> Command {
+    let mut command = Command::new(program);
+    if let Some(home) = home {
+        command.env("HOME", home);
+    }
+    command
+}
+
 /// Starts `bash -c` on `command` in `cwd`, suspended until it has joined `job`, so that nothing
 /// it starts escapes the job, with stdin closed and standard output and standard error written
 /// to one pipe: the child and the pipe's end that reads them. The shell gets the command as the
@@ -393,10 +402,7 @@ fn spawn(
     let (reader, writer) = io::pipe().map_err(failed)?;
     let errors = writer.try_clone().map_err(failed)?;
     // The command, which holds the pipe's writing ends, is dropped once the child has them.
-    let mut process = Command::new(bash);
-    if let Some(home) = home {
-        process.env("HOME", home);
-    }
+    let mut process = child_command(bash, home);
     let mut child = job::suspended(process.arg("-c").arg(evaluated(command)))
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -1038,6 +1044,11 @@ pub(super) mod job {
     /// `command`, to be started suspended until [`Job::start`] lets it run.
     pub fn suspended(command: &mut Command) -> &mut Command {
         command.creation_flags(CREATE_SUSPENDED)
+    }
+
+    pub fn suspended_without_window(command: &mut Command) {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
     }
 
     pub struct Job(*mut c_void);
