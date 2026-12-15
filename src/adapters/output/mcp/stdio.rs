@@ -92,10 +92,8 @@ pub(super) fn start(
         .stderr(Stdio::piped());
     #[cfg(windows)]
     let job = {
-        let job = job::Job::new();
-        if job.handle() == 0 {
-            return Err(Error::Failed("Could not create MCP server job".into()));
-        }
+        let job = job::Job::strict()
+            .ok_or_else(|| Error::Failed("Could not create MCP server job".into()))?;
         job::suspended_without_window(&mut command);
         job
     };
@@ -135,12 +133,8 @@ impl Process {
             thread::sleep(remaining.min(Duration::from_millis(10)));
         }
     }
-}
 
-impl Drop for Process {
-    fn drop(&mut self) {
-        self.wait_until(Instant::now() + Duration::from_millis(300));
-        // The peer may have exited on EOF and left a descendant running.
+    pub(super) fn end_tree(&self) {
         #[cfg(windows)]
         self.job.end();
         #[cfg(unix)]
@@ -148,6 +142,14 @@ impl Drop for Process {
         unsafe {
             libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL);
         }
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        self.wait_until(Instant::now() + Duration::from_millis(300));
+        // The peer may have exited on EOF and left a descendant running.
+        self.end_tree();
         self.wait_until(Instant::now() + Duration::from_millis(600));
     }
 }
@@ -278,6 +280,18 @@ mod tests {
                            "capabilities":{"tools":{}},"serverInfo":{"name":"test","version":"1"}})
                 }
                 "notifications/initialized" => continue,
+                "tools/list" if mode == "stall" => {
+                    fs::write("stalled", std::process::id().to_string()).unwrap();
+                    thread::sleep(Duration::from_secs(10));
+                    return;
+                }
+                "tools/list" if mode == "ready" => {
+                    fs::write("ready", std::process::id().to_string()).unwrap();
+                    json!({"tools":[]})
+                }
+                "tools/list" if mode.starts_with("offer:") => {
+                    json!({"tools":[{"name":&mode[6..],"inputSchema":{}}]})
+                }
                 "tools/list" => json!({"tools":[]}),
                 "tools/call" => {
                     json!({"content":[env::var("HOME").unwrap(), env::var_os("RYUZI_TEST_ROOT"),
@@ -300,12 +314,202 @@ mod tests {
             .unwrap()
     }
 
+    fn wait_for_peer(mut condition: impl FnMut() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(3);
+        while !condition() {
+            assert!(
+                Instant::now() < limit,
+                "peer did not reach the expected state"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn stalled_peer(scratch: &Scratch) -> u32 {
+        let mut pid = None;
+        wait_for_peer(|| {
+            pid = fs::read_to_string(scratch.0.join("stalled"))
+                .ok()
+                .and_then(|text| text.parse().ok());
+            pid.is_some()
+        });
+        let pid = pid.unwrap();
+        assert!(!process::gone(pid));
+        pid
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn mcp_poll_without_timer() {
+        use crate::adapters::output::mcp::Startup;
+        let scratch = Scratch::new("mcp-no-timer");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        // A stack larger than the user address space forces the timer spawn to fail.
+        let (mut startup, _shutdown) = Startup::begin_until(
+            vec![("slow".into(), server("stall"))],
+            &scratch.0,
+            deadline,
+            thread::Builder::new().stack_size(1 << 60),
+        );
+        let pid = stalled_peer(&scratch);
+        assert!(startup.poll().is_none());
+        thread::sleep(
+            deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(200),
+        );
+        assert!(!process::gone(pid));
+        let (client, notices) = startup.poll().unwrap();
+        assert!(client.peers.is_empty());
+        assert_eq!(
+            notices,
+            [r#"MCP server "slow" failed: connection timed out after 30000ms."#]
+        );
+        wait_for_peer(|| process::gone(pid));
+    }
+
+    #[test]
+    fn mcp_stop_waits_for_start() {
+        use crate::adapters::output::mcp::{start_in_slot, stop, Slot};
+        use std::sync::mpsc;
+        let scratch = Scratch::new("mcp-stop");
+        let workspace = scratch.0.clone();
+        let slot = Slot::default();
+        let worker = slot.clone();
+        let (entered, starting) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let start = thread::spawn(move || {
+            start_in_slot(&worker, Instant::now() + Duration::from_secs(5), || {
+                let (process, reader, writer) = super::start(&server("normal"), &workspace, None)?;
+                entered.send(process.child.id()).unwrap();
+                resume.recv_timeout(Duration::from_secs(5)).unwrap();
+                Ok((process, (reader, writer)))
+            })
+        });
+        let pid = starting.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!process::gone(pid));
+        let (done, stopped) = mpsc::channel();
+        let closer = thread::spawn(move || {
+            stop(&slot);
+            done.send(()).unwrap();
+        });
+        let early = stopped.recv_timeout(Duration::from_millis(150));
+        release.send(()).unwrap();
+        // Keep both pipes and the Process alive so neither EOF nor Drop can end the peer.
+        let (process, _pipes) = start.join().unwrap().unwrap();
+        closer.join().unwrap();
+        assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
+        let mut process = std::sync::Arc::try_unwrap(process).ok().unwrap();
+        wait_for_peer(|| process.child.try_wait().unwrap().is_some());
+        assert!(process::gone(pid));
+    }
+
+    #[test]
+    fn mcp_shutdown_ends_stalled_peer() {
+        use crate::adapters::output::mcp::Startup;
+        let scratch = Scratch::new("mcp-shutdown");
+        let (_startup, shutdown) =
+            Startup::begin(vec![("slow".into(), server("stall"))], &scratch.0);
+        let pid = stalled_peer(&scratch);
+        drop(shutdown);
+        wait_for_peer(|| process::gone(pid));
+    }
+
+    #[test]
+    fn mcp_deadline_without_poll() {
+        use crate::adapters::output::mcp::Startup;
+        let scratch = Scratch::new("mcp-deadline");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let (mut startup, _shutdown) = Startup::begin_until(
+            vec![
+                ("slow".into(), server("stall")),
+                ("fast".into(), server("ready")),
+            ],
+            &scratch.0,
+            deadline,
+            thread::Builder::new(),
+        );
+        thread::sleep(
+            deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(400),
+        );
+        assert!(process::gone(pid(&scratch, "stalled")));
+        assert!(!process::gone(pid(&scratch, "ready")));
+        let (client, notices) = startup.poll().unwrap();
+        assert_eq!(
+            notices,
+            [r#"MCP server "slow" failed: connection timed out after 30000ms."#]
+        );
+        assert!(client.peers.contains_key("fast"));
+    }
+
+    #[test]
+    fn mcp_plain_prefix_wins_in_either_order() {
+        use crate::adapters::output::mcp::Client;
+        for names in [["plugin:x:y", "plugin_x_y"], ["plugin_x_y", "plugin:x:y"]] {
+            let winner = Scratch::new("mcp-prefix");
+            let loser = Scratch::new("mcp-prefix-loser");
+            let mut notices = Vec::new();
+            let entries = names.into_iter().map(|name| {
+                let workspace = if name == "plugin_x_y" {
+                    &winner.0
+                } else {
+                    &loser.0
+                };
+                (
+                    name.to_string(),
+                    "dynamic",
+                    Some(move || Peer::connect(&server("offer:echo"), workspace, None)),
+                )
+            });
+            let client = Client::assemble(entries, "cli", &mut notices);
+            assert!(client.peers.contains_key("plugin_x_y"));
+            assert!(!client.peers.contains_key("plugin:x:y"));
+            assert!(winner.0.join("started").exists());
+            assert!(!loser.0.join("started").exists());
+        }
+    }
+
+    #[test]
+    fn mcp_first_server_owns_a_colliding_full_name() {
+        use crate::adapters::output::mcp::Client;
+        use crate::application::tools::mcp::Mcp;
+
+        let scratch = Scratch::new("mcp-collision");
+        let mut notices = Vec::new();
+        let mut client = Client::start(
+            Default::default(),
+            vec![
+                ("a".into(), server("offer:b__c")),
+                ("a__b".into(), server("offer:c")),
+            ],
+            vec![],
+            &scratch.0,
+            "cli",
+            &mut notices,
+        );
+        let servers = client.servers();
+        assert_eq!(servers[0].tools[0].name, "b__c");
+        assert!(servers[1].display_name.is_some());
+        assert!(servers[1].tools.is_empty());
+        let call = crate::domain::action::ToolUse {
+            id: "test".into(),
+            name: "mcp__a__b__c".into(),
+            input: Default::default(),
+        };
+        assert!(client.call("a", "b__c", &call).is_ok());
+        assert!(client.call("a__b", "c", &call).is_err());
+        assert_eq!(
+            notices,
+            [
+                r#"MCP tool "c" of server "a__b" is not offered: "mcp__a__b__c" is already a tool of "a"."#
+            ]
+        );
+    }
+
     #[test]
     fn close_delivers_eof_to_a_hidden_peer_in_the_workspace() {
         let scratch = Scratch::new("mcp-close");
-        let mut peer = Peer::connect(&server("normal"), &scratch.0, None).unwrap();
+        let (mut peer, tools) = Peer::connect(&server("normal"), &scratch.0, None).unwrap();
         assert_eq!(peer.info.name, "test");
-        assert!(peer.list_tools().unwrap().is_empty());
+        assert!(tools.is_empty());
         let result = peer.call_tool("env", json!({}), "t").unwrap();
         assert_eq!(
             json!(result.content),
@@ -327,7 +531,7 @@ mod tests {
     #[test]
     fn drop_ends_a_peer_and_its_descendant_after_the_eof_grace_period() {
         let scratch = Scratch::new("mcp-drop");
-        let peer = Peer::connect(&server("stubborn"), &scratch.0, None).unwrap();
+        let (peer, _) = Peer::connect(&server("stubborn"), &scratch.0, None).unwrap();
         let parent = pid(&scratch, "started");
         let descendant = pid(&scratch, "descendant");
         assert!(!process::gone(parent) && !process::gone(descendant));

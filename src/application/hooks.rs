@@ -95,6 +95,7 @@ pub fn decide(
             if !matches!(
                 q.ask,
                 Ask::Command(_)
+                    | Ask::Mcp
                     | Ask::ShellPath { .. }
                     | Ask::Edit(_)
                     | Ask::WebFetch { .. }

@@ -47,7 +47,7 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use super::session::{self as sessions, Opened, Opener};
 use super::{cli, selection};
 use crate::adapters::output::{
-    agents, commands, credentials, files, git_ignore, history, instructions, plugins, process,
+    agents, commands, credentials, files, git_ignore, history, instructions, mcp, plugins, process,
     profile, settings, temporary, tools,
 };
 use crate::application::chat::{Chat, Credential};
@@ -225,6 +225,7 @@ pub struct Launched {
     /// Bare `--resume` defers opening until the picker returns a selection.
     pub opened: Option<Opened>,
     pub plugin_dirs: Vec<String>,
+    pub servers: Vec<(String, mcp::StdioConfig)>,
     pub resume_flags: String,
 }
 
@@ -621,6 +622,9 @@ fn session<P: Profile>(
     // trusted, and go with every prompt's request (ADR 0026, ADR 0044). The environment names the
     // working directories the Actions judge against: the settings' and the accepted `--add-dir`
     // folders (read-outside-prompt-120x40.json, cases[1]).
+    // Drop the shell's Actions first for an orderly EOF. A detached Turn may still
+    // hold the client on an error return or while blocked in a server call.
+    let _shutdown;
     let actions = shell_actions(
         &workspace,
         &permissions,
@@ -670,6 +674,11 @@ fn session<P: Profile>(
         }
     }
     let mut transcript = conversation.open_journal(opened.recorder, &opened.reopened);
+    if !launch.servers.is_empty() {
+        let (startup, shutdown) = mcp::Startup::begin(launch.servers, &workspace);
+        _shutdown = shutdown;
+        conversation.mcp_startup = Some((startup, opened.reopened.records));
+    }
     transcript.extend(
         failures
             .into_iter()
@@ -1587,7 +1596,8 @@ impl Shell<'_> {
     }
 
     fn can_drain(&self) -> bool {
-        !self.conversation.queue_paused
+        self.conversation.mcp_startup.is_none()
+            && !self.conversation.queue_paused
             && !self.conversation.busy()
             && !self.conversation.modal()
             && !self.checking_skills()
@@ -1794,6 +1804,9 @@ impl Shell<'_> {
         self.transcript = self
             .conversation
             .open_journal(opened.recorder, &opened.reopened);
+        if let Some((_, records)) = &mut self.conversation.mcp_startup {
+            *records = opened.reopened.records;
+        }
         self.scroll = 0;
         Ok(true)
     }
@@ -2515,7 +2528,9 @@ impl Shell<'_> {
         let mut placeholder = self.conversation.placeholder();
         for effect in &self.queue {
             if let Effect::Submit(line) = effect {
-                placeholder = Some("Press up to edit queued messages");
+                if self.conversation.mcp_startup.is_none() {
+                    placeholder = Some("Press up to edit queued messages");
+                }
                 let rows = group.get_or_insert_default();
                 if !rows.is_empty() {
                     rows.push(String::new());
@@ -2529,7 +2544,7 @@ impl Shell<'_> {
                 );
             }
         }
-        if panel.is_none() && self.has_prompts() {
+        if panel.is_none() && self.has_prompts() && self.conversation.mcp_startup.is_none() {
             group
                 .get_or_insert_default()
                 .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());

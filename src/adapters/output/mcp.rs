@@ -1,10 +1,12 @@
-//! The MCP client and the stdio peers of a print run.
+//! The MCP client and the stdio peers of a launch.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout};
-use std::time::Instant;
+use std::sync::{mpsc, Arc, Mutex, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
@@ -45,7 +47,10 @@ pub struct ServerInfo {
 }
 
 /// Read and validate every entry before starting even the first process.
-pub fn config(path: &str) -> Result<Vec<(String, StdioConfig)>, String> {
+pub fn config(path: Option<&str>) -> Result<Vec<(String, StdioConfig)>, String> {
+    let Some(path) = path else {
+        return Ok(Vec::new());
+    };
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read file {path}: {e}"))?;
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|e| format!("invalid JSON in {path}: {e}"))?;
@@ -130,6 +135,192 @@ pub struct Client {
     peers: BTreeMap<String, Peer>,
 }
 
+const START_LIMIT: Duration = Duration::from_secs(30);
+type Connection = Result<(Peer, Vec<Tool>), Error>;
+
+#[derive(Default)]
+struct ProcessSlot {
+    process: Weak<stdio::Process>,
+    closed: bool,
+    ready: bool,
+}
+
+type Slot = Arc<Mutex<ProcessSlot>>;
+
+impl ProcessSlot {
+    fn close(&mut self) {
+        self.closed = true;
+        if let Some(process) = self.process.upgrade() {
+            process.end_tree();
+        }
+    }
+}
+
+fn start_in_slot<T>(
+    slot: &Slot,
+    deadline: Instant,
+    start: impl FnOnce() -> Result<(stdio::Process, T), Error>,
+) -> Result<(Arc<stdio::Process>, T), Error> {
+    // On Windows creation precedes job assignment. Shutdown must wait for both.
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.closed || Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    let (process, pipes) = start()?;
+    let process = Arc::new(process);
+    slot.process = Arc::downgrade(&process);
+    if Instant::now() >= deadline {
+        slot.close();
+        return Err(Error::Timeout);
+    }
+    Ok((process, pipes))
+}
+
+fn stop(slot: &Slot) {
+    slot.lock().unwrap_or_else(|e| e.into_inner()).close();
+}
+
+fn expire(slot: &Slot) -> bool {
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if !slot.ready {
+        slot.close();
+    }
+    !slot.ready
+}
+
+/// Leave ordinary EOF shutdown to Client. End any trees still held by a
+/// startup worker or a Turn blocked in tools/call as the shell exits.
+pub struct Shutdown {
+    slots: Vec<Slot>,
+    timer: Weak<mpsc::Sender<()>>,
+}
+
+impl Drop for Shutdown {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.upgrade() {
+            let _ = timer.send(());
+        }
+        for slot in &self.slots {
+            stop(slot);
+        }
+    }
+}
+
+struct Pending {
+    name: String,
+    slot: Slot,
+    worker: io::Result<thread::JoinHandle<Connection>>,
+}
+
+/// Shell launches have only dynamic servers. Connect independently but
+/// resolve collisions and emit notices in configuration order.
+pub struct Startup {
+    deadline: Instant,
+    pending: Vec<Pending>,
+}
+
+impl Startup {
+    pub fn begin(servers: Vec<(String, StdioConfig)>, workspace: &Path) -> (Self, Shutdown) {
+        Self::begin_until(
+            servers,
+            workspace,
+            Instant::now() + START_LIMIT,
+            thread::Builder::new(),
+        )
+    }
+
+    fn begin_until(
+        servers: Vec<(String, StdioConfig)>,
+        workspace: &Path,
+        deadline: Instant,
+        timer_thread: thread::Builder,
+    ) -> (Self, Shutdown) {
+        let mut pending = Vec::new();
+        // Only workers keep the sender alive. The last one disconnects the
+        // timer even when the shell is in a modal loop and never polls.
+        let (sender, timer) = mpsc::channel();
+        let sender = Arc::new(sender);
+        let mut shutdown = Shutdown {
+            slots: Vec::new(),
+            timer: Arc::downgrade(&sender),
+        };
+        for (name, mut config) in servers {
+            let workspace = workspace.to_owned();
+            let slot = Slot::default();
+            shutdown.slots.push(slot.clone());
+            let process_slot = slot.clone();
+            let sender = sender.clone();
+            let worker = thread::Builder::new().spawn(move || {
+                let _until_finished = sender;
+                session_names(&mut config.env, &workspace, "cli");
+                let (process, (reader, writer)) = start_in_slot(&process_slot, deadline, || {
+                    let (process, reader, writer) = stdio::start(&config, &workspace, None)?;
+                    Ok((process, (reader, writer)))
+                })?;
+                let mut protocol = Protocol::new(reader, writer, &workspace);
+                let result = protocol.handshake(deadline);
+                // Commit success under the same lock used by both deadline checks.
+                let mut slot = process_slot.lock().unwrap_or_else(|e| e.into_inner());
+                if slot.closed || Instant::now() >= deadline {
+                    slot.close();
+                    return Err(Error::Timeout);
+                }
+                let (info, tools) = result?;
+                slot.ready = true;
+                Ok((
+                    Peer {
+                        info,
+                        protocol,
+                        _process: process,
+                    },
+                    tools,
+                ))
+            });
+            pending.push(Pending { name, slot, worker });
+        }
+        let slots = shutdown.slots.clone();
+        // If the timer cannot start, poll still expires unfinished connections.
+        let _ = timer_thread.spawn(move || {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if timer.recv_timeout(remaining) == Err(mpsc::RecvTimeoutError::Timeout) {
+                for slot in slots {
+                    expire(&slot);
+                }
+            }
+        });
+        (Self { deadline, pending }, shutdown)
+    }
+
+    pub fn poll(&mut self) -> Option<(Client, Vec<String>)> {
+        if Instant::now() < self.deadline
+            && self
+                .pending
+                .iter()
+                .any(|p| p.worker.as_ref().is_ok_and(|w| !w.is_finished()))
+        {
+            return None;
+        }
+        let entries = self
+            .pending
+            .drain(..)
+            .map(|Pending { name, slot, worker }| {
+                let connect = move || {
+                    let worker = worker?;
+                    if !worker.is_finished() && expire(&slot) {
+                        return Err(Error::Timeout);
+                    }
+                    worker
+                        .join()
+                        .unwrap_or_else(|_| Err(Error::Failed("MCP startup worker stopped".into())))
+                };
+                (name, "dynamic", Some(connect))
+            });
+        let mut notices = Vec::new();
+        let client = Client::assemble(entries, "cli", &mut notices);
+        Some((client, notices))
+    }
+}
+
 /// The names a started server finds beside the inherited environment (ADR 0046, and ADR 0037 as
 /// amended there): Ryuzi's counterparts of three names the comparator sets
 /// (fixtures/protocols/mcp-client-lifecycle-print.json lists them). A value the configuration
@@ -171,11 +362,36 @@ impl Client {
                 (name, "plugin", config, Some(plugin))
             })
         });
+        let entries =
+            project
+                .chain(dynamic)
+                .chain(plugins)
+                .map(|(name, source, config, plugin)| {
+                    let connect = config.map(|mut config| {
+                        move || {
+                            session_names(&mut config.env, workspace, entrypoint);
+                            Peer::connect(&config, workspace, plugin)
+                        }
+                    });
+                    (name, source, connect)
+                });
+        Self::assemble(entries, entrypoint, notices)
+    }
+
+    fn assemble<F: FnOnce() -> Connection>(
+        entries: impl Iterator<Item = (String, &'static str, Option<F>)>,
+        entrypoint: &str,
+        notices: &mut Vec<String>,
+    ) -> Self {
         let mut peers = BTreeMap::new();
         let mut servers = Vec::new();
         let mut prefixes = BTreeMap::new();
-        for (name, source, config, plugin) in project.chain(dynamic).chain(plugins) {
-            let mut server = Server {
+        // Preferring unchanged names is Ryuzi's own choice, supported by neither
+        // a recording nor a reading of the comparator's code. A saved rule names
+        // the rewritten full name and follows whichever tool of that server has it.
+        let mut candidates = Vec::new();
+        for (name, source, connect) in entries {
+            let server = Server {
                 name,
                 source,
                 display_name: None,
@@ -183,37 +399,71 @@ impl Client {
             };
             // A failed connection still reserves the names its permission rules refer to.
             let prefix = server.tool_prefix();
-            if let Some(earlier) = prefixes.get(&prefix) {
-                let name = &server.name;
-                if name == earlier {
-                    notices.push(format!(
-                        "MCP server {name:?} was not started: another server already has that name."
-                    ));
-                    continue;
-                }
+            let owner = prefixes
+                .entry(prefix)
+                .or_insert_with(|| (server.name.clone(), candidates.len()));
+            if !plain_name(&owner.0) && plain_name(&server.name) {
+                *owner = (server.name.clone(), candidates.len());
+            }
+            candidates.push((server, connect));
+        }
+        let mut owners = BTreeMap::new();
+        for (index, (mut server, connect)) in candidates.into_iter().enumerate() {
+            let name = &server.name;
+            let (earlier, owner) = &prefixes[&server.tool_prefix()];
+            if name != earlier {
                 notices.push(format!(
                     "MCP server {name:?} was not started: its tool names would be the same as those of {earlier:?}."
                 ));
                 servers.push(server);
                 continue;
             }
-            prefixes.insert(prefix, server.name.clone());
-            let config = config.map(|mut config| {
-                session_names(&mut config.env, workspace, entrypoint);
-                config
-            });
-            if let Some(mut peer) = config.and_then(|c| Peer::connect(&c, workspace, plugin).ok()) {
-                let tools = if peer.info.capabilities["tools"].is_object() {
-                    peer.list_tools()
-                } else {
-                    Ok(Vec::new())
-                };
-                if let Ok(tools) = tools {
-                    server.display_name = Some(peer.info.name.clone());
-                    server.tools = tools;
-                    peers.insert(server.name.clone(), peer);
-                } else {
-                    peer.close();
+            if *owner != index {
+                notices.push(format!(
+                    "MCP server {name:?} was not started: another server already has that name."
+                ));
+                continue;
+            }
+            if let Some(connect) = connect {
+                match connect() {
+                    Ok((peer, tools)) => {
+                        server.display_name = Some(peer.info.name.clone());
+                        let count = tools.iter().filter(|tool| tool.name.is_empty()).count();
+                        if count > 0 {
+                            let noun = if count == 1 { "tool" } else { "tools" };
+                            notices.push(format!(
+                                "MCP server {:?} skipped {count} {noun} without a name. First: \"\".",
+                                server.name
+                            ));
+                        }
+                        for mut tool in tools.into_iter().filter(|tool| !tool.name.is_empty()) {
+                            let full = server.full_name(&tool);
+                            if let Some(&(ref earlier, index)) = owners.get(&full) {
+                                if earlier == &server.name && plain_name(&tool.name) {
+                                    let previous: &mut Tool = &mut server.tools[index];
+                                    if !plain_name(&previous.name) {
+                                        std::mem::swap(previous, &mut tool);
+                                    }
+                                }
+                                notices.push(format!(
+                                    "MCP tool {:?} of server {:?} is not offered: {full:?} is already a tool of {earlier:?}.",
+                                    tool.name, server.name
+                                ));
+                                continue;
+                            }
+                            owners.insert(full, (server.name.clone(), server.tools.len()));
+                            server.tools.push(tool);
+                        }
+                        peers.insert(server.name.clone(), peer);
+                    }
+                    Err(Error::Timeout) => notices.push(format!(
+                        "MCP server {:?} failed: connection timed out after 30000ms.",
+                        server.name
+                    )),
+                    Err(_) if entrypoint == "cli" => {
+                        notices.push(format!("MCP server {:?} failed to start.", server.name))
+                    }
+                    Err(_) => {}
                 }
             }
             servers.push(server);
@@ -228,12 +478,21 @@ impl Mcp for Client {
     }
 
     fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String> {
+        if !self.servers.iter().any(|s| {
+            s.name == server
+                && s.tools
+                    .iter()
+                    .any(|t| t.name == tool && s.full_name(t) == call.name)
+        }) {
+            return Err(format!("MCP tool {} is unavailable", call.name));
+        }
         self.peers
             .get_mut(server)
             .ok_or_else(|| format!("MCP server {server} is unavailable"))?
             .call_tool(tool, Value::Object(call.input.clone()), &call.id)
             .map_err(|error| match error {
                 Error::Failed(text) => text,
+                Error::Timeout => "MCP request timed out".into(),
                 Error::Rpc(error) => error["message"]
                     .as_str()
                     .map(str::to_owned)
@@ -252,6 +511,7 @@ impl Drop for Client {
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
+    Timeout,
     Failed(String),
     Rpc(Value),
 }
@@ -266,7 +526,7 @@ pub struct Peer {
     pub info: ServerInfo,
     // Fields drop in order. Close stdin before waiting for the server to exit.
     protocol: Protocol<BufReader<ChildStdout>, ChildStdin>,
-    _process: stdio::Process,
+    _process: Arc<stdio::Process>,
 }
 
 impl Peer {
@@ -274,19 +534,39 @@ impl Peer {
         config: &StdioConfig,
         workspace: &Path,
         plugin: Option<&Plugin>,
-    ) -> Result<Self, Error> {
+    ) -> Result<(Self, Vec<Tool>), Error> {
+        let deadline = Instant::now() + START_LIMIT;
         let (process, reader, writer) = stdio::start(config, workspace, plugin)?;
         let mut protocol = Protocol::new(reader, writer, workspace);
-        let info = protocol.initialize(None)?;
-        Ok(Self {
-            info,
-            protocol,
-            _process: process,
-        })
-    }
-
-    pub fn list_tools(&mut self) -> Result<Vec<Tool>, Error> {
-        self.protocol.list_tools(None)
+        // A deadline checked between lines cannot interrupt a blocked pipe. Keep the
+        // process here while the worker owns the pipes for the entire handshake.
+        let (send, receive) = mpsc::channel();
+        std::thread::Builder::new().spawn(move || {
+            let result = protocol
+                .handshake(deadline)
+                .map(|(info, tools)| (info, protocol, tools));
+            let _ = send.send(result);
+        })?;
+        match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Ok((info, protocol, tools))) => Ok((
+                Self {
+                    info,
+                    protocol,
+                    _process: Arc::new(process),
+                },
+                tools,
+            )),
+            Err(mpsc::RecvTimeoutError::Timeout) | Ok(Err(Error::Timeout)) => {
+                process.end_tree();
+                // Reap outside the connection budget, without waiting for the EOF grace period.
+                std::thread::spawn(move || drop(process));
+                Err(Error::Timeout)
+            }
+            Ok(Err(error)) => Err(error),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(Error::Failed("MCP startup worker stopped".into()))
+            }
+        }
     }
 
     pub fn call_tool(
@@ -325,6 +605,16 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
             workspace: workspace.to_owned(),
             next_id: 0,
         }
+    }
+
+    fn handshake(&mut self, deadline: Instant) -> Result<(ServerInfo, Vec<Tool>), Error> {
+        let info = self.initialize(Some(deadline))?;
+        let tools = if info.capabilities["tools"].is_object() {
+            self.list_tools(Some(deadline))?
+        } else {
+            Vec::new()
+        };
+        Ok((info, tools))
     }
 
     fn initialize(&mut self, deadline: Option<Instant>) -> Result<ServerInfo, Error> {
@@ -381,6 +671,7 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
             .map(|tool| {
                 Ok(Tool {
                     name: string(tool, "name")?,
+                    title: tool["title"].as_str().map(str::to_owned),
                     description: tool["description"].as_str().map(str::to_owned),
                     input_schema: tool["inputSchema"].clone(),
                 })
@@ -442,7 +733,7 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
         let mut line = Vec::new();
         loop {
             if deadline.is_some_and(|end| Instant::now() >= end) {
-                return Err(Error::Failed("MCP request timed out".into()));
+                return Err(Error::Timeout);
             }
             line.clear();
             if self.reader.read_until(b'\n', &mut line)? == 0 {

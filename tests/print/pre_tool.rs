@@ -2,6 +2,8 @@
 //! captures used project hooks, so install their scripts in the user's file here.
 use super::*;
 use crate::common::mock::tool_use_script;
+#[path = "../common/mcp_peer.rs"]
+mod mcp_peer;
 
 const ID: &str = "toolu_c10_000001";
 const ALLOWED: &[&str] = &["--allowedTools", "Bash(mkdir marker)"];
@@ -832,6 +834,38 @@ fn quiet_vs_ask() {
 fn baseline(dirs: &FreshDirs) -> String {
     let ws = dirs.workspace.display();
     format!("mkdir in '{}' needs approval. The path is inside the working directories for this session ('{ws}'), and Ryuzi asks before a shell command creates, changes or removes files there.",dirs.workspace.join("marker").display())
+}
+
+#[test]
+fn mcp_hook_ask_matches_bash() {
+    let dirs = FreshDirs::new();
+    let bash = run(&dirs, &config(&dirs, &answer("ask")), &[]);
+    assert_eq!(bash.tool()["content"], "c10 JSON ask reason");
+    let dirs = FreshDirs::new();
+    let name = "mcp__probe__echo";
+    let mut settings = config(&dirs, &answer("ask"));
+    settings["hooks"]["PreToolUse"][0]["matcher"] = json!(name);
+    let path = dirs.harness().join("mcp.json");
+    let server = json!({"command":mcp_peer::peer(),"args":["--log","peer.jsonl"]});
+    fs::write(&path, json!({"mcpServers":{"probe":server}}).to_string()).unwrap();
+    let mcp = execute(
+        &dirs,
+        &settings,
+        &[(name, ID, json!({"text":"hello"}))],
+        &["--mcp-config", path.to_str().unwrap()],
+        "include",
+    );
+    assert_eq!(mcp.tool(), bash.tool());
+    assert_eq!(
+        mcp.record("user")["tool_result_meta"],
+        bash.record("user")["tool_result_meta"]
+    );
+    let mut expected = stable(bash.record("permission_denied"));
+    expected["tool_name"] = json!(name);
+    assert_eq!(stable(mcp.record("permission_denied")), expected);
+    assert!(!fs::read_to_string(dirs.workspace.join("peer.jsonl"))
+        .unwrap()
+        .contains("tools/call"));
 }
 
 #[test]

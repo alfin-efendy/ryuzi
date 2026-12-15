@@ -28,7 +28,7 @@ use super::wrap;
 use crate::adapters::input::{accounts, combos, failure, selection};
 use crate::adapters::output::catalog::{Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
-use crate::adapters::output::process;
+use crate::adapters::output::{mcp, process};
 use crate::application::chat::{
     replacement, BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
     USER_INTERRUPT,
@@ -140,6 +140,9 @@ pub struct Conversation {
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
     /// offers no tools.
     actions: Option<(SharedActions, SaveRule)>,
+    mcp: McpTools,
+    // Retain the current journal chain until ToolSearch can see the server inventory.
+    pub(super) mcp_startup: Option<(mcp::Startup, Vec<Record>)>,
     /// Last snapshot before a Turn takes the Actions lock.
     footer_shells: Vec<tools::RunningShell>,
     shell_focus: bool,
@@ -565,20 +568,116 @@ impl TurnLog {
     }
 }
 
+// The Turn holds the Actions lock while waiting for permission and for a server reply.
+// Keep the display data by full name, which cannot be split unambiguously on "__".
+type McpTools = std::collections::BTreeMap<String, Arc<McpTool>>;
+
+struct McpTool {
+    server: String,
+    name: String,
+    title: Option<String>,
+    description: String,
+    workspace: String,
+}
+
+impl McpTool {
+    fn inventory(servers: &[tools::mcp::Server], places: &Places) -> McpTools {
+        let mut inventory = McpTools::new();
+        let workspace = places
+            .root()
+            .map(|root| view::shown_workspace(root, places.home.as_deref()))
+            .unwrap_or_default();
+        let workspace = web_permission_text(&workspace, false);
+        for server in servers {
+            let name = web_permission_text(&server.name, false);
+            for tool in &server.tools {
+                // The recorded echo definition has no title and appears as "Echo Tool".
+                let mut label = tool.name.clone();
+                if let (None, Some(first)) = (&tool.title, label.chars().next()) {
+                    label.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
+                }
+                let description = tool.description.as_deref().unwrap_or_default();
+                let display = Self {
+                    server: name.to_string(),
+                    name: web_permission_text(&label, false).into_owned(),
+                    title: tool
+                        .title
+                        .as_deref()
+                        .map(|s| web_permission_text(s, false).into_owned()),
+                    description: web_permission_text(description, false).into_owned(),
+                    workspace: workspace.to_string(),
+                };
+                inventory.insert(server.full_name(tool), Arc::new(display));
+            }
+        }
+        inventory
+    }
+
+    // Split the available cells evenly, giving unused space back to the longer name.
+    fn pair(&self, tool: &str, room: usize) -> String {
+        let cells = room.saturating_sub(3); // " — "
+        let server =
+            wrap::cells(&self.server).min((cells / 2).max(cells.saturating_sub(wrap::cells(tool))));
+        let middle = |text: &str, n: usize| view::cut_path(text, n, n.saturating_sub(1) / 2);
+        format!(
+            "{} — {}",
+            middle(&self.server, server),
+            middle(tool, cells - server)
+        )
+    }
+
+    fn heading(&self, room: usize) -> String {
+        let mut heading = self.pair(&self.name, room);
+        if self.title.is_none() && wrap::cells(&heading) + 5 <= room {
+            heading.push_str(" Tool");
+        }
+        heading
+    }
+
+    fn remember(&self, first: &str, label: &str, room: usize) -> Vec<String> {
+        // Keep the names together on a continuation row on narrow screens.
+        let mut rows = Vec::new();
+        let prefix = format!("{first}{label}");
+        let inline = room.saturating_sub(wrap::cells(label) + 1);
+        let (prefix, available) = if inline < 8 + 3 + 8 {
+            rows.push(prefix);
+            (" ".repeat(CHOICE_INDENT), room)
+        } else {
+            (format!("{prefix} "), inline)
+        };
+        let names = self.pair(&self.name, available);
+        let remaining = available.saturating_sub(wrap::cells(&names));
+        let mut row = format!("{prefix}{names}");
+        if remaining > 0 {
+            row.push_str(&view::cut(
+                &format!(" commands in {}", self.workspace),
+                remaining,
+            ));
+        }
+        rows.push(row);
+        rows
+    }
+}
+
+struct CallContext<'a> {
+    places: Option<&'a Places>,
+    mode: Mode,
+    mcp: &'a McpTools,
+}
+
 impl Running {
     /// The same tool rows are due whether poll or replacement takes the event.
     fn tool_event(
         &mut self,
         event: Event,
         now: Instant,
-        places: Option<&Places>,
-        mode: Mode,
+        context: CallContext<'_>,
         transcript: &mut Vec<Entry>,
         usage: &mut SessionUsage,
     ) {
         match event {
             Event::Delta(Delta::ToolStart(tool)) => {
-                self.show(Call::streaming(tool, now), transcript);
+                self.show(Call::streaming(tool, now, context.mcp), transcript);
             }
             Event::Delta(Delta::ToolInput(text)) => {
                 self.received += text.chars().count();
@@ -587,8 +686,8 @@ impl Running {
                 let mut shown = self
                     .call
                     .take_if(|call| call.phase == Phase::Streaming)
-                    .unwrap_or_else(|| Call::streaming(call.name.clone(), now));
-                shown.describe(&call, places, mode);
+                    .unwrap_or_else(|| Call::streaming(call.name.clone(), now, context.mcp));
+                shown.describe(&call, context.places, context.mode);
                 shown.phase = Phase::Stopped;
                 self.pending.push(shown);
             }
@@ -759,7 +858,7 @@ impl Running {
                     .strip_prefix("<tool_use_error>")
                     .and_then(|text| text.strip_suffix("</tool_use_error>"))
                     .unwrap_or(content);
-                let row = format!("  ⎿ \u{a0}{error}");
+                let row = format!("  ⎿ \u{a0}{}", web_permission_text(error, false));
                 match transcript.last_mut() {
                     Some(Entry::Rows(rows)) => rows.push(row),
                     _ => transcript.push(Entry::Rows(vec![row])),
@@ -770,7 +869,11 @@ impl Running {
             _ => {}
         }
         match report {
-            Report::Ran { .. } | Report::Mcp { .. } => call.phase = Phase::Ran,
+            Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Mcp { .. } => {
+                call.phase = Phase::Ran;
+                call.result = Some(web_permission_text(content, false).into_owned());
+            }
             Report::Searched { requests, .. } => {
                 let status = match requests {
                     0 => "Did no searches".to_owned(),
@@ -901,6 +1004,8 @@ impl Running {
 /// The running Turn's tool call: its tool, command and description, or file as shown, once its
 /// block stopped, how far it got, and when it started, which its row's blinking counts from.
 struct Call {
+    server: Option<String>,
+    result: Option<String>,
     move_drawn: bool,
     move_pending: bool,
     id: String,
@@ -980,8 +1085,10 @@ enum Phase {
 }
 
 impl Call {
-    fn streaming(tool: String, started: Instant) -> Self {
+    fn streaming(tool: String, started: Instant, mcp: &McpTools) -> Self {
         Self {
+            server: mcp.get(&tool).map(|tool| tool.server.clone()),
+            result: None,
             move_drawn: false,
             move_pending: false,
             id: String::new(),
@@ -1006,6 +1113,10 @@ impl Call {
     fn describe(&mut self, call: &ToolUse, places: Option<&Places>, mode: Mode) {
         self.id.clone_from(&call.id);
         self.tool.clone_from(&call.name);
+        if self.tool.starts_with("mcp__") {
+            // Even "command" and "description" are arbitrary arguments here.
+            return;
+        }
         self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
         self.description = call.text("description").map(str::to_owned);
@@ -1040,12 +1151,22 @@ impl Call {
 
     /// The rows of the call's group while the Turn runs, its first two cells blinking at `now`
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json, bash-prompt-deny-120x40.json).
-    fn rows(&self, now: Instant, cancel: &Cancel) -> Vec<String> {
+    fn rows(&self, now: Instant, cancel: &Cancel, width: usize) -> Vec<String> {
         let shown = now.saturating_duration_since(self.started);
         let blink = match (shown.as_millis() / BLINK.as_millis()) % 2 {
             0 => "● ",
             _ => "  ",
         };
+        if let Some(server) = &self.server {
+            if let Some(result) = &self.result {
+                return Entry::Answered {
+                    row: self.ran(),
+                    result: vec![result.clone()],
+                }
+                .rows(width);
+            }
+            return wrap::hard(&format!("{blink}Calling {server}…"), width);
+        }
         // A Read names its file once its block stopped
         // (fixtures/authorization/read-outside-prompt-120x40.json: 'Reading ~\outside\notes.txt').
         let reading = self
@@ -1325,6 +1446,9 @@ impl Call {
     /// error (fixtures/authorization/bash-failures-120x40.json: 'Ran 1 shell command · 1
     /// failed').
     fn ran(&self) -> String {
+        if let Some(server) = &self.server {
+            return format!("  Called {server}");
+        }
         let row = match self.tool.as_str() {
             "Bash" => "  Ran 1 shell command".to_owned(),
             "Read" => "  Read 1 file".to_owned(),
@@ -1426,6 +1550,7 @@ fn transcript(
     records: &[Record],
     places: Option<&Places>,
     mode: Mode,
+    mcp: &McpTools,
     recorder: &Recorder,
     points: &mut Vec<Point>,
 ) -> Vec<Entry> {
@@ -1542,7 +1667,7 @@ fn transcript(
                             entries.push(Entry::Reply(text.clone()));
                         }
                         Content::ToolUse(call) => {
-                            let mut shown = Call::streaming(call.name.clone(), Instant::now());
+                            let mut shown = Call::streaming(call.name.clone(), Instant::now(), mcp);
                             shown.describe(call, places, mode);
                             shown.phase = Phase::Running;
                             shown.change = points
@@ -1684,7 +1809,14 @@ fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
 /// Render saved records without installing a journal or restoring history into a live chat.
 pub(super) fn preview(records: &[Record]) -> Vec<Entry> {
     let recorder = Recorder::new(Box::new(crate::application::session::Unsaved));
-    transcript(records, None, Mode::Default, &recorder, &mut Vec::new())
+    transcript(
+        records,
+        None,
+        Mode::Default,
+        &McpTools::new(),
+        &recorder,
+        &mut Vec::new(),
+    )
 }
 
 /// What a tool's group row counts: shell commands for Bash, calls otherwise.
@@ -1764,6 +1896,7 @@ const ACCEPT_EDITS: &str = "Yes, and switch to accept edits (auto-approve file e
 /// a frame has shown it, the inputs Tab made of Yes and of No (Tab to amend), each with its own
 /// words, and where the answer goes.
 struct Prompt {
+    mcp: Option<Arc<McpTool>>,
     call: ToolUse,
     search: Option<String>,
     question: Question,
@@ -1821,6 +1954,7 @@ impl Prompt {
                 "Yes, and always allow access to {} from this project",
                 dir.display()
             )),
+            Offer::Rule(_) if self.mcp.is_some() => Some("Yes, and don't ask again for".into()),
             Offer::Rule(rule) => Some(match &self.question.ask {
                 Ask::Skill { workspace, .. } => format!(
                     "Yes, and don't ask again for {} in {}",
@@ -2685,6 +2819,8 @@ impl Conversation {
             detailed: false,
             placeholder: None,
             actions: None,
+            mcp: McpTools::new(),
+            mcp_startup: None,
             footer_shells: Vec::new(),
             shell_focus: false,
             places: None,
@@ -2815,6 +2951,7 @@ impl Conversation {
             &reopened.records,
             self.places.as_ref(),
             self.mode(),
+            &self.mcp,
             &recorder,
             &mut points,
         );
@@ -2873,6 +3010,9 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        if let Some((_, records)) = &mut self.mcp_startup {
+            records.clear();
+        }
         self.usage = SessionUsage::new();
         self.previous = None;
         self.chat.restore(Vec::new());
@@ -3321,6 +3461,9 @@ impl Conversation {
                             // Surviving records include discoveries before a summary.
                             if let Some(branch) = &branch {
                                 actions.restore_tools(&branch.records);
+                                if let Some((_, records)) = &mut self.mcp_startup {
+                                    records.clone_from(&branch.records);
+                                }
                             } else {
                                 actions.restore_messages(self.chat.history().iter());
                             }
@@ -3345,6 +3488,7 @@ impl Conversation {
                                 &branch.records,
                                 self.places.as_ref(),
                                 tools::judged(&self.judgement).shell_mode(),
+                                &self.mcp,
                                 &journal,
                                 &mut self.points,
                             );
@@ -4651,8 +4795,11 @@ impl Conversation {
             running.tool_event(
                 event,
                 Instant::now(),
-                self.places.as_ref(),
-                self.mode(),
+                CallContext {
+                    places: self.places.as_ref(),
+                    mode: self.mode(),
+                    mcp: &self.mcp,
+                },
                 transcript,
                 &mut self.usage,
             );
@@ -4694,7 +4841,7 @@ impl Conversation {
                         &mut self.usage,
                     );
                 } else if call.name != "ToolSearch" || reason == tools::CANCELLED {
-                    let mut shown = Call::streaming(call.name.clone(), Instant::now());
+                    let mut shown = Call::streaming(call.name.clone(), Instant::now(), &self.mcp);
                     shown.describe(call, self.places.as_ref(), self.mode());
                     transcript.push(Entry::Rows(shown.not_run()));
                 }
@@ -4897,6 +5044,25 @@ impl Conversation {
         queue: &mut super::Queue,
         input_pending: bool,
     ) -> bool {
+        if let Some((client, notices)) = self
+            .mcp_startup
+            .as_mut()
+            .and_then(|(startup, _)| startup.poll())
+        {
+            let (_, records) = self.mcp_startup.take().unwrap();
+            let (actions, _) = self.actions.as_ref().expect("shell actions");
+            let mut shared = actions.lock().unwrap();
+            shared.set_mcp(client);
+            if !records.is_empty() {
+                shared.restore_tools(&records);
+            }
+            self.mcp = McpTool::inventory(shared.servers(), &shared.places());
+            transcript.extend(
+                notices
+                    .into_iter()
+                    .map(|notice| Entry::Notice(web_permission_text(&notice, false).into_owned())),
+            );
+        }
         self.poll_operation(transcript);
         self.show_waiting_prompt();
         self.refresh_background(now);
@@ -4991,7 +5157,10 @@ impl Conversation {
                         continue;
                     }
                     if running.select(&call.id, transcript).is_none() {
-                        running.show(Call::streaming(call.name.clone(), now), transcript);
+                        running.show(
+                            Call::streaming(call.name.clone(), now, &self.mcp),
+                            transcript,
+                        );
                     }
                     let file =
                         from_root(call.file_path().unwrap_or_default(), self.places.as_ref());
@@ -5018,6 +5187,7 @@ impl Conversation {
                         }
                     }
                     let prompt = Box::new(Prompt {
+                        mcp: self.mcp.get(&call.name).cloned(),
                         call,
                         search,
                         question,
@@ -5092,8 +5262,11 @@ impl Conversation {
                 event => running.tool_event(
                     event,
                     now,
-                    self.places.as_ref(),
-                    tools::judged(&self.judgement).shell_mode(),
+                    CallContext {
+                        places: self.places.as_ref(),
+                        mode: tools::judged(&self.judgement).shell_mode(),
+                        mcp: &self.mcp,
+                    },
                     transcript,
                     &mut self.usage,
                 ),
@@ -5277,7 +5450,7 @@ impl Conversation {
                 return Some(until.min(now + POLL));
             }
         }
-        if self.background_count() != Some(0) {
+        if self.mcp_startup.is_some() || self.background_count() != Some(0) {
             return Some(now + POLL);
         }
         if self.busy() {
@@ -5393,7 +5566,7 @@ impl Conversation {
                         "ToolSearch" | "AskUserQuestion" | "ExitPlanMode"
                     )
                 })
-                .map(|call| call.rows(now, &running.cancel));
+                .map(|call| call.rows(now, &running.cancel, width));
         };
         let stopped = thinking.stopped?;
         let shown = now.saturating_duration_since(running.started + stopped);
@@ -6184,6 +6357,50 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     };
     let mut margin = true;
     let question = match tool {
+        _ if let Some(mcp) = &prompt.mcp => {
+            use std::io::Write;
+            // Bound formatting before wrapping, including JSON strings and nested values.
+            // The usual panel fitter below keeps the question and its controls together.
+            let mut buffer = vec![0; width.saturating_mul(height)];
+            let mut preview = |text: std::fmt::Arguments<'_>| {
+                let mut out = buffer.as_mut_slice();
+                let clipped = out.write_fmt(text).is_err();
+                let left = out.len();
+                let text = String::from_utf8_lossy(&buffer[..buffer.len() - left]);
+                let mut text = web_permission_text(&text, false).into_owned();
+                if clipped {
+                    text.push('…');
+                }
+                wrap::hard(&text, width)
+            };
+            rows.push(" Tool use".into());
+            let title = mcp.heading(width.saturating_sub(8));
+            rows.push(format!(" {title}: (MCP)"));
+            rows.push("╌".repeat(width));
+            // Reserve the separator, two description rows, gap, question,
+            // up to three choices, gap and hint below the input preview.
+            let limit = height.saturating_sub(10).max(rows.len() + 1);
+            for (key, value) in &call.input {
+                rows.extend(preview(format_args!(" {key}: {value}")));
+                if rows.len() > limit {
+                    rows.truncate(limit - 1);
+                    rows.push(" …".into());
+                    break;
+                }
+            }
+            rows.push("╌".repeat(width));
+            let room = width.saturating_sub(12);
+            let title = match &mcp.title {
+                Some(title) => mcp.pair(title, room),
+                None => mcp.heading(room),
+            };
+            rows.push(format!(" About the {title}:"));
+            rows.push(format!(
+                " │ {}",
+                view::cut(&mcp.description, width.saturating_sub(3))
+            ));
+            "Do you want to proceed?".to_owned()
+        }
         "Skill" => {
             let Ask::Skill { description, .. } = &prompt.question.ask else {
                 unreachable!("a Skill approval needs its description");
@@ -6403,6 +6620,9 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     if call.name != "WebFetch" {
         rows.extend([String::new(), prompt.hint().to_owned()]);
     }
+    if prompt.mcp.is_some() {
+        return view::fitted(rows, height).0;
+    }
     rows
 }
 
@@ -6497,6 +6717,14 @@ fn choice_layout(
         }
         None => (label.to_owned(), None),
     };
+    if let Some(mcp) = &prompt.mcp {
+        if index == 1 && matches!(prompt.question.offer, Offer::Rule(_)) {
+            return (mcp.remember(&first, &label, room), None);
+        }
+        let label = view::cut(&label, room);
+        let cursor = before.map(|text| (0, CHOICE_INDENT + wrap::cells(&text).min(room)));
+        return (vec![format!("{first}{label}")], cursor);
+    }
     let lines = wrap::hard(&label, room);
     let rows: Vec<String> = lines
         .iter()
@@ -6540,6 +6768,7 @@ fn prompt_cursor(prompt: &Prompt, width: usize, height: usize) -> Option<(usize,
 fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
     let url = format!("https://example.invalid/{}", "x".repeat(120));
     let prompt = Prompt {
+        mcp: None,
         search: None,
         call: ToolUse {
             id: "toolu_fetch".into(),
@@ -6580,6 +6809,7 @@ fn webfetch_permission_rows_wrap_and_show_prompt_controls_as_text() {
 #[test]
 fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
     let prompt = Prompt {
+        mcp: None,
         search: None,
         call: ToolUse {
             id: "toolu_fetch".into(),
@@ -6626,6 +6856,7 @@ fn webfetch_permission_rows_show_format_characters_in_the_url_and_prompt() {
 #[test]
 fn websearch_permission_rows_show_format_characters_in_the_query_and_filter() {
     let prompt = Prompt {
+        mcp: None,
         search: None,
         call: ToolUse {
             id: "toolu_search".into(),
@@ -6876,9 +7107,10 @@ fn start(
                                 Event::Answered {
                                     id: result.tool_use_id.clone(),
                                     report: report.clone(),
-                                    // Only refusals and denied notebooks use the result text.
+                                    // MCP results are visible until the next reply.
                                     content: match report {
-                                        Report::Refused
+                                        Report::Mcp { .. }
+                                        | Report::Refused
                                         | Report::Denied
                                         | Report::RedirectionDenied(_) => result.content.clone(),
                                         _ => String::new(),
@@ -7080,6 +7312,7 @@ mod tests {
         };
         let (reply, _) = mpsc::channel();
         Prompt {
+            mcp: None,
             search: None,
             call: ToolUse {
                 id: "t1".into(),
@@ -7101,6 +7334,185 @@ mod tests {
             amend: [None, None],
             reply,
         }
+    }
+
+    fn check_mcp_frame(width: u16, height: u16) {
+        let stem = format!("Run{}", "x".repeat(291));
+        let server = tools::mcp::Server {
+            name: format!("Srv{}END", "s".repeat(294)),
+            source: "dynamic",
+            display_name: None,
+            tools: ["ABC123", "DEF456", "GHI789"]
+                .map(|end| tools::mcp::Tool {
+                    name: format!("{stem}{end}"),
+                    title: (end == "GHI789").then(|| "Friendly".into()),
+                    description: Some("d".repeat(400)),
+                    input_schema: Default::default(),
+                })
+                .into(),
+        };
+        let mut inventory = McpTool::inventory(std::slice::from_ref(&server), &Places::default());
+        for tool in &server.tools {
+            let name = server.full_name(tool);
+            let raw = &tool.name;
+            let mut prompt = prompt(raw, Offer::Rule(Rule::parse(&name).unwrap()), 0);
+            prompt.question.ask = Ask::Mcp;
+            prompt.call.name = name.clone();
+            prompt.mcp = inventory.remove(&name);
+            for focus in [0, 1, 2] {
+                prompt.focus = focus;
+                let frame = view::Frame {
+                    panel: Some(permission_rows(&prompt, width.into(), height.into())),
+                    panel_cursor: prompt_cursor(&prompt, width.into(), height.into()),
+                    ..Default::default()
+                };
+                let (rows, inverse) = view::tests::drawn(&frame, width, height);
+                let text = rows.join("\n");
+                let identifies = |row: &str| {
+                    row.contains("Srv")
+                        && row.contains("END — Run")
+                        && row.contains(&raw[294..])
+                        && row.matches('…').count() >= 2
+                };
+                assert!(
+                    rows.iter()
+                        .any(|row| identifies(row) && row.ends_with(": (MCP)")),
+                    "{text}"
+                );
+                let save = text
+                    .split_once("2. Yes, and don't ask again")
+                    .unwrap()
+                    .1
+                    .split_once("3. No")
+                    .unwrap()
+                    .0;
+                assert!(identifies(save) && !save.contains("Friendly"), "{text}");
+                if tool.title.is_some() {
+                    assert!(text.contains("Friendly"), "{text}");
+                }
+                if focus == 2 {
+                    assert_eq!(inverse.len(), 1, "{text}");
+                }
+                for part in [
+                    "Do you want to proceed?",
+                    "1. Yes",
+                    "2. Yes, and don't ask again",
+                    "3. No",
+                    prompt.hint(),
+                ] {
+                    assert!(text.contains(part), "missing {part} in {text}");
+                }
+                prompt.amend = [0, 1].map(|_| {
+                    Some(Amend {
+                        words: raw.clone(),
+                        at: raw.len(),
+                    })
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn mcp_titled_tool_keeps_its_name() {
+        let server = tools::mcp::Server {
+            name: "Srv-long-END".into(),
+            source: "dynamic",
+            display_name: None,
+            tools: vec![tools::mcp::Tool {
+                name: "get.file-123".into(),
+                title: Some("Friendly".into()),
+                description: None,
+                input_schema: Default::default(),
+            }],
+        };
+        let name = server.full_name(&server.tools[0]);
+        let mut prompt = prompt("", Offer::Rule(Rule::parse(&name).unwrap()), 1);
+        prompt.question.ask = Ask::Mcp;
+        prompt.mcp = McpTool::inventory(&[server], &Places::default()).remove(&name);
+        prompt.call.name = name;
+        let rows = permission_rows(&prompt, 120, 40);
+        assert!(rows.iter().any(|row| row
+            .contains("2. Yes, and don't ask again for Srv-long-END — get.file-123 commands")));
+        prompt.question.offer = Offer::Nothing;
+        let rows = permission_rows(&prompt, 27, 20);
+        let heading = rows
+            .iter()
+            .find_map(|row| row.strip_suffix(": (MCP)"))
+            .unwrap();
+        let (server, tool) = heading.trim_start().split_once(" — ").unwrap();
+        for (label, head, tail) in [(server, "Srv", "END"), (tool, "get", "123")] {
+            assert_eq!(wrap::cells(label), 8);
+            assert!(
+                label.starts_with(head) && label.ends_with(tail),
+                "{heading}"
+            );
+        }
+    }
+
+    #[test]
+    fn mcp_frame_120x40() {
+        check_mcp_frame(120, 40);
+    }
+
+    #[test]
+    fn mcp_frame_80x24() {
+        check_mcp_frame(80, 24);
+    }
+
+    #[test]
+    fn mcp_frame_40x20() {
+        check_mcp_frame(40, 20);
+    }
+
+    fn check_mcp_rows(keys: usize, value_size: usize, description_size: usize) {
+        let name = "mcp__probe__echo";
+        let mut prompt = prompt("", Offer::Rule(Rule::parse(name).unwrap()), 0);
+        prompt.question.ask = Ask::Mcp;
+        prompt.call.name = name.into();
+        prompt.call.input = (0..keys)
+            .map(|i| {
+                (
+                    format!("key{i}"),
+                    serde_json::Value::String("x".repeat(value_size)),
+                )
+            })
+            .collect();
+        prompt.mcp = Some(Arc::new(McpTool {
+            server: "probe".into(),
+            name: "Echo".into(),
+            title: None,
+            description: "d".repeat(description_size),
+            workspace: "workspace".into(),
+        }));
+        let start = Instant::now();
+        let rows = permission_rows(&prompt, 56, 16);
+        assert!(rows.len() <= 16, "{} rows", rows.len());
+        let text = rows.join("\n");
+        for part in [
+            "Do you want to proceed?",
+            "1. Yes",
+            "2. Yes, and don't ask again",
+            "3. No",
+            prompt.hint(),
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn mcp_many_keys() {
+        check_mcp_rows(10_000, 1, 10);
+    }
+
+    #[test]
+    fn mcp_large_value() {
+        check_mcp_rows(1, 1 << 20, 10);
+    }
+
+    #[test]
+    fn mcp_large_description() {
+        check_mcp_rows(1, 1, 1 << 20);
     }
 
     /// The rule '{w1} {w2} *' of prompt-choice-wrap-120x40-80x24.json, its words `w1` and `w2`

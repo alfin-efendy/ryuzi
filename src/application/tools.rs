@@ -2120,6 +2120,10 @@ impl<E: Effects> Actions<E> {
                 content: call.text("skill").map(str::to_owned),
             }),
             (Ask::ToolSearch { rule, .. }, _) => Offer::Rule(rule.clone()),
+            (Ask::Mcp, _) => Offer::Rule(Rule {
+                tool: call.name.clone(),
+                content: None,
+            }),
             (Ask::WebSearch(_), _) => Offer::Rule(Rule {
                 tool: call.name.clone(),
                 content: None,
@@ -3446,6 +3450,7 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             path.display()
         ),
         Ask::Rule
+        | Ask::Mcp
         | Ask::Skill { .. }
         | Ask::ToolSearch { .. }
         | Ask::WebSearch(_)
@@ -4430,6 +4435,7 @@ mod tests {
             source: "dynamic",
             display_name: Some("display".into()),
             tools: vec![mcp::Tool {
+                title: None,
                 name: "echo".into(),
                 description: None,
                 input_schema: json!({"type":"object"}),

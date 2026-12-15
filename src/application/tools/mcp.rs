@@ -1,4 +1,4 @@
-//! Stdio servers selected for a print run. The tool loop sees only their
+//! Stdio servers selected for a launch. The tool loop sees only their
 //! inventory and calls, never the child processes or their protocol.
 use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse};
 use serde_json::Value;
@@ -18,6 +18,7 @@ pub struct Server {
 
 pub struct Tool {
     pub name: String,
+    pub title: Option<String>,
     pub description: Option<String>,
     pub input_schema: Value,
 }
@@ -35,7 +36,17 @@ impl Server {
     }
 
     pub fn full_name(&self, tool: &Tool) -> String {
-        self.tool_prefix() + &tool.name
+        // This rewrite follows a reading of the comparator's code, not a recording. That
+        // code replaces UTF-16 units, so a character outside the basic plane gives two
+        // underscores.
+        let mut name = self.tool_prefix();
+        for c in tool.name.chars() {
+            match c {
+                'A'..='Z' | 'a'..='z' | '0'..='9' | '_' | '-' => name.push(c),
+                _ => name.extend(std::iter::repeat_n('_', c.len_utf16())),
+            }
+        }
+        name
     }
 }
 
@@ -53,7 +64,12 @@ pub fn text(blocks: &[Value]) -> Result<String, String> {
 
 impl<E: Effects> Actions<E> {
     pub fn with_mcp(mut self, client: impl Mcp + 'static) -> Self {
-        // ToolSpec borrows static strings. A print process has a single,
+        self.set_mcp(client);
+        self
+    }
+
+    pub fn set_mcp(&mut self, client: impl Mcp + 'static) {
+        // ToolSpec borrows static strings. A launch has a single,
         // fixed inventory. Intern its definitions once, never per request.
         let mut specs = Vec::new();
         for server in client.servers() {
@@ -67,7 +83,6 @@ impl<E: Effects> Actions<E> {
         }
         self.judged().mcp_tools = specs;
         self.mcp = Some(Box::new(client));
-        self
     }
 
     pub fn servers(&self) -> &[Server] {

@@ -22,7 +22,8 @@ use serde_json::{json, Value};
 
 const USAGE: &str = "usage: mcp-peer [--log FILE] [--name NAME] [--server-version V] \
 [--protocol-version V] [--tools echo,approve] [--decision allow|deny|invalid] [--fault N=KIND]... \
-[--faults-once FILE] [--declare-list-changed] [--listen 127.0.0.1:0 [--path /mcp] [--post-response json|sse] \
+[--faults-once FILE] [--stall-list] [--echo-title TITLE] [--echo-description TEXT] \
+[--declare-list-changed] [--listen 127.0.0.1:0 [--path /mcp] [--post-response json|sse] \
 [--no-session] [--no-get-stream] [--auth] [--list-changed-at N] [--tools-after-change LIST] \
 [--method-status METHOD=CODE]... [--status-header 'NAME: VALUE']...]";
 
@@ -53,6 +54,10 @@ impl Log {
 }
 
 fn main() -> ExitCode {
+    if env::args().nth(1).as_deref() == Some("--descendant") {
+        thread::sleep(Duration::from_secs(90));
+        return ExitCode::SUCCESS;
+    }
     let started = Instant::now();
     let epoch_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -108,6 +113,17 @@ fn main() -> ExitCode {
         }),
     );
 
+    if let Ok(path) = env::var("MCP_TEST_DESCENDANT_PID") {
+        let mut command = process::Command::new(env::current_exe().unwrap());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let mut child = command.arg("--descendant").spawn().unwrap();
+        std::fs::write(path, child.id().to_string()).unwrap();
+        thread::spawn(move || child.wait());
+    }
     let peer = Peer::new(options);
     match http {
         Some(http) => http::serve(http, peer, log),
@@ -192,6 +208,11 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--server-version" => options.server_version = value()?,
             "--protocol-version" => options.protocol_version = Some(value()?),
             "--tools" => options.tools = parse_tools(&value()?)?,
+            "--stall-list" => options.stall_list = true,
+            "--list-names" => options.list_names = Some(value()?),
+            "--delay-list" => options.delay_list = true,
+            "--echo-title" => options.echo_title = Some(value()?),
+            "--echo-description" => options.echo_description = Some(value()?),
             "--decision" => options.decision = Decision::parse(&value()?)?,
             "--fault" => {
                 let spec = value()?;

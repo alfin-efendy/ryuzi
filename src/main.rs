@@ -56,8 +56,15 @@ fn main() -> ExitCode {
             permissions,
             reopen,
             plugin_dirs,
+            mcp_config,
         }) => match open_workspace() {
             Some(opening) => {
+                let servers = match mcp::config(mcp_config.as_deref()) {
+                    Ok(servers) => servers,
+                    Err(message) => {
+                        return cli::refuse(&format!("Error: --mcp-config: {message}"), 1)
+                    }
+                };
                 // A `--resume` value that is not a UUID is a picker's search term in the shell,
                 // which is not measured.
                 if matches!(reopen.source(), Reopen::Resume(value) if !session::is_uuid(value)) {
@@ -122,6 +129,7 @@ fn main() -> ExitCode {
                     reopen,
                     opened,
                     plugin_dirs,
+                    servers,
                     resume_flags: cli::resume_flags(&args),
                 };
                 tui::run(opening, launched)
@@ -129,14 +137,8 @@ fn main() -> ExitCode {
             None => cli::unsupported(),
         },
         Ok(Invocation::Print(mut options)) => {
-            let servers = match options
-                .limits
-                .mcp_config
-                .as_deref()
-                .map(mcp::config)
-                .transpose()
-            {
-                Ok(servers) => servers.unwrap_or_default(),
+            let servers = match mcp::config(options.limits.mcp_config.as_deref()) {
+                Ok(servers) => servers,
                 Err(message) => return cli::refuse(&format!("Error: --mcp-config: {message}"), 1),
             };
             // The system prompt options' files are read before anything else (fixtures/context/

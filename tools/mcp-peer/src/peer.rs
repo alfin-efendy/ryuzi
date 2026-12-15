@@ -155,6 +155,11 @@ pub struct Options {
     /// The protocolVersion to answer; `None` echoes the client's.
     pub protocol_version: Option<String>,
     pub tools: Vec<Tool>,
+    pub stall_list: bool,
+    pub list_names: Option<String>,
+    pub delay_list: bool,
+    pub echo_title: Option<String>,
+    pub echo_description: Option<String>,
     pub decision: Decision,
     /// (call number counted from 1, fault) pairs.
     pub faults: Vec<(u64, Fault)>,
@@ -169,6 +174,11 @@ impl Default for Options {
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
             protocol_version: None,
             tools: vec![Tool::Echo],
+            stall_list: false,
+            list_names: None,
+            delay_list: false,
+            echo_title: None,
+            echo_description: None,
             decision: Decision::Allow,
             faults: Vec::new(),
             list_changed: false,
@@ -249,9 +259,34 @@ impl Peer {
         match method {
             "initialize" => vec![send(result(id, self.initialize(&params)))],
             "ping" => vec![send(result(id, json!({})))],
+            "tools/list" if self.options.stall_list => vec![Action::Delay(60_000)],
             "tools/list" => {
-                let tools: Vec<Value> = self.options.tools.iter().map(|t| t.definition()).collect();
-                vec![send(result(id, json!({ "tools": tools })))]
+                let mut tools: Vec<Value> =
+                    self.options.tools.iter().map(|t| t.definition()).collect();
+                if let Some(names) = &self.options.list_names {
+                    tools = names
+                        .split(',')
+                        .map(|name| {
+                            let mut tool = Tool::Echo.definition();
+                            tool["name"] = json!(name);
+                            tool
+                        })
+                        .collect();
+                }
+                for tool in tools.iter_mut().filter(|tool| tool["name"] == "echo") {
+                    if let Some(title) = &self.options.echo_title {
+                        tool["title"] = json!(title);
+                    }
+                    if let Some(description) = &self.options.echo_description {
+                        tool["description"] = json!(description);
+                    }
+                }
+                let reply = send(result(id, json!({ "tools": tools })));
+                if self.options.delay_list {
+                    vec![Action::Delay(3000), reply]
+                } else {
+                    vec![reply]
+                }
             }
             "tools/call" => self.call(id, &params),
             _ => vec![send(error_response(
@@ -308,13 +343,16 @@ impl Peer {
 
     fn tool_result(&self, params: &Value) -> Result<Value, String> {
         let name = params["name"].as_str().unwrap_or_default();
-        let tool = self
-            .options
-            .tools
-            .iter()
-            .copied()
-            .find(|t| t.name() == name)
-            .ok_or_else(|| format!("Unknown tool: {name}"))?;
+        let tool = match &self.options.list_names {
+            Some(names) => names.split(',').any(|n| n == name).then_some(Tool::Echo),
+            None => self
+                .options
+                .tools
+                .iter()
+                .copied()
+                .find(|t| t.name() == name),
+        }
+        .ok_or_else(|| format!("Unknown tool: {name}"))?;
         let arguments = &params["arguments"];
         let text = match tool {
             Tool::Echo => format!("echo: {}", arguments["text"].as_str().unwrap_or_default()),

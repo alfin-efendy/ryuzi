@@ -45,6 +45,7 @@ pub enum Invocation {
         permissions: Launch,
         reopen: Reopen,
         plugin_dirs: Vec<String>,
+        mcp_config: Option<String>,
     },
     /// One prompt, answered on stdout in a Session.
     Print(PrintOptions),
@@ -283,6 +284,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             permissions: Launch::default(),
             reopen,
             plugin_dirs: Vec::new(),
+            mcp_config: None,
         })
     };
     match args.as_deref() {
@@ -295,6 +297,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
             permissions: Launch::default(),
             reopen: Reopen::New,
             plugin_dirs: Vec::new(),
+            mcp_config: None,
         }),
         Some(args) if let Some(plugin_dirs) = plugin::dirs_only(args) => {
             Ok(Invocation::Interactive {
@@ -303,6 +306,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
                 permissions: Launch::default(),
                 reopen: Reopen::New,
                 plugin_dirs,
+                mcp_config: None,
             })
         }
         Some(["--no-session-persistence"]) => shell_refused(PERSISTENCE_NEEDS_PRINT),
@@ -584,6 +588,29 @@ pub fn resume_flags(args: &[OsString]) -> String {
     kept.join(" ")
 }
 
+fn mcp_path<'a>(
+    option: &str,
+    words: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
+    path: &mut Option<String>,
+) -> Result<(), &'static str> {
+    const ONE: &str = "Error: --mcp-config requires exactly one JSON file path.";
+    if option != "--mcp-config" {
+        return Err("Error: use --mcp-config followed by one JSON file path.");
+    }
+    let value = words
+        .next()
+        .filter(|s| !s.is_empty() && !s.starts_with('-'))
+        .ok_or(ONE)?;
+    if path.is_some() || words.peek().is_some_and(|s| !s.starts_with('-')) {
+        return Err(ONE);
+    }
+    if value.trim_start().starts_with(['{', '[', '"']) {
+        return Err("Error: --mcp-config requires a file path, not inline JSON.");
+    }
+    *path = Some(value.to_owned());
+    Ok(())
+}
+
 /// Print options may come before or after the prompt. The comparator registers `-p, --print`
 /// as one option (chunk-ht86dyvc.js, EAl and ekt.parseOptions). Check format values as they
 /// arrive, then check their combination once all options, including `--verbose`, are known.
@@ -615,25 +642,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
                 limits.strict_mcp_config = true;
                 continue;
             }
-            _ if word.starts_with("--mcp-config=") => {
-                return refused("Error: use --mcp-config followed by one JSON file path.");
-            }
-            "--mcp-config" => {
-                const ONE: &str = "Error: --mcp-config requires exactly one JSON file path.";
-                let Some(path) = words
-                    .next()
-                    .filter(|s| !s.is_empty() && !s.starts_with('-'))
-                else {
-                    return refused(ONE);
-                };
-                if limits.mcp_config.is_some() || words.peek().is_some_and(|s| !s.starts_with('-'))
-                {
-                    return refused(ONE);
+            _ if word == "--mcp-config" || word.starts_with("--mcp-config=") => {
+                if let Err(message) = mcp_path(word, &mut words, &mut limits.mcp_config) {
+                    return refused(message);
                 }
-                if path.trim_start().starts_with(['{', '[', '"']) {
-                    return refused("Error: --mcp-config requires a file path, not inline JSON.");
-                }
-                limits.mcp_config = Some(path.to_owned());
                 continue;
             }
             "--max-turns" if limits.max_turns.is_none() => {
@@ -1004,21 +1016,29 @@ fn interactive_with_web_grants(args: &[&str]) -> Option<Result<Invocation, Usage
         permissions,
         reopen: Reopen::New,
         plugin_dirs: Vec::new(),
+        mcp_config: None,
     }))
 }
 
 /// The shell's permission and Workspace options, with an optional Model. A launch with
-/// `--permission-mode` can also include the shell's Session, plugin and slash-command options.
+/// `--permission-mode` or MCP options can include the Session, plugin and slash-command options.
 /// The mode takes precedence over settings (fixtures/settings/permission-default-mode-and-bypass-120x40.json,
 /// flag-over-user). Refusals stand once every word is recognized, so an invocation with `-p`
 /// reaches the print parser.
 fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
-    if !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
+    let has_mcp = args.iter().any(|arg| {
+        matches!(*arg, "--mcp-config" | "--strict-mcp-config") || arg.starts_with("--mcp-config=")
+    });
+    if has_mcp && args.iter().any(|arg| matches!(*arg, "-p" | "--print")) {
         return None;
     }
+    if !has_mcp && !args.iter().any(|arg| LAUNCH_OPTIONS.contains(arg)) {
+        return None;
+    }
+    let mut mcp_config = None;
     let mut permissions = Launch::default();
     let mut model = None;
-    let has_mode = args.contains(&"--permission-mode");
+    let extended = has_mcp || args.contains(&"--permission-mode");
     let mut slash_commands = true;
     let mut plugin_dirs = Vec::new();
     let mut session_args = Vec::new();
@@ -1029,6 +1049,12 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         match word {
+            "--strict-mcp-config" => {}
+            _ if word == "--mcp-config" || word.starts_with("--mcp-config=") => {
+                if let Err(message) = mcp_path(word, &mut words, &mut mcp_config) {
+                    return Some(refused(message));
+                }
+            }
             "--add-dir" => match directories(&mut words) {
                 Ok(values) => permissions.directories.extend(values),
                 Err(error) => refuse(Err(error)),
@@ -1051,13 +1077,13 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
                 }
                 Some(_) => refuse(Ok(Invocation::Unsupported)),
             },
-            "--disable-slash-commands" if has_mode && slash_commands => slash_commands = false,
-            "--plugin-dir" if has_mode => {
+            "--disable-slash-commands" if extended && slash_commands => slash_commands = false,
+            "--plugin-dir" if extended => {
                 let dir = words.next_if(|value| !value.is_empty() && !value.starts_with('-'))?;
                 plugin_dirs.push(dir.to_owned());
             }
-            "--continue" | "-c" | "--fork-session" if has_mode => session_args.push(word),
-            "--resume" | "-r" | "--session-id" if has_mode => {
+            "--continue" | "-c" | "--fork-session" if extended => session_args.push(word),
+            "--resume" | "-r" | "--session-id" if extended => {
                 session_args.extend([word, words.next_if(|value| !value.starts_with('-'))?]);
             }
             _ => return None,
@@ -1072,6 +1098,7 @@ fn interactive_launch(args: &[&str]) -> Option<Result<Invocation, UsageError>> {
             permissions,
             reopen,
             plugin_dirs,
+            mcp_config,
         }),
         Err(message) => shell_refused(message),
     }))
@@ -1448,6 +1475,53 @@ mod tests {
     fn parsed(args: &[&str]) -> Result<Invocation, UsageError> {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         parse(&args)
+    }
+
+    #[test]
+    fn interactive_mcp_config() {
+        for args in [
+            &["--strict-mcp-config"][..],
+            &["--mcp-config", "config.json"],
+            &[
+                "--permission-mode",
+                "default",
+                "--mcp-config",
+                "config.json",
+                "--model",
+                "opus",
+                "--strict-mcp-config",
+            ],
+        ] {
+            let Ok(Invocation::Interactive { mcp_config, .. }) = parsed(args) else {
+                panic!("expected an interactive launch for {args:?}");
+            };
+            assert_eq!(
+                mcp_config.as_deref(),
+                args.contains(&"--mcp-config").then_some("config.json")
+            );
+        }
+    }
+
+    #[test]
+    fn interactive_mcp_refusals_match_print() {
+        for args in [
+            &["--mcp-config=path"][..],
+            &["--mcp-config"],
+            &["--mcp-config", "a", "b"],
+            &["--mcp-config", " {}"],
+            &["--mcp-config", "a", "--mcp-config", "b"],
+        ] {
+            let message = |words: &[&str]| match parsed(words) {
+                Ok(Invocation::Refused {
+                    message, status: 1, ..
+                }) => message,
+                _ => panic!("expected refusal for {words:?}"),
+            };
+            assert_eq!(
+                message(args),
+                message(&[&["-p", "Hello"][..], args].concat())
+            );
+        }
     }
 
     /// `--plugin-dir` takes one folder, in the measured print lists

@@ -1,7 +1,9 @@
 //! Print replays of fixtures/protocols/mcp-client-lifecycle-print.json.
 use super::*;
 use serde_json::Value;
-use std::sync::OnceLock;
+#[path = "mcp_peer.rs"]
+mod mcp_peer;
+use mcp_peer::peer;
 
 #[path = "mcp_plugin.rs"]
 mod plugin;
@@ -10,37 +12,6 @@ mod project;
 
 const NAME: &str = "mcp__peer__echo";
 const ID: &str = "toolu_c11_000001";
-
-fn peer() -> &'static Path {
-    static BINARY: OnceLock<PathBuf> = OnceLock::new();
-    BINARY.get_or_init(|| {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/mcp-peer");
-        let target = package.join("target");
-        let mut build = Command::new(env!("CARGO"));
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            build.creation_flags(0x08000000);
-        }
-        assert!(build
-            .args([
-                "build",
-                "--release",
-                "--locked",
-                "--quiet",
-                "--manifest-path"
-            ])
-            .arg(package.join("Cargo.toml"))
-            .arg("--target-dir")
-            .arg(&target)
-            .status()
-            .unwrap()
-            .success());
-        target
-            .join("release")
-            .join(format!("mcp-peer{}", std::env::consts::EXE_SUFFIX))
-    })
-}
 
 fn fixture() -> Value {
     serde_json::from_str(
@@ -74,6 +45,17 @@ fn launch(
     scripts: &[String],
     trusted: bool,
 ) -> ToolRun {
+    let run = launch_with_notices(servers, options, scripts, trusted);
+    assert_eq!(run.stderr(), "");
+    run
+}
+
+fn launch_with_notices(
+    servers: impl Fn(&Path) -> Value,
+    options: &[&str],
+    scripts: &[String],
+    trusted: bool,
+) -> ToolRun {
     let run = ToolRun::new_with_argv(
         |root| {
             let path = root.join("config.json");
@@ -99,8 +81,127 @@ fn launch(
         |_| scripts.to_vec(),
     );
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
-    assert_eq!(run.stderr(), "");
     run
+}
+
+fn rewritten_names() -> ToolRun {
+    let name = "mcp__s__files_read";
+    launch_with_notices(
+        |root| json!({"s":server(root,"peer",&["--list-names","files.read,x(y),a b,x_y_,"])}),
+        &["--allowedTools", name],
+        &[
+            tool_use_script("msg_read", ID, name, r#"{"text":"read"}"#),
+            tool_use_script("msg_search", "search", "ToolSearch", r#"{"query":"mcp"}"#),
+        ],
+        true,
+    )
+}
+
+fn check_rewritten_offers(run: &ToolRun) {
+    offered(run, "\nmcp__s__files_read\nmcp__s__x_y_\nmcp__s__a_b");
+    let loaded = body(run, 2);
+    let names = loaded["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .filter(|name| name.starts_with("mcp__"))
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["mcp__s__a_b", "mcp__s__files_read", "mcp__s__x_y_"]);
+}
+
+#[test]
+fn rewritten_offers() {
+    check_rewritten_offers(&rewritten_names());
+}
+
+#[test]
+fn rewritten_call() {
+    let run = rewritten_names();
+    let records = log(&run);
+    let names: Vec<_> = records
+        .iter()
+        .filter(|r| r["msg"]["method"] == "tools/call")
+        .map(|r| r["msg"]["params"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["files.read"]);
+    assert_eq!(run.tool_results(1)[0]["content"].str(), "echo: read");
+}
+
+#[test]
+fn rewritten_owner_in_either_order() {
+    for names in ["x(y),x_y_", "x_y_,x(y)"] {
+        let name = "mcp__s__x_y_";
+        let run = launch_with_notices(
+            |root| json!({"s":server(root,"peer",&["--list-names",names])}),
+            &["--allowedTools", name],
+            &[tool_use_script("msg_call", ID, name, r#"{"text":"read"}"#)],
+            true,
+        );
+        let records = log(&run);
+        let call = records
+            .iter()
+            .find(|r| r["msg"]["method"] == "tools/call")
+            .unwrap();
+        assert_eq!(call["msg"]["params"]["name"], "x_y_");
+    }
+}
+
+#[test]
+fn rewritten_collision() {
+    let run = rewritten_names();
+    check_rewritten_offers(&run);
+    assert_eq!(
+        run.stderr()
+            .lines()
+            .find(|line| line.starts_with("MCP tool ")),
+        Some(
+            r#"MCP tool "x(y)" of server "s" is not offered: "mcp__s__x_y_" is already a tool of "s"."#
+        )
+    );
+}
+
+#[test]
+fn rewritten_empty_name() {
+    let run = rewritten_names();
+    check_rewritten_offers(&run);
+    assert_eq!(
+        run.stderr()
+            .lines()
+            .find(|line| line.starts_with("MCP server ")),
+        Some(r#"MCP server "s" skipped 1 tool without a name. First: ""."#)
+    );
+    assert_eq!(run.stderr().lines().count(), 2);
+}
+
+#[test]
+fn rewritten_unicode_and_control_characters() {
+    let run = launch_with_notices(
+        |root| json!({"s":server(root,"peer",&["--list-names","A-9é.!,A-9_\x1b?,,"])}),
+        &[],
+        &[common::mock::text_script("done", "done")],
+        true,
+    );
+    offered(&run, "\nmcp__s__A-9___");
+    assert!(run
+        .stderr()
+        .contains(r#"MCP tool "A-9_\u{1b}?" of server "s" is not offered"#));
+    assert!(run.stderr().contains("skipped 2 tools without a name"));
+}
+
+#[test]
+fn collision_on_stderr() {
+    let run = launch_with_notices(
+        |root| json!({"a":server(root,"a",&["--list-names","b__c"]), "a__b":server(root,"b",&["--list-names","c"])}),
+        &[],
+        &[common::mock::text_script("done", "done")],
+        true,
+    );
+    assert_eq!(
+        run.stderr().trim(),
+        r#"MCP tool "c" of server "a__b" is not offered: "mcp__a__b__c" is already a tool of "a"."#
+    );
+    offered(&run, "\nmcp__a__b__c");
 }
 
 fn lines(text: &str) -> Vec<Value> {

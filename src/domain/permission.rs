@@ -403,6 +403,7 @@ pub enum Denial {
 pub enum Ask {
     /// An ask rule matches.
     Rule,
+    Mcp,
     Skill {
         description: String,
         workspace: PathBuf,
@@ -630,8 +631,10 @@ impl Policy {
                     if self.mode == Mode::BypassPermissions {
                         return Decision::Allow(Grant::Mode);
                     }
+                    Decision::Ask(Ask::Mcp)
+                } else {
+                    Decision::Ask(Ask::Rule)
                 }
-                Decision::Ask(Ask::Rule)
             }
             Call::ToolSearch => {
                 if let Some((rule, source)) = self
