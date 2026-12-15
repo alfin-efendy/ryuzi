@@ -36,6 +36,10 @@ use domain::workspace::{ProjectValues, TrustRoot};
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match cli::parse(&args) {
+        Ok(Invocation::Mcp(command)) => match command.run() {
+            Ok(message) => cli::answer(&message),
+            Err(message) => cli::refuse(&message, 1),
+        },
         Ok(Invocation::Combo(words)) => match adapters::input::combos::run(&words) {
             Ok(message) => cli::answer(&message),
             Err(message) => cli::refuse(&message, 1),

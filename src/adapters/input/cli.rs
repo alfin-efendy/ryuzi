@@ -3,6 +3,7 @@
 
 mod help;
 mod hidden;
+pub mod mcp;
 pub mod plugin;
 mod suggest;
 mod terminal;
@@ -27,6 +28,7 @@ const BUILD_COMMIT: &str = env!("RYUZI_BUILD_COMMIT");
 
 /// A root request.
 pub enum Invocation {
+    Mcp(mcp::Command),
     Accounts(Vec<String>),
     Combo(Vec<String>),
     /// The version line, followed with `verbose` by the build commit line.
@@ -281,6 +283,7 @@ pub fn parse(args: &[OsString]) -> Result<Invocation, UsageError> {
         })
     };
     match args.as_deref() {
+        Some(["mcp", command @ ("add" | "remove"), rest @ ..]) => mcp::parse(command, rest),
         Some(["--resume" | "-r"]) => shell(Reopen::Pick, None),
         Some(args) if let Some((reopen, model)) = interactive_session(args) => shell(reopen, model),
         Some(["--disable-slash-commands"]) => Ok(Invocation::Interactive {

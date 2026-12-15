@@ -76,7 +76,9 @@ fn update_file(
     path: &Path,
     change: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Map<String, Value>> {
-    update(path, false, change, |lock| File::create_new(lock))
+    update(path, ObjectFile::Existing, change, |lock| {
+        File::create_new(lock)
+    })
 }
 
 /// As the global state file is updated, the JSON object file at `path`, which is empty when it
@@ -85,32 +87,60 @@ pub fn update_object(
     path: &Path,
     change: impl FnOnce(&mut Map<String, Value>),
 ) -> io::Result<Map<String, Value>> {
-    update(path, true, change, |lock| File::create_new(lock))
+    update(path, ObjectFile::Create, change, |lock| {
+        File::create_new(lock)
+    })
+}
+
+/// The same locked update for .mcp.json, whose recorded format omits the final LF.
+pub(super) fn update_project_peers(
+    path: &Path,
+    change: impl FnOnce(&mut Map<String, Value>),
+) -> io::Result<Map<String, Value>> {
+    update(path, ObjectFile::ProjectPeers, change, |lock| {
+        File::create_new(lock)
+    })
+}
+
+enum ObjectFile {
+    Existing,
+    Create,
+    ProjectPeers,
+}
+
+pub(super) fn read_object(path: &Path, missing_is_empty: bool) -> io::Result<Map<String, Value>> {
+    let named =
+        |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+    let bytes = match fs::read(path) {
+        Err(error) if missing_is_empty && error.kind() == io::ErrorKind::NotFound => {
+            return Ok(Map::new())
+        }
+        read => read.map_err(named)?,
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(Value::Object(state)) => Ok(state),
+        Ok(_) => Err(named(io::Error::other("not a JSON object"))),
+        Err(error) => Err(named(error.into())),
+    }
 }
 
 fn update(
     path: &Path,
-    missing_is_empty: bool,
+    kind: ObjectFile,
     change: impl FnOnce(&mut Map<String, Value>),
     create_lock: impl FnMut(&Path) -> io::Result<File>,
 ) -> io::Result<Map<String, Value>> {
     let named =
         |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
     let _lock = Lock::take(path, create_lock).map_err(named)?;
-    let bytes = match fs::read(path) {
-        Err(error) if missing_is_empty && error.kind() == io::ErrorKind::NotFound => b"{}".to_vec(),
-        read => read.map_err(named)?,
-    };
-    let mut state = match serde_json::from_slice(&bytes) {
-        Ok(Value::Object(state)) => state,
-        Ok(_) => return Err(named(io::Error::other("not a JSON object"))),
-        Err(error) => return Err(named(error.into())),
-    };
+    let mut state = read_object(path, !matches!(kind, ObjectFile::Existing))?;
     let before = state.clone();
     change(&mut state);
     if state != before {
         let mut text = serde_json::to_string_pretty(&state)?;
-        text.push('\n');
+        if !matches!(kind, ObjectFile::ProjectPeers) {
+            text.push('\n');
+        }
         replace(path, |file| file.write_all(text.as_bytes())).map_err(named)?;
     }
     Ok(state)
@@ -732,7 +762,7 @@ pub(crate) mod tests {
             let mut closing = true;
             update(
                 &path,
-                false,
+                ObjectFile::Existing,
                 |state| {
                     assert!(trusts(state, first));
                     assert!(!trusts(state, second));
@@ -768,7 +798,7 @@ pub(crate) mod tests {
         let mut attempts = 0;
         let error = update(
             &path,
-            false,
+            ObjectFile::Existing,
             |_| panic!("no update without the lock"),
             |_| {
                 attempts += 1;
