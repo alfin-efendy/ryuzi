@@ -1,0 +1,148 @@
+{
+  "case": "sdk-url-duplicates",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "ac8ea854-3241-4d13-bb6c-45048e9fc800",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}. TEMP and TMP name {home}\\temp. The working directory is {workspace}.",
+    "The initial {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true under the forward-slash spelling of {workspace}. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points at a stub.",
+    "Dummy API key and a loopback mock. The default reply for a title request is ok. Stdin is at EOF on each launch.",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends one block in one delta and finishes with 5 output tokens. The mock substitutes the requested model."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "c8-sdk-same",
+      "argv": [
+        "-p",
+        "--sdk-url",
+        "x",
+        "--sdk-url",
+        "x",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c8_3",
+            "text": "DEBUG_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": null
+          }
+        ]
+      },
+      "expect": {
+        "stderrUtf8": "fixtures/cli/sdk-url-refusals.json $.cases[0].stderrUtf8",
+        "stderrLineCount": 1,
+        "lockLines": 0,
+        "watchLines": 0
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 150,
+        "seconds": 1.36
+      }
+    },
+    {
+      "name": "c8-sdk-diff",
+      "argv": [
+        "-p",
+        "--sdk-url",
+        "x",
+        "--sdk-url",
+        "y",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c8_4",
+            "text": "DEBUG_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": null
+          }
+        ]
+      },
+      "expect": {
+        "stderrUtf8": "fixtures/cli/sdk-url-refusals.json $.cases[4].stderrUtf8",
+        "stderrLineCount": 1,
+        "lockLines": 0,
+        "watchLines": 0
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 155,
+        "seconds": 1.35
+      }
+    }
+  ],
+  "expected": {
+    "stdoutUtf8": "fixtures/cli/sdk-url-refusals.json $.expected.stdoutUtf8",
+    "exitCode": "fixtures/cli/sdk-url-refusals.json $.expected.exitCode",
+    "providerRequests": 0,
+    "entriesAfterExit": {
+      "profile": "fixtures/cli/sdk-url-refusals.json expected.entries.configuration plus the seeded settings.json",
+      "workspace": "empty",
+      "temporary": "empty"
+    },
+    "processes": {
+      "runningAfterExit": 0
+    },
+    "nonLoopback": [],
+    "diagnosticPrefixes": "The first 60 characters of each referenced stderrUtf8 give the option line prefix."
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the supplied model ID.",
+      "profile": ".claude.json and CLAUDE_CONFIG_DIR are comparator names."
+    },
+    "stderr": "Both referenced diagnostics contain \"Anthropic's backend\". See fixtures/cli/sdk-url-refusals.json identity (ADR 0022)."
+  },
+  "normalizations": [
+    "{home} is the run directory, {workspace} its ws directory and {profile} its profile directory. {dummyKey} and {mockPort} stand for the per-run key and loopback port.",
+    "Queue filenames are relative to each capture. requestSeq counts requests from one across a run. A null value marks an unused reply.",
+    "Elapsed seconds and stream byte counts are observations before normalization.",
+    "The backup time follows fixtures/cli/sdk-url-refusals.json normalizations."
+  ],
+  "coverage": "2 variants of print-debug-and-sdk-duplicates, one run each inside a command sandbox. No repeat runs to compare. Exact pipe closure times and onboarding status are unverified. Only the identical pair gives the parse diagnostic."
+}

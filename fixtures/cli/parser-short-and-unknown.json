@@ -1,0 +1,258 @@
+{
+  "case": "parser-short-and-unknown",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "ac8ea854-3241-4d13-bb6c-45048e9fc800",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}. TEMP and TMP name {home}\\temp. The working directory is {ws}.",
+    "The initial {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true under the forward-slash spelling of {ws}. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points at a stub.",
+    "Dummy API key and a loopback mock. The default reply for a title request is ok. Stdin is at EOF on each launch.",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends one block in one delta and finishes with 5 output tokens. The mock substitutes the requested model."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "shape": "c2-pd-combined",
+      "argv": [
+        "-pd",
+        "PARSER_FILTER",
+        "PARSER_PROMPT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c2_1",
+            "text": "PARSER_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 1
+          }
+        ]
+      },
+      "expect": {
+        "stdoutUtf8": "PARSER_DONE\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "entriesAfterExit": "expected.answered, no debug/",
+        "promptBlockUtf8": "PARSER_PROMPT",
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7123
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9265
+        }
+      },
+      "observed": {
+        "stdoutBytes": 12,
+        "stderrBytes": 0,
+        "seconds": 1.65
+      }
+    },
+    {
+      "shape": "c2-p-d-split",
+      "argv": [
+        "-p",
+        "-d",
+        "PARSER_FILTER",
+        "PARSER_PROMPT",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c2_2",
+            "text": "PARSER_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 1
+          }
+        ]
+      },
+      "expect": {
+        "stdoutUtf8": "PARSER_DONE\n",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "entriesAfterExit": "expected.answered plus debug/, debug/{sessionId}.txt and debug/latest",
+        "promptBlockUtf8": "PARSER_PROMPT",
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7119
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9263
+        }
+      },
+      "observed": {
+        "stdoutBytes": 12,
+        "stderrBytes": 0,
+        "seconds": 1.66
+      }
+    },
+    {
+      "shape": "c2-unlisted-fwd",
+      "argv": [
+        "--unlisted-one",
+        "--unlisted-two",
+        "--unlisted-three"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c2_3",
+            "text": "PARSER_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": null
+          }
+        ]
+      },
+      "expect": {
+        "stdoutUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "error: unknown option '--unlisted-one'\n",
+        "reportedOption": "--unlisted-one",
+        "entriesAfterExit": "Only the two seeded profile files. No new paths."
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 39,
+        "seconds": 0.18
+      }
+    },
+    {
+      "shape": "c2-unlisted-rev",
+      "argv": [
+        "--unlisted-three",
+        "--unlisted-two",
+        "--unlisted-one"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_c2_4",
+            "text": "PARSER_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": null
+          }
+        ]
+      },
+      "expect": {
+        "stdoutUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "error: unknown option '--unlisted-three'\n",
+        "reportedOption": "--unlisted-three",
+        "entriesAfterExit": "Only the two seeded profile files. No new paths."
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 41,
+        "seconds": 0.18
+      }
+    }
+  ],
+  "expected": {
+    "request": {
+      "model": "claude-opus-5-5",
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "toolInputs": "fixtures/cli/combined-continue-prompt.json expected.request.propertiesInOrder and fixtures/cli/combined-continue-prompt.json expected.request.findingProperties",
+      "descriptionCharacters": "fixtures/cli/combined-continue-prompt.json expected.request.descriptionCharacters",
+      "promptPlacement": "Request 1, user messages[0].content[1].text"
+    },
+    "answered": "fixtures/print/stdin-text.json expected.entriesAfterExit.profile plus settings.json from the seed. The workspace stays empty. Both runs also leave the timed probe at fixtures/print/stdin-text.json expected.entriesAfterExit.fileWatchProbe.entries.",
+    "unknown": "The first option is reported in both orders, extending fixtures/cli/combined-short-and-verbose-forms.json cases[2] to three options.",
+    "processes": {
+      "runningAfterExit": 0
+    },
+    "nonLoopback": [],
+    "filter": "PARSER_FILTER is absent from the request messages of both accepted forms."
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the supplied model ID.",
+      "profile": ".claude.json and CLAUDE_CONFIG_DIR are comparator names."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {dummyKey} and {mockPort} stand for the per-run key and loopback port.",
+    "Queue filenames are relative to each capture. requestSeq counts requests from one across a run. A null value marks an unused reply.",
+    "Elapsed seconds and stream byte counts are observations before normalization.",
+    "Message, block and tool indexes start at zero. Prose lengths count Unicode code points before substitutions. systemTextCharacters follows system[].text in order. Tool description lengths follow tools[].description in every request. No case markers occur in those descriptions or the system text.",
+    "{sessionId} is local to one run. Profile path substitutions follow fixtures/print/stdin-text.json normalizations."
+  ],
+  "coverage": "4 variants of parser-short-and-unknown, one run each inside a command sandbox. No repeat runs to compare. Exact pipe closure times and onboarding status are unverified. The two accepted forms send the same prompt. Only the split form leaves debug files."
+}

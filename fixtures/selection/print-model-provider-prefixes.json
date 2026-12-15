@@ -1,0 +1,203 @@
+{
+  "case": "print-model-provider-prefixes",
+  "family": "F04",
+  "status": "characterized",
+  "evidenceId": "986df785-508b-4038-9d95-21d60a28e1a3",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "Print mode inside a command sandbox. Each launch has a fresh home, profile, workspace, app data and temporary directory. HOME and USERPROFILE are {home}. The working directory is {ws} and TEMP and TMP are {home}\\temp.",
+    "Git allows only the file protocol, disables terminal prompts and uses a local SSH stub.",
+    "The seed in {profile}\\.claude.json contains only projects[{ws}].hasTrustDialogAccepted true, with forward slashes in the project key. The only settings file is {profile}\\settings.json holding {\"disableAutoMode\": \"disable\"} with CRLF and no final newline.",
+    "The Provider is a loopback mock. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1 and NO_COLOR=1. ANTHROPIC_MODEL and ANTHROPIC_AUTH_TOKEN are unset.",
+    "The dummy key is in ANTHROPIC_API_KEY. Each launch writes stdinUtf8 to the pipe and closes it immediately. The first control omits --model and the second drops the leading ::. The launch report places output and exit after EOF.",
+    "The title reply is fixed at 'ok'. provider.args gives replay options for that reply, any explicit target in the case definition and any queued event file. The original mock command line was not logged."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "cases": [
+    {
+      "name": "model-openai-qualified",
+      "argv": ["-p", "--model", "openai::gpt-5"],
+      "stdinUtf8": "QUALIFIED_PROMPT\n",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "openai::gpt-5", "--queue-events", "queue-1.sse"],
+        "scriptedReplies": [
+          { "id": "msg_qual_done", "text": "QUALIFIED_DONE" }
+        ]
+      },
+      "expected": {
+        "stdoutUtf8": "QUALIFIED_DONE\n",
+        "stdoutBytes": 15,
+        "stderrUtf8": "{productName} doesn't recognize the model \"openai::gpt-5\", so it assumes a context window of 1m tokens. Update {productName}, or see {modelConfigDocsUrl} to set the window.\n[claude-code:unrecognized_model] {\"model\":\"openai::gpt-5\",\"query_source\":\"sdk\"}\n",
+        "stderrBytes": 325,
+        "stderrLines": [
+          { "length": 244, "first60": "Claude Code doesn't recognize the model \"openai::gpt-5\", so " },
+          { "length": 79, "first60": "[claude-code:unrecognized_model] {\"model\":\"openai::gpt-5\",\"q" }
+        ],
+        "diagnosticTag": "[claude-code:unrecognized_model]",
+        "exitCode": 0,
+        "requests": [
+          {
+            "role": "main turn",
+            "model": "openai::gpt-5",
+            "stream": true,
+            "promptPlacement": "messages[0] (user), content[1] (text)",
+            "lastUserText": "QUALIFIED_PROMPT\n",
+            "textLengths": {
+              "system[].text": [74, 62, 6872],
+              "messages[0].content[0].text": 576,
+              "messages[1] (system).content[0].text": 9192
+            }
+          }
+        ],
+        "observedExitMs": 1640
+      }
+    },
+    {
+      "name": "model-openai-qualified-ctrl",
+      "argv": ["-p"],
+      "stdinUtf8": "QUALIFIED_PROMPT\n",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--queue-events", "queue-1.sse"],
+        "scriptedReplies": [
+          { "id": "msg_qual_ctrl_done", "text": "QUALIFIED_DONE" }
+        ]
+      },
+      "expected": {
+        "stdoutUtf8": "QUALIFIED_DONE\n",
+        "stdoutBytes": 15,
+        "stderrUtf8": "",
+        "stderrBytes": 0,
+        "stderrLines": [],
+        "exitCode": 0,
+        "requests": [
+          {
+            "role": "main turn",
+            "model": "claude-opus-5-5",
+            "stream": true,
+            "promptPlacement": "messages[0] (user), content[1] (text)",
+            "lastUserText": "QUALIFIED_PROMPT\n",
+            "textLengths": {
+              "system[].text": [74, 62, 7149],
+              "messages[0].content[0].text": 580,
+              "messages[1] (system).content[0].text": 9278
+            }
+          }
+        ],
+        "observedExitMs": 1670
+      }
+    },
+    {
+      "name": "model-empty-provider",
+      "argv": ["-p", "--model", "::claude-sonnet-4-6"],
+      "stdinUtf8": "EMPTY_PROVIDER_PROMPT\n",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "::claude-sonnet-4-6", "--queue-events", "queue-1.sse"],
+        "scriptedReplies": [
+          { "id": "msg_empty_prov_done", "text": "EMPTY_PROVIDER_DONE" }
+        ]
+      },
+      "expected": {
+        "stdoutUtf8": "EMPTY_PROVIDER_DONE\n",
+        "stdoutBytes": 20,
+        "stderrUtf8": "",
+        "stderrBytes": 0,
+        "stderrLines": [],
+        "exitCode": 0,
+        "requests": [
+          {
+            "role": "main turn",
+            "model": "::claude-sonnet-4-6",
+            "stream": true,
+            "promptPlacement": "messages[0] (user), content[8] (text)",
+            "lastUserText": "EMPTY_PROVIDER_PROMPT\n",
+            "textLengths": {
+              "system[].text": [74, 62, 28374],
+              "messages[0].content[0..7].text": [856, 169, 443, 1880, 6325, 86, 64, 571]
+            }
+          }
+        ],
+        "observedExitMs": 2410
+      }
+    },
+    {
+      "name": "model-empty-provider-ctrl",
+      "argv": ["-p", "--model", "claude-sonnet-4-6"],
+      "stdinUtf8": "EMPTY_PROVIDER_PROMPT\n",
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-sonnet-4-6", "--queue-events", "queue-1.sse"],
+        "scriptedReplies": [
+          { "id": "msg_empty_prov_ctrl_done", "text": "EMPTY_PROVIDER_DONE" }
+        ]
+      },
+      "expected": {
+        "stdoutUtf8": "EMPTY_PROVIDER_DONE\n",
+        "stdoutBytes": 20,
+        "stderrUtf8": "",
+        "stderrBytes": 0,
+        "stderrLines": [],
+        "exitCode": 0,
+        "requests": [
+          {
+            "role": "main turn",
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "promptPlacement": "messages[0] (user), content[8] (text)",
+            "lastUserText": "EMPTY_PROVIDER_PROMPT\n",
+            "textLengths": {
+              "system[].text": [74, 62, 28384],
+              "messages[0].content[0..7].text": [861, 167, 443, 1880, 6325, 86, 64, 582]
+            }
+          }
+        ],
+        "observedExitMs": 1660
+      }
+    }
+  ],
+  "commonExpected": {
+    "providerRequests": "All four cases follow fixtures/selection/print-model-full-id.json $.commonExpected.providerRequests.",
+    "provider": "fixtures/print/no-key-json-and-stream-json.json expected.provider gives the six events of each scripted reply, with this case's id and text.",
+    "request": {
+      "tools": "fixtures/selection/task-tools-offer-by-model.json cases[0].observed.launches[0].requests[0].tools in the same order in all four runs. The input keys, types and property description lengths match fixtures/print/no-key-json-and-stream-json.json expected.request.inputProperties and inputPropertyTypesAndLengths.",
+      "toolDescriptionLengths": {
+        "model-openai-qualified and its control": "fixtures/print/no-key-json-and-stream-json.json expected.request.toolDescriptionLengths",
+        "model-empty-provider and its control": [8227, 11164, 1094, 386, 881, 1433, 1782, 574, 3396, 1417, 953, 3480, 83, 618]
+      }
+    },
+    "entriesAfterExit": "fixtures/print/json-result.json expected.entriesAfterExit for the profile and temporary directory, including the timed file-watch probe. The profile also retains settings.json with the seeded bytes. The workspace stays empty.",
+    "sessionFile": "24 records in the order given by fixtures/sessions/print-create.json expected.sessionFile.records for model-openai-qualified and its control. For model-empty-provider and its control an extra total_tokens_reminder attachment follows skill_listing, and there is one api-request-blob instead of two. Both pairs record the prompt with LF and the queued reply. Record keys follow fixtures/print/no-key-json-and-stream-json.json expected.sessionFile.recordKeys and attachmentKeys, using assistantWithKey.",
+    "timedOut": false,
+    "runningAfterExit": 0,
+    "nonLoopbackConnections": 0
+  },
+  "negativePath": "Only model-openai-qualified prints a warning. Request 1 carries the whole ID in both primary cases. The control without --model sends claude-opus-5-5. The unqualified control sends claude-sonnet-4-6 as in fixtures/selection/print-model-option-forms.json cases[2].expected.requests[0].model.",
+  "identity": {
+    "undecided": {
+      "productName": "Claude Code",
+      "modelConfigDocsUrl": "https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id",
+      "warningTag": "[claude-code:unrecognized_model]",
+      "modelIds": "openai::gpt-5 and ::claude-sonnet-4-6 are probe inputs. The controls send the catalog IDs claude-opus-5-5 and claude-sonnet-4-6.",
+      "profile": "The .claude.json file and the CLAUDE_ and ANTHROPIC_ environment names belong to the comparator."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory and {profile} its profile subdirectory. {mockPort} is the loopback mock's port and {dummyKey} replaces the supplied key. {sshStub} is the command that runs the local SSH stub.",
+    "Request numbers start at 1. Message, block and tool indices start at 0. Lengths count Unicode code points before path substitutions. The omitted request text contains none of the case markers.",
+    "Observed exit times and byte counts are per launch. The EOF order comes from the launch notes. The captures have no separate timestamps for pipe closure or the first output byte.",
+    "Per-run identifiers, timestamps, durations and the transient file-watch probe are excluded from comparisons. File name substitutions follow fixtures/print/json-result.json expected.entriesAfterExit and normalizations.",
+    "The qualified ID follows fixtures/selection/print-model-alias-and-unknown.json $.unknownId.stderrUtf8. {productName} and {modelConfigDocsUrl} take the captured values in identity.undecided. Both lines end with LF and contain no CR. Length and first60 exclude LF. Byte counts include LF."
+  ],
+  "coverage": "One run each of model-openai-qualified, model-empty-provider and their two controls inside a command sandbox. Each pair agreed on stdout, exit 0 and prompt placement. Only the first pair differed on stderr. No repeat runs, held-open stdin or dispatch to a second Provider."
+}

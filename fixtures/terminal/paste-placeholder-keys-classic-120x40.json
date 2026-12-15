@@ -1,0 +1,262 @@
+{
+  "case": "paste-placeholder-keys-classic-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "a98f4f9f-f275-4fb2-a455-7c2d3f6fcda4",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "renderer": "classic, selected in the seeded settings.json",
+  "conditions": [
+    "classic-placeholder-edges inside a command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace {ws}. Fresh processes within a run share those directories and the loopback mock. No workspace files seeded.",
+    "The seed in {profile}/.claude.json sets hasCompletedOnboarding to true, lastOnboardingVersion \"2.1.337\", the dummy key tail in customApiKeyResponses.approved, an empty rejected list and projects[{ws}].hasTrustDialogAccepted true. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\", \"tui\": \"default\"}.",
+    "No inherited variables. HOME and USERPROFILE are {home}. TEMP and TMP share a per-run directory. PATH contains only Windows system directories, including Wbem and Windows PowerShell. HTTP_PROXY and HTTPS_PROXY point at an unused loopback port. GIT_SSH_COMMAND names a stub. The captures report no failed steps, leftover processes or non-loopback connections.",
+    "Wait for the composer, then a 1500 ms idle step and the start snapshot. Keys and typed text use win32-input-mode except for raw writes. Each launch ends with two Ctrl+C writes and a wait for exit.",
+    "Four launches in order. Each types EDGE_LEFT, sends the bracketed paste below in one raw write, then types EDGE_RIGHT. The arrow bursts have a requested gap of 25 ms.",
+    "After at-edge, send Backspace or raw CSI 3~. Sleeps of 60 and 240 ms precede after-edge-key and edge-settled. Settling delayed both snapshots. Submit with Enter, wait for EDGE_DONE and sleep 500 ms.",
+    "Title requests get ok. The main queue contains six-event text replies with stop_reason end_turn, in order. queue-1.sse (msg_c02a_pe_1) EDGE_DONE for request 2, queue-2.sse (msg_c02a_pe_2) EDGE_DONE for request 4, queue-3.sse (msg_c02a_pe_3) EDGE_DONE for request 6, queue-4.sse (msg_c02a_pe_4) EDGE_DONE for request 8, queue-5.sse (msg_c02a_pe_5) EDGE_EXTRA unused. In every queued reply, including the unused one, message_start.message.usage has input_tokens 12, cache_creation_input_tokens 0, cache_read_input_tokens 0 and output_tokens 1. The value of message_delta.usage.output_tokens is 5."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse", "--queue-events", "queue-5.sse"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "before": {
+    "input": [
+      { "text": "EDGE_LEFT" },
+      { "paste": "PASTE_ONE\rPASTE_TWO\rPASTE_THREE\rPASTE_FOUR\rPASTE_FIVE" },
+      { "text": "EDGE_RIGHT" }
+    ],
+    "label": "at-edge",
+    "rows": {
+      "6": "❯\u00a0EDGE_LEFT[Pasted text #1 +4 lines]EDGE_RIGHT",
+      "8": "  paste again to expand{padTo100}◐ medium · /effort"
+    },
+    "note": "These rows hold after navigation in all four launches. The inverse cell covers the opening bracket at the left edge and E at the right edge. The paste hint occupies row 8 columns [2,23)."
+  },
+  "expected": {
+    "edges": {
+      "note": "For each edit see the matching afterKey under fixtures/terminal/paste-placeholder-keys-120x40.json $.expected.edges. On row 6 the inverse cells after the edits cover the opening bracket, E, E and D in launch order. Only launches 1 and 4 retain the hint and all five paste markers.",
+      "pl-bs-start": {
+        "n": 1,
+        "steps": [
+          { "input": { "keys": ["Home"] } },
+          {
+            "input": { "keys": ["Right", "Right", "Right", "Right", "Right", "Right", "Right", "Right", "Right"], "gapMs": 25 },
+            "label": "at-edge",
+            "drawnCursor": { "row": 6, "column": 11 }
+          },
+          {
+            "input": { "keys": ["Backspace"] },
+            "label": "after-edge-key",
+            "rows": {
+              "6": "❯\u00a0EDGE_LEF[Pasted text #1 +4 lines]EDGE_RIGHT",
+              "8": "unchanged from at-edge"
+            },
+            "drawnCursor": { "row": 6, "column": 10 }
+          },
+          {
+            "input": { "keys": ["Enter"], "waitFor": "EDGE_DONE" },
+            "label": "after-submit",
+            "rows": { "5": "❯ EDGE_LEF", "11": "  EDGE_RIGHT", "13": "● EDGE_DONE" },
+            "drawnCursor": { "row": 18, "column": 2 }
+          }
+        ],
+        "observed": {
+          "atEdgeMs": 6819,
+          "keyMs": 6821,
+          "afterEdgeKeyMs": 7787,
+          "edgeSettledMs": 8437,
+          "enterMs": 8438,
+          "afterSubmitMs": 10367
+        },
+        "requests": {
+          "title": 1,
+          "messages[0].content[0].textLength": 331,
+          "main": 2,
+          "messages[0].content[1]": {
+            "type": "text",
+            "text": "EDGE_LEF\n\n<pasted_content id=\"{pasteId}\">\nPASTE_ONE\nPASTE_TWO\nPASTE_THREE\nPASTE_FOUR\nPASTE_FIVE\n</pasted_content id=\"{pasteId}\">\n\nEDGE_RIGHT",
+            "length": 130
+          }
+        },
+        "history": {
+          "display": "EDGE_LEF[Pasted text #1 +4 lines]EDGE_RIGHT",
+          "pastedContents": "entry 1 as in expected.files.pastedContents"
+        }
+      },
+      "pl-del-start": {
+        "n": 2,
+        "steps": [
+          { "input": { "keys": ["Home"] } },
+          {
+            "input": { "keys": ["Right", "Right", "Right", "Right", "Right", "Right", "Right", "Right", "Right"], "gapMs": 25 },
+            "label": "at-edge",
+            "drawnCursor": { "row": 6, "column": 11 }
+          },
+          {
+            "input": { "raw": "\u001b[3~" },
+            "label": "after-edge-key",
+            "rows": { "6": "❯\u00a0EDGE_LEFTEDGE_RIGHT", "8": "  ⏸ manual mode on{padTo100}◐ medium · /effort" },
+            "drawnCursor": { "row": 6, "column": 11 }
+          },
+          {
+            "input": { "keys": ["Enter"], "waitFor": "EDGE_DONE" },
+            "label": "after-submit",
+            "rows": { "5": "❯ EDGE_LEFTEDGE_RIGHT", "7": "● EDGE_DONE" },
+            "drawnCursor": { "row": 12, "column": 2 }
+          }
+        ],
+        "observed": {
+          "atEdgeMs": 6829,
+          "keyMs": 6830,
+          "afterEdgeKeyMs": 7718,
+          "edgeSettledMs": 8362,
+          "enterMs": 8364,
+          "afterSubmitMs": 10285
+        },
+        "requests": {
+          "title": 3,
+          "messages[0].content[0].textLength": 220,
+          "main": 4,
+          "messages[0].content[1]": { "type": "text", "text": "EDGE_LEFTEDGE_RIGHT", "length": 19 }
+        },
+        "history": { "display": "EDGE_LEFTEDGE_RIGHT", "pastedContents": {  } }
+      },
+      "pl-bs-end": {
+        "n": 3,
+        "steps": [
+          { "input": { "keys": ["End"] } },
+          {
+            "input": { "keys": ["Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left"], "gapMs": 25 },
+            "label": "at-edge",
+            "drawnCursor": { "row": 6, "column": 36 }
+          },
+          {
+            "input": { "keys": ["Backspace"] },
+            "label": "after-edge-key",
+            "rows": "Same rows and drawn cursor as pl-del-start at after-edge-key."
+          },
+          {
+            "input": { "keys": ["Enter"], "waitFor": "EDGE_DONE" },
+            "label": "after-submit",
+            "rows": { "5": "❯ EDGE_LEFTEDGE_RIGHT", "7": "● EDGE_DONE" },
+            "drawnCursor": { "row": 12, "column": 2 }
+          }
+        ],
+        "observed": {
+          "atEdgeMs": 6892,
+          "keyMs": 6894,
+          "afterEdgeKeyMs": 7855,
+          "edgeSettledMs": 8510,
+          "enterMs": 8512,
+          "afterSubmitMs": 10405
+        },
+        "requests": {
+          "title": 5,
+          "messages[0].content[0].textLength": 220,
+          "main": 6,
+          "messages[0].content[1]": { "type": "text", "text": "EDGE_LEFTEDGE_RIGHT", "length": 19 }
+        },
+        "history": { "display": "EDGE_LEFTEDGE_RIGHT", "pastedContents": {  } }
+      },
+      "pl-del-end": {
+        "n": 4,
+        "steps": [
+          { "input": { "keys": ["End"] } },
+          {
+            "input": { "keys": ["Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left", "Left"], "gapMs": 25 },
+            "label": "at-edge",
+            "drawnCursor": { "row": 6, "column": 36 }
+          },
+          {
+            "input": { "raw": "\u001b[3~" },
+            "label": "after-edge-key",
+            "rows": {
+              "6": "❯\u00a0EDGE_LEFT[Pasted text #1 +4 lines]DGE_RIGHT",
+              "8": "unchanged from at-edge"
+            },
+            "drawnCursor": { "row": 6, "column": 36 }
+          },
+          {
+            "input": { "keys": ["Enter"], "waitFor": "EDGE_DONE" },
+            "label": "after-submit",
+            "rows": { "5": "❯ EDGE_LEFT", "11": "  DGE_RIGHT", "13": "● EDGE_DONE" },
+            "drawnCursor": { "row": 18, "column": 2 }
+          }
+        ],
+        "observed": {
+          "atEdgeMs": 7701,
+          "keyMs": 7702,
+          "afterEdgeKeyMs": 8603,
+          "edgeSettledMs": 9264,
+          "enterMs": 9265,
+          "afterSubmitMs": 11156
+        },
+        "requests": {
+          "title": 7,
+          "messages[0].content[0].textLength": 331,
+          "main": 8,
+          "messages[0].content[1]": {
+            "type": "text",
+            "text": "EDGE_LEFT\n\n<pasted_content id=\"{pasteId}\">\nPASTE_ONE\nPASTE_TWO\nPASTE_THREE\nPASTE_FOUR\nPASTE_FIVE\n</pasted_content id=\"{pasteId}\">\n\nDGE_RIGHT",
+            "length": 130
+          }
+        },
+        "history": {
+          "display": "EDGE_LEFT[Pasted text #1 +4 lines]DGE_RIGHT",
+          "pastedContents": "entry 1 as in expected.files.pastedContents"
+        }
+      }
+    },
+    "afterSubmit": "The echo follows fixtures/terminal/composer-editing-classic-120x40.json layout.afterSubmit. In launches 1 and 4 rows 6 through 10 hold the five paste lines in order with two leading spaces. In every launch the new empty draft and footer match start, shifted down to the drawn cursor row and two rows below it.",
+    "providerRequests": "Each title and main request pair follows fixtures/terminal/composer-editing-classic-120x40.json steps[14].provider. The title user block at messages[0].content[0] contains the text of the paired main user block, including the expansion where present. In each launch messages[0] has role user. Requests 4 and 6 have no paste marker. Each main request is the first in its launch and contains no previous reply.",
+    "proseLengths": {
+      "requests 1, 3, 5, 7": "system[].text as in fixtures/terminal/composer-keys-queued-classic-120x40.json expected.providerRequests.proseLengths request 1. User block lengths are in the requests for each case under expected.edges.",
+      "requests 2, 4, 6, 8": {
+        "system[].text": [70, 57, 7404],
+        "messages[0].content[0].text": 580,
+        "messages[1].content[0].text": 10376,
+        "tools": "Order, definitions and description lengths as in fixtures/terminal/composer-keys-queued-classic-120x40.json expected.providerRequests.tools and proseLengths request 2."
+      }
+    },
+    "exit": { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 },
+    "files": {
+      "workspace": "no entries",
+      "profile": "settings.json as seeded, .claude.json updated, one backup of the seeded .claude.json and an empty sessions/ directory. As in fixtures/terminal/classic-stream-and-esc-120x40.json expected.files.profile, here with four journals and four history.jsonl entries in launch order.",
+      "pastedContents": { "1": { "id": 1, "type": "text", "content": "PASTE_ONE\nPASTE_TWO\nPASTE_THREE\nPASTE_FOUR\nPASTE_FIVE" } }
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in the version label and .claude.json in the profile are comparator names. The model identifiers and environment variable names describe the captured configuration."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory and {ws} its ws directory (forward slashes in the trust key). {dummyKey} replaces the dummy API key and {mockPort} the loopback mock port.",
+    "The main screen uses fixtures/terminal/composer-editing-classic-120x40.json layout.frame and layout.cursor. At start the left and right texts of fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[39] and [35] share row 8. {padTo100} pads with spaces to column 100. The space after ❯ in a draft is U+00A0.",
+    "Rows and columns count from zero. The terminal cursor is hidden. drawnCursor locates the single inverse cell, including a blank just beyond the last character. Times are observations in milliseconds on each launch clock, with no timing tolerance inferred. Input steps include about 400 ms of quiet settling.",
+    "Request numbers count from 1 across the run. Message, block and tool indices count from 0. Lengths count Unicode characters before normalization. Only the title user block and the submitted text block contain draft markers.",
+    "{pasteId} replaces four hexadecimal digits shared by the two tags and both requests of that launch. The two retained pastes had different IDs. The bracketed paste uses CR and the submitted expansion and stored content use LF."
+  ],
+  "coverage": "One run of classic-placeholder-edges with four launches, one per edge and key. Draft, cursor and footer agreed between after-edge-key and edge-settled in each. The two whole deletions gave the same user text. No repeat per combination. The intended 300 ms frame was missed. The two snapshots came 888–966 and 1532–1616 ms after the edit. Other sizes and Windows Terminal were not measured."
+}

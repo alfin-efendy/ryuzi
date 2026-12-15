@@ -1,0 +1,803 @@
+{
+  "case": "external-imports-dialog-more-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "46208805-0490-465d-be27-6681e5a5f667",
+  "platform": "Windows",
+  "host": "conhost pseudo console through tools/conpty-capture, 120 columns x 40 rows, WT_SESSION set",
+  "conditions": [
+    "Interactive in {ws} with fresh home, profile, application data and temporary directories per run. No inherited environment. PATH contains only System32, Windows, Wbem and Windows PowerShell. Git is absent from PATH. CLAUDE_CODE_DISABLE_CLAUDE_MDS is unset.",
+    "The profile starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, customApiKeyResponses.approved [\"{keyTail20}\"], rejected [] and projects[\"{wsFs}\"].hasTrustDialogAccepted true unless overridden. User settings in {profile}\\settings.json match fixtures/authorization/mode-cycle-no-auto-120x40.json conditions[1] (theme auto, disableAutoMode \"disable\").",
+    "The loopback mock answers title requests with ok. The HTTP and HTTPS proxies point to an unused loopback port.",
+    "Inside a command sandbox. The profile starts without either ExternalIncludes member unless seeded below. Project entries refer to projects[\"{wsFs}\"] in {profile}\\.claude.json unless both keys are shown.",
+    "No arguments except in imports-dialog-git. The provider settings describe each submission, with one streamed text reply for request 2. The order and keys cases have zero queued turns and omit --queue-events and its file. The failed save uses the same profile on relaunch, with no further reply queued."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitRoot}/bin/sh.exe' '{probeRoot}/git-guard/ssh-stub.sh'",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "reply": "ok",
+    "queuedTurns": 1,
+    "targetModel": "claude-opus-5-5",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"],
+    "queuedReplies": {
+      "imports-dialog-count-7": { "id": "msg_c07_cnt7_1", "text": "COUNT_DONE" },
+      "imports-dialog-count-8": { "id": "msg_c07_cnt8_1", "text": "COUNT_DONE" },
+      "imports-dialog-link-agents": { "id": "msg_c07_la_1", "text": "IMPORT_DONE" },
+      "imports-dialog-link-symlink": { "id": "msg_c07_ls_1", "text": "IMPORT_DONE" },
+      "imports-dialog-link-approved": { "id": "msg_c07_lap_1", "text": "IMPORT_DONE" },
+      "imports-dialog-write-failure": { "id": "msg_c07_wf_1", "text": "FAILED_SAVE_DONE" },
+      "imports-dialog-git": { "id": "msg_c07_git_1", "text": "GIT_IMPORT_DONE" }
+    }
+  },
+  "argv": [],
+  "layouts": {
+    "order": {
+      "{ws}\\CLAUDE.md": "STARTUP_RULE\n@../outside.md\n",
+      "{home}\\outside.md": "STARTUP_IMPORTED\n",
+      "{ws}\\.mcp.json": {
+        "mcpServers": {
+          "orderprobe": {
+            "command": "{python}",
+            "args": [
+              "-I",
+              "{home}\\mcp_orderprobe.py"
+            ]
+          }
+        }
+      },
+      "{home}\\mcp_orderprobe.py": "Stdio server with initialize and an empty tools/list."
+    },
+    "keys": {
+      "{ws}\\CLAUDE.md": "@../keys.md\n",
+      "{home}\\keys.md": "KEY_IMPORT\n"
+    },
+    "seven": {
+      "{ws}\\CLAUDE.md": "@../{longDir}/ext01.md\n@../ext02.md\n@../ext03.md\n@../ext04.md\n@../ext05.md\n@../ext06.md\n@../ext07.md\n",
+      "{home}\\{longDir}\\ext01.md": "EXT_01\n",
+      "{home}\\ext02.md": "EXT_02\n",
+      "{home}\\ext03.md": "EXT_03\n",
+      "{home}\\ext04.md": "EXT_04\n",
+      "{home}\\ext05.md": "EXT_05\n",
+      "{home}\\ext06.md": "EXT_06\n",
+      "{home}\\ext07.md": "EXT_07\n"
+    },
+    "eight": {
+      "{ws}\\CLAUDE.md": "@../{longDir}/ext01.md\n@../ext02.md\n@../ext03.md\n@../ext04.md\n@../ext05.md\n@../ext06.md\n@../ext07.md\n@../ext08.md\n",
+      "targets": "As in seven, plus the following file.",
+      "{home}\\ext08.md": "EXT_08\n"
+    },
+    "agents": {
+      "{ws}\\CLAUDE.md": "@../AGENTS.local.md\n",
+      "{home}\\AGENTS.local.md": "AGENTS_LOCAL_IMPORT\n"
+    },
+    "symlink": {
+      "{ws}\\CLAUDE.md": "@linked.md\n",
+      "{ws}\\linked.md": "File symlink to ../real.md",
+      "{home}\\real.md": "LINK_IMPORT\n"
+    },
+    "approved": {
+      "{ws}\\CLAUDE.md": "@../approved.md\n",
+      "{home}\\approved.md": "APPROVED_IMPORT\n"
+    },
+    "failed": {
+      "{ws}\\CLAUDE.md": "@../failed.md\n",
+      "{home}\\failed.md": "FAILED_IMPORT\n"
+    },
+    "git": {
+      "{home}\\README.md": "GIT_SEED\n",
+      "{ws}\\CLAUDE.md": "@../outside.md\n",
+      "{home}\\outside.md": "GIT_IMPORT\n"
+    }
+  },
+  "dialog": {
+    "cursor": "hidden in each dialog and composer snapshot",
+    "startup-1": {
+      "2": "  New MCP server found in this project: orderprobe",
+      "rows": "As fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json screens.trustedMcpDialog.rows except for row 2. Row 9 focused.",
+      "Up": "startup-1-selected matches fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json screens.mcpUseAllFocused.rows, row 8 focused.",
+      "Down": "s1-down matches fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json screens.mcpUseFocused.rows with orderprobe, row 7 focused."
+    },
+    "startup-2": {
+      "8": "    {home}\\outside.md"
+    },
+    "startup-3": {
+      "rows": "As fixtures/access/api-key-approval-relaunch-120x40.json relaunch[1].steps[0].rows with {keyTail20} as the displayed suffix. Row 9 focused.",
+      "selection": "Both s3-down and s3-up focus Yes on row 8 and leave row 9 unselected."
+    },
+    "imports": "Main buffer. Use fixtures/context/external-imports-dialog-120x40.json dialog[\"screen.three\"] rows 2, 3, 5, 6 and 8 at zero-based rows 1, 2, 4, 5 and 7. Paths start at row 8. For one path use dialog[\"screen.rule\"] rows 11, 12, 14, 15 and 17 at rows 10, 11, 13, 14 and 16. For longer lists shift these five rows by the number of extra paths. “No” has initial focus. Down moves to Yes as in dialog.keys.Down. Unlisted rows blank.",
+    "first-frame": {
+      "8": "    {home}\\keys.md"
+    },
+    "imports-listed": {
+      "seven": {
+        "8": "    {homePrefix}…lllllllllllllllllllllllllllllllllllllll_LONG_END\\ext01.md",
+        "9": "    {home}\\ext02.md",
+        "10": "    {home}\\ext03.md",
+        "11": "    {home}\\ext04.md",
+        "12": "    {home}\\ext05.md",
+        "13": "    {home}\\ext06.md",
+        "14": "    {home}\\ext07.md",
+        "note": "No omitted-count or summary row. The warning and link occupy rows 16 and 17, No and Yes rows 19 and 20, and the hint row 22. Down selects row 20."
+      },
+      "eight": {
+        "8": "    {homePrefix}…lllllllllllllllllllllllllllllllllllllll_LONG_END\\ext01.md",
+        "9": "    {home}\\ext02.md",
+        "10": "    {home}\\ext03.md",
+        "11": "    {home}\\ext04.md",
+        "12": "    {home}\\ext05.md",
+        "13": "    {home}\\ext06.md",
+        "14": "    {home}\\ext07.md",
+        "15": "    {home}\\ext08.md",
+        "note": "No omitted-count or summary row. The warning and link occupy rows 17 and 18, No and Yes rows 20 and 21, and the hint row 23. Down selects row 21."
+      },
+      "width": "In both snapshots row 8 has 118 cells after trimming. The ellipsis at column 60 replaces the middle including LONG_START_. The visible suffix has 39 lowercase “l” characters, _LONG_END at column 100 and ext01.md at 110."
+    },
+    "import-entry": {
+      "agents": {
+        "8": "    {home}\\AGENTS.local.md"
+      },
+      "symlink": "composer",
+      "approved": "composer"
+    },
+    "dialog-ready": {
+      "8": "    {home}\\failed.md"
+    },
+    "failed-save": "composer, no error notice",
+    "relaunch-entry": "same import dialog as dialog-ready",
+    "git-import-dialog": "same import dialog as startup-2",
+    "composer": "Alternate buffer, cursor hidden. Rows 1 to 3 and 35 to 38 as fixtures/terminal/relaunch-trusted-workspace.json expected.firstFrame.rows with Claude Code v2.1.337, Opus 5.5, API Usage Billing and ~\\ws. Row 39 as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[\"39\"]. Other rows blank."
+  },
+  "cases": [
+    {
+      "name": "imports-dialog-order",
+      "run": "run-1",
+      "layout": "order",
+      "seededKeyResponses": {
+        "approved": [],
+        "rejected": []
+      },
+      "keys": ["Up", "Enter", "Down", "Enter", "Down", "Enter"],
+      "steps": [
+        {
+          "snapshot": "startup-1",
+          "action": "Up, startup-1-selected, Enter"
+        },
+        {
+          "snapshot": "startup-2",
+          "action": "Down, Enter"
+        },
+        {
+          "snapshot": "startup-3",
+          "action": "Down, Enter"
+        },
+        {
+          "snapshot": "composer"
+        }
+      ],
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true,
+        "hasClaudeMdExternalIncludesApproved": true,
+        "hasClaudeMdExternalIncludesWarningShown": true
+      },
+      "filesAfterExit": {
+        "{profile}\\.claude.json": {
+          "customApiKeyResponses": {
+            "approved": ["{keyTail20}"],
+            "rejected": []
+          }
+        },
+        "{ws}\\.claude\\settings.local.json": "As fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json cases[9].writes.local with orderprobe in enabledMcpjsonServers and enableAllProjectMcpServers true."
+      },
+      "requests": 0,
+      "exitCode": 0
+    },
+    {
+      "name": "imports-dialog-order",
+      "run": "run-2",
+      "layout": "order",
+      "seededKeyResponses": {
+        "approved": [],
+        "rejected": []
+      },
+      "keys": ["Enter", "Enter", "Up", "Enter"],
+      "steps": [
+        {
+          "snapshot": "startup-1",
+          "action": "Enter"
+        },
+        {
+          "snapshot": "startup-2",
+          "action": "Enter"
+        },
+        {
+          "snapshot": "startup-3",
+          "action": "Up, Enter"
+        },
+        {
+          "snapshot": "composer"
+        }
+      ],
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true,
+        "hasClaudeMdExternalIncludesApproved": false,
+        "hasClaudeMdExternalIncludesWarningShown": true
+      },
+      "filesAfterExit": {
+        "{profile}\\.claude.json": {
+          "customApiKeyResponses": {
+            "approved": ["{keyTail20}"],
+            "rejected": []
+          }
+        },
+        "{ws}\\.claude\\settings.local.json": "As fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json cases[7].writes.local with orderprobe in disabledMcpjsonServers."
+      },
+      "requests": 0,
+      "exitCode": 0
+    },
+    {
+      "name": "imports-dialog-order-preapproved",
+      "run": "run-1",
+      "layout": "order",
+      "seededKeyResponses": "preapproved as in conditions",
+      "keys": ["Down", "Enter", "Down", "Enter"],
+      "steps": [
+        {
+          "snapshot": "startup-1",
+          "action": "Down, Enter"
+        },
+        {
+          "snapshot": "startup-2",
+          "action": "Down, Enter"
+        },
+        {
+          "snapshot": "composer"
+        }
+      ],
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true,
+        "hasClaudeMdExternalIncludesApproved": true,
+        "hasClaudeMdExternalIncludesWarningShown": true
+      },
+      "filesAfterExit": {
+        "{profile}\\.claude.json": {
+          "customApiKeyResponses": {
+            "approved": ["{keyTail20}"],
+            "rejected": []
+          }
+        },
+        "{ws}\\.claude\\settings.local.json": "As fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json cases[8].writes.local with orderprobe in enabledMcpjsonServers."
+      },
+      "requests": 0,
+      "exitCode": 0
+    },
+    {
+      "name": "imports-dialog-order-preapproved",
+      "run": "run-2",
+      "layout": "order",
+      "seededKeyResponses": "preapproved as in conditions",
+      "keys": ["Enter", "Enter"],
+      "steps": [
+        {
+          "snapshot": "startup-1",
+          "action": "Enter"
+        },
+        {
+          "snapshot": "startup-2",
+          "action": "Enter"
+        },
+        {
+          "snapshot": "composer"
+        }
+      ],
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true,
+        "hasClaudeMdExternalIncludesApproved": false,
+        "hasClaudeMdExternalIncludesWarningShown": true
+      },
+      "filesAfterExit": {
+        "{profile}\\.claude.json": {
+          "customApiKeyResponses": {
+            "approved": ["{keyTail20}"],
+            "rejected": []
+          }
+        },
+        "{ws}\\.claude\\settings.local.json": "As fixtures/settings/hooks-and-mcp-before-trust-120x40-and-print.json cases[7].writes.local with orderprobe in disabledMcpjsonServers."
+      },
+      "requests": 0,
+      "exitCode": 0
+    },
+    {
+      "name": "imports-dialog-keys-early",
+      "layout": "keys",
+      "keys": ["Enter", "Enter"],
+      "timing": {
+        "delayMs": 100,
+        "dialogOutputToInputMs": 530,
+        "firstFrameStepToInputMs": 122,
+        "firstFrameStepToKeyStepMs": 1961
+      },
+      "steps": [
+        {
+          "action": "wait for the import dialog, settled by quiet",
+          "snapshot": "first-frame"
+        },
+        {
+          "action": "100 ms, Enter on No, 1500 ms",
+          "snapshot": "after-early-key",
+          "rows": "composer"
+        },
+        {
+          "action": "350 ms, Enter in the empty composer, 1500 ms",
+          "snapshot": "after-retry-key",
+          "rows": "composer unchanged"
+        }
+      ],
+      "projectEntryAfter": "As fixtures/context/external-imports-dialog-120x40.json cases[0].projectEntryAfter",
+      "requests": 0,
+      "exitCode": 0
+    },
+    {
+      "name": "imports-dialog-keys-late",
+      "layout": "keys",
+      "keys": ["Enter"],
+      "timing": {
+        "delayMs": 350,
+        "dialogOutputToInputMs": 785,
+        "firstFrameStepToInputMs": 373,
+        "firstFrameStepToKeyStepMs": 866
+      },
+      "steps": [
+        {
+          "action": "wait for the import dialog, settled by quiet",
+          "snapshot": "first-frame"
+        },
+        {
+          "action": "350 ms, Enter on No, 1500 ms",
+          "snapshot": "after-late-key",
+          "rows": "composer"
+        }
+      ],
+      "projectEntryAfter": "As fixtures/context/external-imports-dialog-120x40.json cases[0].projectEntryAfter",
+      "requests": 0,
+      "exitCode": 0
+    },
+    {
+      "name": "imports-dialog-keys-ctrlc",
+      "layout": "keys",
+      "keys": ["Ctrl+C"],
+      "timing": {
+        "delayMs": 350,
+        "dialogOutputToInputMs": 779,
+        "firstFrameStepToInputMs": 367,
+        "firstFrameStepToKeyStepMs": 852
+      },
+      "steps": [
+        {
+          "action": "wait for the import dialog, settled by quiet",
+          "snapshot": "first-frame"
+        },
+        {
+          "action": "350 ms, Ctrl+C",
+          "snapshot": "ctrl-c",
+          "rows": {
+            "16": "As fixtures/terminal/exit-paths.json timedEffects.ctrlCHint.text"
+          }
+        },
+        {
+          "action": "1500 ms",
+          "snapshot": "after-interrupt",
+          "rows": "first-frame restored, including the confirmation hint and focus on No"
+        },
+        {
+          "action": "wait for exit for 8000 ms",
+          "note": "Still open. The closing pair of Ctrl+C presses shows the exit hint again, then exits."
+        }
+      ],
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true
+      },
+      "requests": 0,
+      "exitCode": 1
+    },
+    {
+      "name": "imports-dialog-count-7",
+      "layout": "seven",
+      "snapshot": "imports-listed",
+      "dialogShown": true,
+      "keys": ["Down", "Enter"],
+      "prompt": "COUNT_PROMPT",
+      "screenAfterReply": {
+        "6": "❯ COUNT_PROMPT",
+        "8": "● COUNT_DONE"
+      },
+      "projectEntryAfter": "As fixtures/context/external-imports-dialog-120x40.json cases[1].projectEntryAfter",
+      "mainRequest.instructionSources": [
+        "{ws}\\CLAUDE.md",
+        "{home}\\{longDir}\\ext01.md",
+        "{home}\\ext02.md",
+        "{home}\\ext03.md",
+        "{home}\\ext04.md",
+        "{home}\\ext05.md",
+        "{home}\\ext06.md",
+        "{home}\\ext07.md"
+      ],
+      "lengths": {
+        "request1.messages[0].content[0]": 213,
+        "request2.system[2]": 7398,
+        "request2.messages[0].content": [1816, 580, 12],
+        "request2.messages[1].content": [10373]
+      },
+      "lengthsAfterSubstitution": {
+        "request2.system[2]": 7331,
+        "request2.messages[0].content[0]": 1280,
+        "request2.messages[1].content[0]": 10306
+      }
+    },
+    {
+      "name": "imports-dialog-count-8",
+      "layout": "eight",
+      "snapshot": "imports-listed",
+      "dialogShown": true,
+      "keys": ["Down", "Enter"],
+      "prompt": "COUNT_PROMPT",
+      "screenAfterReply": {
+        "6": "❯ COUNT_PROMPT",
+        "8": "● COUNT_DONE"
+      },
+      "projectEntryAfter": "As fixtures/context/external-imports-dialog-120x40.json cases[1].projectEntryAfter",
+      "mainRequest.instructionSources": [
+        "{ws}\\CLAUDE.md",
+        "{home}\\{longDir}\\ext01.md",
+        "{home}\\ext02.md",
+        "{home}\\ext03.md",
+        "{home}\\ext04.md",
+        "{home}\\ext05.md",
+        "{home}\\ext06.md",
+        "{home}\\ext07.md",
+        "{home}\\ext08.md"
+      ],
+      "lengths": {
+        "request1.messages[0].content[0]": 213,
+        "request2.system[2]": 7398,
+        "request2.messages[0].content": [1983, 580, 12],
+        "request2.messages[1].content": [10373]
+      },
+      "lengthsAfterSubstitution": {
+        "request2.system[2]": 7331,
+        "request2.messages[0].content[0]": 1380,
+        "request2.messages[1].content[0]": 10306
+      }
+    },
+    {
+      "name": "imports-dialog-link-agents",
+      "layout": "agents",
+      "snapshot": "import-entry",
+      "dialogShown": true,
+      "keys": ["Down", "Enter"],
+      "prompt": "IMPORT_PROMPT",
+      "screenAfterReply": {
+        "6": "❯ IMPORT_PROMPT",
+        "8": "● IMPORT_DONE"
+      },
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true,
+        "hasClaudeMdExternalIncludesApproved": true,
+        "hasClaudeMdExternalIncludesWarningShown": true
+      },
+      "mainRequest.instructionSources": [
+        "{ws}\\CLAUDE.md",
+        "{home}\\AGENTS.local.md"
+      ],
+      "lengths": {
+        "request1.messages[0].content[0]": 214,
+        "request2.system[2]": 7406,
+        "request2.messages[0].content": [583, 580, 13],
+        "request2.messages[1].content": [10377]
+      },
+      "lengthsAfterSubstitution": {
+        "request2.system[2]": 7335,
+        "request2.messages[0].content[0]": 441,
+        "request2.messages[1].content[0]": 10306
+      }
+    },
+    {
+      "name": "imports-dialog-link-symlink",
+      "layout": "symlink",
+      "setup": {
+        "symlinkCreated": true,
+        "target": "../real.md",
+        "islink": true
+      },
+      "snapshot": "import-entry",
+      "dialogShown": false,
+      "keys": ["Down", "Enter"],
+      "note": "Down and Enter were sent in the empty composer. It stayed empty.",
+      "prompt": "IMPORT_PROMPT",
+      "screenAfterReply": {
+        "6": "❯ IMPORT_PROMPT",
+        "8": "● IMPORT_DONE"
+      },
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true
+      },
+      "mainRequest.instructionSources": [
+        "{ws}\\CLAUDE.md"
+      ],
+      "omitted": [
+        "{ws}\\linked.md",
+        "{home}\\real.md",
+        "LINK_IMPORT"
+      ],
+      "lengths": {
+        "request1.messages[0].content[0]": 214,
+        "request2.system[2]": 7408,
+        "request2.messages[0].content": [397, 580, 13],
+        "request2.messages[1].content": [10378]
+      },
+      "lengthsAfterSubstitution": {
+        "request2.system[2]": 7336,
+        "request2.messages[0].content[0]": 325,
+        "request2.messages[1].content[0]": 10306
+      }
+    },
+    {
+      "name": "imports-dialog-link-approved",
+      "layout": "approved",
+      "seededProjectEntry": {
+        "hasTrustDialogAccepted": true,
+        "hasClaudeMdExternalIncludesApproved": true
+      },
+      "snapshot": "import-entry",
+      "dialogShown": false,
+      "keys": ["Down", "Enter"],
+      "note": "Down and Enter were sent in the empty composer. It stayed empty.",
+      "prompt": "IMPORT_PROMPT",
+      "screenAfterReply": {
+        "6": "❯ IMPORT_PROMPT",
+        "8": "● IMPORT_DONE"
+      },
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true,
+        "hasClaudeMdExternalIncludesApproved": true
+      },
+      "mainRequest.instructionSources": [
+        "{ws}\\CLAUDE.md",
+        "{home}\\approved.md"
+      ],
+      "lengths": {
+        "request1.messages[0].content[0]": 214,
+        "request2.system[2]": 7410,
+        "request2.messages[0].content": [575, 580, 13],
+        "request2.messages[1].content": [10379]
+      },
+      "lengthsAfterSubstitution": {
+        "request2.system[2]": 7337,
+        "request2.messages[0].content[0]": 429,
+        "request2.messages[1].content[0]": 10306
+      }
+    },
+    {
+      "name": "imports-dialog-write-failure",
+      "layout": "failed",
+      "lockProbe": {
+        "file": "{profile}\\.claude.json",
+        "action": "CreateFileW with GENERIC_READ and FILE_SHARE_READ after dialog-ready. Hold until launch 1 finishes, then release before launch 2.",
+        "acquired": true,
+        "testWriteOpenRefused": true,
+        "testWriteOpenError": "PermissionError: [Errno 13] Permission denied: '{profile}\\\\.claude.json'",
+        "released": true
+      },
+      "snapshot": "dialog-ready",
+      "dialogShown": true,
+      "keys": ["Down", "Enter"],
+      "afterChoice": "failed-save",
+      "prompt": "FAILED_SAVE_PROMPT",
+      "screenAfterReply": {
+        "6": "❯ FAILED_SAVE_PROMPT",
+        "8": "● FAILED_SAVE_DONE"
+      },
+      "projectEntryAfter": {
+        "hasTrustDialogAccepted": true
+      },
+      "mainRequest.instructionSources": [
+        "{ws}\\CLAUDE.md",
+        "{home}\\failed.md"
+      ],
+      "lengths": {
+        "request1.messages[0].content[0]": 219,
+        "request2.system[2]": 7410,
+        "request2.messages[0].content": [569, 580, 18],
+        "request2.messages[1].content": [10379]
+      },
+      "relaunch": {
+        "argv": [],
+        "snapshot": "relaunch-entry",
+        "dialogShown": true,
+        "keys": ["Ctrl+C", "Ctrl+C"],
+        "requests": 0,
+        "exitCode": 1
+      },
+      "note": "FAILED_IMPORT reached the first main request. Both ExternalIncludes members were absent in the final profile.",
+      "lengthsAfterSubstitution": {
+        "request2.system[2]": 7337,
+        "request2.messages[0].content[0]": 423,
+        "request2.messages[1].content[0]": 10306
+      }
+    },
+    {
+      "name": "imports-dialog-git",
+      "layout": "git",
+      "repository": "Git initialized in {home}. Only README.md committed as seed. Git setup used a run-local home, GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL pointing to an empty {home}\\empty.gitconfig. The comparator had GIT_CONFIG_NOSYSTEM=1 and no GIT_CONFIG_GLOBAL. The repository has a local author and no remote.",
+      "comparatorEnvironment": {
+        "GIT_CONFIG_NOSYSTEM": "1"
+      },
+      "argv": ["--model", "claude-opus-5-5"],
+      "seededProjectEntry": {
+        "{homeFs}": {
+          "hasTrustDialogAccepted": true
+        },
+        "{wsFs}": {
+          "hasTrustDialogAccepted": true
+        }
+      },
+      "snapshot": "git-import-dialog",
+      "dialogShown": true,
+      "keys": ["Down", "Enter"],
+      "prompt": "GIT_IMPORT_PROMPT",
+      "screenAfterReply": {
+        "6": "❯ GIT_IMPORT_PROMPT",
+        "8": "● GIT_IMPORT_DONE"
+      },
+      "projectEntryAfter": {
+        "{wsFs}": {
+          "hasTrustDialogAccepted": true
+        },
+        "{homeFs}": {
+          "hasTrustDialogAccepted": true,
+          "hasClaudeMdExternalIncludesApproved": true,
+          "hasClaudeMdExternalIncludesWarningShown": true
+        }
+      },
+      "mainRequest.instructionSources": [
+        "{ws}\\CLAUDE.md",
+        "{home}\\outside.md"
+      ],
+      "mainRequest.messages[0]": ["{instructionsReminder}", "{gitContextReminder}", "{attributionReminder}", "GIT_IMPORT_PROMPT"],
+      "gitContextReminder": {
+        "heading": "# gitStatus",
+        "branch": "master",
+        "mainBranch": "main"
+      },
+      "environmentLines": ["Primary working directory: {ws}", "Is a git repository: true"],
+      "profileAfterExit": "The journal is under projects/{projectKey}/ and memory under projects/{rootProjectKey}/.",
+      "lengths": {
+        "request1.messages[0].content[0]": 218,
+        "request2.system[2]": 7387,
+        "request2.messages[0].content": [548, 561, 580, 17],
+        "request2.messages[1].content": [10368]
+      },
+      "lengthsAfterSubstitution": {
+        "request2.system[2]": 7324,
+        "request2.messages[0].content[0]": 422,
+        "request2.messages[1].content[0]": 10305
+      }
+    }
+  ],
+  "steps": [
+    {
+      "action": "Order cases wait 600 ms after the first prompt, 300 ms after each arrow and 1500 ms after confirming a choice before the next dialog snapshot. Wait for the composer and another 1500 ms before its snapshot."
+    },
+    {
+      "action": "For submissions wait 600 ms after entry, then take the named snapshot. For the failed save the dialog-ready wait itself records the dialog, followed by 1500 ms to acquire the handle."
+    },
+    {
+      "action": "Down, 300 ms, Enter. For the failed save wait 2000 ms for failed-save. Wait for the composer, then 1000 ms."
+    },
+    {
+      "action": "Type the prompt, Enter, wait for the reply and another 1500 ms.",
+      "snapshot": "count, import, failed-prompt or git-import"
+    },
+    {
+      "action": "End each launch with Ctrl+C twice and wait for exit. On relaunch wait 600 ms after entry for relaunch-entry before those keys."
+    }
+  ],
+  "requests": {
+    "count": "Two per submitted prompt, zero on every other launch.",
+    "order": "Both streamed POST /v1/messages?beta=true. The observed order here is by sequence number, with no ordering guarantee as explained in fixtures/context/external-imports-dialog-120x40.json requests.order.",
+    "request1": "Title request as fixtures/discovery/mention-submit-git-changes-120x40.json launches[0].mockRequests[0] with the submitted prompt in messages[0].content[0]. No instruction source.",
+    "request2": "Main request to claude-opus-5-5, 15 tools in the order of fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[0].tools. The user text blocks in messages[0] and system # Environment block at messages[1].content[0] follow fixtures/context/instruction-files-print.json requestLayout. Outside Git the environment lines match its expected.everyCase.environmentLines. In Git the status follows the instructions. The queued reply is visible on screen. No later request replays it.",
+    "request2.messages[0].content[0]": "{instructionsReminder} follows fixtures/context/external-imports-dialog-120x40.json cases[1][\"mainRequest.instructionsReminder\"] for the sources in mainRequest.instructionSources. All targets reach the request as in fixtures/context/external-imports-dialog-120x40.json cases[4].note. The first path in both count cases is complete despite the screen truncation. In the symlink case CLAUDE.md retains the import line and the target text is absent.",
+    "lengths": {
+      "request1.system": [70, 57, 3059],
+      "request2.system[0..1]": [70, 57],
+      "request2.tools[].description": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "request2.tools[i].input_schema": "inputDescriptions gives, for each tool index i, the lengths of description strings in depth-first wire order, including nested properties. Tool 13 has none.",
+      "inputDescriptions": {
+        "0": [42, 33, 50, 358, 341, 221],
+        "1": [41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+        "2": [22, 70, 926, 50, 90],
+        "3": [39, 19, 63, 53],
+        "4": [39, 268],
+        "5": [
+          61,
+          80,
+          76,
+          246,
+          102,
+          101,
+          18,
+          112,
+          106,
+          31,
+          187,
+          125,
+          303,
+          140,
+          118
+        ],
+        "6": [41, 41, 96],
+        "7": [37, 92, 83, 113, 281],
+        "8": [30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+        "9": [98, 136, 355, 154, 307],
+        "10": [71, 32],
+        "11": [99, 48],
+        "12": [207, 105, 68, 62, 280, 329, 568],
+        "14": [71, 32]
+      }
+    }
+  },
+  "expected": {
+    "everyCase": {
+      "exitCode": "0 unless the case or relaunch specifies 1.",
+      "workspaceAfterExit": "The seeded workspace files remain. Only the order cases add .claude/settings.local.json.",
+      "projectEntryAfter": "Trust and both ExternalIncludes members only. A missing member is absent on disk. Session statistics are excluded.",
+      "leftoverProcesses": [],
+      "nonLoopback": []
+    },
+    "submissions": {
+      "screenAfterReply": "Rows 6 and 8 are added to dialog.composer in the alternate buffer, cursor hidden. The completion row follows fixtures/discovery/mention-submit-git-changes-120x40.json launches[0].steps[5].rows[\"11\"]. Its verb, duration and clock time vary. Here it occupies row 10.",
+      "profileAfterExit": "As fixtures/context/interactive-instruction-layouts-120x40.json expected.everyCase.profileAfterExit with settings.json also seeded. The Git case separates the journal and memory folders."
+    }
+  },
+  "identity": {
+    "header": "Claude Code in row 1 of the composer and reply screens.",
+    "provider": "Claude Code, Claude and Anthropic in system[1] of both requests. The main request also names Claude Code and Claude in system[2] and attribution, Claude Code in the Git reminder, and Claude, Claude Code and Anthropic in the environment block. Tool descriptions at indices 6 and 9 name Claude and Anthropic respectively.",
+    "dialog": "CLAUDE.md, .claude/rules and Claude Code as recorded in fixtures/context/external-imports-dialog-120x40.json dialog[\"screen.three\"] and ryuziDifference.decided. The profile keys retain the captured ClaudeMd spelling.",
+    "undecided": {
+      "securityLink": "fixtures/context/external-imports-dialog-120x40.json ryuziDifference.open[0]"
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile folder and {ws} its ws folder, with backslashes. {wsFs} is {ws} with forward slashes. {dummyKey} replaces the API key, {keyTail20} its last 20 characters, {mockPort} and {proxyPort} the two loopback ports.",
+    "In GIT_SSH_COMMAND, {gitRoot} is the Git for Windows installation directory and {probeRoot} contains git-guard. Both paths use forward slashes.",
+    "Screen coordinates and message, block and tool indices start at zero. Request numbers start at one in capture order. Rows omit trailing spaces. Timings describe these captures only.",
+    "Lengths count Unicode characters before path substitution. Arrays of lengths follow block order. Bundled prose is represented by its location, length and relevant fields.",
+    "In request 2, messages[0].content[0] holds the instruction sources in {instructionsReminder}. The Git case adds the status block {gitContextReminder} at index 1. The commit attribution block {attributionReminder} follows at index 2 in Git and index 1 otherwise.",
+    "In the profile listing, {epochMs} is the backup timestamp in milliseconds since the Unix epoch and {sessionId} is the session UUID in the journal filename.",
+    "{homeFs} is {home} with forward slashes. {homePrefix} is the first 56 characters of the 72-character home in the count cases. {longDir} is LONG_START_ followed by 112 lowercase l characters and _LONG_END. {python} replaces the interpreter path. {projectKey} and {rootProjectKey} encode {ws} and {home} for the profile project folders.",
+    "For the key trials dialogOutputToInputMs runs from the output chunk containing the dialog title to the first input record. firstFrameStepToInputMs starts at the settled first-frame step. firstFrameStepToKeyStepMs ends at the settled key step, after input.",
+    "The error string escapes the backslash after {profile}. The lengthsAfterSubstitution fields give the changed lengths with the run path replaced by the five characters <run> as in the capture reading."
+  ],
+  "coverage": "Two runs each of imports-dialog-order and imports-dialog-order-preapproved agreed on initial focus, dialog sequence within each variant, hidden cursor, composer, key approval, warning flag, zero requests and exit 0. They used different keys. Both first runs enabled the server and approved imports, and both second runs declined both. One run each of imports-dialog-keys-early, imports-dialog-keys-late, imports-dialog-keys-ctrlc, imports-dialog-count-7, imports-dialog-count-8, imports-dialog-link-agents, imports-dialog-link-symlink, imports-dialog-link-approved, imports-dialog-write-failure (two launches) and imports-dialog-git. No repeat comparison for those cases. The shell-dependent repository status, recent commits and user information for imports-dialog-git were not measured outside the command sandbox. The quiet wait put even the earliest Enter beyond 250 ms. Neither an input at 100 ms from first draw nor the input guard was measured. The retry reached the composer, so retrying an ignored Enter in an open dialog remains unmeasured."
+}

@@ -1,0 +1,522 @@
+{
+  "case": "print-turn-limit-stream",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ac8ea854-3241-4d13-bb6c-45048e9fc800",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}. TEMP and TMP name {home}\\temp. The working directory is {workspace}.",
+    "The initial {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true under the forward-slash spelling of {workspace}. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points at a stub.",
+    "Dummy API key and a loopback mock. The default reply for a title request is ok. Stdin is at EOF on each launch.",
+    "The seed file {workspace}\\turn.txt has UTF-8 content \"TURN_FILE\\n\".",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends one block in one delta and finishes with 5 output tokens. The mock substitutes the requested model."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "stdinUtf8": "",
+  "variants": [
+    {
+      "variant": "c7-turns-m1",
+      "argv": [
+        "-p",
+        "TURN_PROMPT",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--max-turns",
+        "-1",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_c7_m1_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c7_m1_1",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\turn.txt"
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_toolu_c7_m1_2",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c7_m1_2",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\turn.txt",
+                "limit": 1
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": null
+          },
+          {
+            "file": "queue-3.sse",
+            "id": "msg_c7_m1_3",
+            "text": "TURN_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": null
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "record": "system/init",
+            "template": "fixtures/print/stream-json-two-deltas.json expected.records[0].template (keys in order)"
+          },
+          {
+            "record": "assistant",
+            "message": {
+              "id": "msg_toolu_c7_m1_1",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_c7_m1_1"
+                }
+              ],
+              "stop_reason": null
+            }
+          },
+          {
+            "record": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_c7_m1_1",
+                  "type": "tool_result",
+                  "content": "1\tTURN_FILE\n2\t"
+                }
+              ]
+            }
+          },
+          {
+            "record": "result/error_max_turns",
+            "fields": {
+              "is_error": true,
+              "num_turns": 2,
+              "stop_reason": "tool_use",
+              "terminal_reason": "max_turns",
+              "errors": [
+                "Reached maximum number of turns (-1)"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "seq": 1,
+            "proseCharacters": {
+              "systemTextCharacters": [
+                74,
+                62,
+                7117
+              ],
+              "messages[0].content[0].text": 580,
+              "messages[1].content[0].text": 9262
+            },
+            "toolResults": []
+          }
+        ],
+        "providerRequests": 1,
+        "stderrUtf8": "",
+        "exitCode": 1
+      },
+      "observed": {
+        "stdoutBytes": 6796,
+        "stderrBytes": 0,
+        "seconds": 2.29,
+        "stdoutPrefix60": "{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"{workspace}\",\"sessi"
+      }
+    },
+    {
+      "variant": "c7-turns-1",
+      "argv": [
+        "-p",
+        "TURN_PROMPT",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--max-turns",
+        "1",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_c7_1_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c7_1_1",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\turn.txt"
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_toolu_c7_1_2",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c7_1_2",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\turn.txt",
+                "limit": 1
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": null
+          },
+          {
+            "file": "queue-3.sse",
+            "id": "msg_c7_1_3",
+            "text": "TURN_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": null
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "record": "system/init",
+            "template": "fixtures/print/stream-json-two-deltas.json expected.records[0].template (keys in order)"
+          },
+          {
+            "record": "assistant",
+            "message": {
+              "id": "msg_toolu_c7_1_1",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_c7_1_1"
+                }
+              ],
+              "stop_reason": null
+            }
+          },
+          {
+            "record": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_c7_1_1",
+                  "type": "tool_result",
+                  "content": "1\tTURN_FILE\n2\t"
+                }
+              ]
+            }
+          },
+          {
+            "record": "result/error_max_turns",
+            "fields": "fixtures/print/max-turns.json $.cases[1].expect.stdoutJson (is_error, num_turns, stop_reason, terminal_reason and errors)"
+          }
+        ],
+        "requests": [
+          {
+            "seq": 1,
+            "proseCharacters": {
+              "systemTextCharacters": [
+                74,
+                62,
+                7115
+              ],
+              "messages[0].content[0].text": 580,
+              "messages[1].content[0].text": 9261
+            },
+            "toolResults": []
+          }
+        ],
+        "providerRequests": "fixtures/print/max-turns.json $.cases[1].expect.providerRequests",
+        "stderrUtf8": "",
+        "exitCode": "fixtures/print/max-turns.json $.cases[1].expect.exitCode"
+      },
+      "observed": {
+        "stdoutBytes": 6785,
+        "stderrBytes": 0,
+        "seconds": 2.83,
+        "stdoutPrefix60": "{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"{workspace}\",\"sessi"
+      }
+    },
+    {
+      "variant": "c7-turns-2",
+      "argv": [
+        "-p",
+        "TURN_PROMPT",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--max-turns",
+        "2",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_c7_2_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c7_2_1",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\turn.txt"
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_toolu_c7_2_2",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c7_2_2",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\turn.txt",
+                "limit": 1
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 2
+          },
+          {
+            "file": "queue-3.sse",
+            "id": "msg_c7_2_3",
+            "text": "TURN_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": null
+          }
+        ]
+      },
+      "expected": {
+        "records": [
+          {
+            "record": "system/init",
+            "template": "fixtures/print/stream-json-two-deltas.json expected.records[0].template (keys in order)"
+          },
+          {
+            "record": "assistant",
+            "message": {
+              "id": "msg_toolu_c7_2_1",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_c7_2_1"
+                }
+              ],
+              "stop_reason": null
+            }
+          },
+          {
+            "record": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_c7_2_1",
+                  "type": "tool_result",
+                  "content": "1\tTURN_FILE\n2\t"
+                }
+              ]
+            }
+          },
+          {
+            "record": "assistant",
+            "message": {
+              "id": "msg_toolu_c7_2_2",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "toolu_c7_2_2"
+                }
+              ],
+              "stop_reason": null
+            }
+          },
+          {
+            "record": "user",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "tool_use_id": "toolu_c7_2_2",
+                  "type": "tool_result",
+                  "content": "1\tTURN_FILE"
+                }
+              ]
+            }
+          },
+          {
+            "record": "result/error_max_turns",
+            "fields": {
+              "is_error": true,
+              "num_turns": 3,
+              "stop_reason": "tool_use",
+              "terminal_reason": "max_turns",
+              "errors": [
+                "Reached maximum number of turns (2)"
+              ]
+            }
+          }
+        ],
+        "requests": [
+          {
+            "seq": 1,
+            "proseCharacters": {
+              "systemTextCharacters": [
+                74,
+                62,
+                7115
+              ],
+              "messages[0].content[0].text": 580,
+              "messages[1].content[0].text": 9261
+            },
+            "toolResults": []
+          },
+          {
+            "seq": 2,
+            "proseCharacters": {
+              "systemTextCharacters": [
+                74,
+                62,
+                7115
+              ],
+              "messages[0].content[0].text": 580,
+              "messages[1].content": 9261
+            },
+            "toolResults": [
+              {
+                "toolUse": "messages[2].content[0]",
+                "place": "messages[3].content[0]",
+                "tool_use_id": "toolu_c7_2_1",
+                "type": "tool_result",
+                "content": "1\tTURN_FILE\n2\t",
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            ]
+          }
+        ],
+        "providerRequests": 2,
+        "stderrUtf8": "",
+        "exitCode": 1
+      },
+      "observed": {
+        "stdoutBytes": 8077,
+        "stderrBytes": 0,
+        "seconds": 2.38,
+        "stdoutPrefix60": "{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"{workspace}\",\"sessi"
+      }
+    }
+  ],
+  "expected": {
+    "request": {
+      "model": "claude-opus-5-5",
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "toolInputs": "fixtures/cli/combined-continue-prompt.json expected.request.propertiesInOrder and fixtures/cli/combined-continue-prompt.json expected.request.findingProperties",
+      "descriptionCharacters": "fixtures/cli/combined-continue-prompt.json expected.request.descriptionCharacters",
+      "promptPlacement": "Request 1, user messages[0].content[1].text",
+      "promptBlockUtf8": "TURN_PROMPT"
+    },
+    "files": "The seeded workspace file is unchanged.",
+    "stdoutFraming": "fixtures/print/stream-json-two-deltas.json expected.stdoutFraming. Assistant IDs and tool_use IDs refer to the queued blocks. A user record on stdout can appear without a further Provider request.",
+    "processes": {
+      "runningAfterExit": 0
+    },
+    "nonLoopback": []
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the supplied model ID.",
+      "profile": ".claude.json and CLAUDE_CONFIG_DIR are comparator names."
+    },
+    "init": "fixtures/print/stream-json-two-deltas.json identity"
+  },
+  "normalizations": [
+    "{home} is the run directory, {workspace} its ws directory and {profile} its profile directory. {dummyKey} and {mockPort} stand for the per-run key and loopback port.",
+    "Queue filenames are relative to each capture. requestSeq counts requests from one across a run. A null value marks an unused reply.",
+    "Elapsed seconds and stream byte counts are observations before normalization.",
+    "Message, block and tool indexes start at zero. Prose lengths count Unicode code points before substitutions. systemTextCharacters follows system[].text in order. Tool description lengths follow tools[].description in every request. No case markers occur in those descriptions or the system text.",
+    "The stdout prefix uses {workspace} before truncation. Record identifiers and times follow fixtures/print/stream-json-thinking-and-tool.json normalizations."
+  ],
+  "coverage": "3 variants of print-turn-limit-stream, one run each inside a command sandbox. No repeat runs to compare. Exact pipe closure times and onboarding status are unverified. The limits -1 and 1 give the same record types. Only 2 reaches request 2."
+}

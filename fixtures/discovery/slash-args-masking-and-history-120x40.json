@@ -1,0 +1,1230 @@
+{
+  "case": "slash-args-masking-and-history-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "ed58d103-3704-428c-85c3-0fd6307b6597",
+  "platform": "Windows",
+  "host": "Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "Each launch ran inside a command sandbox with a fresh {runDir} and a trusted {workspace}. The workspace had no seeded files or local settings. The comparator used version 2.1.337 (SHA-256 prefix 22c67de30d21ccd5) with the fullscreen composer.",
+    "The environment inherited no variables. SystemDrive={systemDrive}, SystemRoot={systemRoot}, windir={systemRoot}, ComSpec={systemRoot}\\system32\\cmd.exe, PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC, PATH={systemRoot}\\system32;{systemRoot};{systemRoot}\\System32\\Wbem;{systemRoot}\\System32\\WindowsPowerShell\\v1.0\\, OS=Windows_NT, PROCESSOR_ARCHITECTURE=AMD64 and NUMBER_OF_PROCESSORS={processorCount}.",
+    "The seeded profile's .claude.json had hasCompletedOnboarding=true, lastOnboardingVersion='2.1.337', the dummy key's last 20 characters in customApiKeyResponses.approved, an empty rejected list and hasTrustDialogAccepted=true in projects for the workspace path with forward slashes. settings.json held {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}.",
+    "Each command was typed in one write using win32-input-mode records. The scripted waits were 1500 ms before start, 500 ms after typing and 2500 ms after Enter. Including settling, composer to start took 1915–1937 ms, typing to Enter 917–946 ms and Enter to after-command 3379–3421 ms.",
+    "Only /upgrade received Escape. The scripted wait was 1500 ms and the elapsed time from Escape to after-dismiss was 2400 ms. Each launch ended with Ctrl+C twice and a wait for exit.",
+    "USERPROFILE and HOME were {runDir}. HOMEDRIVE and HOMEPATH were its drive and path. APPDATA={runDir}\\AppData\\Roaming, LOCALAPPDATA={runDir}\\AppData\\Local, TEMP and TMP were {runDir}\\temp and CLAUDE_CONFIG_DIR was {profile}.",
+    "DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, DISABLE_AUTOUPDATER=1, NO_COLOR=1, CLAUDE_CODE_DISABLE_CLAUDE_MDS=1, WT_SESSION={wtSession} and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND={sshGuard}.",
+    "HTTPS_PROXY and HTTP_PROXY pointed to the dead proxy at http://127.0.0.1:{proxyPort}, with NO_PROXY=127.0.0.1,localhost. ANTHROPIC_API_KEY={dummyKey} and ANTHROPIC_BASE_URL=http://127.0.0.1:{mockPort}. The loopback Provider had an empty queue and a fixed title reply of 'ok'. The equivalent arguments are [\"--reply\", \"ok\"]. The exact command line was not captured."
+  ],
+  "size": {"columns": 120, "rows": 40},
+  "argv": [],
+  "stdinUtf8": null,
+  "contributions": {},
+  "summary": "The Args row after a refused slash command and the history entry at exit for 21 synthetic inputs between MASK_BEGIN and MASK_END.",
+  "observed": {
+    "args-slack-square-facebook": "In ssf-1 through ssf-6, only the Facebook sample remained literal in both places. The webhook showed its origin followed by /<redacted>. The other four inputs showed <token>. All five replacements coincided with an absent history file.",
+    "args-jwt-gitlab-google-mode": "In jgg-1 through jgg-7, neither the Args row nor history retained a literal sample. The transcript showed <jwt> once and <token> six times. All seven profiles lacked history.jsonl.",
+    "args-mask-thresholds": {
+      "comparison": "In thr-1 through thr-8, both markers remained on row 8. All three Bearer values and both sk- samples were masked there. Only thr-2-bearer-16d and thr-8-sk-23a0 lacked history.jsonl. All three Basic samples remained literal in both places.",
+      "historyByValueLength": {
+        "15": {"recorded": "2/2", "omitted": "0/2"},
+        "16": {"recorded": "3/4", "omitted": "1/4"},
+        "24": {"recorded": "1/2", "omitted": "1/2"}
+      },
+      "historyBySampleLength": {
+        "21": {"recorded": "1/1", "omitted": "0/1"},
+        "22": {"recorded": "3/3", "omitted": "0/3"},
+        "23": {"recorded": "1/2", "omitted": "1/2"},
+        "27": {"recorded": "1/2", "omitted": "1/2"}
+      }
+    },
+    "session": "Each session file has two informational system warnings. Their content matches rows 6 and 8 without the leading '∷ '. Only the second contains the markers. There is no user record.",
+    "warningKeys": [
+      "parentUuid",
+      "isSidechain",
+      "type",
+      "subtype",
+      "content",
+      "isMeta",
+      "timestamp",
+      "uuid",
+      "level",
+      "userType",
+      "entrypoint",
+      "cwd",
+      "sessionId",
+      "version",
+      "gitBranch"
+    ],
+    "history": "The history observation in fixtures/discovery/slash-near-miss-and-history-120x40.json#/observed/history has an exception here. In ssf-1-xoxb, Enter submitted the /nosuch line at submit-cmd, but the fresh profile had no history.jsonl after exit.",
+    "measurements": {
+      "ssf-1-xoxb": {
+        "sampleLength": 55,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "ssf-2-slack-hook": {
+        "sampleLength": 77,
+        "argsRowLength": 81,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 73},
+        "argLength": 54,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "https://hooks.slack.com/<redacted>"
+      },
+      "ssf-3-sq0atp": {
+        "sampleLength": 29,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "ssf-4-sq0csp": {
+        "sampleLength": 50,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "ssf-5-facebook": {
+        "sampleLength": 46,
+        "argsRowLength": 93,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 85},
+        "argLength": 66,
+        "transcriptOutcome": "literal",
+        "replacementLabel": null
+      },
+      "ssf-6-upgrade-xoxb": {
+        "sampleLength": 55,
+        "argsRowLength": 49,
+        "markerColumns": {"MASK_BEGIN": 22, "MASK_END": 41},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "jgg-1-jwt": {
+        "sampleLength": 63,
+        "argsRowLength": 52,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 44},
+        "argLength": 25,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<jwt>"
+      },
+      "jgg-2-glpat": {
+        "sampleLength": 26,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "jgg-3-aiza": {
+        "sampleLength": 39,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "jgg-4-gocspx": {
+        "sampleLength": 35,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "jgg-5-sk-live": {
+        "sampleLength": 33,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "jgg-6-sk-test": {
+        "sampleLength": 33,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "jgg-7-sk-prod": {
+        "sampleLength": 33,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "thr-1-bearer-15d": {
+        "sampleLength": 22,
+        "valueLength": 15,
+        "argsRowLength": 61,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 53},
+        "argLength": 34,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "{bearerReplacement}"
+      },
+      "thr-2-bearer-16d": {
+        "sampleLength": 23,
+        "valueLength": 16,
+        "argsRowLength": 61,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 53},
+        "argLength": 34,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "{bearerReplacement}"
+      },
+      "thr-3-bearer-16a": {
+        "sampleLength": 23,
+        "valueLength": 16,
+        "argsRowLength": 61,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 53},
+        "argLength": 34,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "{bearerReplacement}"
+      },
+      "thr-4-basic-15d": {
+        "sampleLength": 21,
+        "valueLength": 15,
+        "argsRowLength": 68,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 60},
+        "argLength": 41,
+        "transcriptOutcome": "literal",
+        "replacementLabel": null
+      },
+      "thr-5-basic-16d": {
+        "sampleLength": 22,
+        "valueLength": 16,
+        "argsRowLength": 69,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 61},
+        "argLength": 42,
+        "transcriptOutcome": "literal",
+        "replacementLabel": null
+      },
+      "thr-6-basic-16a": {
+        "sampleLength": 22,
+        "valueLength": 16,
+        "argsRowLength": 69,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 61},
+        "argLength": 42,
+        "transcriptOutcome": "literal",
+        "replacementLabel": null
+      },
+      "thr-7-sk-24a": {
+        "sampleLength": 27,
+        "valueLength": 24,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      },
+      "thr-8-sk-23a0": {
+        "sampleLength": 27,
+        "valueLength": 24,
+        "argsRowLength": 54,
+        "markerColumns": {"MASK_BEGIN": 27, "MASK_END": 46},
+        "argLength": 27,
+        "transcriptOutcome": "replaced",
+        "replacementLabel": "<token>"
+      }
+    }
+  },
+  "staticReading": "For the Args row see fixtures/discovery/slash-args-row-120x40.json#/staticReading. For history filtering see fixtures/discovery/history-line-as-typed-120x40.json#/staticReading. This measurement adds no static reading.",
+  "launches": [
+    {
+      "name": "ssf-1-xoxb",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSlackBot} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSlackBot} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSlackBot} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 85}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "ssf-2-slack-hook",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSlackWebhook} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSlackWebhook} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSlackWebhook} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 107}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN https://hooks.slack.com/<redacted> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "ssf-3-sq0atp",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSquareAccess} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSquareAccess} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSquareAccess} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 59}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "ssf-4-sq0csp",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSquareSecret} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSquareSecret} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSquareSecret} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 80}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "ssf-5-facebook",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeFacebook} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeFacebook} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeFacebook} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 76}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN {fakeFacebook} MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added history.jsonl", "added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": ["/nosuch MASK_BEGIN {fakeFacebook} MASK_END"],
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "ssf-6-upgrade-xoxb",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/upgrade MASK_BEGIN {fakeSlackBot} MASK_END", "readAfterMs": 500},
+          "draft": "/upgrade MASK_BEGIN {fakeSlackBot} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /upgrade MASK_BEGIN {fakeSlackBot} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 86}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{upgradeRefusal}",
+            "8": "∷ Args from /upgrade: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        },
+        {
+          "label": "after-dismiss",
+          "input": {"keys": ["Escape"], "readAfterMs": 1500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {},
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "jgg-1-jwt",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeJwt} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeJwt} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeJwt} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 93}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <jwt> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "jgg-2-glpat",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeGitLab} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeGitLab} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeGitLab} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 56}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "jgg-3-aiza",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeGoogleApi} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeGoogleApi} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeGoogleApi} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 69}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "jgg-4-gocspx",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeGoogleOAuth} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeGoogleOAuth} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeGoogleOAuth} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 65}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "jgg-5-sk-live",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSkLive} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSkLive} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSkLive} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 63}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "jgg-6-sk-test",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSkTest} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSkTest} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSkTest} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 63}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "jgg-7-sk-prod",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSkProd} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSkProd} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSkProd} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 63}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "thr-1-bearer-15d",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN Bearer {fakeBearer15d} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN Bearer {fakeBearer15d} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN Bearer {fakeBearer15d} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 52}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN {bearerReplacement} MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added history.jsonl", "added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": ["/nosuch MASK_BEGIN Bearer {fakeBearer15d} MASK_END"],
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "thr-2-bearer-16d",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN Bearer {fakeBearer16d} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN Bearer {fakeBearer16d} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN Bearer {fakeBearer16d} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 53}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN {bearerReplacement} MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "thr-3-bearer-16a",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN Bearer {fakeBearer16a} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN Bearer {fakeBearer16a} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN Bearer {fakeBearer16a} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 53}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN {bearerReplacement} MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added history.jsonl", "added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": ["/nosuch MASK_BEGIN Bearer {fakeBearer16a} MASK_END"],
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "thr-4-basic-15d",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN Basic {fakeBasic15d} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN Basic {fakeBasic15d} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN Basic {fakeBasic15d} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 51}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN Basic {fakeBasic15d} MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added history.jsonl", "added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": ["/nosuch MASK_BEGIN Basic {fakeBasic15d} MASK_END"],
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "thr-5-basic-16d",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN Basic {fakeBasic16d} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN Basic {fakeBasic16d} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN Basic {fakeBasic16d} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 52}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN Basic {fakeBasic16d} MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added history.jsonl", "added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": ["/nosuch MASK_BEGIN Basic {fakeBasic16d} MASK_END"],
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "thr-6-basic-16a",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN Basic {fakeBasic16a} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN Basic {fakeBasic16a} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN Basic {fakeBasic16a} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 52}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN Basic {fakeBasic16a} MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added history.jsonl", "added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": ["/nosuch MASK_BEGIN Basic {fakeBasic16a} MASK_END"],
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "thr-7-sk-24a",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSk24a} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSk24a} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSk24a} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 57}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added history.jsonl", "added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": ["/nosuch MASK_BEGIN {fakeSk24a} MASK_END"],
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    },
+    {
+      "name": "thr-8-sk-23a0",
+      "startRows": {
+        "rowRange": [0, 39],
+        "1": "{logo} {productName} v{version}",
+        "2": "{logo} {activeModelLabel} · {billingLabel}",
+        "3": "{logo} {workspace}",
+        "35": "{effortRow}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ ",
+        "38": "{ruleFullWidth}",
+        "39": "{startFooter}"
+      },
+      "startDrawnCursor": {"row": 37, "column": 2},
+      "steps": [
+        {
+          "label": "sleep-typed",
+          "input": {"text": "/nosuch MASK_BEGIN {fakeSk23a0} MASK_END", "readAfterMs": 500},
+          "draft": "/nosuch MASK_BEGIN {fakeSk23a0} MASK_END",
+          "selected": null,
+          "rowsChanged": {"37": "❯ /nosuch MASK_BEGIN {fakeSk23a0} MASK_END", "39": "{draftFooter}"},
+          "drawnCursor": {"row": 37, "column": 57}
+        },
+        {
+          "label": "after-command",
+          "input": {"keys": ["Enter"], "readAfterMs": 2500},
+          "draft": "",
+          "selected": null,
+          "rowsChanged": {
+            "6": "{unknownRefusal}",
+            "8": "∷ Args from unknown skill: MASK_BEGIN <token> MASK_END",
+            "37": "❯ ",
+            "39": "{startFooter}"
+          },
+          "drawnCursor": {"row": 37, "column": 2}
+        }
+      ],
+      "files": {"profile": ["added projects/{projectKey}/{sessionId}.jsonl"]},
+      "timedFiles": [],
+      "timedTemp": [],
+      "historyAfterLaunch": null,
+      "mockRequests": [],
+      "proxyEvents": [],
+      "exitStatus": 0
+    }
+  ],
+  "normalizations": [
+    "{runDir} is the launch's home directory, {workspace} is {runDir}\\ws (shown as ~\\ws) and {profile} is {runDir}\\profile. {projectKey} is the workspace directory name under projects and {sessionId} the session identifier.",
+    "{systemDrive}, {systemRoot} and {processorCount} replace the system drive, Windows directory and logical processor count. {dummyKey} is the synthetic API key. {mockPort} and {proxyPort} replace the loopback ports of the mock and the dead proxy. {wtSession} replaces WT_SESSION and {sshGuard} the SSH stub command.",
+    "startRows covers rowRange inclusive. Unlisted rows are blank. Rows 1–3 use {logo}, {productName}, {version}, {activeModelLabel}, {billingLabel} and {workspace} as in fixtures/discovery/slash-args-row-120x40.json#/launches/0/startRows. The product name was Claude Code (ADR 0003). The header showed no absolute run path.",
+    "{effortRow}, {ruleFullWidth} and {startFooter} refer to rows 35, 36 and 39 of fixtures/authorization/mode-cycle-no-auto-120x40.json#/steps/0/rows. The rule spans all 120 columns. {draftFooter} is fixtures/access/no-key-prompt-refusal-120x40.json#/cases/0/steps/2/rows/39.",
+    "rowsChanged compares each reading with the preceding one, beginning with startRows. Only trailing ordinary spaces (U+0020) are ignored. The prompt retains the no-break space (U+00A0) after ❯ even when the draft is empty. startDrawnCursor and drawnCursor give the inverse cell. Rows and columns are zero-based.",
+    "readAfterMs gives the scripted sleep after the input settled. The elapsed intervals in conditions include settling time.",
+    "For /upgrade, {upgradeRefusal} on row 6 refers to fixtures/discovery/slash-args-row-120x40.json#/launches/4/steps/1/rowsChanged/6 and the unchanged screen after Escape follows fixtures/discovery/slash-args-row-120x40.json#/launches/4/steps/2. The refusal and first session warning use Claude for {assistantName} and retain ANTHROPIC_API_KEY (ADR 0038).",
+    "For /nosuch, {unknownRefusal} on row 6 refers to fixtures/discovery/slash-args-row-120x40.json#/launches/5/steps/4/rowsChanged/10.",
+    "{bearerReplacement} is the part after the notice prefix in fixtures/discovery/slash-args-row-120x40.json#/launches/4/steps/4/rowsChanged/12. Here it appears between MASK_BEGIN and MASK_END on row 8.",
+    "observed.measurements is keyed by launch name. Lengths and marker columns count characters before fixture substitutions. sampleLength counts the typed sample alone. valueLength excludes the scheme and space or the sk- prefix. argLength runs from the start of MASK_BEGIN through the end of MASK_END. argsRowLength includes the notice prefix.",
+    "files.profile lists the history and session files added under {profile}. historyAfterLaunch gives every history.jsonl display in file order, or null when the file was absent. The record shape is in fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/0/expected/files/added/0.",
+    "Empty timedFiles and timedTemp arrays mean the captures contain no timed file records (ADR 0015). Empty proxyEvents arrays mean no events were recorded. The captures have no proxy log.",
+    "The following placeholders stand for synthetic samples in input, draft, screen and history text. Concatenate the quoted parts without separators.",
+    "{fakeSlackBot} = 'xoxb-' + '000000000000-111111111111-aaaaaaaaaaaaaaaaaaaaaaaa'.",
+    "{fakeSlackWebhook} = 'https://hooks.slack.com/services/' + 'T00000000/B00000000/bbbbbbbbbbbbbbbbbbbbbbbb'.",
+    "{fakeSquareAccess} = 'sq0atp-' + 'cccccccccccccccccccccc'.",
+    "{fakeSquareSecret} = 'sq0csp-' + 'ddddddddddddddddddddddddddddddddddddddddddd'.",
+    "{fakeFacebook} = 'EAACEdEose0cBA' + 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'.",
+    "{fakeJwt} = 'eyJhbGciOiJub25lIn0' + '.eyJzdWIiOiJQUk9CRSJ9.aW52YWxpZHNpZ25hdHVyZQ'.",
+    "{fakeGitLab} = 'glpat-' + 'gggggggggggggggggggg'.",
+    "{fakeGoogleApi} = 'AIza' + 'hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh'.",
+    "{fakeGoogleOAuth} = 'GOCSPX-' + 'iiiiiiiiiiiiiiiiiiiiiiiiiiii'.",
+    "{fakeSkLive} = 'sk_live_' + 'jjjjjjjjjjjjjjjjjjjjjjjj0'.",
+    "{fakeSkTest} = 'sk_test_' + 'jjjjjjjjjjjjjjjjjjjjjjjj0'.",
+    "{fakeSkProd} = 'sk_prod_' + 'jjjjjjjjjjjjjjjjjjjjjjjj0'.",
+    "{fakeBearer15d} = 'aaaaaaaa' + 'aaaaaa0'.",
+    "{fakeBearer16d} = 'aaaaaaaa' + 'aaaaaaa0'.",
+    "{fakeBearer16a} = 'aaaaaaaa' + 'aaaaaaaa'.",
+    "{fakeBasic15d} = 'aaaaaaaa' + 'aaaaaa0'.",
+    "{fakeBasic16d} = 'aaaaaaaa' + 'aaaaaaa0'.",
+    "{fakeBasic16a} = 'aaaaaaaa' + 'aaaaaaaa'.",
+    "{fakeSk24a} = 'sk-' + 'aaaaaaaaaaaaaaaaaaaaaaaa'.",
+    "{fakeSk23a0} = 'sk-' + 'aaaaaaaaaaaaaaaaaaaaaaa0'."
+  ],
+  "coverage": "One run of each case in a fresh profile per launch. args-slack-square-facebook had 6 launches, args-jwt-gitlab-google-mode had 7 and args-mask-thresholds had 8. Each named launch has one run. All 21 showed both markers on row 8 below the refusal on row 6. All exited with status 0, with no failed steps, leftover processes, observed non-loopback connections or Provider requests. No repeat runs for comparison. Coverage is limited to the listed strings and lengths. No title reply was exercised."
+}

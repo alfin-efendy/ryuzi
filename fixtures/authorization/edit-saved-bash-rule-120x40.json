@@ -1,0 +1,326 @@
+{
+  "case": "edit-saved-bash-rule-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4e89bab0-3c60-4b76-852e-b67690fd6cd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace and temporary directory per launch. Run 1 inside a command sandbox, run 2 outside it with the same offline setup. Steps and results below use run 2. The initial profile settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no permission rules.",
+    "The environment, loopback mock and dead proxy follow authorization/batch-no-escape-120x40.json conditions[1..3]. Wait for the composer, then idle 1500 ms. Exit with Ctrl+C twice.",
+    "Main request tools, title handling, reminder and description lengths as in authorization/batch-no-escape-120x40.json expected.providerRequests. Main requests replay preceding completed replies. Queued scripts beyond the main request count are unused."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "RULE_PROMPT",
+        "keys": ["Enter"]
+      },
+      "label": "RULE_ASK",
+      "rows": {
+        "6": "❯ RULE_PROMPT",
+        "28": " RULE_LOOPBACK",
+        "36": "   2. Yes, and don’t ask again for: ping *"
+      },
+      "note": "authorization/plan-mode-questions-120x40.json questions.bash rows 26–39 except rows 28, 31 and 36. The command at 31 and transcript command at 9 follow authorization/bash-repeat-approval-120x40.json steps[0].rows[30] and [9].",
+      "cursor": {
+        "row": 8,
+        "col": 1,
+        "visible": false
+      },
+      "drawnCursor": null
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "label": "RULE_FOCUS",
+      "rows": {
+        "35": "   1. Yes",
+        "36": " ❯ 2. Yes, and don’t ask again for: ping *",
+        "39": " Esc to cancel"
+      },
+      "note": "Apply the case steps here before Enter.",
+      "cursor": {
+        "row": 8,
+        "col": 1,
+        "visible": false
+      },
+      "drawnCursor": {
+        "row": 36,
+        "column": 42,
+        "style": "inverse"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "label": "RULE_AFTER_ENTER",
+      "rows": {
+        "10": "● RULE_DONE",
+        "37": "❯\u00a0"
+      },
+      "note": "authorization/bash-repeat-approval-120x40.json steps[1].rows[8,36,38,39] without the suffix. No question remains.",
+      "cursor": {
+        "row": 39,
+        "col": 119,
+        "visible": false
+      },
+      "drawnCursor": {
+        "row": 37,
+        "column": 2,
+        "style": "inverse"
+      }
+    },
+    {
+      "input": null,
+      "label": "RULE_END",
+      "note": "Same result and footer."
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "edit-saved-bash-rule-edit",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_esr_edit_1",
+            "tool": "Bash",
+            "id": "toolu_esr_edit_1",
+            "input": {
+              "command": "ping -n 1 127.0.0.1",
+              "description": "RULE_LOOPBACK"
+            }
+          },
+          {
+            "messageId": "msg_esr_edit_2",
+            "text": "RULE_DONE"
+          },
+          {
+            "messageId": "msg_esr_edit_3",
+            "text": "RULE_EXTRA"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "text": "XY"
+          },
+          "label": "RULE_TYPED",
+          "rows": {
+            "36": " ❯ 2. Yes, and don’t ask again for: ping *XY"
+          },
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 44,
+            "style": "inverse"
+          }
+        },
+        {
+          "input": {
+            "keys": ["Backspace"]
+          },
+          "label": "RULE_BACKSPACE",
+          "rows": {
+            "36": " ❯ 2. Yes, and don’t ask again for: ping *X"
+          },
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 43,
+            "style": "inverse"
+          }
+        },
+        {
+          "input": {
+            "text": "2"
+          },
+          "label": "RULE_DIGIT",
+          "rows": {
+            "36": " ❯ 2. Yes, and don’t ask again for: ping *X2"
+          },
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 44,
+            "style": "inverse"
+          }
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, main",
+        "characters": {
+          "system[2].text": 7404,
+          "messages[1]": 10376,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["RULE_PROMPT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_esr_edit_1",
+            "type": "tool_result",
+            "content": "authorization/bash-repeat-approval-120x40.json expected.toolResults with time<1ms and all three times 0ms",
+            "characters": 278,
+            "is_error": false
+          }
+        ],
+        "transcript": [
+          {
+            "line": 28,
+            "tool_use_id": "toolu_esr_edit_1",
+            "toolUseResult": ["stdout", "stderr", "interrupted", "isImage", "noOutputExpected"],
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "user_permanent",
+              "reasonCode": "bashMiss:no-rule-match"
+            }
+          }
+        ],
+        "workspaceAfterExit": [".claude/", ".claude/settings.local.json"],
+        "settingsLocalJsonBytesUtf8": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ping *X2)\"\n    ]\n  }\n}\n"
+      }
+    },
+    {
+      "name": "edit-saved-bash-rule-empty",
+      "provider": {
+        "scripts": [
+          {
+            "messageId": "msg_toolu_esr_empty_1",
+            "tool": "Bash",
+            "id": "toolu_esr_empty_1",
+            "input": {
+              "command": "ping -n 1 127.0.0.1",
+              "description": "RULE_LOOPBACK"
+            }
+          },
+          {
+            "messageId": "msg_esr_empty_2",
+            "text": "RULE_DONE"
+          },
+          {
+            "messageId": "msg_esr_empty_3",
+            "text": "RULE_EXTRA"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "input": {
+            "keys": ["End", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace"]
+          },
+          "label": "RULE_EMPTY",
+          "rows": {
+            "36": " ❯ 2. Yes, and don’t ask again for: command prefix (e.g., npm run *)"
+          },
+          "cursor": {
+            "row": 8,
+            "col": 1,
+            "visible": false
+          },
+          "drawnCursor": {
+            "row": 36,
+            "column": 36,
+            "style": "inverse"
+          }
+        }
+      ],
+      "expect": {
+        "requests": 2,
+        "order": "title, main, main",
+        "characters": {
+          "system[2].text": 7406,
+          "messages[1]": 10377,
+          "titles": [
+            {
+              "system": [70, 57, 3059],
+              "messages[0].content[0].text": 212,
+              "markers": ["RULE_PROMPT"]
+            }
+          ]
+        },
+        "results": [
+          {
+            "request": 2,
+            "message": 3,
+            "block": 0,
+            "tool_use_id": "toolu_esr_empty_1",
+            "type": "tool_result",
+            "content": "authorization/bash-repeat-approval-120x40.json expected.toolResults with time<1ms and all three times 0ms",
+            "characters": 278,
+            "is_error": false
+          }
+        ],
+        "transcript": [
+          {
+            "line": 28,
+            "tool_use_id": "toolu_esr_empty_1",
+            "toolUseResult": ["stdout", "stderr", "interrupted", "isImage", "noOutputExpected"],
+            "permissionDecision": {
+              "decision": "accept",
+              "source": "user_temporary",
+              "grantScope": "once",
+              "reasonCode": "bashMiss:no-rule-match"
+            }
+          }
+        ],
+        "workspaceAfterExit": []
+      }
+    }
+  ],
+  "expected": {
+    "rule": "The digit appends to the rule. Enter saves the edited rule. Enter with the placeholder showing grants this call once and saves nothing. In both runs outside the command sandbox, request 2 replays the call at messages[2].content[0] and receives RULE_DONE.",
+    "files": "Profile settings.json retains the seeded settings in both variants."
+  },
+  "identity": {
+    "undecided": {
+      "settingsPath": "authorization/bash-repeat-approval-120x40.json identity.undecided.settingsPath covers .claude/settings.local.json."
+    }
+  },
+  "normalizations": [
+    "The workspace {ws} is {home}\\ws and {profile} is {home}\\profile. {home} replaces the run directory in Windows paths. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the credential, loopback ports and WT_SESSION value.",
+    "Rows, columns, messages and blocks count from zero. Only selected step rows are listed. Keep U+00A0. Main requests count from one, excluding titles. Character counts precede path substitution. Ignore cache_control.",
+    "cursor is the hidden terminal cursor. drawnCursor is the inverse cell. Session JSONL lines count from 1. toolUseResult lists its keys."
+  ],
+  "coverage": "Two runs per variant. Each pair agrees on the input rows, permissionDecision and local settings. Command output and completion rows use run 2 outside the command sandbox. Matching a later command against the edited rule was not measured."
+}

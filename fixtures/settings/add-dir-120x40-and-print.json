@@ -484,7 +484,7 @@
         "-p",
         "/add-dir {home}\\extraA"
       ],
-      "result": "stdout \"/add-dir isn't available in this environment.\" and LF, stderr empty, exit 0, no request, no file change"
+      "result": "stdout \"/add-dir isn't available in this environment.\" and LF, stderr empty, exit 0, no request. The comparator wrote a six-record session journal and a one-byte temporary probe file."
     },
     {
       "name": "print-slash-noarg",

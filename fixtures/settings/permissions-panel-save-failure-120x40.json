@@ -1,0 +1,205 @@
+{
+  "case": "permissions-panel-save-failure-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "522d43bd-8e87-4373-8572-a13a3ec9bd4a",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "Choosing a locked destination returns to Allow with Read(SAVE_MARKER) listed. The warning appears after closing /permissions. None of the three settings files gains the rule.",
+  "conditions": [
+    "Measured inside a command sandbox. Each launch has a fresh root with an onboarded profile, a trusted workspace {workspace}, separate temporary files and an approved dummy key. The profile's .claude.json backup has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and hasTrustDialogAccepted true for the workspace.",
+    "HOME and USERPROFILE are {home}. The root holds profile, ws, AppData and temp. The user file is {profile}\\settings.json, project is {workspace}\\.claude\\settings.json and local is {workspace}\\.claude\\settings.local.json. A null seed means the file is absent.",
+    "No inherited environment. PATH contains System32, Windows, Wbem and WindowsPowerShell. WT_SESSION is set. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names a stub.",
+    "HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. The loopback mock answers title requests with ok. The queue is empty.",
+    "Wait for the composer, then 1500 ms before the start snapshot. Slash commands have a 500 ms wait before Enter. The final wait for exit is 20000 ms.",
+    "All three files exist. Only save-fail-user replaces the default user seed with an empty object. HOME contains the workspace except in save-fail-local-sibling, where HOME is {root}\\home and the workspace is {root}\\ws.",
+    "With the form open, the target is held for reading with FILE_SHARE_READ only. A separate write-open fails with permission denied (errno 13). There is a 4000 ms wait after typing the rule. The handle stays open through the save and close snapshots.",
+    "The destination list starts on local. Each Down waits 400 ms, Enter on a destination waits 1500 ms, and the first Escape waits 500 ms before the transcript snapshot.",
+    "probeRootLength is measured before replacing the run root. The target names use the comparator's settings paths."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok"]
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "seed": {
+    "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "project": "{}\n",
+    "local": "{}\n"
+  },
+  "screens": {
+    "ruleTyped": {
+      "step": "rule-typed",
+      "cursor": "hidden",
+      "rows": {
+        "36": "  > Read(SAVE_MARKER)"
+      },
+      "inverse": [
+        [36, 21, 22]
+      ],
+      "note": "Other rows as in fixtures/settings/permissions-panel-rule-forms-120x40.json screens.form."
+    },
+    "destination": {
+      "step": "rule-destination",
+      "cursor": "hidden",
+      "rows": {
+        "32": "    Read(SAVE_MARKER)"
+      },
+      "note": "The Allow title is on 30. See fixtures/settings/permissions-panel-120x40.json screens.addDestination.rows.34–37 and 39. One Down selects project on 36. A second selects user as in fixtures/settings/permissions-panel-flows-120x40.json screens.askDestinationUser.rows.35–37. There is no rule description row."
+    },
+    "projectSelected": {
+      "step": "dest-down-1",
+      "cursor": "hidden",
+      "rows": {
+        "36": "  ❯ 2. Project settings          Checked in at .claude\\settings.json"
+      },
+      "note": "The marker leaves row 35."
+    },
+    "manualAllow": {
+      "step": "save-failed",
+      "cursor": "hidden",
+      "rows": {
+        "37": "    Read(SAVE_MARKER)"
+      },
+      "inverse": [
+        [30, 33, 40]
+      ],
+      "note": "As in fixtures/settings/permissions-panel-navigation-120x40.json screens.noAuto.initialTab with the list footer. The marker is on 36. No error appears in the panel."
+    },
+    "autoAllow": {
+      "step": "save-failed",
+      "cursor": "hidden",
+      "rows": {
+        "37": "    Read(SAVE_MARKER)"
+      },
+      "inverse": [
+        [30, 33, 40]
+      ],
+      "note": "As in manualAllow with the tab row and description from fixtures/settings/permissions-panel-120x40.json screens.allowTab.rows.27 and 29 on 30 and 32. The Auto mode tab is present. Rows 5–8 match fixtures/settings/settings-key-order-and-detailed-view-120x40.json screens.modelSaved.rows.5–8. No error appears in the panel."
+    }
+  },
+  "cases": [
+    {
+      "name": "save-fail-user",
+      "probeRootLength": 64,
+      "seed": {
+        "user": "{}\n"
+      },
+      "steps": "type '/permissions', Enter, Down, Enter, type 'Read(SAVE_MARKER)', Enter, Down, Down, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "target": "{profile}\\settings.json",
+      "destinationRow": 37,
+      "saveFailed": "screens.autoAllow",
+      "transcript": {
+        "step": "esc-1",
+        "cursor": "hidden",
+        "rows": {
+          "12": "     ⚠ Couldn't save this change to ~\\profile\\settings.json, so it may stop applying when settings change or Claude Code",
+          "13": "     restarts. Check that the file holds valid JSON and that you can write to it and its folder, then restart Claude",
+          "14": "     Code and make the change again."
+        },
+        "note": "Rows 10 and 11 use fixtures/settings/permissions-panel-120x40.json screens.closed.transcriptAfterChange for Added allow rule Read(SAVE_MARKER). Footer on 39 as in fixtures/settings/permissions-panel-flows-120x40.json screens.askClosed.rows.39.",
+        "warningLength": 259
+      },
+      "writes": {}
+    },
+    {
+      "name": "save-fail-project",
+      "probeRootLength": 67,
+      "steps": "type '/permissions', Enter, Down, Enter, type 'Read(SAVE_MARKER)', Enter, Down, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "target": "{workspace}\\.claude\\settings.json",
+      "destinationRow": 36,
+      "saveFailed": "screens.manualAllow",
+      "transcript": {
+        "step": "esc-1",
+        "cursor": "hidden",
+        "rows": {
+          "8": "     ⚠ Couldn't save this change to ~\\ws\\.claude\\settings.json, so it may stop applying when settings change or Claude",
+          "9": "     Code restarts. Check that the file holds valid JSON and that you can write to it and its folder, then restart",
+          "10": "     Claude Code and make the change again."
+        },
+        "note": "Rows 6 and 7 use fixtures/settings/permissions-panel-120x40.json screens.closed.transcriptAfterChange for Added allow rule Read(SAVE_MARKER). Footer on 39 as in fixtures/settings/settings-key-order-and-detailed-view-120x40.json screens.originRow5.rows.39 without the timed suffix.",
+        "warningLength": 262
+      },
+      "writes": {}
+    },
+    {
+      "name": "save-fail-local",
+      "probeRootLength": 65,
+      "steps": "type '/permissions', Enter, Down, Enter, type 'Read(SAVE_MARKER)', Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "target": "{workspace}\\.claude\\settings.local.json",
+      "destinationRow": 35,
+      "saveFailed": "screens.manualAllow",
+      "transcript": {
+        "step": "esc-1",
+        "cursor": "hidden",
+        "rows": {
+          "8": "     ⚠ Couldn't save this change to ~\\ws\\.claude\\settings.local.json, so it may stop applying when settings change or",
+          "9": "     Claude Code restarts. Check that the file holds valid JSON and that you can write to it and its folder, then",
+          "10": "     restart Claude Code and make the change again."
+        },
+        "note": "Rows 6 and 7 use fixtures/settings/permissions-panel-120x40.json screens.closed.transcriptAfterChange for Added allow rule Read(SAVE_MARKER). Footer on 39 as in fixtures/settings/settings-key-order-and-detailed-view-120x40.json screens.originRow5.rows.39 without the timed suffix.",
+        "warningLength": 268
+      },
+      "writes": {}
+    },
+    {
+      "name": "save-fail-local-sibling",
+      "probeRootLength": 73,
+      "steps": "type '/permissions', Enter, Down, Enter, type 'Read(SAVE_MARKER)', Enter, Enter, Escape, Escape, Escape, Ctrl+C, Ctrl+C",
+      "target": "{workspace}\\.claude\\settings.local.json",
+      "destinationRow": 35,
+      "saveFailed": "screens.manualAllow",
+      "transcript": {
+        "step": "esc-1",
+        "cursor": "hidden",
+        "rows": {
+          "8": "     ⚠ Couldn't save this change to",
+          "9": "     {root}\\ws\\.claude\\settings.local.json, so it may",
+          "10": "     stop applying when settings change or Claude Code restarts. Check that the file holds valid JSON and that you can",
+          "11": "     write to it and its folder, then restart Claude Code and make the change again."
+        },
+        "note": "Rows 6 and 7 use fixtures/settings/permissions-panel-120x40.json screens.closed.transcriptAfterChange for Added allow rule Read(SAVE_MARKER). Footer on 39 as in fixtures/settings/settings-key-order-and-detailed-view-120x40.json screens.originRow5.rows.39 without the timed suffix.",
+        "warningLength": 340,
+        "normalizedLength": 273
+      },
+      "writes": {}
+    }
+  ],
+  "expected": {
+    "providerRequests": "none",
+    "exitCode": 0,
+    "lock": {
+      "locked": true,
+      "win_err": 0,
+      "verify_write_failed": true,
+      "released": true
+    },
+    "files": "Each user, project and local file retains its exact seed. No permissions.allow and no settings backup. Each profile has one backups/.claude.json.backup.{epochMs}. The excludes file under {home} matches fixtures/settings/permissions-panel-flows-120x40.json cases[2].created."
+  },
+  "negativePath": "The local target outside HOME appears as an absolute Windows path starting on a separate line. The three targets inside HOME start with ~ and a backslash.",
+  "identity": {
+    "undecided": {
+      "settingsPaths": "The project and local paths use .claude and the profile uses CLAUDE_CONFIG_DIR.",
+      "productName": "The warnings name Claude Code, split across rows in two cases. The auto-mode notice names Claude Code and Claude and contains its documentation URL. The Allow description uses 'Claude Code' in place of the product placeholder in fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[0].rows.33."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, the run root except in save-fail-local-sibling. {root} is the run root in that case. {workspace} and {profile} are the ws and profile directories under the run root. {dummyKey} replaces the credential and {mockPort} the loopback mock port.",
+    "Rows and columns count from zero. Each inverse span gives row, first column and exclusive end column. The terminal cursor is separate. Trailing ASCII spaces are dropped. U+00A0 is written \\u00a0.",
+    "probeRootLength counts characters in the run root. {epochMs} replaces the backup timestamp. The leading ~ and the profile and ws segments after it are literal screen text.",
+    "warningLength counts characters after stripping indentation and joining the warning rows with single spaces before replacing the absolute path. normalizedLength uses {root} in its place."
+  ],
+  "coverage": "One run per destination and home arrangement in permissions-save-failure, four launches. All showed the rule in Allow, a warning after Escape, a failed write-open, unchanged settings and no settings backup. No later use of the rule, settings reload or restart was measured."
+}

@@ -87,7 +87,7 @@
         "37": "    PowerShell",
         "39": "  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
       },
-      "note": "the PowerShell entry appears only when --disallowedTools names a Bash rule (see the deny-tab cases)"
+      "note": "the Deny tab also listed PowerShell below Bash(echo DENY_MARKER) when the project file supplied the only deny rule and --model was the only command-line option"
     },
     "autoModeTab": {
       "after": "Tab three times",

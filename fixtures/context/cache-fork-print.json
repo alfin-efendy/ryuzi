@@ -1,0 +1,142 @@
+{
+  "case": "cache-fork-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "a22e912e-a04b-4ba5-b9f3-3dbec7a727a6",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "Inside a command sandbox, each run starts with a fresh home, profile, AppData and temporary directory. The working directory is the trusted workspace {ws}.",
+    "The seeded {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true for {ws}. The workspace starts empty.",
+    "PATH contains the Windows system, Windows, Wbem and Windows PowerShell directories. Both proxies point to an unused loopback port. The Provider listens on loopback.",
+    "Three consecutive print launches share the profile, workspace and loopback mock. No cache switch, saved model setting or model environment override is present at startup.",
+    "Each launch consumes one six-event text reply for claude-opus-5-5. The second launch takes --resume from the first result.",
+    "The user settings are in {profile}\\settings.json."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "userSettings": { "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "queuedTurns": 3,
+    "scriptedReplies": [
+      { "id": "msg_cfp_1", "text": "CACHE_PARENT_DONE" },
+      { "id": "msg_cfp_2", "text": "CACHE_FORK_DONE" },
+      { "id": "msg_cfp_3", "text": "CACHE_CONTINUE_DONE" }
+    ]
+  },
+  "stdinUtf8": "",
+  "requestLayout": {
+    "tools": "Order and definitions as in fixtures/context/tool-search-select-print.json#/cases/0/observed/launches/0/requests/0/tools, fixtures/context/tool-search-select-print.json#/cases/0/observed/definitions and fixtures/context/tool-search-select-print.json#/cases/0/observed/otherDefinitionsSha256. Description lengths and input types as in fixtures/context/cache-family-switches-print.json#/requestLayout/tools.",
+    "systemLengths": [74, 62, 7127],
+    "attribution": "fixtures/context/instruction-files-print.json#/requestLayout/{attributionReminder}",
+    "markers": "The complete cache_control locations in each request use fixtures/context/message-cache-marker-print.json#/definitions/marker. No top-level or tool marker."
+  },
+  "steps": [
+    {
+      "n": 1,
+      "argv": ["-p", "CACHE_PARENT", "--model", "claude-opus-5-5", "--output-format", "json"],
+      "exitCode": 0,
+      "stdoutJson": { "result": "CACHE_PARENT_DONE", "session_id": "{S1}" },
+      "stderrUtf8": "",
+      "request": {
+        "seq": 1,
+        "model": "claude-opus-5-5",
+        "messageRoles": ["user", "system"],
+        "messages[0]": [{ "type": "text", "kind": "{attributionReminder}", "length": 580, "modelName": "Opus 5.5" }, { "type": "text", "text": "CACHE_PARENT" }],
+        "messages[1]": [
+          {
+            "type": "text",
+            "kind": "environment",
+            "length": 9267,
+            "modelName": "Opus 5.5",
+            "modelId": "claude-opus-5-5"
+          }
+        ],
+        "markers": "fixtures/context/message-cache-marker-print.json#/cases/0/markers"
+      }
+    },
+    {
+      "n": 2,
+      "argv": ["-p", "--resume", "{S1}", "--fork-session", "CACHE_FORK", "--model", "claude-opus-5-5", "--output-format", "json"],
+      "exitCode": 0,
+      "stdoutJson": { "result": "CACHE_FORK_DONE" },
+      "stderrUtf8": "",
+      "request": {
+        "seq": 2,
+        "model": "claude-opus-5-5",
+        "history": "Session selection and message order follow fixtures/sessions/print-fork.json#/steps/1/expected (sessionId and requestMessages).",
+        "messages[0]": "unchanged from request 1",
+        "messages[1]": "request 1's environment text as a plain string",
+        "messages[2]": [{ "type": "text", "text": "CACHE_PARENT_DONE" }],
+        "messages[3]": [{ "type": "text", "text": "CACHE_FORK" }],
+        "markers": ["system[1]", "system[2]", "messages[3].content[0]"]
+      }
+    },
+    {
+      "n": 3,
+      "argv": ["-p", "-c", "CACHE_CONTINUE", "--model", "claude-opus-5-5", "--output-format", "json"],
+      "exitCode": 0,
+      "stdoutJson": { "result": "CACHE_CONTINUE_DONE" },
+      "stderrUtf8": "",
+      "request": {
+        "seq": 3,
+        "model": "claude-opus-5-5",
+        "history": "Session selection and message order follow fixtures/sessions/print-fork.json#/steps/2/expected (sessionId and requestMessages).",
+        "messages[0]": "unchanged from request 1",
+        "messages[1]": "request 1's environment text as a plain string",
+        "messages[2]": "unchanged from request 2",
+        "messages[3]": "CACHE_FORK",
+        "messages[4]": [{ "type": "text", "text": "CACHE_FORK_DONE" }],
+        "messages[5]": [{ "type": "text", "text": "CACHE_CONTINUE" }],
+        "markers": ["system[1]", "system[2]", "messages[5].content[0]"]
+      }
+    }
+  ],
+  "expected": {
+    "everyLaunch": { "providerRequests": 1, "requestPath": "/v1/messages?beta=true" },
+    "workspaceAfterExit": "empty",
+    "profileAfterExit": "fixtures/context/instruction-files-print.json#/expected/everyCase/profileAfterExit plus the seeded settings.json. The trust entry was seeded.",
+    "temporaryDirectoryAfterExit": "fixtures/context/instruction-files-print.json#/expected/everyCase/temporaryDirectoryAfterExit",
+    "sessionFiles": "The profile has both projects/{projectKey}/{S1}.jsonl and projects/{projectKey}/{S2}.jsonl in place of the single Session file."
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code 2.1.337. The attribution reminders contain Claude Code. The bundled system and environment texts include Claude and Anthropic. The descriptions of tools[5] and tools[8] include Claude and Anthropic respectively.",
+      "aliasTargets": "Model IDs and labels follow fixtures/selection/print-model-alias-and-unknown.json#/identity/undecided/aliasTargets.",
+      "attribution": "Claude Opus 5.5 in messages[0].content[0] of all three requests."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run root, {profile} its profile directory and {ws} its ws directory. Paths in files and tool inputs use backslashes. The projects key for {ws} uses forward slashes.",
+    "{projectKey} is the workspace path with each non-alphanumeric character replaced by a hyphen. {epochMs} is the backup timestamp in milliseconds. {sessionId} in the referenced profile stands for either journal UUID, {S1} for the parent or {S2} for the fork. {hex12} is the 12-digit hexadecimal suffix in the plugin filename.",
+    "Exclude the transient claude/fswatch-probe-{hex}/ directory and its probe file from the temporary directory comparison, as in fixtures/context/instruction-files-print.json#/normalizations/1. {hex} is the per-launch hexadecimal suffix.",
+    "{dummyKey} is the per-run key with the sk-ant-api03- prefix. {mockPort} and {proxyPort} replace the Provider and proxy ports. {gitSh} and {sshStub} replace the shell and SSH stub paths.",
+    "Lengths count Unicode characters in the captured text before path substitution. Message and block indexes start at zero. The mock numbers requests from one.",
+    "{S1} also replaces the first result's session_id in the --resume argument.",
+    "systemLengths lists the character counts of system[0], system[1] and system[2] in order.",
+    "{attributionReminder} denotes the bundled text identified in requestLayout.attribution. Each messages[n] value describes its content. The markers field gives cache_control separately."
+  ],
+  "coverage": "One run with three launches. Each sent one main request with two system-field markers and exactly one message marker. Neither the fork nor its continuation carried a second message marker. Other fork paths and actual cache reuse were not measured."
+}

@@ -1,0 +1,204 @@
+{
+  "case": "question-with-dialog-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "4e89bab0-3c60-4b76-852e-b67690fd6cd7",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": ["--permission-mode", "default", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace and temporary directory per launch. Offline inside a command sandbox. The initial profile settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"} with no permission rules.",
+    "The environment, loopback mock and dead proxy follow authorization/batch-no-escape-120x40.json conditions[1..3]. Wait for the composer, then idle 1500 ms. Exit with Ctrl+C twice.",
+    "Type /login during the hold and wait 300 ms before Enter. Down was sent even though the command was queued.",
+    "Main request tools, title handling, reminder and description lengths as in authorization/batch-no-escape-120x40.json expected.providerRequests. Main requests replay preceding completed replies. Queued scripts beyond the main request count are unused."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "scripts": [
+      {
+        "messageId": "msg_toolu_qwd_1",
+        "delayMs": 4500,
+        "tool": "Write",
+        "id": "toolu_qwd_1",
+        "input": {
+          "file_path": "{ws}\\dialog.txt",
+          "content": "DIALOG_FILE\n"
+        }
+      },
+      {
+        "messageId": "msg_qwd_2",
+        "text": "DIALOG_DONE"
+      },
+      {
+        "messageId": "msg_qwd_3",
+        "text": "DIALOG_EXTRA"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "input": {
+        "text": "DIALOG_RACE",
+        "keys": ["Enter"]
+      },
+      "note": "Wait 600 ms before typing the command."
+    },
+    {
+      "input": {
+        "text": "/login"
+      },
+      "label": "type-login",
+      "rows": {
+        "37": "❯\u00a0/login",
+        "39": "  ⏸ manual mode on"
+      },
+      "note": "The slash suggestions follow access/login-menu-cancel-120x40.json steps[1].rows[32..35]. The Login method menu has not opened."
+    },
+    {
+      "input": {
+        "keys": ["Enter"]
+      },
+      "label": "DIALOG_OPEN",
+      "rows": {
+        "6": "❯ DIALOG_RACE",
+        "8": "❯ /login",
+        "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+      },
+      "note": "After 1200 ms, no Login menu. Rows 9 and 37 follow terminal/queued-prompt-120x40.json variants[0].steps[3].rows with U+00A0 after the composer pointer."
+    },
+    {
+      "input": {
+        "keys": ["Down"]
+      },
+      "label": "DIALOG_SELECTION",
+      "rows": {
+        "8": "● Write(dialog.txt)",
+        "10": "❯ /login",
+        "28": " dialog.txt",
+        "31": "  1 DIALOG_FILE",
+        "34": " Do you want to create dialog.txt?"
+      },
+      "note": "The Down step and sleep-dialog-sel still show the queued command. This is the first step showing the Write question. Rows 26–39 follow authorization/plan-mode-questions-120x40.json questions.start-write with the listed file, preview and question. Choice 1 has focus."
+    },
+    {
+      "input": null,
+      "label": "DIALOG_AFTER_REPLY",
+      "note": "Same Write question and first choice after another 3500 ms."
+    },
+    {
+      "input": {
+        "keys": ["Escape"]
+      },
+      "label": "DIALOG_CLOSED",
+      "rows": {
+        "9": "  ⎿ \u00a0Rejected write to dialog.txt",
+        "10": "      1 DIALOG_FILE"
+      },
+      "note": "Write rejected. The queued /login now opens access/login-menu-cancel-120x40.json steps[2].rows[28..39] with choice 1 focused."
+    },
+    {
+      "input": null,
+      "label": "QUEUED_ASK",
+      "note": "Still the Login menu with choice 1 focused. No pending permission question."
+    },
+    {
+      "input": {
+        "keys": ["Escape"]
+      },
+      "label": "key-decline-esc",
+      "rows": {
+        "12": "❯ /login",
+        "13": "  ⎿ \u00a0Login interrupted"
+      },
+      "note": "The Login menu closes."
+    },
+    {
+      "input": {
+        "text": "DIALOG_NEXT",
+        "keys": ["Enter"]
+      },
+      "label": "dialog-next",
+      "rows": {
+        "15": "❯ DIALOG_NEXT",
+        "17": "● DIALOG_DONE"
+      }
+    },
+    {
+      "input": {
+        "keys": ["Ctrl+C", "Ctrl+C"]
+      },
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "providerRequests": {
+      "requests": 2,
+      "order": "title, main, title, main",
+      "characters": {
+        "system[2].text": 7394,
+        "messages[1]": 10371,
+        "titles": [
+          {
+            "system": [70, 57, 3059],
+            "messages[0].content[0].text": 212,
+            "markers": ["DIALOG_RACE"]
+          },
+          {
+            "system": [70, 57, 3059],
+            "messages[0].content[0].text": 212,
+            "markers": ["DIALOG_NEXT"]
+          }
+        ]
+      }
+    },
+    "secondRequest": {
+      "messages[2].content[0].id": "toolu_qwd_1",
+      "messages[3].content": [
+        {
+          "request": 2,
+          "message": 3,
+          "block": 0,
+          "tool_use_id": "toolu_qwd_1",
+          "type": "tool_result",
+          "content": "authorization/grep-glob-default-mode-120x40.json expected.rejection",
+          "characters": 225,
+          "is_error": true
+        },
+        "authorization/grep-glob-default-mode-120x40.json expected.marker",
+        {
+          "type": "text",
+          "characters": 218,
+          "tag": "local-command-caveat"
+        },
+        {
+          "type": "text",
+          "text": "<command-name>/login</command-name>\n            <command-message>login</command-message>\n            <command-args></command-args>\n"
+        },
+        {
+          "type": "text",
+          "text": "access/login-menu-cancel-120x40.json steps[9].note, local-command-stdout plus one trailing LF (63 characters total)"
+        },
+        "DIALOG_NEXT"
+      ]
+    },
+    "transcript": "Session JSONL lines 25 and 28 (from 1) are queue-operation records, first enqueue with content /login, then dequeue. No login method selected.",
+    "workspaceAfterExit": []
+  },
+  "identity": {
+    "undecided": {
+      "menuOptions": "The slash suggestions name Anthropic in row 32 and Claude Code in rows 33 and 34. The menu of access/login-menu-cancel-120x40.json steps[2] names Claude Code and Claude in row 31, Claude in row 35 and Anthropic in row 36."
+    }
+  },
+  "normalizations": [
+    "The workspace {ws} is {home}\\ws and {profile} is {home}\\profile. {home} replaces the run directory in Windows paths. {dummyKey}, {mockPort}, {proxyPort} and {wtSession} replace the credential, loopback ports and WT_SESSION value.",
+    "Rows, columns, messages and blocks count from zero. Only selected step rows are listed. Keep U+00A0. Main requests count from one, excluding titles. Character counts precede path substitution. Ignore cache_control."
+  ],
+  "coverage": "One run. The login command queued, so a Write arriving while the Login menu was already open and navigation within such a menu remain unmeasured."
+}

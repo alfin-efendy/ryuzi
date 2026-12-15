@@ -1,0 +1,170 @@
+{
+  "case": "permissions-panel-exit-resume-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "522d43bd-8e87-4373-8572-a13a3ec9bd4a",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "After a local Allow addition or an unknown command, /exit shows a resume hint matching the transcript filename. After closing Allow, an empty search, the detailed view or /status, /exit leaves a blank screen.",
+  "conditions": [
+    "Measured inside a command sandbox. Each launch has a fresh root with an onboarded profile, a trusted workspace {workspace}, separate temporary files and an approved dummy key. The profile's .claude.json backup has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and hasTrustDialogAccepted true for the workspace.",
+    "HOME and USERPROFILE are {home}. The root holds profile, ws, AppData and temp. The user file is {profile}\\settings.json, project is {workspace}\\.claude\\settings.json and local is {workspace}\\.claude\\settings.local.json. A null seed means the file is absent.",
+    "No inherited environment. PATH contains System32, Windows, Wbem and WindowsPowerShell. WT_SESSION is set. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names a stub.",
+    "HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. The loopback mock answers title requests with ok. The queue is empty.",
+    "Wait for the composer, then 1500 ms before the start snapshot. Slash commands have a 500 ms wait before Enter. The final wait for exit is 20000 ms.",
+    "Each action starts in a fresh composer. The before-exit snapshot follows a 1000 ms wait. Submit /exit and compare the main screen at wait-exit and after-console-close.",
+    "history lists the display values in {profile}\\history.jsonl, in file order. For the record keys see fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.files.added[0]. writes refers to settings files."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok"]
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "seed": {
+    "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "project": null,
+    "local": null
+  },
+  "screens": {
+    "searched": {
+      "step": "searched",
+      "cursor": "hidden",
+      "inverse": [
+        [31, 33, 40],
+        [35, 17, 18]
+      ],
+      "note": "Allow uses fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[1].rows with RULE_NO_MATCH in place of 1. Escape clears it, Escape returns to the list and Escape closes the panel."
+    },
+    "detailed": "ctrlo-open rows 38–39 match fixtures/settings/settings-key-order-and-detailed-view-120x40.json screens.ctrlcEmptyDetailed.rows. The next Ctrl+O returns to the composer.",
+    "empty": {
+      "step": "before-exit",
+      "cursor": "hidden",
+      "note": "No transcript rows between the header and composer. In all six cases the empty composer and manual footer match fixtures/settings/settings-key-order-and-detailed-view-120x40.json screens.originRow5.rows.36–39. The timed suffix appears in exit-allow, exit-ctrlo, exit-status and exit-unknown.",
+      "inverse": [
+        [37, 2, 3]
+      ]
+    },
+    "added": {
+      "step": "before-exit",
+      "cursor": "hidden",
+      "rows": {
+        "7": "  ⎿ \u00a0Added allow rule Read(EXIT_RULE)"
+      },
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "note": "Row 6 is the command from fixtures/settings/permissions-panel-120x40.json screens.closed.transcriptAfterChange.10. The submitted rule is shown on Allow row 37 at choose-local before closing."
+    },
+    "unknown": {
+      "step": "before-exit",
+      "cursor": "hidden",
+      "inverse": [
+        [37, 2, 3]
+      ],
+      "note": "Row 6 matches fixtures/discovery/unknown-command.json steps[1].rows.6 with /zz-resume-probe for /nosuchcommand. The medium effort notice is still on 35."
+    },
+    "blank": {
+      "step": "after-console-close",
+      "cursor": "visible",
+      "rows": {},
+      "note": "All 40 rows empty."
+    },
+    "resume": {
+      "step": "after-console-close",
+      "cursor": "visible",
+      "rows": {
+        "2": "claude --model claude-opus-5-5 --resume {uuid}"
+      },
+      "note": "Row 1 as in fixtures/sessions/resume-picker-and-continue-120x40.json launches[0].expected.mainScreenAfterExit.1. Row 2 instantiates fixtures/selection/launch-model-flag-120x40.json expected.afterExit with this launch value. The command's ID matches the transcript basename and both history records. All other rows empty."
+    }
+  },
+  "cases": [
+    {
+      "name": "exit-allow",
+      "steps": "type '/permissions', Enter, Escape, type '/exit', Enter",
+      "beforeExit": "empty",
+      "exitFrame": "blank",
+      "transcript": null,
+      "history": ["/permissions", "/exit"],
+      "writes": {}
+    },
+    {
+      "name": "exit-search",
+      "steps": "type '/permissions', Enter, /, type 'RULE_NO_MATCH', Escape, Escape, Escape, type '/exit', Enter",
+      "beforeExit": "empty",
+      "exitFrame": "blank",
+      "transcript": null,
+      "history": ["/permissions", "/exit"],
+      "writes": {}
+    },
+    {
+      "name": "exit-ctrlo",
+      "steps": "Ctrl+O, Ctrl+O, type '/exit', Enter",
+      "beforeExit": "empty",
+      "exitFrame": "blank",
+      "transcript": null,
+      "history": ["/exit"],
+      "writes": {}
+    },
+    {
+      "name": "exit-add-rule",
+      "steps": "type '/permissions', Enter, Down, Enter, type 'Read(EXIT_RULE)', Enter, Enter, Escape, type '/exit', Enter",
+      "beforeExit": "added",
+      "exitFrame": "resume",
+      "transcript": "{profile}\\projects\\{projectKey}\\{uuid}.jsonl",
+      "history": ["/permissions", "/exit"],
+      "writes": {
+        "local": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read(EXIT_RULE)\"\n    ]\n  }\n}\n"
+      }
+    },
+    {
+      "name": "exit-status",
+      "steps": "type '/status', Enter, Escape, type '/exit', Enter",
+      "beforeExit": "empty",
+      "exitFrame": "blank",
+      "transcript": "See fixtures/settings/local-settings-git-ignore-first-submission-120x40.json $.cases[1].profileAdded.",
+      "history": ["/status", "/exit"],
+      "writes": {}
+    },
+    {
+      "name": "exit-unknown",
+      "steps": "type '/zz-resume-probe', Enter, type '/exit', Enter",
+      "beforeExit": "unknown",
+      "exitFrame": "resume",
+      "transcript": "See fixtures/discovery/unknown-command.json $.steps[1].note. The filename stem matches {uuid} in screens.resume.",
+      "history": ["/zz-resume-probe", "/exit"],
+      "writes": {}
+    }
+  ],
+  "expected": {
+    "providerRequests": "None for cases[0] through cases[3]. For exit-status see fixtures/settings/local-settings-git-ignore-first-submission-120x40.json $.cases[1].result. For exit-unknown see fixtures/discovery/unknown-command.json $.steps[1].note.",
+    "exitCode": 0,
+    "files": "No project or user settings change. Only exit-add-rule creates {workspace}\\.claude\\settings.local.json. Its home excludes file matches fixtures/settings/permissions-panel-flows-120x40.json cases[2].created. A null transcript means no session transcript file."
+  },
+  "negativePath": "The /permissions history entries alone do not distinguish a saved change from closing the panel without one.",
+  "identity": {
+    "undecided": {
+      "settingsPaths": "The project and local paths use .claude and the profile uses CLAUDE_CONFIG_DIR.",
+      "command": "The first word of resume row 2 is claude. The --model value is the launch argument.",
+      "productName": "The Allow description uses 'Claude Code' in place of the product placeholder in fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[0].rows.33."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, also the run root. {workspace} and {profile} are the ws and profile directories under the run root. {dummyKey} replaces the credential and {mockPort} the loopback mock port.",
+    "Rows and columns count from zero. Each inverse span gives row, first column and exclusive end column. The terminal cursor is separate. Trailing ASCII spaces are dropped. U+00A0 is written \\u00a0.",
+    "{projectKey} is the directory name derived from the workspace. {uuid} is the same per-launch identifier in history, the transcript filename and the resume hint. Footer suffix and effort notice are timed as in fixtures/settings/settings-key-order-and-detailed-view-120x40.json timedEffects."
+  ],
+  "coverage": "One run per action for permissions-exit-resume, six launches. The two exit snapshots agreed in each launch. All six exited 0. Reopening a Session and the exit behavior of other local commands were not measured."
+}

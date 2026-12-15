@@ -1,0 +1,467 @@
+{
+  "case": "print-effort-and-budget",
+  "family": "F05",
+  "status": "characterized",
+  "evidenceId": "ac8ea854-3241-4d13-bb6c-45048e9fc800",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}. TEMP and TMP name {home}\\temp. The working directory is {workspace}.",
+    "The initial {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true under the forward-slash spelling of {workspace}. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points at a stub.",
+    "Dummy API key and a loopback mock. The default reply for a title request is ok. Stdin is at EOF on each launch.",
+    "The seed file {workspace}\\budget.txt has UTF-8 content \"BUDGET_FILE\\n\".",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends one block in one delta and finishes with 5 output tokens. The mock substitutes the requested model."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "c6-effort-budget",
+      "argv": [
+        "-p",
+        "BUDGET_PROMPT",
+        "--model",
+        "claude-haiku-4-5",
+        "--effort",
+        "xhigh",
+        "--max-budget-usd",
+        "0.01",
+        "--output-format",
+        "json"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-haiku-4-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_c6_eb_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c6_eb_1",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\budget.txt"
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_toolu_c6_eb_2",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c6_eb_2",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\budget.txt",
+                "limit": 1
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 2
+          },
+          {
+            "file": "queue-3.sse",
+            "id": "msg_c6_eb_3",
+            "text": "BUDGET_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 3
+          }
+        ]
+      },
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "BUDGET_DONE",
+          "total_cost_usd": 0.00011100000000000001,
+          "num_turns": 3,
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "request": {
+          "model": "claude-haiku-4-5",
+          "absentKeys": [
+            "output_config"
+          ],
+          "promptPlacement": "messages[0].content[9]",
+          "promptBlockUtf8": "BUDGET_PROMPT",
+          "proseCharacters": {
+            "systemTextCharacters": [
+              74,
+              62,
+              28366
+            ],
+            "messages[0].content": [
+              852,
+              167,
+              443,
+              1880,
+              6325,
+              86,
+              74,
+              64,
+              581
+            ]
+          },
+          "budgetReminder": {
+            "requests": [
+              2,
+              3
+            ],
+            "place": "messages[0].content[6].text",
+            "characters": 74,
+            "markers": [
+              "USD budget",
+              "$0",
+              "$0.01",
+              "$0.01"
+            ]
+          },
+          "cache_control": {
+            "type": "ephemeral",
+            "markers": [
+              [
+                "system[1]",
+                "system[2]",
+                "messages[0].content[9]"
+              ],
+              [
+                "system[1]",
+                "system[2]",
+                "messages[2].content[0]"
+              ],
+              [
+                "system[1]",
+                "system[2]",
+                "messages[4].content[0]"
+              ]
+            ]
+          },
+          "toolResults": [
+            {
+              "requests": [
+                2,
+                3
+              ],
+              "toolUse": "messages[1].content[0]",
+              "place": "messages[2].content[0]",
+              "tool_use_id": "toolu_c6_eb_1",
+              "type": "tool_result",
+              "contentCharacters": 205,
+              "contentPrefix": "1\tBUDGET_FILE\n2",
+              "reminders": [
+                {
+                  "characters": 86,
+                  "markers": [
+                    "total_tokens",
+                    "14999983"
+                  ]
+                },
+                {
+                  "characters": 100,
+                  "markers": [
+                    "USD budget",
+                    "$0.000037000000000000005",
+                    "$0.01",
+                    "$0.009963"
+                  ]
+                }
+              ]
+            },
+            {
+              "requests": [
+                3
+              ],
+              "toolUse": "messages[3].content[0]",
+              "place": "messages[4].content[0]",
+              "tool_use_id": "toolu_c6_eb_2",
+              "type": "tool_result",
+              "contentCharacters": 202,
+              "contentPrefix": "1\tBUDGET_FILE",
+              "reminders": [
+                {
+                  "characters": 86,
+                  "markers": [
+                    "total_tokens",
+                    "14999983"
+                  ]
+                },
+                {
+                  "characters": 99,
+                  "markers": [
+                    "USD budget",
+                    "$0.00007400000000000001",
+                    "$0.01",
+                    "$0.009926"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit.profile plus settings.json from the seed and .last-cleanup"
+      },
+      "observed": {
+        "stdoutBytes": 1700,
+        "stderrBytes": 0,
+        "seconds": 81.67,
+        "stdoutPrefix60": "{\"duration_api_ms\":76662,\"stop_reason\":\"end_turn\",\"session_i"
+      }
+    },
+    {
+      "name": "c6-control",
+      "argv": [
+        "-p",
+        "BUDGET_PROMPT",
+        "--model",
+        "claude-haiku-4-5",
+        "--output-format",
+        "json"
+      ],
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-haiku-4-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse"
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "queuedReplies": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_toolu_c6_ct_1",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c6_ct_1",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\budget.txt"
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 1
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_toolu_c6_ct_2",
+            "tool_use": {
+              "type": "tool_use",
+              "id": "toolu_c6_ct_2",
+              "name": "Read",
+              "input": {
+                "file_path": "{workspace}\\budget.txt",
+                "limit": 1
+              }
+            },
+            "stop_reason": "tool_use",
+            "requestSeq": 2
+          },
+          {
+            "file": "queue-3.sse",
+            "id": "msg_c6_ct_3",
+            "text": "BUDGET_DONE",
+            "stop_reason": "end_turn",
+            "requestSeq": 3
+          }
+        ]
+      },
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "BUDGET_DONE",
+          "total_cost_usd": 0.00011100000000000001,
+          "num_turns": 3,
+          "terminal_reason": "completed"
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 3,
+        "request": {
+          "model": "claude-haiku-4-5",
+          "absentKeys": [
+            "output_config"
+          ],
+          "promptPlacement": "messages[0].content[8]",
+          "promptBlockUtf8": "BUDGET_PROMPT",
+          "proseCharacters": {
+            "systemTextCharacters": [
+              74,
+              62,
+              28354
+            ],
+            "messages[0].content": [
+              846,
+              167,
+              443,
+              1880,
+              6325,
+              86,
+              64,
+              581
+            ]
+          },
+          "budgetReminder": "none in requests 2 and 3",
+          "cache_control": {
+            "type": "ephemeral",
+            "markers": [
+              [
+                "system[1]",
+                "system[2]",
+                "messages[0].content[8]"
+              ],
+              [
+                "system[1]",
+                "system[2]",
+                "messages[2].content[0]"
+              ],
+              [
+                "system[1]",
+                "system[2]",
+                "messages[4].content[0]"
+              ]
+            ]
+          },
+          "toolResults": [
+            {
+              "requests": [
+                2,
+                3
+              ],
+              "toolUse": "messages[1].content[0]",
+              "place": "messages[2].content[0]",
+              "tool_use_id": "toolu_c6_ct_1",
+              "type": "tool_result",
+              "contentCharacters": 103,
+              "contentPrefix": "1\tBUDGET_FILE\n2",
+              "reminders": [
+                {
+                  "characters": 86,
+                  "markers": [
+                    "total_tokens",
+                    "14999983"
+                  ]
+                }
+              ]
+            },
+            {
+              "requests": [
+                3
+              ],
+              "toolUse": "messages[3].content[0]",
+              "place": "messages[4].content[0]",
+              "tool_use_id": "toolu_c6_ct_2",
+              "type": "tool_result",
+              "contentCharacters": 101,
+              "contentPrefix": "1\tBUDGET_FILE",
+              "reminders": [
+                {
+                  "characters": 86,
+                  "markers": [
+                    "total_tokens",
+                    "14999983"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "entriesAfterExit": "fixtures/print/stdin-text.json expected.entriesAfterExit.profile plus settings.json from the seed"
+      },
+      "observed": {
+        "stdoutBytes": 1689,
+        "stderrBytes": 0,
+        "seconds": 2.59,
+        "stdoutPrefix60": "{\"duration_api_ms\":648,\"stop_reason\":\"end_turn\",\"session_id\""
+      }
+    }
+  ],
+  "requestEffect": "For the initial reminder in request 1, see fixtures/print/max-budget-usd.json $.requestEffect. With --max-budget-usd 0.01, messages[0].content[6].text has 74 characters.",
+  "expected": {
+    "stdoutFraming": "fixtures/print/json-result.json expected.stdoutFraming",
+    "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate for key order. The fields recorded here are the ones compared.",
+    "request": {
+      "model": "claude-haiku-4-5",
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "toolInputs": "fixtures/cli/combined-continue-prompt.json expected.request.propertiesInOrder and fixtures/cli/combined-continue-prompt.json expected.request.findingProperties",
+      "descriptionCharacters": [
+        8227,
+        11164,
+        1094,
+        386,
+        881,
+        1433,
+        1782,
+        574,
+        3396,
+        1417,
+        953,
+        3480,
+        83,
+        618
+      ],
+      "cacheMarkers": "fixtures/context/message-cache-marker-print.json definitions.systemMarkers applies to all six requests. Each case gives the exact block indexes.",
+      "layout": "In requests 1 to 3, messages[0].content begins with the listed reminder blocks, then the prompt. Cache locations are in request order. Each tool result follows the call from the preceding reply. Two LF characters separate its file text and each successive reminder.",
+      "toolResultKeys": "fixtures/context/read-tool-results-print.json requestLayout.successMembers on the last block. The replay of the first result in request 3 omits cache_control.",
+      "reminderLengths": "The array for messages[0].content lists .text lengths in index order up to the prompt, excluding the prompt itself."
+    },
+    "files": "The seeded workspace file is unchanged.",
+    "processes": {
+      "runningAfterExit": 0
+    },
+    "nonLoopback": []
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-haiku-4-5 is the supplied model ID.",
+      "profile": ".claude.json and CLAUDE_CONFIG_DIR are comparator names."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {workspace} its ws directory and {profile} its profile directory. {dummyKey} and {mockPort} stand for the per-run key and loopback port.",
+    "Queue filenames are relative to each capture. requestSeq counts requests from one across a run. A null value marks an unused reply.",
+    "Elapsed seconds and stream byte counts are observations before normalization.",
+    "Message, block and tool indexes start at zero. Prose lengths count Unicode code points before substitutions. systemTextCharacters follows system[].text in order. Tool description lengths follow tools[].description in every request. No case markers occur in those descriptions or the system text.",
+    "{sessionId} is local to one run. Profile path substitutions follow fixtures/print/stdin-text.json normalizations."
+  ],
+  "coverage": "2 variants of print-effort-and-budget, one run each inside a command sandbox. No repeat runs to compare. Exact pipe closure times and onboarding status are unverified. Both runs complete three turns. The two flags vary together. Their individual effects were not isolated."
+}

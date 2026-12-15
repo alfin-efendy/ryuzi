@@ -1,0 +1,317 @@
+{
+  "case": "mention-submit-git-kinds-120x40",
+  "family": "F03",
+  "status": "characterized",
+  "evidenceId": "46208805-0490-465d-be27-6681e5a5f667",
+  "platform": "Windows",
+  "host": "conhost pseudo console through tools/conpty-capture, 120 columns x 40 rows, WT_SESSION set",
+  "conditions": [
+    "Interactive in {workspace} with fresh home, profile, application data and temporary directories per run. No inherited environment. PATH contains only System32, Windows, Wbem and Windows PowerShell. Git is absent from PATH. CLAUDE_CODE_DISABLE_CLAUDE_MDS is unset.",
+    "The profile starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, customApiKeyResponses.approved [\"{keyTail20}\"], rejected [] and hasTrustDialogAccepted true in projects under the forward-slash form of {workspace}. User settings in {profileDir}\\settings.json match fixtures/authorization/mode-cycle-no-auto-120x40.json conditions[1] (theme auto, disableAutoMode \"disable\").",
+    "The loopback mock answers title requests with ok. The HTTP and HTTPS proxies point to an unused loopback port.",
+    "Run 1 was inside a command sandbox. Run 2 was outside it with the same offline setup. The observations below use run 2.",
+    "Git setup used a run-local home, GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL pointing to an empty {runDir}\\empty.gitconfig. The comparator had GIT_CONFIG_NOSYSTEM=1 and no GIT_CONFIG_GLOBAL. The repository has a local author and no remote.",
+    "Git initialized at {workspace}. The initial commit named initial contains .gitignore, README.md and list/visible.txt. The remaining files and the appended line were added after the commit.",
+    "The title used the default reply. The queued text answered request 2. No subsequent request replayed it."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitRoot}/bin/sh.exe' '{probeRoot}/git-guard/ssh-stub.sh'",
+    "HOME": "{runDir}",
+    "USERPROFILE": "{runDir}",
+    "APPDATA": "{runDir}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{runDir}\\AppData\\Local",
+    "TEMP": "{runDir}\\temp",
+    "TMP": "{runDir}\\temp",
+    "GIT_CONFIG_NOSYSTEM": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse"],
+    "scripts": [
+      {
+        "id": "msg_c07_mg_1",
+        "text": "GIT_MENTION_DONE"
+      }
+    ]
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "summary": "One prompt mentions an ignored file, a directory, a modified tracked file, an empty file, a binary file and a 262145-byte file.",
+  "contributions": {},
+  "files": {
+    "committed": {
+      ".gitignore": "skip.txt\n",
+      "README.md": "GIT_ORIGINAL\n",
+      "list/visible.txt": "GIT_FOLDER\n"
+    },
+    "afterCommit": {
+      "README.md": "append GIT_CHANGED\n",
+      "skip.txt": "GIT_IGNORED\n",
+      "draft.txt": "GIT_DRAFT\n",
+      "empty.txt": "",
+      "binary.bin": "bytes 00 FF 00",
+      "large.txt": "262145 ASCII x bytes"
+    }
+  },
+  "gitStatusReminder": {
+    "heading": "# gitStatus",
+    "branch": "master",
+    "mainBranch": "main",
+    "status": ["(unavailable)"],
+    "recentCommits": [],
+    "note": "No Git user line."
+  },
+  "launches": [
+    {
+      "name": "mentions-git-kinds",
+      "steps": [
+        {
+          "input": {
+            "waitMs": 1500
+          },
+          "label": "start",
+          "rows": "Alternate buffer, cursor hidden. Rows 1 to 3 and 35 to 38 as fixtures/terminal/relaunch-trusted-workspace.json expected.firstFrame.rows with Claude Code v2.1.337, Opus 5.5, API Usage Billing and ~\\ws. Row 39 as fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[\"39\"]. Other rows blank.",
+          "cursorVisible": false,
+          "note": "Wait for the composer, then 1500 ms."
+        },
+        {
+          "input": {
+            "text": "@",
+            "waitMs": 1800
+          },
+          "label": "git-picks",
+          "rows": {
+            "31": "As fixtures/discovery/mention-file-kinds-120x40.json launches[6].steps[0].rows[\"31\"]",
+            "32": "As fixtures/discovery/mention-file-kinds-120x40.json launches[6].steps[0].rows[\"32\"]",
+            "33": "    + binary.bin",
+            "34": "As fixtures/discovery/mention-submit-git-changes-120x40.json launches[0].steps[0].rows[\"35\"]",
+            "35": "As fixtures/discovery/mention-file-kinds-120x40.json launches[6].steps[0].rows[\"35\"]",
+            "36": "As fixtures/discovery/mention-file-kinds-120x40.json launches[6].steps[0].rows[\"36\"]",
+            "37": "As fixtures/discovery/mention-file-kinds-120x40.json launches[6].steps[0].rows[\"37\"]",
+            "38": "As fixtures/discovery/mention-file-kinds-120x40.json launches[6].steps[0].rows[\"38\"]",
+            "39": "As fixtures/settings/detailed-view-draft-keys-120x40.json screens.normalDraft.rows[\"39\"]",
+            "rowRange": [31, 39]
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 3
+          },
+          "cursorVisible": false,
+          "note": "The five visible entries have no selection. The unchanged list and draft rows refer to the Git list snapshot."
+        },
+        {
+          "input": {
+            "keys": ["Escape"],
+            "waitMs": 400
+          }
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+U"],
+            "waitMs": 400
+          }
+        },
+        {
+          "input": {
+            "text": "GIT_MENTION_PROMPT @skip.txt @list @README.md @empty.txt @binary.bin @large.txt"
+          }
+        },
+        {
+          "input": {
+            "keys": ["Enter"],
+            "waitMs": 1500
+          },
+          "label": "git-sent",
+          "rows": {
+            "6": "❯ GIT_MENTION_PROMPT @skip.txt @list @README.md @empty.txt @binary.bin @large.txt",
+            "7": "  ⎿  Read skip.txt (1 line)",
+            "8": "  ⎿  Listed directory list\\",
+            "9": "  ⎿  Read README.md (2 lines)",
+            "10": "As fixtures/discovery/mention-file-kinds-120x40.json launches[10].steps[1].rows[\"7\"]",
+            "11": "  ⎿  Referenced large.txt (not read: too large, 256KB)",
+            "13": "● GIT_MENTION_DONE",
+            "15": "As fixtures/discovery/mention-submit-git-changes-120x40.json launches[0].steps[5].rows[\"11\"]",
+            "rowRange": [4, 15]
+          },
+          "drawnCursor": {
+            "row": 37,
+            "column": 2
+          },
+          "cursorVisible": false,
+          "note": "The 1500 ms wait begins after GIT_MENTION_DONE. Rows 36 to 38 match start and row 39 matches fixtures/authorization/turn-keys-120x40.json cases[0].steps[1].rows[\"39\"]. No result row for binary.bin."
+        },
+        {
+          "input": {
+            "keys": ["Ctrl+C", "Ctrl+C"]
+          },
+          "exitCode": 0
+        }
+      ],
+      "files": {
+        "profile": ["added history.jsonl", "added projects", "added projects/{projectKey}", "added projects/{projectKey}/memory", "added projects/{projectKey}/{sessionId}.jsonl"],
+        "workspace": "The seeded files remain, including the modification to README.md."
+      },
+      "timedFiles": null,
+      "timedTemp": null,
+      "mockRequests": [
+        {
+          "request": "As fixtures/discovery/mention-submit-git-changes-120x40.json launches[0].mockRequests[0] with the submitted prompt in messages[0].content[0]. The target includes ?beta=true."
+        },
+        {
+          "request": "POST /v1/messages?beta=true",
+          "model": "claude-opus-5-5",
+          "stream": true,
+          "tools": "15 tools in the order of fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[0].tools",
+          "messages": [
+            {
+              "role": "user",
+              "content": "As fixtures/discovery/mention-file-kinds-120x40.json launches[7].mockRequests[1].messages[0].content for skip.txt"
+            },
+            {
+              "role": "user",
+              "content": [
+                "As fixtures/discovery/mention-file-kinds-120x40.json launches[7].mockRequests[1].messages[1].content[0] with GIT_IGNORED",
+                "As fixtures/discovery/mention-file-kinds-120x40.json launches[11].mockRequests[1].messages[0].content for ls '{runDirJson}\\\\ws\\\\list'. The description string has 91 characters (100 with JSON escaping).",
+                "As fixtures/discovery/mention-file-kinds-120x40.json launches[11].mockRequests[1].messages[1].content[0] with visible.txt\\n",
+                "As fixtures/discovery/mention-submit-git-changes-120x40.json launches[0].mockRequests[1].messages[0].content",
+                "As fixtures/discovery/mention-submit-git-changes-120x40.json launches[0].mockRequests[1].messages[1].content[0] with GIT_ORIGINAL followed by GIT_CHANGED",
+                "As fixtures/discovery/mention-file-kinds-120x40.json launches[10].mockRequests[1].messages[0].content with {workspace} as the workspace",
+                "As fixtures/discovery/mention-file-kinds-120x40.json launches[10].mockRequests[1].messages[1].content[0]",
+                "{gitStatusReminder}",
+                "{attributionReminder}",
+                "GIT_MENTION_PROMPT @skip.txt @list @README.md @empty.txt @binary.bin @large.txt"
+              ]
+            },
+            {
+              "role": "system",
+              "content": [
+                "As fixtures/discovery/mention-file-kinds-120x40.json launches[9].mockRequests[1].messages[1].content[0] for {workspace}\\large.txt (256KB). The environment block includes 'Primary working directory: {workspace}'."
+              ]
+            }
+          ],
+          "note": "The combined submission follows fixtures/discovery/mention-file-kinds-120x40.json kinds, including fixtures/discovery/mention-file-kinds-120x40.json launches[8].mockRequests[1] for binary.bin, and fixtures/discovery/mention-submit-git-changes-120x40.json readResult for README.md. The first user content is a string. The other two messages contain text blocks. Results occupy messages[1].content indices 0, 2, 4 and 6. The system block has ephemeral cache_control. GIT_FOLDER and GIT_DRAFT are absent."
+        }
+      ],
+      "proxyEvents": null
+    }
+  ],
+  "lengths": {
+    "request1.messages[0].content[0]": 280,
+    "request2.system[2]": 7390,
+    "request2.messages[0].content": 189,
+    "request2.messages[1].content": [87, 306, 82, 191, 102, 191, 157, 561, 580, 79],
+    "request2.messages[2].content": [10851],
+    "request2.messages[2].content[0] parts": {
+      "tooLargeMentionNote": 481,
+      "separator": 2,
+      "environmentBlock": 10368
+    },
+    "request1.system": [70, 57, 3059],
+    "request2.system[0..1]": [70, 57],
+    "request2.tools[].description": [
+      3047,
+      2083,
+      2669,
+      360,
+      140,
+      477,
+      1433,
+      790,
+      574,
+      3396,
+      1417,
+      952,
+      3496,
+      83,
+      240
+    ],
+    "request2.tools[i].input_schema": "inputDescriptions gives, for each tool index i, the lengths of description strings in depth-first wire order, including nested properties. Tool 13 has none.",
+    "inputDescriptions": {
+      "0": [42, 33, 50, 358, 341, 221],
+      "1": [
+        41,
+        247,
+        104,
+        228,
+        130,
+        131,
+        207,
+        122,
+        50,
+        108,
+        74,
+        50,
+        77,
+        122
+      ],
+      "2": [22, 70, 926, 50, 90],
+      "3": [39, 19, 63, 53],
+      "4": [39, 268],
+      "5": [
+        61,
+        80,
+        76,
+        246,
+        102,
+        101,
+        18,
+        112,
+        106,
+        31,
+        187,
+        125,
+        303,
+        140,
+        118
+      ],
+      "6": [41, 41, 96],
+      "7": [37, 92, 83, 113, 281],
+      "8": [30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+      "9": [98, 136, 355, 154, 307],
+      "10": [71, 32],
+      "11": [99, 48],
+      "12": [207, 105, 68, 62, 280, 329, 568],
+      "14": [71, 32]
+    }
+  },
+  "lengthsAfterSubstitution": {
+    "request2.system[2]": 7327,
+    "request2.messages[0].content": 119,
+    "request2.messages[1].content[1]": 166,
+    "request2.messages[1].content[3]": 121,
+    "request2.messages[1].content[5]": 121,
+    "request2.messages[2].content[0]": 10725
+  },
+  "identity": {
+    "header": "Claude Code in row 1 of the composer and reply screens.",
+    "provider": "Claude Code, Claude and Anthropic in system[1] of both requests. The main request also names Claude Code and Claude in system[2] and attribution, Claude Code in the Git reminder, and Claude, Claude Code and Anthropic in the environment block. Tool descriptions at indices 6 and 9 name Claude and Anthropic respectively."
+  },
+  "normalizations": [
+    "{runDir} is the run directory and home. {workspace} and {profileDir} are its ws and profile folders. Paths use backslashes unless indicated. {runDirJson} doubles each backslash for JSON. {dummyKey} replaces the API key, {keyTail20} its last 20 characters, {mockPort} and {proxyPort} the two loopback ports.",
+    "In GIT_SSH_COMMAND, {gitRoot} is the Git for Windows installation directory and {probeRoot} contains git-guard. Both paths use forward slashes.",
+    "Screen coordinates and message, block and tool indices start at zero. Request numbers start at one in capture order. Rows omit trailing spaces. Timings describe these captures only.",
+    "Lengths count Unicode characters before path substitution. Arrays of lengths follow block order. Bundled prose is represented by its location, length and relevant fields.",
+    "The empty-file call uses {workspace}\\empty.txt. The message placeholders follow fixtures/discovery/mention-file-kinds-120x40.json normalizations[6]. Read file_path and Bash command and description are strings. {emptyFileWarning} is the 87-character content at fixtures/context/read-tool-results-print.json cases[2].toolResult.content.",
+    "Paths in files are relative to {workspace}. {projectKey} is the profile directory for the workspace and {sessionId} the journal basename. As in fixtures/discovery/mention-file-kinds-120x40.json normalizations[3], the profile list excludes .claude.json and backups.",
+    "Within rowRange, unlisted rows are blank except for the rows referenced in note. The draft uses U+00A0 after ❯ and the transcript uses an ordinary space. The completion row follows fixtures/discovery/mention-submit-git-changes-120x40.json launches[0].steps[5].rows[\"11\"]. Its verb, duration and clock time vary.",
+    "lengthsAfterSubstitution gives the changed lengths with the run path, including its JSON-escaped form, replaced by the five characters <run> as in the capture reading."
+  ],
+  "coverage": "Two runs of mentions-git-kinds, one inside a command sandbox and one outside it. Run 2 supplies the directory listing and all other results. Both agreed on the visible suggestions and draft, cursor, result rows, attachment inputs and results in order, request numbers, block lengths, Git fields, environment lines, profile entries and exit 0 after normalization. In both result.json files, launches[0].leftoverProcesses and launches[0].net.nonLoopback were empty. The captures lack file watcher and proxy logs. Null means unmeasured for timedFiles, timedTemp and proxyEvents. Only the first five suggestions were visible. The captures do not establish what a filtered query would offer for skip.txt or what caused the unavailable status."
+}

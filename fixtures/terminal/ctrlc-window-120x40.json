@@ -1,0 +1,150 @@
+{
+  "case": "ctrlc-window-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "4707595d-7d98-4511-ab4b-10f6a039c2b2",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "inside a command sandbox, one direct launch per run, default fullscreen renderer, empty draft, no arguments. The comparator is version 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+    "each run has a fresh home containing its profile, temporary directory and trusted workspace {ws}. No inherited environment. Both proxies point to an unused loopback port",
+    "the seed in {profile} is .claude.json with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the key's last 20 characters approved in customApiKeyResponses, no rejected keys and projects[{ws}] with hasTrustDialogAccepted true. settings.json holds {\"theme\": \"auto\", \"disableAutoMode\": \"disable\"}. No project or local settings and no workspace files",
+    "the loopback mock has an empty queue and the fixed title reply 'ok'. provider.args expresses this setup. The mock command line was not captured. No prompt is submitted",
+    "wait for the composer, sleep 1500 ms and take start. Send [\"Ctrl+C\", \"Ctrl+C\"] as win32-input-mode records in two writes in one step with gapMs set to requested on the monotonic clock. There is no settling between the writes. The first idle run at 700 ms used separate steps instead (earlierRuns)",
+    "take post-pair after the pair step settles, sleep 1000 ms and take after-timeout. The input log then records exit-1 and exit-2 (one Ctrl+C each) even on launches that have already exited. The last step waits up to 20000 ms for exit",
+    "ctrlc-window-idle adds no load. For ctrlc-window-load the harness writes {home}\\out\\{loadScript} before launch and starts 12 instances for the comparison, each doing CPU-only work with a 20 s limit. All 12 were alive at cleanup and the harness stopped them. The earlier runs used 16 instances"
+  ],
+  "comparatorEnvironment": {
+    "SystemRoot": "{sysroot}",
+    "SystemDrive": "{systemDrive}",
+    "windir": "{windir}",
+    "ComSpec": "{sysroot}\\system32\\cmd.exe",
+    "PATHEXT": ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC",
+    "PATH": "{sysroot}\\system32;{sysroot};{sysroot}\\System32\\Wbem;{sysroot}\\System32\\WindowsPowerShell\\v1.0\\",
+    "OS": "Windows_NT",
+    "PROCESSOR_ARCHITECTURE": "AMD64",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "HOMEDRIVE": "{homeDrive}",
+    "HOMEPATH": "{homePath}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "NUMBER_OF_PROCESSORS": "16",
+    "WT_SESSION": "{wtSession}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": { "tool": "tools/mock-provider", "args": ["--reply", "ok"] },
+  "before": {
+    "buffer": "alternate",
+    "rows": {
+      "3": "workspace as in fixtures/terminal/shortcuts-panel-120x40.json $.conditions[0]",
+      "35": "as in fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0].rows[\"35\"]",
+      "36": "as in fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0].rows[\"36\"]",
+      "37": "❯\u00a0",
+      "38": "as in fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0].rows[\"38\"]",
+      "39": "as in fixtures/authorization/mode-cycle-no-auto-120x40.json $.steps[0].rows[\"39\"]"
+    }
+  },
+  "expected": {
+    "hint": "Row 39 as in fixtures/terminal/exit-paths.json timedEffects.ctrlCHint.text. A clear restores the normal footer referenced in before.",
+    "outcomes": {
+      "exited": "The process exited before post-pair. Both snapshots show the final screen and running false.",
+      "twoHints": "The hint appears, clears, appears again and clears again. Both snapshots show the live composer.",
+      "continuousHint": "The hint appears once and the next footer change is the normal footer after the second write. Both snapshots show the live composer.",
+      "stillExiting": "Both snapshots show the final screen. The process is running at post-pair and has exited by after-timeout.",
+      "bothRunning": "Both snapshots show the final screen with the process still running. The return to the main buffer preceded both cleanup writes."
+    },
+    "liveComposer": {
+      "buffer": "alternate",
+      "running": true,
+      "rows": "rows 35–39 as in $.before.rows",
+      "cursor": { "row": 39, "column": 51, "visible": false }
+    },
+    "cases": {
+      "ctrlc-window-idle": {
+        "byGap": [
+          { "requested": 700, "run": 2, "writesMs": [6830, 7531], "measuredMs": 701, "armedMs": 5, "resetMs": 2, "snapshotsMs": [9055, 10480], "outcome": "exited", "exitAfterKey2Ms": 60, "exitAtMs": 7591 },
+          { "requested": 750, "run": 1, "writesMs": [5805, 6557], "measuredMs": 752, "armedMs": 6, "resetMs": 1, "snapshotsMs": [8133, 9551], "outcome": "exited", "exitAfterKey2Ms": 45, "exitAtMs": 6602 },
+          { "requested": 780, "run": 1, "writesMs": [4893, 5685], "measuredMs": 792, "armedMs": 5, "resetMs": 2, "snapshotsMs": [7294, 8724], "outcome": "exited", "exitAfterKey2Ms": 46, "exitAtMs": 5731 },
+          { "requested": 800, "run": 1, "writesMs": [5383, 6197], "measuredMs": 814, "armedMs": 6, "clearedMs": 814, "visibleMs": 808, "firstFooterMs": 0, "rearmedMs": 17, "clearedAgainMs": 809, "snapshotsMs": [7819, 9240], "outcome": "twoHints", "exitWritesMs": [9241, 9733], "exitAtMs": 9793 },
+          { "requested": 820, "run": 1, "writesMs": [4530, 5358], "measuredMs": 828, "armedMs": 6, "clearedMs": 811, "visibleMs": 805, "firstFooterMs": 16, "rearmedMs": 16, "clearedAgainMs": 814, "snapshotsMs": [7001, 8424], "outcome": "twoHints", "exitWritesMs": [8426, 8910], "exitAtMs": 8968 },
+          { "requested": 850, "run": 1, "writesMs": [5008, 5860], "measuredMs": 852, "armedMs": 7, "clearedMs": 814, "visibleMs": 807, "firstFooterMs": 5, "rearmedMs": 5, "clearedAgainMs": 809, "snapshotsMs": [7543, 8960], "outcome": "twoHints", "exitWritesMs": [8961, 9451], "exitAtMs": 9511 },
+          { "requested": 900, "run": 1, "writesMs": [5358, 6267], "measuredMs": 909, "armedMs": 8, "clearedMs": 812, "visibleMs": 804, "firstFooterMs": 4, "rearmedMs": 4, "clearedAgainMs": 808, "snapshotsMs": [8000, 9415], "outcome": "twoHints", "exitWritesMs": [9417, 9909], "exitAtMs": 9970 }
+        ]
+      },
+      "ctrlc-window-load": {
+        "byGap": [
+          { "requested": 700, "run": 2, "writesMs": [5648, 6356], "measuredMs": 708, "armedMs": 20, "resetMs": 3, "snapshotsMs": [7901, 9327], "outcome": "exited", "exitAfterKey2Ms": 89, "exitAtMs": 6445, "activeSec": [13.2794, 13.2995] },
+          { "requested": 750, "run": 2, "writesMs": [4975, 5742], "measuredMs": 767, "armedMs": 16, "resetMs": 50, "snapshotsMs": [7319, 8742], "outcome": "exited", "exitAfterKey2Ms": 342, "exitAtMs": 6084, "activeSec": [12.9393, 12.9544] },
+          { "requested": 780, "run": 2, "writesMs": [7748, 8532], "measuredMs": 784, "armedMs": 70, "clearedMs": 1700, "visibleMs": 1630, "firstFooterMs": 916, "snapshotsMs": [10272, 11689], "outcome": "continuousHint", "exitWritesMs": [11691, 12164], "exitAtMs": 12333, "activeSec": [16.5043, 16.5127] },
+          { "requested": 800, "run": 2, "writesMs": [6435, 7246], "measuredMs": 811, "armedMs": 136, "clearedMs": 1746, "visibleMs": 1610, "firstFooterMs": 935, "snapshotsMs": [9002, 10439], "outcome": "continuousHint", "exitWritesMs": [10441, 10917], "exitAtMs": 11480, "activeSec": [15.0265, 15.0596] },
+          { "requested": 820, "run": 2, "writesMs": [6267, 7089], "measuredMs": 822, "armedMs": 10, "clearedMs": 825, "visibleMs": 815, "firstFooterMs": 3, "rearmedMs": 30, "clearedAgainMs": 837, "snapshotsMs": [8744, 10171], "outcome": "twoHints", "exitWritesMs": [10173, 10660], "exitAtMs": 10779, "activeSec": [14.3633, 14.3673] },
+          { "requested": 850, "run": 2, "writesMs": [6581, 7446], "measuredMs": 865, "armedMs": 10, "clearedMs": 848, "visibleMs": 838, "firstFooterMs": 15, "rearmedMs": 15, "clearedAgainMs": 835, "snapshotsMs": [9118, 10536], "outcome": "twoHints", "exitWritesMs": [10537, 11025], "exitAtMs": 11373, "activeSec": [14.73, 14.7423] },
+          { "requested": 900, "run": 2, "writesMs": [5818, 6725], "measuredMs": 907, "armedMs": 10, "clearedMs": 833, "visibleMs": 823, "firstFooterMs": 30, "rearmedMs": 30, "clearedAgainMs": 852, "snapshotsMs": [8458, 9876], "outcome": "twoHints", "exitWritesMs": [9877, 10385], "exitAtMs": 10512, "activeSec": [14.0465, 14.0654] }
+        ]
+      }
+    },
+    "exit": "The final screen and exit code match fixtures/terminal/first-run-120x40.json $.launches[0].steps[10].expect (buffer, mainScreen, cursorVisible and exitCode).",
+    "providerRequests": 0,
+    "files": "The profile and workspace entries are as in fixtures/terminal/esc-meta-pair-gaps-120x40.json coverage. AppData holds empty Local and Roaming directories. The temporary directory holds an empty claude/ except in ctrlc-window-load at 780 ms, run 1, where claude/fswatch-probe-{hex12}/probe remains (one byte, observed only under ADR 0015)."
+  },
+  "timedEffects": {
+    "clock": "All times except activeSec are in ms. requested is the target gap. writesMs gives the two input times on the capture clock and measuredMs their difference. snapshotsMs gives the times of post-pair and after-timeout in order. exitWritesMs lists the two cleanup writes if still running. exitAtMs is the process exit time.",
+    "firstKey": "armedMs is the delay from write 1 to the first output drawing the hint. clearedMs is the delay from write 1 to the next normal footer. visibleMs is the interval between those draws. erasedMs in earlierRuns measures from write 1 to erasure of the footer without a hint.",
+    "secondKey": "From write 2, firstFooterMs is the first change to row 39 at or after the write, rearmedMs the second visible hint and clearedAgainMs its return to normal. When the next output resets mouse modes with no further footer redraw, resetMs gives that delay. mainAfterKey2Ms gives the return to the main buffer where the footer was erased. exitAfterKey2Ms gives the exit delay when exit preceded cleanup.",
+    "observed": "At idle the 792 ms pair exited. At 814 ms the first clear shared the second write's timestamp and the hint returned 17 ms later. Under the 12-process load the 784 and 811 ms pairs left the composer running. Neither showed an intervening clear or a second hint. At 822 ms the clear came 3 ms after write 2 and the next hint 30 ms after write 2.",
+    "load": "activeSec gives the minimum and maximum recorded duration per launch. For 12 processes this runs from each start attempt to its stop check (observedActiveSec). For 16 it is the time each process logged in its CPU loop (activeSec). All 16 reached their own limit. At targets 750, 850 and 900 ms the first key came more than 20 s into the capture."
+  },
+  "earlierRuns": {
+    "ctrlc-window-idle": {
+      "conditions": "Run 1 at 700 ms sent ctrlc-1, slept 700 ms after the step settled and sent ctrlc-2. The 1170 ms between writes puts this run outside the scheduled pairs.",
+      "byGap": [
+        { "requested": 700, "run": 1, "writesMs": [4822, 5992], "measuredMs": 1170, "armedMs": 6, "clearedMs": 809, "visibleMs": 803, "firstFooterMs": 3, "rearmedMs": 3, "clearedAgainMs": 808, "snapshotsMs": [7204, 8619], "outcome": "twoHints", "exitWritesMs": [8620, 9108], "exitAtMs": 9168 }
+      ]
+    },
+    "ctrlc-window-load": {
+      "conditions": "Run 1 at each target started 16 processes. Load did not last through every launch. At targets 700, 780, 800 and 820 ms row 39 was erased without a visible hint. At 800 ms the mode rewrite appeared at 14666 ms, 980 ms after write 2 and before the erasure. The capture does not identify which input read triggered it.",
+      "byGap": [
+        { "requested": 700, "run": 1, "writesMs": [13200, 13911], "measuredMs": 711, "erasedMs": 1015, "firstFooterMs": 304, "snapshotsMs": [15448, 16882], "outcome": "stillExiting", "exitAfterKey2Ms": 2937, "exitAtMs": 16848, "activeSec": [20.0027, 20.0322], "mainAfterKey2Ms": 414 },
+        { "requested": 750, "run": 1, "writesMs": [21265, 22029], "measuredMs": 764, "armedMs": 16, "resetMs": 2, "snapshotsMs": [23606, 25030], "outcome": "exited", "exitAfterKey2Ms": 61, "exitAtMs": 22090, "activeSec": [20.0025, 20.0537] },
+        { "requested": 780, "run": 1, "writesMs": [16440, 17229], "measuredMs": 789, "erasedMs": 1188, "firstFooterMs": 399, "snapshotsMs": [18826, 20242], "outcome": "exited", "exitAfterKey2Ms": 525, "exitAtMs": 17754, "activeSec": [20.0018, 20.0239], "mainAfterKey2Ms": 406 },
+        { "requested": 800, "run": 1, "writesMs": [12880, 13686], "measuredMs": 806, "erasedMs": 2520, "firstFooterMs": 1714, "snapshotsMs": [16304, 17756], "outcome": "bothRunning", "exitWritesMs": [17758, 18259], "exitAtMs": 18867, "activeSec": [20.0019, 20.0315], "mainAfterKey2Ms": 1965 },
+        { "requested": 820, "run": 1, "writesMs": [16938, 17774], "measuredMs": 836, "erasedMs": 1690, "firstFooterMs": 854, "snapshotsMs": [19477, 20888], "outcome": "exited", "exitAfterKey2Ms": 1112, "exitAtMs": 18886, "activeSec": [20.0008, 20.0315], "mainAfterKey2Ms": 871 },
+        { "requested": 850, "run": 1, "writesMs": [21875, 22735], "measuredMs": 860, "armedMs": 7, "clearedMs": 814, "visibleMs": 807, "firstFooterMs": 5, "rearmedMs": 5, "clearedAgainMs": 808, "snapshotsMs": [24407, 25836], "outcome": "twoHints", "exitWritesMs": [25837, 26327], "exitAtMs": 26386, "activeSec": [20.0002, 20.0372] },
+        { "requested": 900, "run": 1, "writesMs": [20652, 21559], "measuredMs": 907, "armedMs": 5, "clearedMs": 811, "visibleMs": 806, "firstFooterMs": 3, "rearmedMs": 3, "clearedAgainMs": 809, "snapshotsMs": [23282, 24706], "outcome": "twoHints", "exitWritesMs": [24707, 25198], "exitAtMs": 25258, "activeSec": [20.0011, 20.0239] }
+      ]
+    }
+  },
+  "identity": {
+    "decided": {
+      "header": "The product name (ADR 0001) on row 1 at start is 'Claude Code' in the header of fixtures/terminal/first-run-120x40.json launches[0].steps[8].expect.rows[1].",
+      "environment": "ANTHROPIC_* names belong to the Provider. CLAUDE_* names and .claude.json are the comparator's (ADRs 0004 and 0026), as is the temporary claude/ directory (ADR 0019)."
+    }
+  },
+  "normalizations": [
+    "{sysroot} and {windir} name the same Windows directory on {systemDrive}. {homeDrive} and {homePath} are the drive and remaining path of {home}. {sshStub} replaces the shell command line that invokes the SSH stub.",
+    "{home} is the run root, {ws} its ws directory (forward slashes in the trust entry) and {profile} its profile directory. {loadScript} is the CPU helper's filename. {hex12} is the changing suffix of the temporary probe directory.",
+    "{dummyKey} replaces the credential, {mockPort} and {proxyPort} the loopback ports and {wtSession} the fixed WT_SESSION value. Process IDs are omitted. activeSec groups only the processes of that launch.",
+    "Rows and columns are zero-based. Only trailing U+0020 spaces are ignored. The prompt on row 37 retains U+00A0 at start and in the live composer. Cursor coordinates refer to the terminal cursor. Hint changes come from output chunks between the first pair write and exit-1. There was no separate armed snapshot. The measured times and earlier runs are observations, with no timing tolerance inferred."
+  ],
+  "coverage": "ctrlc-window-idle has eight runs, two at 700 ms and one at each other target. The 700 ms runs differed in scheduling and pair outcome. ctrlc-window-load has fourteen runs, two at each target, one per load level. Both returned to the main buffer before cleanup at 700 and 750 ms and kept the composer at 850 and 900 ms. At 780, 800 and 820 ms only the 12-process runs kept the composer. All 22 agreed on the initial footer, final screen, exit code and request count. No step failed, no comparator was terminated by the capture harness and no leftover process or non-loopback endpoint was recorded. Not established are the exact input read times, an exact cutoff between writes, an internal re-arm without a redraw, or repeatability at a fixed load and gap."
+}

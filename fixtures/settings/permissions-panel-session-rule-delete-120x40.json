@@ -1,0 +1,476 @@
+{
+  "case": "permissions-panel-session-rule-delete-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "522d43bd-8e87-4373-8572-a13a3ec9bd4a",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "Choice 2 at the outside Read prompt adds an Allow rule labelled From current session. Enter on the default delete choice keeps the rule. Up and Enter remove it from the list without a settings write.",
+  "conditions": [
+    "Measured inside a command sandbox. Each launch has a fresh root with an onboarded profile, a trusted workspace {workspace}, separate temporary files and an approved dummy key. The profile's .claude.json backup has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and hasTrustDialogAccepted true for the workspace.",
+    "HOME and USERPROFILE are {home}. The root holds profile, ws, AppData and temp. The user file is {profile}\\settings.json, project is {workspace}\\.claude\\settings.json and local is {workspace}\\.claude\\settings.local.json. A null seed means the file is absent.",
+    "No inherited environment. PATH contains System32, Windows, Wbem and WindowsPowerShell. WT_SESSION is set. NO_COLOR, DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_AUTOUPDATER and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are 1. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names a stub.",
+    "HTTP_PROXY and HTTPS_PROXY point to a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. The loopback mock answers title requests with ok. The mock arguments specify how to replay the captured queue.",
+    "Wait for the composer, then 1500 ms before the start snapshot. Slash commands have a 500 ms wait before Enter. The final wait for exit is 20000 ms.",
+    "The run root is 69 characters long. The session-only directory is a sibling of {workspace}. Submit SESSION_RULE_PROMPT, choose the second option with Down and Enter, wait for SESSION_RULE_DONE and open /permissions.",
+    "The two queue scripts are six-event turns in order. The first sends a tool_use with a string file_path, the second a text reply. The two runs differ at the confirmation dialog."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"],
+    "scripts": [
+      {
+        "messageId": "msg_toolu_c09a_srd_1",
+        "content": {
+          "type": "tool_use",
+          "id": "toolu_c09a_srd_1",
+          "name": "Read",
+          "input": {
+            "file_path": "{home}\\session-only\\note.txt"
+          }
+        },
+        "stop_reason": "tool_use"
+      },
+      {
+        "messageId": "msg_c09a_srd_2",
+        "content": {
+          "type": "text",
+          "text": "SESSION_RULE_DONE"
+        },
+        "stop_reason": "end_turn"
+      }
+    ]
+  },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "seed": {
+    "user": "{\r\n  \"theme\": \"auto\",\r\n  \"disableAutoMode\": \"disable\"\r\n}",
+    "project": null,
+    "local": null,
+    "{home}\\session-only\\note.txt": "SESSION_RULE_FILE\n"
+  },
+  "screens": {
+    "question": {
+      "step": "session-rule-question",
+      "cursor": "hidden",
+      "rows": {
+        "6": "❯ SESSION_RULE_PROMPT",
+        "8": "  Reading ~\\session-only\\note.txt",
+        "9": "  ⎿  ~\\session-only\\note.txt",
+        "31": " Read({home}\\session-only\\note.txt)",
+        "35": "   2. Yes, allow reading from /{homePosix}/session-only during"
+      },
+      "note": "Choice 2 continues as in fixtures/settings/webfetch-read-ask-prompt-120x40.json $.screens.readOutsidePrompt.rootLength.layouts[3].rows[\"36\"]. Use the same layout for the remaining prompt rows. Choice 1 starts selected. The folder in choice 2 uses one leading slash."
+    },
+    "choice2": {
+      "step": "select-opt2",
+      "cursor": "hidden",
+      "rows": {
+        "35": " ❯ 2. Yes, allow reading from /{homePosix}/session-only during"
+      },
+      "note": "The continuation on 36 stays in place. Choice 1 loses its marker. Footer as in fixtures/authorization/read-outside-prompt-120x40.json steps[1].rows.39."
+    },
+    "afterRead": {
+      "step": "after-read",
+      "cursor": "hidden",
+      "rows": {
+        "10": "● SESSION_RULE_DONE"
+      },
+      "note": "Read summary on row 8 as in fixtures/authorization/read-outside-prompt-120x40.json steps[5].rows.8."
+    },
+    "allow": {
+      "step": "open-perms",
+      "cursor": "hidden",
+      "rows": {
+        "37": "    Read(//{homePosix}/session-only/**)"
+      },
+      "inverse": [
+        [30, 33, 40]
+      ],
+      "note": "Use fixtures/settings/permissions-panel-navigation-120x40.json screens.noAuto.initialTab with this rule. Down gives the list footer and keeps the marker on Add a new rule… on 36."
+    },
+    "entry": {
+      "step": "session-rule-entry",
+      "cursor": "hidden",
+      "rows": {
+        "37": "  ❯ Read(//{homePosix}/session-only/**)"
+      },
+      "inverse": [
+        [30, 33, 40]
+      ],
+      "note": "The displayed rule has two leading slashes. No source row in the list."
+    },
+    "deleteDialog": {
+      "step": "session-rule-delete",
+      "cursor": "hidden",
+      "rows": {
+        "29": "  Delete allow rule?",
+        "31": "    Read(//{homePosix}/session-only/**)",
+        "32": "    From current session"
+      },
+      "note": "No description between rule and source. Rows 34, 36, 37 and 39 match fixtures/settings/permissions-panel-120x40.json screens.deleteDialog.rows with No, cancel marked."
+    },
+    "cancel": {
+      "step": "confirm-delete",
+      "cursor": "hidden",
+      "rows": {
+        "37": "    Read(//{homePosix}/session-only/**)"
+      },
+      "inverse": [
+        [30, 33, 40]
+      ],
+      "note": "Run-1 returns to Allow with the marker on 36 and the list footer. Escape leaves no /permissions transcript rows."
+    },
+    "yes": {
+      "step": "select-yes-delete",
+      "cursor": "hidden",
+      "note": "Run-2 moves the marker to Yes, delete. Rows 36 and 37 as in fixtures/settings/permissions-panel-flows-120x40.json screens.askDeleteDialogYes.rows."
+    },
+    "deleted": {
+      "step": "confirm-delete",
+      "cursor": "hidden",
+      "inverse": [
+        [31, 33, 40]
+      ],
+      "note": "Run-2 returns to Allow with only Add a new rule… on 37. Rows as in fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[3].rows with the captured product name."
+    },
+    "closed": {
+      "step": "esc-1",
+      "cursor": "hidden",
+      "rows": {
+        "15": "  ⎿ \u00a0Deleted allow rule Read(//{homePosix}/session-only/**)"
+      },
+      "note": "Run-2 shows the submitted command on 14 as in fixtures/settings/permissions-panel-120x40.json screens.closed.transcriptAfterChange.10."
+    }
+  },
+  "cases": [
+    {
+      "name": "session-rule-delete",
+      "run": 1,
+      "steps": "type 'SESSION_RULE_PROMPT', Enter, Down, Enter, type '/permissions', Enter, Down, Down, Enter, Enter, Escape, Escape, Ctrl+C, Ctrl+C",
+      "writes": {},
+      "result": "cancel"
+    },
+    {
+      "name": "session-rule-delete",
+      "run": 2,
+      "steps": "type 'SESSION_RULE_PROMPT', Enter, Down, Enter, type '/permissions', Enter, Down, Down, Enter, Up, Enter, Escape, Escape, Ctrl+C, Ctrl+C",
+      "writes": {},
+      "result": "yes, deleted and closed"
+    }
+  ],
+  "expected": {
+    "providerRequests": {
+      "count": 3,
+      "method": "POST",
+      "target": "/v1/messages?beta=true",
+      "stream": true,
+      "title": "Request 1 matches fixtures/selection/session-naming-key-form-120x40.json cases[0].steps[1].requestsByKeyForm.api03[0]. The reply is ok and consumes neither queued turn.",
+      "main": "Requests 2 and 3 use claude-opus-5-5. The first has the roles and turn settings of fixtures/selection/session-naming-key-form-120x40.json cases[0].steps[1].requestsByKeyForm.api03[1]. Request 2 receives queue-1. Request 3 receives queue-2. No further request replays the final text.",
+      "toolsOffered": "Both main requests use the order of fixtures/authorization/bash-prompt-deny-120x40.json expected.fourthRequest.toolsOffered. Entries 1, 11 and 13 match fixtures/context/tool-search-120x40.json cases[0].observed.definitions (AskUserQuestion, ToolSearch and DeferredToolPlaceholder).",
+      "messages": {
+        "3": "messages[2].content[0] replays the Read tool_use from provider.scripts[0].content as assistant. messages[3].content[0] is the user tool result below. The is_error key is absent.",
+        "2 and 3": "messages[0] is user with a reminder then the text SESSION_RULE_PROMPT at content[1]. The system message at messages[1] has a single text block with cache_control in request 2. Its text is a string in request 3."
+      },
+      "toolResult": {
+        "tool_use_id": "toolu_c09a_srd_1",
+        "type": "tool_result",
+        "content": "1\tSESSION_RULE_FILE\n2\t",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      },
+      "proseLengths": {
+        "1": {
+          "system": [70, 57, 3059],
+          "messages[0].content[0].text": 220,
+          "marker": "SESSION_RULE_PROMPT"
+        },
+        "note": "Character counts by position. Only the title user block contains a case marker among the omitted texts. Tool indexes refer to toolsOffered. The schema paths start at input_schema.properties, with [] for items and * for additionalProperties. Each field count is its description length. Each system array counts the text of blocks 0, 1 and 2 in order.",
+        "2 and 3": {
+          "system": [70, 57, 7392],
+          "messages[0].content[0].text": 580,
+          "2 messages[1].content[0].text": 10370,
+          "3 messages[1].content": 10370,
+          "tools[].description": [
+            3047,
+            2083,
+            2669,
+            360,
+            140,
+            477,
+            1433,
+            790,
+            574,
+            3396,
+            1417,
+            952,
+            3496,
+            83,
+            240
+          ],
+          "inputDescriptions": {
+            "0": {
+              "description": 42,
+              "prompt": 33,
+              "subagent_type": 50,
+              "model": 358,
+              "effort": 341,
+              "isolation": 221
+            },
+            "1": {
+              "questions": 41,
+              "questions[].question": 247,
+              "questions[].header": 104,
+              "questions[].options": 228,
+              "questions[].options[].label": 130,
+              "questions[].options[].description": 131,
+              "questions[].options[].preview": 207,
+              "questions[].multiSelect": 122,
+              "answers": 50,
+              "annotations": 108,
+              "annotations.*.preview": 74,
+              "annotations.*.notes": 50,
+              "metadata": 77,
+              "metadata.source": 122
+            },
+            "2": {
+              "command": 22,
+              "timeout": 70,
+              "description": 926,
+              "run_in_background": 50,
+              "dangerouslyDisableSandbox": 90
+            },
+            "3": {
+              "file_path": 39,
+              "old_string": 19,
+              "new_string": 63,
+              "replace_all": 53
+            },
+            "4": {
+              "pattern": 39,
+              "path": 268
+            },
+            "5": {
+              "pattern": 61,
+              "path": 80,
+              "glob": 76,
+              "output_mode": 246,
+              "-B": 102,
+              "-A": 101,
+              "-C": 18,
+              "context": 112,
+              "-n": 106,
+              "-i": 31,
+              "-o": 187,
+              "type": 125,
+              "head_limit": 303,
+              "offset": 140,
+              "multiline": 118
+            },
+            "6": {
+              "channel": 41,
+              "q": 41,
+              "cursor": 96
+            },
+            "7": {
+              "file_path": 37,
+              "offset": 92,
+              "limit": 83,
+              "pages": 113,
+              "allow_large": 281
+            },
+            "8": {
+              "level": 30,
+              "findings": 60,
+              "findings[].file": 48,
+              "findings[].line": 37,
+              "findings[].summary": 23,
+              "findings[].short_summary": 96,
+              "findings[].failure_scenario": 42,
+              "findings[].category": 110,
+              "findings[].severity": 166,
+              "findings[].verdict": 57,
+              "findings[].outcome": 78
+            },
+            "9": {
+              "delaySeconds": 98,
+              "reason": 136,
+              "prompt": 355,
+              "stop": 154,
+              "noop": 307
+            },
+            "10": {
+              "skill": 71,
+              "args": 32
+            },
+            "11": {
+              "query": 99,
+              "max_results": 48
+            },
+            "12": {
+              "script": 207,
+              "name": 105,
+              "description": 68,
+              "title": 62,
+              "args": 280,
+              "scriptPath": 329,
+              "resumeFromRunId": 568
+            },
+            "14": {
+              "file_path": 71,
+              "content": 32
+            }
+          }
+        }
+      },
+      "inputTypesByToolIndex": {
+        "0": {
+          "description": "string",
+          "prompt": "string",
+          "subagent_type": "string",
+          "model": "string",
+          "effort": "string",
+          "isolation": "string"
+        },
+        "2": {
+          "command": "string",
+          "timeout": "number",
+          "description": "string",
+          "run_in_background": "boolean",
+          "dangerouslyDisableSandbox": "boolean"
+        },
+        "3": {
+          "file_path": "string",
+          "old_string": "string",
+          "new_string": "string",
+          "replace_all": "boolean"
+        },
+        "4": {
+          "pattern": "string",
+          "path": "string"
+        },
+        "5": {
+          "pattern": "string",
+          "path": "string",
+          "glob": "string",
+          "output_mode": "string",
+          "-B": "number",
+          "-A": "number",
+          "-C": "number",
+          "context": "number",
+          "-n": "boolean",
+          "-i": "boolean",
+          "-o": "boolean",
+          "type": "string",
+          "head_limit": "number",
+          "offset": "number",
+          "multiline": "boolean"
+        },
+        "6": {
+          "channel": "string",
+          "q": "string",
+          "cursor": "string"
+        },
+        "7": {
+          "file_path": "string",
+          "offset": "integer",
+          "limit": "integer",
+          "pages": "string",
+          "allow_large": "boolean"
+        },
+        "8": {
+          "level": "string",
+          "findings": "array",
+          "findings[]": {
+            "file": "string",
+            "line": "integer",
+            "summary": "string",
+            "short_summary": "string",
+            "failure_scenario": "string",
+            "category": "string",
+            "severity": "string",
+            "verdict": "string",
+            "outcome": "string"
+          }
+        },
+        "9": {
+          "delaySeconds": "number",
+          "reason": "string",
+          "prompt": "string",
+          "stop": "boolean",
+          "noop": "boolean"
+        },
+        "10": {
+          "skill": "string",
+          "args": "string"
+        },
+        "12": {
+          "script": "string",
+          "name": "string",
+          "description": "string",
+          "title": "string",
+          "args": "no type specified",
+          "scriptPath": "string",
+          "resumeFromRunId": "string"
+        },
+        "14": {
+          "file_path": "string",
+          "content": "string"
+        }
+      },
+      "responses": [
+        {
+          "seq": 1,
+          "status": 200,
+          "eventsWritten": 6,
+          "completed": true,
+          "scripted": false
+        },
+        {
+          "seq": 2,
+          "status": 200,
+          "eventsWritten": 6,
+          "completed": true,
+          "scripted": true
+        },
+        {
+          "seq": 3,
+          "status": 200,
+          "eventsWritten": 6,
+          "completed": true,
+          "scripted": true
+        }
+      ]
+    },
+    "exitCode": 0,
+    "files": "The three settings paths match the seed after both runs, with no permissions key. The sibling note still holds the seeded text."
+  },
+  "negativePath": "The default choice cancels deletion.",
+  "identity": {
+    "undecided": {
+      "settingsPaths": "The project and local paths use .claude and the profile uses CLAUDE_CONFIG_DIR.",
+      "productName": "The Allow description uses 'Claude Code' in place of the product placeholder in fixtures/authorization/turn-keys-120x40.json cases[10] (k-panel) steps[0].rows.33. The confirmation uses Claude Code on row 34.",
+      "request": "The title and system text and the offered definitions are represented by references and lengths."
+    }
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, also the run root. {workspace} and {profile} are the ws and profile directories under the run root. {dummyKey} replaces the credential and {mockPort} the loopback mock port.",
+    "Rows and columns count from zero. Each inverse span gives row, first column and exclusive end column. The terminal cursor is separate. Trailing ASCII spaces are dropped. U+00A0 is written \\u00a0.",
+    "{homePosix} is the drive component and rest of {home} in MSYS form without a leading slash. The slashes before it are literal. The pending activity marker blinks and its phase is ignored. The completion verb, duration and clock are not compared.",
+    "Request numbers start at 1. Message, block and tool indexes start at 0. The scripted message and tool call identifiers are fixed.",
+    "messageId is the id from message_start.message. The queue entries give the assembled content block and the stop_reason from message_delta."
+  ],
+  "coverage": "Two runs of permissions-session-rule-delete agreed through the delete dialog on the normalized prompt, grant, request order, marker positions, tool result, rule text and default selection. Both exited 0 with the same settings. Cancellation and confirmation were each captured once. No second Read tested enforcement after removal."
+}

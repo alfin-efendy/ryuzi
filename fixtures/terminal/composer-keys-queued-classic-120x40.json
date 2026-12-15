@@ -1,0 +1,126 @@
+{
+  "case": "composer-keys-queued-classic-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "a98f4f9f-f275-4fb2-a455-7c2d3f6fcda4",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (SHA-256 prefix 22c67de30d21ccd5)",
+  "renderer": "classic, selected in the seeded settings.json",
+  "conditions": [
+    "classic-draft-keys inside a command sandbox. Each run has its own home, profile, app data, temporary directory and trusted workspace {ws}. No workspace files seeded.",
+    "The seed in {profile}/.claude.json sets hasCompletedOnboarding to true, lastOnboardingVersion \"2.1.337\", the dummy key tail in customApiKeyResponses.approved, an empty rejected list and projects[{ws}].hasTrustDialogAccepted true. User settings in {profile}/settings.json are {\"theme\": \"auto\", \"disableAutoMode\": \"disable\", \"tui\": \"default\"}.",
+    "No inherited variables. HOME and USERPROFILE are {home}. TEMP and TMP share a per-run directory. PATH contains only Windows system directories, including Wbem and Windows PowerShell. HTTP_PROXY and HTTPS_PROXY point at an unused loopback port. GIT_SSH_COMMAND names a stub. The captures report no failed steps, leftover processes or non-loopback connections.",
+    "Wait for the composer, then a 1500 ms idle step and the start snapshot. Keys and typed text use win32-input-mode except for raw writes. Each launch ends with two Ctrl+C writes and a wait for exit.",
+    "One launch. After typing, a 400 ms sleep precedes typed-draft. Each editing key has a 300 ms sleep before its named snapshot. Delete is CSI 3~ and meta-f is Escape and f in one write. After Enter, wait for DRAFT_DONE and sleep 800 ms.",
+    "Title requests get ok. The main queue contains six-event text replies with stop_reason end_turn, in order. queue-1.sse (msg_c02a_dk_1) DRAFT_DONE for request 2, queue-2.sse (msg_c02a_dk_2) DRAFT_EXTRA unused. In every queued reply, including the unused one, message_start.message.usage has input_tokens 12, cache_creation_input_tokens 0, cache_read_input_tokens 0 and output_tokens 1. The value of message_delta.usage.output_tokens is 5."
+  ],
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [],
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse"]
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0"
+  },
+  "steps": [
+    {
+      "input": { "text": "DRAFT_FIRST DRAFT_SECOND" },
+      "label": "typed-draft",
+      "rows": { "6": "❯\u00a0DRAFT_FIRST DRAFT_SECOND", "8": "  ⏸ manual mode on{padTo100}◐ medium · /effort" },
+      "drawnCursor": { "row": 6, "column": 26 },
+      "observed": { "writeMs": 4008, "snapshotMs": 5264 }
+    },
+    { "input": { "keys": ["Home"] }, "label": "after-home", "drawnCursor": { "row": 6, "column": 2 }, "observed": { "writeMs": 5265, "snapshotMs": 6469 } },
+    { "input": { "keys": ["Right"] }, "label": "after-right", "drawnCursor": { "row": 6, "column": 3 }, "observed": { "writeMs": 6471, "snapshotMs": 7677 } },
+    { "input": { "keys": ["Backspace"] }, "label": "after-backspace", "rows": { "6": "❯\u00a0RAFT_FIRST DRAFT_SECOND" }, "drawnCursor": { "row": 6, "column": 2 }, "observed": { "writeMs": 7679, "snapshotMs": 8886 } },
+    { "input": { "raw": "\u001b[3~" }, "label": "after-delete", "drawnCursor": { "row": 6, "column": 2 }, "observed": { "writeMs": 8887, "snapshotMs": 10014 } },
+    {
+      "input": { "raw": "\u001bf" },
+      "label": "after-meta-f",
+      "rows": { "6": "❯\u00a0AFT_FIRST DRAFT_SECOND" },
+      "drawnCursor": { "row": 6, "column": 5 },
+      "observed": { "writeMs": 10016, "snapshotMs": 11166 }
+    },
+    {
+      "input": { "keys": ["Enter"], "waitFor": "DRAFT_DONE" },
+      "label": "after-submit",
+      "rows": { "5": "❯ AFT_FIRST DRAFT_SECOND", "7": "● DRAFT_DONE", "12": "❯\u00a0", "14": "  ⏸ manual mode on · ? for shortcuts" },
+      "drawnCursor": { "row": 12, "column": 2 },
+      "note": "The other transcript rows follow fixtures/terminal/composer-editing-classic-120x40.json layout.afterSubmit.",
+      "observed": { "writeMs": 11167, "snapshotMs": 13628 }
+    },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"] }, "exitCode": 0 }
+  ],
+  "expected": {
+    "keysEdit": "On row 6, Home moves the drawn cursor to column 2. One Right moves it to column 3. Backspace removes D and returns the cursor to column 2. CSI 3~ removes R and leaves the cursor at column 2. The draft after Delete matches after-meta-f. Row 8 stays as at typed-draft through after-meta-f. The inverse cell covers a blank, D, R, R, A and _ in turn. Here meta-f stops at the first underscore. The end-of-draft case is fixtures/terminal/esc-key-pairs-classic-120x40.json expected.outcomes.f.oneKey.",
+    "providerRequests": {
+      "title": "Request 1 follows fixtures/terminal/composer-editing-classic-120x40.json steps[14].provider. Its user messages[0].content[0] contains the submitted text from request 2.",
+      "main": {
+        "n": 2,
+        "model": "claude-opus-5-5",
+        "role": "user",
+        "messages[0].content[1]": { "type": "text", "text": "AFT_FIRST DRAFT_SECOND" }
+      },
+      "tools": "Request 2 uses fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[0].tools in order. The definitions and input schemas match the entries under cases[0].observed.definitions and otherDefinitionsSha256 there.",
+      "proseLengths": {
+        "request 1": { "system[].text": [70, 57, 3059], "messages[0].content[0].text": 223 },
+        "request 2": {
+          "system[].text": [70, 57, 7390],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 10369,
+          "tools[].description": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+          "tools[].input_schema": [
+            "0 — description 42, prompt 33, subagent_type 50, model 358, effort 341, isolation 221",
+            "1 — questions 41, questions.items.question 247, questions.items.header 104, questions.items.options 228, questions.items.options.items.label 130, questions.items.options.items.description 131, questions.items.options.items.preview 207, questions.items.multiSelect 122, answers 50, annotations 108, annotations.additionalProperties.preview 74, annotations.additionalProperties.notes 50, metadata 77, metadata.source 122",
+            "2 — command 22, timeout 70, description 926, run_in_background 50, dangerouslyDisableSandbox 90",
+            "3 — file_path 39, old_string 19, new_string 63, replace_all 53",
+            "4 — pattern 39, path 268",
+            "5 — pattern 61, path 80, glob 76, output_mode 246, -B 102, -A 101, -C 18, context 112, -n 106, -i 31, -o 187, type 125, head_limit 303, offset 140, multiline 118",
+            "6 — channel 41, q 41, cursor 96",
+            "7 — file_path 37, offset 92, limit 83, pages 113, allow_large 281",
+            "8 — level 30, findings 60, findings.items.file 48, findings.items.line 37, findings.items.summary 23, findings.items.short_summary 96, findings.items.failure_scenario 42, findings.items.category 110, findings.items.severity 166, findings.items.verdict 57, findings.items.outcome 78",
+            "9 — delaySeconds 98, reason 136, prompt 355, stop 154, noop 307",
+            "10 — skill 71, args 32",
+            "11 — query 99, max_results 48",
+            "12 — script 207, name 105, description 68, title 62, args 280, scriptPath 329, resumeFromRunId 568",
+            "14 — file_path 71, content 32"
+          ]
+        }
+      }
+    },
+    "files": {
+      "workspace": "no entries",
+      "profile": "settings.json as seeded, .claude.json updated, one backup of the seeded .claude.json and an empty sessions/ directory. History, journal and memory directory as in fixtures/terminal/classic-stream-and-esc-120x40.json expected.files.profile. The single history.jsonl entry has display \"AFT_FIRST DRAFT_SECOND\" and empty pastedContents."
+    }
+  },
+  "identity": {
+    "undecided": {
+      "comparator": "Claude Code in the version label and .claude.json in the profile are comparator names. The model identifiers and environment variable names describe the captured configuration."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile directory and {ws} its ws directory (forward slashes in the trust key). {dummyKey} replaces the dummy API key and {mockPort} the loopback mock port.",
+    "The main screen uses fixtures/terminal/composer-editing-classic-120x40.json layout.frame and layout.cursor. At start the left and right texts of fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[39] and [35] share row 8. {padTo100} pads with spaces to column 100. The space after ❯ in a draft is U+00A0.",
+    "Rows and columns count from zero. The terminal cursor is hidden. drawnCursor locates the single inverse cell, including a blank just beyond the last character. Times are observations in milliseconds on each launch clock, with no timing tolerance inferred. Input steps include about 400 ms of quiet settling.",
+    "Request numbers count from 1 across the run. Message, block and tool indices count from 0. Lengths count Unicode characters before normalization. Only the title user block and the submitted text block contain draft markers.",
+    "For input_schema descriptions the leading number is the tool index. Each following path omits properties and gives the character count of its description. No tool was called."
+  ],
+  "coverage": "One run of classic-draft-keys, one launch. All six snapshots kept the same footer. The final draft, request 2 user text, echo and history display agreed. No repeat run, other screen size or Windows Terminal measurement."
+}

@@ -1,0 +1,1578 @@
+{
+  "case": "add-dir-lifecycle-120x40-and-print",
+  "family": "F09",
+  "status": "characterized",
+  "evidenceId": "36c5382d-9882-4ed1-a06c-74b7b9b1dac2",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY), 120 columns x 40 rows for interactive cases. Print uses pipes with stdin at EOF.",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "summary": "After /add-dir adds a sibling, the next prompt carries the command and its result. The directory appears in the first environment message or in an update after a completed Turn. Both choices leave a Session alias. A failed save also leaves the alias. An existing entry gives an error in the bare form. A workspace child contributes commands, skills and agents. The composer completes directory names. Print journals both refusals.",
+  "conditions": [
+    "Inside a command sandbox. Each run has an isolated HOME and USERPROFILE at {home}, a trusted workspace at {workspace}, a separate profile, APPDATA and LOCALAPPDATA under {home}\\AppData and TEMP and TMP at {home}\\temp. The two launches of completion-width run 2 share that run’s directories.",
+    "The Windows PATH contains System32, Windows, Wbem and WindowsPowerShell. NO_COLOR=1, DISABLE_TELEMETRY=1, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. HTTP_PROXY and HTTPS_PROXY point to an unused loopback endpoint, NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND names an SSH stub.",
+    "The initial {profile}\\.claude.json has projects[{workspaceFwd}].hasTrustDialogAccepted true. Only the interactive profiles also have hasCompletedOnboarding true, lastOnboardingVersion 2.1.337 and an approved dummy key suffix. Only interactive launches set WT_SESSION and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1.",
+    "The user file {profile}\\settings.json has disableAutoMode set to \"disable\" in every run and theme set to \"auto\" interactively. The existing cases also seed permissions.additionalDirectories. Project and local settings files are absent unless seeded.",
+    "The offline Provider answers title requests with ok. The top-level provider gives the default empty queue. Cases with replies give their own provider or name the case sharing its queue. The args reproduce the recorded queues and title reply. The original mock process command line was not captured.",
+    "Each queued file supplies message_start, content_block_start, content_block_delta, content_block_stop, message_delta and message_stop. One text delta supplies the reply. The model is the request model. Initial usage has input_tokens 12, cache_creation_input_tokens 0, cache_read_input_tokens 0 and output_tokens 1. The final delta has output_tokens 5.",
+    "Each interactive launch waits for the composer and another 1500 ms. A slash submission types the command, waits 500 ms and presses Enter. A prompt sends the text and Enter, waits for the reply marker and another 1500 ms. A draft waits 1500 ms. Clearing a draft sends Escape, waits 300 ms, sends Ctrl+U and waits 400 ms. Each launch ends with two Ctrl+C and a wait for exit.",
+    "For the sibling question, the usual sequence after the trust snapshot is Down, 400 ms, Enter. The question wait and another 1500 ms precede the digit, then 2500 ms precede the result snapshot. The trust wait looks for any of \"Yes, add it\", \"1.\" or \"Add directory\" and adds 1200 ms. Run 2 of wire-empty-c2 and wire-turn-c1 looks only for \"Yes, add it\" and adds 1500 ms. The cases give exceptions."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "argv": [],
+  "screens": {
+    "start": {
+      "case": "add-dir-existing-bare",
+      "step": "start",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "sameAs": "fixtures/settings/additional-directories-settings-120x40.json#/screens/settingsOnlyComposer",
+      "note": "Rows 35–39 with the effort notice and agents suffix present."
+    },
+    "trust": {
+      "case": "add-dir-wire-empty-c1",
+      "step": "add-dir-trust",
+      "cursor": "hidden",
+      "run": 2,
+      "sameAs": "fixtures/settings/add-dir-120x40-and-print.json#/screens/trustQuestion"
+    },
+    "question": {
+      "case": "add-dir-wire-empty-c1",
+      "step": "add-dir-question",
+      "cursor": "hidden",
+      "run": 2,
+      "sameAs": "fixtures/settings/add-dir-120x40-and-print.json#/screens/addDialog"
+    },
+    "trustDigit": {
+      "case": "add-dir-wire-empty-c1",
+      "step": "add-dir-result",
+      "cursor": "hidden",
+      "run": 1,
+      "sameAs": "trust except row 39",
+      "rows": {
+        "39": "   Esc to cancel · To add it, press ↓ to Yes, then Enter"
+      }
+    },
+    "emptySession": {
+      "case": "add-dir-wire-empty-c1",
+      "step": "add-dir-result",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "run": 2,
+      "sameAs": "fixtures/settings/add-dir-120x40-and-print.json#/screens/addedForSession/rows/6 for row 6",
+      "rows": {
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory for",
+        "8": "     this session · /permissions to manage"
+      }
+    },
+    "emptyRemember": {
+      "case": "add-dir-wire-empty-c2",
+      "step": "add-dir-result",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "sameAs": "emptySession row 6",
+      "rows": {
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory and",
+        "8": "     saved to local settings · /permissions to manage"
+      }
+    },
+    "turnPending": {
+      "case": "add-dir-wire-turn-c1",
+      "step": "add-dir-trust",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "run": 1,
+      "note": "The snapshot precedes the settled trust question.",
+      "rows": {
+        "34": "✢ Pouncing…",
+        "39": "  ⏸ manual mode on · esc to interrupt"
+      }
+    },
+    "turnDeclined": {
+      "case": "add-dir-wire-turn-c1",
+      "step": "add-dir-result",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          3,
+          4
+        ]
+      ],
+      "run": 1,
+      "sameAs": "fixtures/settings/add-dir-120x40-and-print.json#/screens/trustDeclined/rows/23 and 24 on rows 12 and 13",
+      "note": "The 1 is in the draft.",
+      "rows": {
+        "37": "❯\u00a01"
+      }
+    },
+    "turnSession": {
+      "case": "add-dir-wire-turn-c1",
+      "step": "add-dir-result",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "run": 2,
+      "sameAs": "fixtures/settings/add-dir-120x40-and-print.json#/screens/addedForSession/rows on rows 12–14"
+    },
+    "turnRemember": {
+      "case": "add-dir-wire-turn-c2",
+      "step": "add-dir-result",
+      "cursor": "hidden",
+      "sameAs": "question",
+      "note": "The numbered dialog is still present with choice 1 focused. At type-after-add and after-add the transcript has emptyRemember rows 6–8 on rows 12–14."
+    },
+    "bareOpen": {
+      "case": "add-dir-existing-bare",
+      "step": "bare-open",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          4,
+          5
+        ]
+      ],
+      "sameAs": "fixtures/settings/add-dir-120x40-and-print.json#/screens/noArgumentForm"
+    },
+    "typedPath": {
+      "case": "add-dir-existing-bare",
+      "step": "typed-path",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          36,
+          82,
+          83
+        ]
+      ],
+      "sameAs": "fixtures/settings/add-dir-120x40-and-print.json#/screens/noArgumentTyped"
+    },
+    "existingDirect": {
+      "case": "add-dir-existing-direct",
+      "step": "existing-outcome",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "sameAs": "emptySession row 6 and start rows 36–39, including the agents suffix",
+      "noticeCharacters": 121,
+      "rows": {
+        "7": "  ⎿ \u00a0{home}\\extraA is already added as a working",
+        "8": "     directory."
+      }
+    },
+    "existingBare": {
+      "case": "add-dir-existing-bare",
+      "step": "existing-outcome",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          34,
+          82,
+          83
+        ]
+      ],
+      "sameAs": "typedPath rows 30–36 move up two rows. Rows 37 and 39 stay in place.",
+      "noticeCharacters": 119,
+      "rows": {
+        "35": "  ✘ {home}\\extraA is already added as a working",
+        "36": "    directory."
+      }
+    },
+    "existingEsc": {
+      "case": "add-dir-existing-bare",
+      "step": "esc-bare-exit-p",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "run": 2,
+      "sameAs": "fixtures/settings/add-dir-120x40-and-print.json#/screens/noArgumentEsc/rows on rows 6–7"
+    },
+    "typedInside": {
+      "case": "add-dir-inside-bare",
+      "step": "typed-inside",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          36,
+          80,
+          81
+        ]
+      ],
+      "sameAs": "typedPath except rows 36–37",
+      "rows": {
+        "36": "  > {home}\\ws\\sub",
+        "37": "  ❯ sub/   directory"
+      }
+    },
+    "insideDirect": {
+      "case": "add-dir-inside-direct",
+      "step": "inside-outcome",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "sameAs": "start rows 36–39, including the agents suffix",
+      "noticeCharacters": 253,
+      "rows": {
+        "6": "❯ /add-dir {home}\\ws\\sub",
+        "7": "  ⎿ \u00a0{home}\\ws\\sub is inside the current working",
+        "8": "     directory {home}\\ws; loading its skills, commands,",
+        "9": "     and agents for this session."
+      }
+    },
+    "insideBare": {
+      "case": "add-dir-inside-bare",
+      "step": "inside-outcome",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "sameAs": "existingEsc row 6 and insideDirect rows 7–9, 36–39 without the agents suffix",
+      "noticeCharacters": 249
+    },
+    "insideSlash": {
+      "case": "add-dir-inside-direct",
+      "step": "inside-slash",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          6,
+          7
+        ]
+      ],
+      "sameAs": "Row 33 is fixtures/discovery/argument-hints-and-tie-order-120x40.json#/launches/1/steps/14/rowsChanged/35. Row 35 is fixtures/discovery/argument-rows-and-hidden-commands-120x40.json#/launches/1/steps/0/rowsChanged/32 with Claude for the assistant name.",
+      "rows": {
+        "32": "  ❯ /sub-cmd                    SUB_COMMAND (project)",
+        "34": "    /sub-skill                  SUB_SKILL (project)",
+        "37": "❯\u00a0/sub"
+      }
+    },
+    "insideMention": {
+      "case": "add-dir-inside-direct",
+      "step": "inside-mention",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          6,
+          7
+        ]
+      ],
+      "rows": {
+        "31": "    + sub\\",
+        "32": "    * sub-agent (agent)   SUB_AGENT",
+        "33": "    + sub\\.claude\\",
+        "34": "    + sub\\note.txt",
+        "35": "    + sub\\.claude\\skills\\",
+        "37": "❯\u00a0@sub"
+      }
+    },
+    "saveTrust": {
+      "case": "add-dir-save-failure",
+      "step": "save-trust",
+      "cursor": "hidden",
+      "sameAs": "trust"
+    },
+    "saveQuestion": {
+      "case": "add-dir-save-failure",
+      "step": "save-question",
+      "cursor": "hidden",
+      "sameAs": "question"
+    },
+    "saveOutcome": {
+      "case": "add-dir-save-failure",
+      "step": "save-outcome",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          2,
+          3
+        ]
+      ],
+      "sameAs": "emptySession row 6 and start rows 36–39 without the agents suffix",
+      "noticeCharacters": 399,
+      "rows": {
+        "7": "  ⎿ \u00a0Added {home}\\extraA as a working directory.",
+        "8": "     Couldn't save this change to ~\\ws\\.claude\\settings.local.json, so it may stop applying when settings change or",
+        "9": "     Claude Code restarts. Check that the file holds valid JSON and that you can write to it and its folder, then",
+        "10": "     restart Claude Code and make the change again. · /permissions to manage"
+      }
+    },
+    "resume": {
+      "case": "add-dir-wire-empty-c1",
+      "step": "after-exit",
+      "cursor": {
+        "visible": true,
+        "row": 3,
+        "column": 0
+      },
+      "run": 2,
+      "sameAs": "fixtures/sessions/title-reply-json-120x40.json#/launches/0/steps/1/mainScreenRows/1 for row 1",
+      "rows": {
+        "2": "claude --model claude-opus-5-5 --resume {sessionId}"
+      }
+    },
+    "manyMatches": {
+      "case": "add-dir-completion-many",
+      "step": "many-matches",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          90,
+          91
+        ]
+      ],
+      "softWrappedRows": [
+        36,
+        38
+      ],
+      "rows": {
+        "34": "  ❯ sub-a/   directory",
+        "35": "    sub-b/   directory",
+        "37": "❯\u00a0/add-dir {home}\\ws\\su"
+      }
+    },
+    "matchDown": {
+      "case": "add-dir-completion-many",
+      "step": "match-down",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          90,
+          91
+        ]
+      ],
+      "softWrappedRows": [
+        36,
+        38
+      ],
+      "sameAs": "manyMatches except rows 34–35",
+      "rows": {
+        "34": "    sub-a/   directory",
+        "35": "  ❯ sub-b/   directory"
+      }
+    },
+    "matchUp": {
+      "case": "add-dir-completion-many",
+      "step": "match-up",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          90,
+          91
+        ]
+      ],
+      "sameAs": "manyMatches"
+    },
+    "matchWrap": {
+      "case": "add-dir-completion-many",
+      "step": "match-wrap",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          90,
+          91
+        ]
+      ],
+      "sameAs": "matchDown"
+    },
+    "matchTab": {
+      "case": "add-dir-completion-many",
+      "step": "match-tab",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          94,
+          95
+        ]
+      ],
+      "softWrappedRows": [
+        36,
+        38
+      ],
+      "rows": {
+        "35": "  ❯ inner/   directory",
+        "37": "❯\u00a0/add-dir {home}\\ws\\sub-b/"
+      }
+    },
+    "nestedMatch": {
+      "case": "add-dir-completion-many",
+      "step": "nested-match",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          96,
+          97
+        ]
+      ],
+      "softWrappedRows": [
+        36,
+        38
+      ],
+      "sameAs": "matchTab row 35",
+      "rows": {
+        "37": "❯\u00a0/add-dir {home}\\ws\\sub-b\\in"
+      }
+    },
+    "fileMatch": {
+      "case": "add-dir-completion-many",
+      "step": "file-match",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          93,
+          94
+        ]
+      ],
+      "softWrappedRows": [
+        36,
+        38
+      ],
+      "note": "No directory suggestion. The paste hint starts at column 90.",
+      "rows": {
+        "35": "                                                                                          ctrl+y to paste deleted text",
+        "37": "❯\u00a0/add-dir {home}\\ws\\sub-f"
+      }
+    },
+    "asciiCompletion": {
+      "case": "add-dir-completion-width",
+      "step": "ascii-completion",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          99,
+          100
+        ]
+      ],
+      "softWrappedRows": [
+        36,
+        38
+      ],
+      "characters": 61,
+      "wideCellsCount": 0,
+      "displayColumns": 61,
+      "directoryCharacter": 52,
+      "directoryColumn": 52,
+      "rows": {
+        "35": "  ❯ …aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_COMPLETE_END/  directory",
+        "37": "❯\u00a0/add-dir {home}\\ws\\COMPLETE_S"
+      }
+    },
+    "asciiInserted": {
+      "case": "add-dir-completion-width",
+      "step": "ascii-inserted",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          117,
+          118
+        ]
+      ],
+      "softWrappedRows": [
+        35,
+        36,
+        38
+      ],
+      "wideCellsCount": 0,
+      "rows": {
+        "36": "❯\u00a0/add-dir {home}\\ws\\COMPLETE_START_aaaaaaaaaaaaaa",
+        "37": "  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_COMPLETE_END/"
+      }
+    },
+    "wideCompletion": {
+      "case": "add-dir-completion-width",
+      "step": "wide-completion",
+      "launch": 2,
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          99,
+          100
+        ]
+      ],
+      "softWrappedRows": [
+        36,
+        38
+      ],
+      "characters": 44,
+      "wideCellsCount": 17,
+      "displayColumns": 61,
+      "directoryCharacter": 35,
+      "directoryColumn": 52,
+      "rows": {
+        "35": "  ❯ …漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢_WIDE_END/   directory",
+        "37": "❯\u00a0/add-dir {home}\\ws\\COMPLETE_W"
+      },
+      "run": 2
+    },
+    "wideInserted": {
+      "case": "add-dir-completion-width",
+      "step": "wide-inserted",
+      "launch": 2,
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          114,
+          115
+        ]
+      ],
+      "softWrappedRows": [
+        35,
+        36,
+        38
+      ],
+      "wideCellsCount": 58,
+      "rows": {
+        "36": "❯\u00a0/add-dir {home}\\ws\\COMPLETE_WIDE_漢漢漢漢漢漢漢",
+        "37": "  漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢_WIDE_END/"
+      },
+      "run": 2
+    },
+    "wideAfterClear": {
+      "case": "add-dir-completion-width",
+      "step": "wide-completion",
+      "cursor": "hidden",
+      "inverse": [
+        [
+          37,
+          90,
+          91
+        ]
+      ],
+      "softWrappedRows": [
+        34,
+        35,
+        36,
+        38
+      ],
+      "run": 1,
+      "note": "The first part of the ASCII draft remains. No wide suggestion. The same draft and inverse span remain at wide-inserted.",
+      "rows": {
+        "35": "❯\u00a0/add-dir",
+        "36": "  {home}\\ws\\COMPLETE_START_aaaaaaaaaaaaaa/add-dir",
+        "37": "  {home}\\ws\\COMPLETE_W"
+      }
+    }
+  },
+  "stdinUtf8": null,
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5"
+    ],
+    "queue": []
+  },
+  "cases": [
+    {
+      "name": "add-dir-wire-empty-c1",
+      "probeRootLength": 71,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "files": {
+          "extraA\\note.txt": "ADDED_NOTE\n"
+        }
+      },
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "queue": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_wire_after",
+            "type": "text",
+            "text": "AFTER_ADD_DONE",
+            "stop_reason": "end_turn"
+          }
+        ]
+      },
+      "steps": "Submit /add-dir {home}\\extraA (add-dir-trust). Down, Enter (add-dir-question). 1 (add-dir-result). Prompt AFTER_ADD_PROMPT (after-add).",
+      "screens": [
+        "trust",
+        "question",
+        "emptySession",
+        "resume"
+      ],
+      "result": "Run 2 adds the directory for the Session and writes the alias. No settings change.",
+      "requests": "Run 2 uses emptySession in expected.requests. The queued reply answers request 2.",
+      "run1": {
+        "steps": "Submit /add-dir {home}\\extraA. Wait for any of \"1.\", \"Add directory\" or \"working directories\" and another 1500 ms (add-dir-question). Press 1, wait 2500 ms (add-dir-result). Prompt AFTER_ADD_PROMPT (after-add).",
+        "screens": [
+          "trust",
+          "trustDigit"
+        ],
+        "result": "The trust question stays open. No request, no alias and no settings change. The only queued reply is unused. The harness terminates the launch without a resume hint."
+      }
+    },
+    {
+      "name": "add-dir-wire-empty-c2",
+      "probeRootLength": 71,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "sameAs": "add-dir-wire-empty-c1"
+      },
+      "provider": {
+        "sameAs": "add-dir-wire-empty-c1"
+      },
+      "steps": "Submit /add-dir {home}\\extraA (add-dir-trust). Down, Enter (add-dir-question). 2 (add-dir-result). Prompt AFTER_ADD_PROMPT (after-add).",
+      "screens": [
+        "trust",
+        "question",
+        "emptyRemember",
+        "resume"
+      ],
+      "writes": {
+        "local": "fixtures/settings/add-dir-120x40-and-print.json#/cases/1/writes/local",
+        "created": "fixtures/settings/add-dir-120x40-and-print.json#/cases/1/created"
+      },
+      "result": "Both runs write the alias. Only run 2 shows resume. Run 1 reaches the after-add snapshot, then the harness terminates the launch.",
+      "requests": "Both use emptyRemember. The queued reply answers request 2."
+    },
+    {
+      "name": "add-dir-wire-turn-c1",
+      "probeRootLength": 70,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "sameAs": "add-dir-wire-empty-c1"
+      },
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse"
+        ],
+        "queue": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_wire_before",
+            "type": "text",
+            "text": "BEFORE_ADD_DONE",
+            "stop_reason": "end_turn"
+          },
+          {
+            "file": "queue-2.sse",
+            "id": "msg_wire_after",
+            "type": "text",
+            "text": "AFTER_ADD_DONE",
+            "stop_reason": "end_turn"
+          }
+        ]
+      },
+      "steps": "Prompt BEFORE_ADD_PROMPT (before-add). Submit /add-dir {home}\\extraA (add-dir-trust). Down, Enter (add-dir-question). 1 (add-dir-result). Prompt AFTER_ADD_PROMPT (after-add).",
+      "screens": [
+        "trust",
+        "question",
+        "turnSession",
+        "resume"
+      ],
+      "result": "Run 2 adds the directory for the Session and writes the alias. Neither run changes settings.",
+      "requests": "Run 2 uses turnSession. Both runs use the two replies at requests 2 and 4 respectively.",
+      "run1": {
+        "steps": "Same keys. At add-dir-trust the transcript shows the submitted command and a progress row. At trust-down-p the focus is on No. Enter declines. At add-dir-question the refusal is in the transcript.",
+        "screens": [
+          "turnPending",
+          "turnDeclined",
+          "resume"
+        ],
+        "result": "No alias. The submitted prompt is 1AFTER_ADD_PROMPT.",
+        "requests": "turnDeclined"
+      }
+    },
+    {
+      "name": "add-dir-wire-turn-c2",
+      "probeRootLength": 70,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "sameAs": "add-dir-wire-empty-c1"
+      },
+      "provider": {
+        "sameAs": "add-dir-wire-turn-c1"
+      },
+      "steps": "Prompt BEFORE_ADD_PROMPT (before-add). Submit /add-dir {home}\\extraA (add-dir-trust). Down, Enter (add-dir-question). 2 (add-dir-result). Prompt AFTER_ADD_PROMPT (after-add).",
+      "screens": [
+        "trust",
+        "question",
+        "turnRemember",
+        "resume"
+      ],
+      "writes": {
+        "sameAs": "add-dir-wire-empty-c2"
+      },
+      "result": "The saved result appears by type-after-add. The alias is present.",
+      "requests": "turnRemember. Replies at requests 2 and 4."
+    },
+    {
+      "name": "add-dir-print-refused-arg",
+      "probeRootLength": 75,
+      "mode": "print",
+      "argv": [
+        "-p",
+        "/add-dir {home}\\extraA",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "",
+      "seed": {
+        "files": {
+          "extraA\\note.txt": "PRINT_DIRECTORY\n"
+        }
+      },
+      "result": "fixtures/settings/add-dir-120x40-and-print.json#/cases/6/result for stdout, stderr, exit and request count only. See expected.print for changes on disk."
+    },
+    {
+      "name": "add-dir-print-refused-bare",
+      "probeRootLength": 76,
+      "mode": "print",
+      "argv": [
+        "-p",
+        "/add-dir",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "",
+      "seed": {
+        "sameAs": "add-dir-print-refused-arg"
+      },
+      "result": "fixtures/settings/add-dir-120x40-and-print.json#/cases/7/result for stdout, stderr, exit and request count only. See expected.print for changes on disk."
+    },
+    {
+      "name": "add-dir-existing-direct",
+      "probeRootLength": 73,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "userSettings": {
+          "theme": "auto",
+          "disableAutoMode": "disable",
+          "permissions": {
+            "additionalDirectories": [
+              "{home}\\extraA"
+            ]
+          }
+        },
+        "files": {
+          "extraA\\note.txt": "ALREADY_ADDED\n"
+        }
+      },
+      "steps": "Submit /add-dir {home}\\extraA, wait 2000 ms (existing-outcome).",
+      "screens": [
+        "existingDirect",
+        "resume"
+      ],
+      "result": "Notice in the transcript. No question or choices, no settings change, alias or request."
+    },
+    {
+      "name": "add-dir-existing-bare",
+      "probeRootLength": 71,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "sameAs": "add-dir-existing-direct"
+      },
+      "steps": "Submit /add-dir, wait 1500 ms (bare-open). Type {home}\\extraA (typed-path). Enter, wait 2000 ms (existing-outcome). Only run 2 sends Escape and waits 500 ms before exit.",
+      "screens": [
+        "bareOpen",
+        "typedPath",
+        "existingBare"
+      ],
+      "result": "Both runs keep the error under the field. No settings change, alias or request. Run 1 ends by harness termination with the empty form still open. Run 2 shows existingEsc and resume."
+    },
+    {
+      "name": "add-dir-inside-direct",
+      "probeRootLength": 71,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "files": {
+          "ws\\sub\\note.txt": "SUB_NOTE\n",
+          "ws\\sub\\.claude\\commands\\sub-cmd.md": "---\ndescription: SUB_COMMAND\n---\nSUB_COMMAND_BODY\n",
+          "ws\\sub\\.claude\\skills\\sub-skill\\SKILL.md": "---\nname: sub-skill\ndescription: SUB_SKILL\n---\nSUB_SKILL_BODY\n",
+          "ws\\sub\\.claude\\agents\\sub-agent.md": "---\nname: sub-agent\ndescription: SUB_AGENT\n---\nSUB_AGENT_BODY\n"
+        }
+      },
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "queue": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_inside_1",
+            "type": "text",
+            "text": "INSIDE_DONE",
+            "stop_reason": "end_turn"
+          }
+        ]
+      },
+      "steps": "Submit /add-dir {home}\\ws\\sub, wait 2000 ms (inside-outcome). Type /sub (inside-slash), clear, type @sub (inside-mention), clear. Prompt INSIDE_PROMPT (inside-prompt).",
+      "screens": [
+        "insideDirect",
+        "insideSlash",
+        "insideMention",
+        "resume"
+      ],
+      "result": "The transcript shows the notice without a trust or choice dialog. No settings change or alias.",
+      "requests": "insideDirect. The queued reply answers request 2."
+    },
+    {
+      "name": "add-dir-inside-bare",
+      "probeRootLength": 69,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "sameAs": "add-dir-inside-direct"
+      },
+      "provider": {
+        "sameAs": "add-dir-inside-direct"
+      },
+      "steps": "Submit /add-dir, wait 1500 ms (bare-open). Type {home}\\ws\\sub (typed-inside). Enter, wait 2000 ms (inside-outcome). Escape, wait 500 ms. Type /sub (inside-slash), clear, type @sub (inside-mention), clear. Prompt INSIDE_PROMPT (inside-prompt).",
+      "screens": [
+        "bareOpen",
+        "typedInside",
+        "insideBare",
+        "insideSlash",
+        "insideMention",
+        "resume"
+      ],
+      "result": "The form closes on Enter. Same result as add-dir-inside-direct.",
+      "requests": "insideBare. The queued reply answers request 2."
+    },
+    {
+      "name": "add-dir-save-failure",
+      "probeRootLength": 70,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "localSettings": {},
+        "files": {
+          "extraA\\note.txt": "SAVE_FAIL_NOTE\n"
+        }
+      },
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse"
+        ],
+        "queue": [
+          {
+            "file": "queue-1.sse",
+            "id": "msg_save_fail_1",
+            "type": "text",
+            "text": "ADD_SAVE_DONE",
+            "stop_reason": "end_turn"
+          }
+        ]
+      },
+      "steps": "Submit /add-dir {home}\\extraA (save-trust). Down, Enter (save-question). Hold the local settings file open with CreateFileW, GENERIC_READ and FILE_SHARE_READ, denying writes and replacement. Check a separate write-open. Wait 1500 ms, press 2, wait 2500 ms (save-outcome). Release the handle, wait 1000 ms. Prompt ADD_SAVE_PROMPT (add-save-prompt).",
+      "lockVerification": {
+        "acquired": true,
+        "writeCheckFailed": true,
+        "writeCheckError": "PermissionError: winerror=None errno=13",
+        "released": true
+      },
+      "screens": [
+        "saveTrust",
+        "saveQuestion",
+        "saveOutcome",
+        "resume"
+      ],
+      "result": "The folder is in the environment and the alias exists. The local file still contains exactly {} with no permissions key. The user file is unchanged and the project file absent. The home excludes entry matches fixtures/settings/add-dir-120x40-and-print.json#/cases/1/created/2.",
+      "requests": "saveFailure. The queued reply answers request 2."
+    },
+    {
+      "name": "add-dir-completion-many",
+      "probeRootLength": 73,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "directories": [
+          "ws/sub-a/",
+          "ws/sub-b/",
+          "ws/sub-b/inner/"
+        ],
+        "files": {
+          "ws\\sub-file.txt": "COMPLETION_FILE\n"
+        }
+      },
+      "steps": "Type /add-dir {home}\\ws\\su. Press Down, Up, Up, Tab with 800 ms after each key. Clear. Type /add-dir {home}\\ws\\sub-b\\in. Clear. Type /add-dir {home}\\ws\\sub-f. Clear. No submission.",
+      "screens": [
+        "manyMatches",
+        "matchDown",
+        "matchUp",
+        "matchWrap",
+        "matchTab",
+        "nestedMatch",
+        "fileMatch"
+      ],
+      "result": "The first Up returns to sub-a/ and the second wraps to sub-b/. Tab inserts sub-b/ with no space and offers inner/. Neither prefix lists sub-file.txt. No request or resume hint."
+    },
+    {
+      "name": "add-dir-completion-width",
+      "probeRootLength": 74,
+      "mode": "interactive",
+      "argv": [
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "seed": {
+        "directories": [
+          "ws/COMPLETE_START_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_COMPLETE_END/",
+          "ws/COMPLETE_WIDE_漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢_WIDE_END/"
+        ]
+      },
+      "steps": "Type /add-dir {home}\\ws\\COMPLETE_S and press Tab. Repeat with /add-dir {home}\\ws\\COMPLETE_W. Wait 1000 ms after each Tab. Run 1 clears after each Tab within one launch. Run 2 ends each launch after Tab and starts a fresh second launch for the wide name. No submission.",
+      "screens": [
+        "asciiCompletion",
+        "asciiInserted",
+        "wideCompletion",
+        "wideInserted"
+      ],
+      "result": "Both runs clip the ASCII prefix and retain 31 a characters before _COMPLETE_END/. Only run 2 starts the wide draft empty. Its suggestion retains 17 double-width characters before _WIDE_END/. In the clean drafts both full names insert with a trailing slash and no space. The first line contains 14 of 115 a characters or 7 of 58 漢. No requests or resume hints.",
+      "run1": {
+        "screens": [
+          "wideAfterClear"
+        ],
+        "result": "The second draft still includes part of the ASCII name, so this launch gives no independent wide completion."
+      }
+    }
+  ],
+  "expected": {
+    "exitCode": 0,
+    "exit": "All completed launches exit 0. Three wait-exit steps did not match and ended by harness termination as specified in the cases. No comparator exit status is inferred for those launches.",
+    "screens": "All interactive launches show start. The trust and question screens apply at the named steps for the sibling cases except where a run differs. Rows 36, 37, 38 and 39 of start without the agents suffix return at emptySession, emptyRemember, turnSession and after-add on successful additions.",
+    "draft": "The completion and inside list snapshots use fixtures/settings/detailed-view-draft-keys-120x40.json#/screens/normalDraft/rows for rules 36 and 38 and footer 39. In asciiInserted and wideInserted the upper rule moves to 35 and the effort notice to 34. In wideAfterClear the upper rule is on row 34.",
+    "files": {
+      "settings": "In every case the user file retains its seeded settings and the project file remains absent. Only the two choice 2 wire cases create a local file. The save failure leaves its seeded local file unchanged.",
+      "alias": {
+        "path": "{profile}\\projects\\{homeKey}-extraA\\.session-aliases",
+        "format": "one plain Windows path with a final LF",
+        "content": "{profile}\\projects\\{homeKey}-ws\n",
+        "present": "Both empty-c2 runs, empty-c1 run 2, turn-c1 run 2, turn-c2 and save-failure. Absent from every other run."
+      }
+    },
+    "requests": {
+      "order": "Each submitted prompt that reached the Provider gave a title request followed by a main request. With a prior Turn these pairs are 1 and 2, then 3 and 4. Without it they are 1 and 2. Request 4 replays the answer to request 2 in messages[2]. No later request replays the last reply.",
+      "title": {
+        "sameAs": "fixtures/context/compact-120x40.json#/steps/0/requests/0 for purpose, model and tools",
+        "systemCharacters": [
+          70,
+          57,
+          3059
+        ],
+        "user": "messages[0].content[0] holds the prompt inside <session>. The block lengths below include the title instructions.",
+        "charactersByPrompt": {
+          "BEFORE_ADD_PROMPT": 218,
+          "AFTER_ADD_PROMPT": 217,
+          "1AFTER_ADD_PROMPT": 218,
+          "INSIDE_PROMPT": 214,
+          "ADD_SAVE_PROMPT": 216
+        }
+      },
+      "main": {
+        "model": "claude-opus-5-5",
+        "topLevelKeyOrder": "fixtures/authorization/grant-update-request-120x40.json#/expected/requestAfterChoice2/topLevelKeyOrder",
+        "systemCharacters": "system[0..2] have 70, 57 and 7394 characters at probeRootLength 70. The third has 7392 at 69 and 7396 at 71. It includes # Environment. Blocks 1 and 2 have ephemeral cache_control.",
+        "tools": "fixtures/authorization/plan-mode-questions-120x40.json#/provider/tools in that order in every main request. No tool calls.",
+        "descriptionCharacters": [
+          3047,
+          2083,
+          2669,
+          360,
+          140,
+          477,
+          1433,
+          790,
+          574,
+          3396,
+          1417,
+          952,
+          3496,
+          83,
+          240
+        ],
+        "inputKeys": "For each tools index, the input object keys and JSON types come from input_schema.properties. Parentheses give the description length in characters. [] denotes items.properties. For referenced schemas the lengths follow separately in property traversal order. No case markers in the descriptions.",
+        "inputs": {
+          "0": {
+            "description": "string (42)",
+            "prompt": "string (33)",
+            "subagent_type": "string (50)",
+            "model": "string (358)",
+            "effort": "string (341)",
+            "isolation": "string (221)"
+          },
+          "1": {
+            "sameAs": "fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/definitions/AskUserQuestion/input_schema/properties for property names and JSON types only, including nested properties"
+          },
+          "2": {
+            "command": "string (22)",
+            "timeout": "number (70)",
+            "description": "string (926)",
+            "run_in_background": "boolean (50)",
+            "dangerouslyDisableSandbox": "boolean (90)"
+          },
+          "3": {
+            "file_path": "string (39)",
+            "old_string": "string (19)",
+            "new_string": "string (63)",
+            "replace_all": "boolean (53)"
+          },
+          "4": {
+            "pattern": "string (39)",
+            "path": "string (268)"
+          },
+          "5": {
+            "pattern": "string (61)",
+            "path": "string (80)",
+            "glob": "string (76)",
+            "output_mode": "string (246)",
+            "-B": "number (102)",
+            "-A": "number (101)",
+            "-C": "number (18)",
+            "context": "number (112)",
+            "-n": "boolean (106)",
+            "-i": "boolean (31)",
+            "-o": "boolean (187)",
+            "type": "string (125)",
+            "head_limit": "number (303)",
+            "offset": "number (140)",
+            "multiline": "boolean (118)"
+          },
+          "6": {
+            "channel": "string (41)",
+            "q": "string (41)",
+            "cursor": "string (96)"
+          },
+          "7": {
+            "file_path": "string (37)",
+            "offset": "integer (92)",
+            "limit": "integer (83)",
+            "pages": "string (113)",
+            "allow_large": "boolean (281)"
+          },
+          "8": {
+            "level": "string (30)",
+            "findings": "array (60)",
+            "findings[].file": "string (48)",
+            "findings[].line": "integer (37)",
+            "findings[].summary": "string (23)",
+            "findings[].short_summary": "string (96)",
+            "findings[].failure_scenario": "string (42)",
+            "findings[].category": "string (110)",
+            "findings[].severity": "string (166)",
+            "findings[].verdict": "string (57)",
+            "findings[].outcome": "string (78)"
+          },
+          "9": {
+            "delaySeconds": "number (98)",
+            "reason": "string (136)",
+            "prompt": "string (355)",
+            "stop": "boolean (154)",
+            "noop": "boolean (307)"
+          },
+          "10": {
+            "skill": "string (71)",
+            "args": "string (32)"
+          },
+          "11": {
+            "sameAs": "fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/definitions/ToolSearch/input_schema/properties for property names and JSON types only"
+          },
+          "12": {
+            "script": "string (207)",
+            "name": "string (105)",
+            "description": "string (68)",
+            "title": "string (62)",
+            "args": "no type member (280)",
+            "scriptPath": "string (329)",
+            "resumeFromRunId": "string (568)"
+          },
+          "13": {
+            "sameAs": "fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/definitions/DeferredToolPlaceholder/input_schema"
+          },
+          "14": {
+            "file_path": "string (71)",
+            "content": "string (32)"
+          }
+        },
+        "referencedDescriptionCharacters": {
+          "1": [
+            41,
+            247,
+            104,
+            228,
+            130,
+            131,
+            207,
+            122,
+            50,
+            108,
+            74,
+            50,
+            77,
+            122
+          ],
+          "11": [
+            99,
+            48
+          ],
+          "13": []
+        },
+        "reminder": "messages[0].content[0] is a 580-character <system-reminder> in requests 2 and 4. No case markers.",
+        "command": "The four consecutive user text blocks below begin at messages[0].content[1] for the first Turn or messages[3].content[0] after a completed Turn. The only cache marker in messages is on the last block of the last message.",
+        "commandBlocks": [
+          {
+            "marker": "<local-command-caveat>",
+            "characters": 218,
+            "sameAs": "fixtures/context/compact-120x40.json#/steps/4/requests/1/messages[3]/2"
+          },
+          {
+            "type": "text",
+            "text": "<command-name>/add-dir</command-name>\n            <command-message>add-dir</command-message>\n            <command-args>{home}\\extraA</command-args>\n",
+            "note": "The argument is empty for insideBare and {home}\\ws\\sub for insideDirect."
+          },
+          {
+            "marker": "<local-command-stdout>",
+            "form": "The result between <local-command-stdout> and </local-command-stdout>, then LF. Counts include both tags and LF."
+          },
+          {
+            "type": "text",
+            "source": "Last entry in the case’s blockOrder."
+          }
+        ],
+        "firstEnvironment": "Request 2 ends with messages[1], role system, output_config.effort medium. Its sole text block content[0] has cache_control {\"type\":\"ephemeral\"} and # Environment. No # Environment update.",
+        "directoryLines": "In the first environment of emptySession, emptyRemember and saveFailure the two lines match fixtures/context/environment-git-add-dir-print.json#/cases/2/environmentLines/2 and the next line, with \" - \" before Additional and {home}\\extraA as the path.",
+        "priorTurn": "Request 2 has BEFORE_ADD_PROMPT at user messages[0].content[1], followed by the 10371-character first environment without additional directories. Request 4 keeps messages[0], then that environment as a plain string in messages[1].content without cache_control, then assistant messages[2].content[0] text BEFORE_ADD_DONE. The next user message carries the four command blocks.",
+        "update": "For turnSession and turnRemember, request 4 ends with system messages[4].content[0], 143 characters, fixtures/sessions/print-reopen-environment-update.json#/updateMessage/texts/additionalDirectoryAdded with {home}\\extraA. The single text block has cache_control {\"type\":\"ephemeral\"} as in fixtures/sessions/print-reopen-environment-update.json#/updateMessage/form.",
+        "inside": "In both inside cases the first environment has no Additional working directories line or update. The markers in order in messages[1].content[0] are sub-agent with SUB_AGENT, sub-skill with SUB_SKILL and sub-cmd with SUB_COMMAND. No body or note markers. None of those six names or markers occurs in tools[0].description (Agent) or tools[10].description (Skill)."
+      },
+      "emptySession": {
+        "request": 2,
+        "messageRoles": [
+          "user",
+          "system"
+        ],
+        "userMessage": 0,
+        "blockOrder": [
+          "reminder",
+          "caveat",
+          "command",
+          "stdout",
+          "AFTER_ADD_PROMPT"
+        ],
+        "commandCharacters": 213,
+        "stdoutCharacters": 195,
+        "stdout": "<local-command-stdout>Added {home}\\extraA as a working directory for this session · /permissions to manage</local-command-stdout>\n",
+        "environmentCharacters": 10490
+      },
+      "emptyRemember": {
+        "request": 2,
+        "messageRoles": [
+          "user",
+          "system"
+        ],
+        "userMessage": 0,
+        "blockOrder": [
+          "reminder",
+          "caveat",
+          "command",
+          "stdout",
+          "AFTER_ADD_PROMPT"
+        ],
+        "commandCharacters": 213,
+        "stdoutCharacters": 206,
+        "stdout": "<local-command-stdout>Added {home}\\extraA as a working directory and saved to local settings · /permissions to manage</local-command-stdout>\n",
+        "environmentCharacters": 10490
+      },
+      "turnSession": {
+        "request": 4,
+        "messageRoles": [
+          "user",
+          "system",
+          "assistant",
+          "user",
+          "system"
+        ],
+        "userMessage": 3,
+        "blockOrder": [
+          "caveat",
+          "command",
+          "stdout",
+          "AFTER_ADD_PROMPT"
+        ],
+        "commandCharacters": 212,
+        "stdoutCharacters": 194,
+        "stdout": "Same text as emptySession at this root length."
+      },
+      "turnRemember": {
+        "request": 4,
+        "messageRoles": [
+          "user",
+          "system",
+          "assistant",
+          "user",
+          "system"
+        ],
+        "userMessage": 3,
+        "blockOrder": [
+          "caveat",
+          "command",
+          "stdout",
+          "AFTER_ADD_PROMPT"
+        ],
+        "commandCharacters": 212,
+        "stdoutCharacters": 205,
+        "stdout": "Same text as emptyRemember at this root length."
+      },
+      "turnDeclined": {
+        "request": 4,
+        "messageRoles": [
+          "user",
+          "system",
+          "assistant",
+          "user"
+        ],
+        "userMessage": 3,
+        "blockOrder": [
+          "caveat",
+          "command",
+          "stdout",
+          "1AFTER_ADD_PROMPT"
+        ],
+        "commandCharacters": 212,
+        "stdoutCharacters": 159,
+        "stdout": "<local-command-stdout>Did not add {home}\\extraA as a working directory.</local-command-stdout>\n",
+        "cache": "No update or additional directory. messages[3].content[3] has cache_control {\"type\":\"ephemeral\"}."
+      },
+      "insideDirect": {
+        "request": 2,
+        "messageRoles": [
+          "user",
+          "system"
+        ],
+        "userMessage": 0,
+        "blockOrder": [
+          "reminder",
+          "caveat",
+          "command",
+          "stdout",
+          "INSIDE_PROMPT"
+        ],
+        "commandCharacters": 213,
+        "stdoutCharacters": 299,
+        "stdout": "The unwrapped notice on insideDirect rows 7–9 with the path lengths of this case.",
+        "environmentCharacters": 10460
+      },
+      "insideBare": {
+        "request": 2,
+        "messageRoles": [
+          "user",
+          "system"
+        ],
+        "userMessage": 0,
+        "blockOrder": [
+          "reminder",
+          "caveat",
+          "command",
+          "stdout",
+          "INSIDE_PROMPT"
+        ],
+        "commandCharacters": 135,
+        "stdoutCharacters": 295,
+        "stdout": "The unwrapped notice on insideDirect rows 7–9 with the path lengths of this case.",
+        "environmentCharacters": 10458
+      },
+      "saveFailure": {
+        "request": 2,
+        "messageRoles": [
+          "user",
+          "system"
+        ],
+        "userMessage": 0,
+        "blockOrder": [
+          "reminder",
+          "caveat",
+          "command",
+          "stdout",
+          "ADD_SAVE_PROMPT"
+        ],
+        "commandCharacters": 212,
+        "stdoutCharacters": 445,
+        "stdout": "The first sentence matches saveOutcome row 7 after the gutter. One space precedes the guidance, which names ~\\ws\\.claude\\settings.local.json, Claude Code and /permissions.",
+        "environmentCharacters": 10488,
+        "stdoutFirstSentence": "Added {home}\\extraA as a working directory.",
+        "guidanceCharacters": 291
+      }
+    },
+    "print": {
+      "stdoutCharacters": 46,
+      "stderrCharacters": 0,
+      "baseline": {
+        "workspace": [],
+        "profile": [
+          ".claude.json",
+          "settings.json"
+        ],
+        "roaming": [],
+        "local": [],
+        "temp": [],
+        "home (other)": [
+          "extraA/",
+          "extraA/note.txt"
+        ]
+      },
+      "profileAfterExit": {
+        "added": "fixtures/sessions/print-create.json#/expected/profileAfterExit/entries indices 1–10 inclusive, including the backup, plugin store file, workspace journal, empty memory and sessions directories.",
+        "changed": ".claude.json retains the trust entry and gains firstStartTime, firstStartVersion, machineID, opusProMigrationComplete, seenNotifications, hasResetAutoModeOptInForDefaultOffer, migrationVersion, userID, pluginUsage. No change to settings.json."
+      },
+      "temporaryDirectoryAfterExit": "Both print runs leave claude/ and the fswatch-probe directory with its one-byte probe. The two paths are the entries under \"temporary directory, only in some runs (timing-dependent, not compared)\" in fixtures/print/session-file-after-follow-up.json#/files.",
+      "sessionFile": {
+        "path": "fixtures/sessions/print-create.json#/expected/sessionFile/path",
+        "recordCount": 6,
+        "records": [
+          {
+            "type": "queue-operation",
+            "operation": "enqueue",
+            "keys": [
+              "type",
+              "operation",
+              "timestamp",
+              "sessionId",
+              "content"
+            ],
+            "content": "argv[1] verbatim, including the Windows path only in the argument case"
+          },
+          {
+            "type": "queue-operation",
+            "operation": "dequeue",
+            "keys": [
+              "type",
+              "operation",
+              "timestamp",
+              "sessionId"
+            ]
+          },
+          {
+            "type": "system",
+            "subtype": "local_command",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "type",
+              "subtype",
+              "content",
+              "level",
+              "timestamp",
+              "uuid",
+              "isMeta",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "content": "argv[1] verbatim, including the Windows path only in the argument case"
+          },
+          {
+            "type": "system",
+            "subtype": "local_command",
+            "keys": [
+              "parentUuid",
+              "isSidechain",
+              "type",
+              "subtype",
+              "content",
+              "level",
+              "timestamp",
+              "uuid",
+              "isMeta",
+              "commandOutcome",
+              "userType",
+              "entrypoint",
+              "cwd",
+              "sessionId",
+              "version",
+              "gitBranch"
+            ],
+            "content": "<local-command-stdout> enclosing the refusal from fixtures/settings/add-dir-120x40-and-print.json#/cases/6/result without the stdout LF, then </local-command-stdout> with no LF",
+            "commandOutcome": {
+              "kind": "unavailable_headless"
+            }
+          },
+          {
+            "type": "last-prompt",
+            "keys": [
+              "type",
+              "leafUuid",
+              "sessionId"
+            ]
+          },
+          {
+            "type": "cost-state",
+            "keys": [
+              "type",
+              "sessionId",
+              "totalCostUSD",
+              "totalAPIDuration",
+              "totalAPIDurationWithoutRetries",
+              "totalToolDuration",
+              "totalLinesAdded",
+              "totalLinesRemoved",
+              "totalDuration",
+              "startTime",
+              "modelUsage",
+              "hasUnknownModelCost"
+            ]
+          }
+        ],
+        "ancestry": "The first system record has parentUuid null. The second names the first as parent. last-prompt.leafUuid is the second system record’s uuid. Both system records have cwd {workspace}, entrypoint sdk-cli, level info and isMeta false."
+      }
+    }
+  },
+  "negativePath": "Both forms of the print refusal, the existing directory, a child inside the workspace, the locked local file and the prefix matching only a file.",
+  "identity": {
+    "undecided": {
+      "productName": "Claude Code in the startup banner, trust and directory forms and saveOutcome rows 9–10. The failed save also names Claude Code in request 2, messages[0].content[3].",
+      "assistantName": "Claude on insideSlash row 35.",
+      "command": "claude and the model argument in resume row 2.",
+      "files": "The comparator paths include .claude, .claude.json, the claude temporary directory and the plugin store filename.",
+      "provider": "The omitted system text, reminders, caveat and tool descriptions contain the names Claude Code, Claude or Anthropic. The resume command and launch arguments use the captured model identifier."
+    }
+  },
+  "normalizations": [
+    "{home} is the run root and ~ on screen denotes it. probeRootLength is its length in characters. {workspace} is {home}\\ws, {workspaceFwd} its forward-slash form and {profile} is {home}\\profile. Seed paths are relative to {home}.",
+    "{homeKey} is the encoded root in the project directory names. {projectKey} is {homeKey}-ws. Both use the substitution in fixtures/sessions/print-create.json#/expected/sessionFile/projectKey. {sessionId} stands for the Session UUID. In referenced paths {epochMs}, {hash} and {hex12} replace the backup suffix, plugin hash and probe suffix. The referenced local file uses {homeJson} for the root with doubled backslashes.",
+    "{dummyKey} is the dummy API key and {mockPort} the loopback Provider port.",
+    "Rows, message indices, block indices and columns start at zero. Requests start at one. Text lengths count Unicode characters before path replacement. noticeCharacters excludes the gutter or error prefix and joins wrapped rows with one space. Only the listed rows are compared. Trailing ASCII spaces are dropped and U+00A0 is written \\u00a0.",
+    "cursor describes the terminal cursor. A hidden position is ignored. Each inverse span gives row, first cell and exclusive end. softWrappedRows is the captured list. The effort notice and agents suffix use fixtures/settings/additional-directories-settings-120x40.json#/timedEffects. The frame uses {boxRule} for 120 horizontal line characters and {upperEighthBlockRule} for 120 upper eighth blocks."
+  ],
+  "coverage": "18 runs inside a command sandbox across seven cases. add-dir-wire has two runs each for empty-c1, empty-c2 and turn-c1 and one for turn-c2. Only run 2 of empty-c1 and turn-c1 reaches the intended addition. Both empty-c2 runs agree on the dialogs, result, request order and recorded message fields, saved settings and alias but differ at exit. The turn-c1 runs agree on the first prompt, reply and message layout. The empty-c1 runs both reach the trust prompt. Only run 2 sends Down and Enter there. add-dir-print-refused has one run per form. add-dir-existing has one direct and two bare runs. Both bare runs agree on the form, inverse spans, error and unchanged settings through existing-outcome. Only run 2 sends Escape. add-dir-inside has one run per form. add-dir-save-failure and add-dir-completion-many have one run each. add-dir-completion-width has two runs with matching ASCII suggestions, insertion, wrapping and inverse spans. Only run 2 measures the wide name in a clean draft. No repeat agreement is inferred for single observations. The terminated launches do not establish graceful exit. The captures do not establish a timing rule for the dialogs, later reuse of aliases, persistence after restart or execution of the child contributions."
+}

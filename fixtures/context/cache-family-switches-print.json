@@ -1,0 +1,380 @@
+{
+  "case": "cache-family-switches-print",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "a22e912e-a04b-4ba5-b9f3-3dbec7a727a6",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "Inside a command sandbox, each run starts with a fresh home, profile, AppData and temporary directory. The working directory is the trusted workspace {ws}.",
+    "The seeded {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true for {ws}. The workspace starts empty.",
+    "PATH contains the Windows system, Windows, Wbem and Windows PowerShell directories. Both proxies point to an unused loopback port. The Provider listens on loopback.",
+    "Each case adds its env to comparatorEnvironment. No other cache variable is set. The empty value is present in the environment. No model is set in user settings or the environment.",
+    "Each run starts a new queue. The single six-event text turn uses the case's replyId and answers request 1 without a target-model filter.",
+    "The user settings are in {profile}\\settings.json."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "userSettings": { "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--queue-events", "queue-1.sse"],
+    "queuedTurns": 1,
+    "scriptedReplies": [{ "text": "CACHE_DONE" }]
+  },
+  "stdinUtf8": "",
+  "definitions": {
+    "marker": "fixtures/context/message-cache-marker-print.json#/definitions/marker",
+    "baseline": "fixtures/context/message-cache-marker-print.json#/cases/0/markers",
+    "off": "fixtures/context/message-cache-marker-print.json#/cases/1/markers",
+    "aliases": "fixtures/selection/print-model-alias-and-unknown.json#/aliases/cases (indexes 2, 0 and 3 for haiku, sonnet and fable). The fourth request model is the literal mythos."
+  },
+  "requestLayout": {
+    "request": 1,
+    "tools": {
+      "count": 14,
+      "order": "fixtures/context/tool-search-select-print.json#/cases/0/observed/launches/0/requests/0/tools",
+      "definitions": "fixtures/context/tool-search-select-print.json#/cases/0/observed/definitions and fixtures/context/tool-search-select-print.json#/cases/0/observed/otherDefinitionsSha256 for the offered entries.",
+      "descriptionLengths": [3225, 2741, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+      "note": "descriptionLengths follows tools in wire order. Each input entry gives [type, description length] under input_schema.properties. A null type means the type key is absent. [] descends into items.",
+      "inputs": {
+        "Agent": {
+          "description": ["string", 42],
+          "prompt": ["string", 33],
+          "subagent_type": ["string", 50],
+          "model": ["string", 358],
+          "effort": ["string", 341],
+          "run_in_background": ["boolean", 286],
+          "isolation": ["string", 221]
+        },
+        "Bash": {
+          "command": ["string", 22],
+          "timeout": ["number", 70],
+          "description": ["string", 926],
+          "run_in_background": ["boolean", 181],
+          "dangerouslyDisableSandbox": ["boolean", 90]
+        },
+        "Edit": {
+          "file_path": ["string", 39],
+          "old_string": ["string", 19],
+          "new_string": ["string", 63],
+          "replace_all": ["boolean", 53]
+        },
+        "Glob": { "pattern": ["string", 39], "path": ["string", 268] },
+        "Grep": {
+          "pattern": ["string", 61],
+          "path": ["string", 80],
+          "glob": ["string", 76],
+          "output_mode": ["string", 246],
+          "-B": ["number", 102],
+          "-A": ["number", 101],
+          "-C": ["number", 18],
+          "context": ["number", 112],
+          "-n": ["boolean", 106],
+          "-i": ["boolean", 31],
+          "-o": ["boolean", 187],
+          "type": ["string", 125],
+          "head_limit": ["number", 303],
+          "offset": ["number", 140],
+          "multiline": ["boolean", 118]
+        },
+        "ListAgents": { "channel": ["string", 41], "q": ["string", 41], "cursor": ["string", 96] },
+        "Read": {
+          "file_path": ["string", 37],
+          "offset": ["integer", 92],
+          "limit": ["integer", 83],
+          "pages": ["string", 113],
+          "allow_large": ["boolean", 281]
+        },
+        "ReportFindings": {
+          "level": ["string", 30],
+          "findings": ["array", 60],
+          "findings[].file": ["string", 48],
+          "findings[].line": ["integer", 37],
+          "findings[].summary": ["string", 23],
+          "findings[].short_summary": ["string", 96],
+          "findings[].failure_scenario": ["string", 42],
+          "findings[].category": ["string", 110],
+          "findings[].severity": ["string", 166],
+          "findings[].verdict": ["string", 57],
+          "findings[].outcome": ["string", 78]
+        },
+        "ScheduleWakeup": {
+          "delaySeconds": ["number", 98],
+          "reason": ["string", 136],
+          "prompt": ["string", 355],
+          "stop": ["boolean", 154],
+          "noop": ["boolean", 307]
+        },
+        "Skill": { "skill": ["string", 71], "args": ["string", 32] },
+        "ToolSearch": { "query": ["string", 99], "max_results": ["number", 48] },
+        "Workflow": {
+          "script": ["string", 207],
+          "name": ["string", 105],
+          "description": ["string", 68],
+          "title": ["string", 62],
+          "args": [null, 280],
+          "scriptPath": ["string", 329],
+          "resumeFromRunId": ["string", 568]
+        },
+        "Write": { "file_path": ["string", 71], "content": ["string", 32] }
+      }
+    },
+    "system": "Three text blocks as in fixtures/context/system-prompt-options-print.json#/systemField. The first two lengths are 74 and 62. Each case gives the third length and selects the entire set of cache_control locations. No top-level or tool marker.",
+    "messageRoles": ["user", "system"],
+    "messages[0]": [{ "type": "text", "kind": "{attributionReminder}" }, { "type": "text", "text": "CACHE_PROMPT" }],
+    "messages[1]": "The environment text holds the request model ID. Its length is measured on the string or the sole text block. Only the block form carries the marker.",
+    "haiku": "In all four haiku cases system[2] and messages[1] include the 49-character total_tokens notice recorded in fixtures/context/resume-model-attribution-print.json#/steps/2/request/messages[7]/0/text.",
+    "attribution": "fixtures/context/instruction-files-print.json#/requestLayout/{attributionReminder}"
+  },
+  "cases": [
+    {
+      "name": "cf-haiku-1",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "haiku", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_HAIKU": "1" },
+      "replyId": "msg_cf_haiku_DISABLE_PROMPT_CACHING_HAIKU_1",
+      "model": "claude-haiku-5-5",
+      "markers": "off",
+      "finalMessage": "string",
+      "system[2].length": 9691,
+      "messages[0].content[0].length": 581,
+      "messages[1].length": 9314
+    },
+    {
+      "name": "cf-haiku-0",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "haiku", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_HAIKU": "0" },
+      "replyId": "msg_cf_haiku_DISABLE_PROMPT_CACHING_HAIKU_0",
+      "model": "claude-haiku-5-5",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 9691,
+      "messages[0].content[0].length": 581,
+      "messages[1].length": 9314
+    },
+    {
+      "name": "cf-haiku-empty",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "haiku", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_HAIKU": "" },
+      "replyId": "msg_cf_haiku_DISABLE_PROMPT_CACHING_HAIKU_empty",
+      "model": "claude-haiku-5-5",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 9699,
+      "messages[0].content[0].length": 581,
+      "messages[1].length": 9318
+    },
+    {
+      "name": "cf-haiku-ctrl",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "haiku", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_OPUS": "1" },
+      "replyId": "msg_cf_haiku_DISABLE_PROMPT_CACHING_OPUS_1",
+      "model": "claude-haiku-5-5",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 9697,
+      "messages[0].content[0].length": 581,
+      "messages[1].length": 9317
+    },
+    {
+      "name": "cf-sonnet-1",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "sonnet", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_SONNET": "1" },
+      "replyId": "msg_cf_sonnet_DISABLE_PROMPT_CACHING_SONNET_1",
+      "model": "claude-sonnet-5-5",
+      "markers": "fixtures/context/message-cache-marker-print.json#/cases/11/markers",
+      "finalMessage": "string",
+      "system[2].length": 6850,
+      "messages[0].content[0].length": 582,
+      "messages[1].length": 9266
+    },
+    {
+      "name": "cf-sonnet-0",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "sonnet", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_SONNET": "0" },
+      "replyId": "msg_cf_sonnet_DISABLE_PROMPT_CACHING_SONNET_0",
+      "model": "claude-sonnet-5-5",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 6850,
+      "messages[0].content[0].length": 582,
+      "messages[1].length": 9266
+    },
+    {
+      "name": "cf-sonnet-empty",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "sonnet", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_SONNET": "" },
+      "replyId": "msg_cf_sonnet_DISABLE_PROMPT_CACHING_SONNET_empty",
+      "model": "claude-sonnet-5-5",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 6858,
+      "messages[0].content[0].length": 582,
+      "messages[1].length": 9270
+    },
+    {
+      "name": "cf-sonnet-ctrl",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "sonnet", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_OPUS": "1" },
+      "replyId": "msg_cf_sonnet_DISABLE_PROMPT_CACHING_OPUS_1",
+      "model": "claude-sonnet-5-5",
+      "markers": "fixtures/context/message-cache-marker-print.json#/cases/12/markers",
+      "finalMessage": "one text block",
+      "system[2].length": 6856,
+      "messages[0].content[0].length": 582,
+      "messages[1].length": 9269
+    },
+    {
+      "name": "cf-fable-1",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "fable", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_FABLE": "1" },
+      "replyId": "msg_cf_fable_DISABLE_PROMPT_CACHING_FABLE_1",
+      "model": "claude-fable-5-2",
+      "markers": "off",
+      "finalMessage": "string",
+      "system[2].length": 11639,
+      "messages[0].content[0].length": 581,
+      "messages[1].length": 9263
+    },
+    {
+      "name": "cf-fable-0",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "fable", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_FABLE": "0" },
+      "replyId": "msg_cf_fable_DISABLE_PROMPT_CACHING_FABLE_0",
+      "model": "claude-fable-5-2",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 11639,
+      "messages[0].content[0].length": 581,
+      "messages[1].length": 9263
+    },
+    {
+      "name": "cf-fable-empty",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "fable", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_FABLE": "" },
+      "replyId": "msg_cf_fable_DISABLE_PROMPT_CACHING_FABLE_empty",
+      "model": "claude-fable-5-2",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 11647,
+      "messages[0].content[0].length": 581,
+      "messages[1].length": 9267
+    },
+    {
+      "name": "cf-fable-ctrl",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "fable", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_OPUS": "1" },
+      "replyId": "msg_cf_fable_DISABLE_PROMPT_CACHING_OPUS_1",
+      "model": "claude-fable-5-2",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 11645,
+      "messages[0].content[0].length": 581,
+      "messages[1].length": 9266
+    },
+    {
+      "name": "cf-mythos-1",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "mythos", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_MYTHOS": "1" },
+      "replyId": "msg_cf_mythos_DISABLE_PROMPT_CACHING_MYTHOS_1",
+      "model": "mythos",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 6850,
+      "messages[0].content[0].length": 576,
+      "messages[1].length": 9174
+    },
+    {
+      "name": "cf-mythos-0",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "mythos", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_MYTHOS": "0" },
+      "replyId": "msg_cf_mythos_DISABLE_PROMPT_CACHING_MYTHOS_0",
+      "model": "mythos",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 6850,
+      "messages[0].content[0].length": 576,
+      "messages[1].length": 9174
+    },
+    {
+      "name": "cf-mythos-empty",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "mythos", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_MYTHOS": "" },
+      "replyId": "msg_cf_mythos_DISABLE_PROMPT_CACHING_MYTHOS_empty",
+      "model": "mythos",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 6858,
+      "messages[0].content[0].length": 576,
+      "messages[1].length": 9178
+    },
+    {
+      "name": "cf-mythos-ctrl",
+      "argv": ["-p", "CACHE_PROMPT", "--model", "mythos", "--output-format", "json"],
+      "env": { "DISABLE_PROMPT_CACHING_OPUS": "1" },
+      "replyId": "msg_cf_mythos_DISABLE_PROMPT_CACHING_OPUS_1",
+      "model": "mythos",
+      "markers": "baseline",
+      "finalMessage": "one text block",
+      "system[2].length": 6856,
+      "messages[0].content[0].length": 576,
+      "messages[1].length": 9177
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "providerRequests": 1,
+      "requestPath": "/v1/messages?beta=true",
+      "stdoutJson": { "result": "CACHE_DONE" },
+      "exitCode": 0,
+      "workspaceAfterExit": "empty",
+      "profileAfterExit": "fixtures/context/instruction-files-print.json#/expected/everyCase/profileAfterExit plus the seeded settings.json. The trust entry was seeded.",
+      "temporaryDirectoryAfterExit": "fixtures/context/instruction-files-print.json#/expected/everyCase/temporaryDirectoryAfterExit"
+    },
+    "recognizedAliases": {
+      "aliases": ["haiku", "sonnet", "fable"],
+      "stderrUtf8": ""
+    },
+    "mythos": {
+      "stderrUtf8": "[claude-code:unrecognized_model] {\"model\":\"mythos\",\"query_source\":\"sdk\"}\n",
+      "note": "The warning is the only stderr line in all four cases. The mock accepted the literal ID."
+    }
+  },
+  "identity": {
+    "undecided": {
+      "product": "Claude Code 2.1.337. The attribution reminders contain Claude Code. The bundled system and environment texts include Claude and Anthropic. The descriptions of tools[5] and tools[8] include Claude and Anthropic respectively.",
+      "aliasTargets": "Model IDs and labels follow fixtures/selection/print-model-alias-and-unknown.json#/identity/undecided/aliasTargets.",
+      "warningTag": "[claude-code:unrecognized_model] in expected.mythos.stderrUtf8, as in fixtures/selection/print-model-alias-and-unknown.json#/identity/undecided/warningTag.",
+      "attribution": "In messages[0].content[0] the recognized aliases give Claude Haiku 5.5, Claude Sonnet 5.5 and Claude Fable 5.2 respectively. With mythos the attribution names Claude Code."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run root, {profile} its profile directory and {ws} its ws directory. Paths in files and tool inputs use backslashes. The projects key for {ws} uses forward slashes.",
+    "{projectKey} is the workspace path with each non-alphanumeric character replaced by a hyphen. {epochMs} is the backup timestamp in milliseconds. {sessionId} is the Session UUID in the journal filename. {hex12} is the 12-digit hexadecimal suffix in the plugin filename.",
+    "Exclude the transient claude/fswatch-probe-{hex}/ directory and its probe file from the temporary directory comparison, as in fixtures/context/instruction-files-print.json#/normalizations/1. {hex} is the per-launch hexadecimal suffix.",
+    "{dummyKey} is the per-run key with the sk-ant-api03- prefix. {mockPort} and {proxyPort} replace the Provider and proxy ports. {gitSh} and {sshStub} replace the shell and SSH stub paths.",
+    "Lengths count Unicode characters in the captured text before path substitution. Message and block indexes start at zero. The mock numbers requests from one.",
+    "In messages[1].length, count only the environment text, whether the content is a string or a list. {attributionReminder} denotes the bundled text identified in requestLayout.attribution."
+  ],
+  "coverage": "One run for each of the 16 cases. All sent one request and returned CACHE_DONE with exit 0. For each recognized alias the 0, empty and other-family cases agreed on the baseline markers. Only 1 for its own family removed them. The four mythos requests agreed on the warning and baseline markers. No recognized Mythos model or live Provider cache behavior was measured."
+}

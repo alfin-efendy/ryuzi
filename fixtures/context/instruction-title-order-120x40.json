@@ -1,0 +1,291 @@
+{
+  "case": "instruction-title-order-120x40",
+  "family": "F07",
+  "status": "characterized",
+  "evidenceId": "a22e912e-a04b-4ba5-b9f3-3dbec7a727a6",
+  "platform": "Windows",
+  "host": "conhost pseudo console through tools/conpty-capture, 120 columns x 40 rows, WT_SESSION set",
+  "conditions": [
+    "Inside a command sandbox, each run starts with a fresh home, profile, AppData and temporary directory. The working directory is the trusted workspace {ws}.",
+    "The seeded {profile}\\.claude.json has hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the last 20 dummy key characters approved in customApiKeyResponses.approved and hasTrustDialogAccepted true for {ws}.",
+    "PATH contains the Windows system, Windows, Wbem and Windows PowerShell directories. Both proxies point to an unused loopback port. The Provider listens on loopback.",
+    "The helper-model overrides and CLAUDE_CODE_DISABLE_CLAUDE_MDS are unset. Each fresh profile uses the common seeds and one workspace variant. Both variants keep the user, parent and child CLAUDE.md files, CLAUDE.local.md and the scoped rule.",
+    "The title gets the fixed reply ok. The first main request consumes queue-1.sse. Request 3 replays that tool_use and consumes queue-2.sse. The third queued turn, EXTRA_FALLBACK, is unused.",
+    "The user settings are in {profile}\\settings.json."
+  ],
+  "comparatorEnvironment": {
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "queuedTurns": 3,
+    "scriptedReplies": [
+      {
+        "id": "msg_toolu_ito_{layout}_{i}_1",
+        "toolUse": { "id": "toolu_ito_{layout}_{i}_1", "name": "Read", "input": { "file_path": "{ws}\\child\\notes.txt" } }
+      },
+      { "id": "msg_ito_{layout}_{i}_2", "text": "TITLE_ORDER_DONE" },
+      { "id": "msg_ito_{layout}_{i}_extra", "text": "EXTRA_FALLBACK" }
+    ]
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "steps": [
+    {
+      "action": "Wait up to 90000 ms for the composer (for shortcuts, /effort or shift+tab to cycle), then 1500 ms",
+      "snapshot": "start"
+    },
+    { "action": "Type TITLE_ORDER_PROMPT, then Enter" },
+    { "action": "Wait up to 60000 ms for TITLE_ORDER_DONE (optional), then 1500 ms", "snapshot": "reply-settled" },
+    { "action": "Ctrl+C, Ctrl+C, wait up to 20000 ms for exit" }
+  ],
+  "layouts": {
+    "common": {
+      "{profile}\\CLAUDE.md": "USER_SEED_RULE\n",
+      "{home}\\CLAUDE.md": "PARENT_SEED_RULE\n",
+      "{ws}\\imported.md": "IMPORTED_SEED_RULE\n",
+      "{ws}\\CLAUDE.local.md": "LOCAL_SEED_RULE\n",
+      "{ws}\\.claude\\rules\\scoped.md": "---\npaths:\n  - child/**\n---\nSCOPED_SEED_RULE\n",
+      "{ws}\\child\\CLAUDE.md": "CHILD_SEED_RULE\n",
+      "{ws}\\child\\notes.txt": "TITLE_CHILD_NOTE\n"
+    },
+    "claude-md": { "{ws}\\CLAUDE.md": "TITLE_LAYOUT_RULE\n@imported.md\n" },
+    "agents-md": { "{ws}\\AGENTS.md": "TITLE_AGENTS_RULE\n@imported.md\n" }
+  },
+  "requests": {
+    "count": 3,
+    "requestPath": "/v1/messages?beta=true",
+    "sessionNaming": {
+      "seq": 1,
+      "layout": "fixtures/context/interactive-instruction-layouts-120x40.json#/requests/request1",
+      "systemLengths": [70, 57, 3059],
+      "messages[0].content[0]": { "length": 219, "markers": ["TITLE_ORDER_PROMPT"] },
+      "omitted": "All instruction and note markers."
+    },
+    "main": {
+      "seq": 2,
+      "model": "claude-opus-5-5",
+      "tools": {
+        "count": 15,
+        "order": "fixtures/context/tool-search-120x40.json#/cases/0/observed/launches/0/requests/0/tools",
+        "definitions": "fixtures/context/tool-search-120x40.json#/cases/0/observed/definitions and fixtures/context/tool-search-120x40.json#/cases/0/observed/otherDefinitionsSha256 for the offered entries.",
+        "descriptionLengths": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+        "note": "descriptionLengths follows tools in wire order. Each input entry gives [type, description length] under input_schema.properties. A null type means the type key is absent. [] descends into items. * descends into additionalProperties. For tools[3] through tools[14] use fixtures/context/cache-family-switches-print.json#/requestLayout/tools/inputs by name.",
+        "inputs": {
+          "Agent": {
+            "description": ["string", 42],
+            "prompt": ["string", 33],
+            "subagent_type": ["string", 50],
+            "model": ["string", 358],
+            "effort": ["string", 341],
+            "isolation": ["string", 221]
+          },
+          "AskUserQuestion": {
+            "questions": ["array", 41],
+            "questions[].question": ["string", 247],
+            "questions[].header": ["string", 104],
+            "questions[].options": ["array", 228],
+            "questions[].options[].label": ["string", 130],
+            "questions[].options[].description": ["string", 131],
+            "questions[].options[].preview": ["string", 207],
+            "questions[].multiSelect": ["boolean", 122],
+            "answers": ["object", 50],
+            "annotations": ["object", 108],
+            "annotations.*.preview": ["string", 74],
+            "annotations.*.notes": ["string", 50],
+            "metadata": ["object", 77],
+            "metadata.source": ["string", 122]
+          },
+          "Bash": {
+            "command": ["string", 22],
+            "timeout": ["number", 70],
+            "description": ["string", 926],
+            "run_in_background": ["boolean", 50],
+            "dangerouslyDisableSandbox": ["boolean", 90]
+          }
+        }
+      },
+      "layout": "fixtures/context/interactive-instruction-layouts-120x40.json#/requests/request2",
+      "systemLengths": [70, 57, 7384],
+      "messages[0].content[0]": {
+        "kind": "{instructionsReminder}",
+        "claude-md": {
+          "length": 1066,
+          "markers": ["USER_SEED_RULE", "PARENT_SEED_RULE", "TITLE_LAYOUT_RULE", "@imported.md", "IMPORTED_SEED_RULE", "LOCAL_SEED_RULE"]
+        },
+        "agents-md": { "length": 726, "markers": ["USER_SEED_RULE", "PARENT_SEED_RULE", "LOCAL_SEED_RULE"] },
+        "note": "Markers appear in source order. The user file comes first, then the parent, then the workspace file and import when present, then the local file."
+      },
+      "messages[0].content[1]": { "kind": "{attributionReminder}", "length": 580, "modelName": "Opus 5.5" },
+      "messages[0].content[2]": { "type": "text", "text": "TITLE_ORDER_PROMPT" },
+      "messages[1].content[0]": {
+        "role": "system",
+        "kind": "environment",
+        "length": 10366,
+        "modelName": "Opus 5.5",
+        "modelId": "claude-opus-5-5"
+      },
+      "messageRoles": ["user", "system"]
+    },
+    "request3": {
+      "seq": 3,
+      "model": "claude-opus-5-5",
+      "tools": "as in requests.main",
+      "systemLengths": "as in requests.main",
+      "messageRoles": ["user", "system", "assistant", "user"],
+      "messages[0]": "unchanged from request 2, including all markers in their original blocks",
+      "messages[1]": "request 2's environment text as a plain string",
+      "messages[2].content[0]": "provider.scriptedReplies[0].toolUse with type tool_use and a string file_path",
+      "messages[3]": [
+        { "tool_use_id": "toolu_ito_{layout}_{i}_1", "type": "tool_result", "content": "1\tTITLE_CHILD_NOTE\n2\t" },
+        {
+          "type": "text",
+          "kind": "{nestedReminder}",
+          "length": 153,
+          "path": "{ws}\\child\\CLAUDE.md",
+          "markers": ["CHILD_SEED_RULE"]
+        },
+        {
+          "type": "text",
+          "kind": "{nestedReminder}",
+          "length": 161,
+          "path": "{ws}\\.claude\\rules\\scoped.md",
+          "markers": ["SCOPED_SEED_RULE"],
+          "cache_control": { "type": "ephemeral" }
+        }
+      ]
+    },
+    "observedOrder": "The gap is main1.tMs minus title.tMs on the mock's elapsed millisecond clock. All eight title requests arrived first. No pair tied. See fixtures/context/external-imports-dialog-120x40.json#/requests/observedOrder for other launches."
+  },
+  "cases": [
+    {
+      "name": "ito-claude-md-1",
+      "layout": "claude-md",
+      "title": { "seq": 1, "tMs": 5772 },
+      "main1": { "seq": 2, "tMs": 5773 },
+      "gapMs": 1,
+      "tiedAtMs": false
+    },
+    {
+      "name": "ito-claude-md-2",
+      "layout": "claude-md",
+      "title": { "seq": 1, "tMs": 5996 },
+      "main1": { "seq": 2, "tMs": 5997 },
+      "gapMs": 1,
+      "tiedAtMs": false
+    },
+    {
+      "name": "ito-claude-md-3",
+      "layout": "claude-md",
+      "title": { "seq": 1, "tMs": 5748 },
+      "main1": { "seq": 2, "tMs": 5749 },
+      "gapMs": 1,
+      "tiedAtMs": false
+    },
+    {
+      "name": "ito-claude-md-4",
+      "layout": "claude-md",
+      "title": { "seq": 1, "tMs": 6707 },
+      "main1": { "seq": 2, "tMs": 6708 },
+      "gapMs": 1,
+      "tiedAtMs": false
+    },
+    {
+      "name": "ito-agents-md-1",
+      "layout": "agents-md",
+      "title": { "seq": 1, "tMs": 6435 },
+      "main1": { "seq": 2, "tMs": 6436 },
+      "gapMs": 1,
+      "tiedAtMs": false
+    },
+    {
+      "name": "ito-agents-md-2",
+      "layout": "agents-md",
+      "title": { "seq": 1, "tMs": 6332 },
+      "main1": { "seq": 2, "tMs": 6334 },
+      "gapMs": 2,
+      "tiedAtMs": false
+    },
+    {
+      "name": "ito-agents-md-3",
+      "layout": "agents-md",
+      "title": { "seq": 1, "tMs": 5950 },
+      "main1": { "seq": 2, "tMs": 5951 },
+      "gapMs": 1,
+      "tiedAtMs": false
+    },
+    {
+      "name": "ito-agents-md-4",
+      "layout": "agents-md",
+      "title": { "seq": 1, "tMs": 5476 },
+      "main1": { "seq": 2, "tMs": 5478 },
+      "gapMs": 2,
+      "tiedAtMs": false
+    }
+  ],
+  "expected": {
+    "everyCase": {
+      "start": "Rows 1–3, 35–36 and 38–39 as in fixtures/context/tool-search-120x40.json#/cases/0/observed/launches/0/steps/0/rows. Row 37 as in fixtures/context/memory-and-context-120x40.json#/steps/5/rows/37. Other rows blank.",
+      "screenAfterReply": {
+        "6": "❯ TITLE_ORDER_PROMPT",
+        "8": "as in fixtures/context/interactive-instruction-layouts-120x40.json#/cases/0/screenAfterReply/13",
+        "9": "as in fixtures/context/interactive-instruction-layouts-120x40.json#/cases/0/screenAfterReply/14",
+        "10": "  ⎿ \u00a0Loaded .claude\\rules\\scoped.md",
+        "12": "● TITLE_ORDER_DONE",
+        "14": "as in fixtures/context/interactive-instruction-layouts-120x40.json#/cases/0/screenAfterReply/18",
+        "note": "At reply-settled all other rows match start. No absolute run path appears."
+      },
+      "captureExit": 0,
+      "exitCode": 0,
+      "stepFailures": [],
+      "leftoverProcesses": [],
+      "nonLoopback": [],
+      "workspaceAfterExit": "The workspace seed files are unchanged.",
+      "profileAfterExit": "fixtures/context/interactive-instruction-layouts-120x40.json#/expected/everyCase/profileAfterExit plus the seeded settings.json and CLAUDE.md.",
+      "temporaryDirectoryAfterExit": "fixtures/context/interactive-instruction-layouts-120x40.json#/expected/everyCase/temporaryDirectoryAfterExit"
+    }
+  },
+  "negativePath": "TITLE_AGENTS_RULE occurs in no request. In agents-md neither @imported.md nor IMPORTED_SEED_RULE occurs. CHILD_SEED_RULE and SCOPED_SEED_RULE occur only after the Read in request 3.",
+  "identity": {
+    "undecided": {
+      "header": "Claude Code v2.1.337 on row 1 and Opus 5.5 on row 2 of both snapshots.",
+      "paths": "CLAUDE.md on row 9 and .claude on row 10 of reply-settled.",
+      "request": "Claude Code, Claude and Anthropic occur in bundled text. The attribution in requests 2 and 3 names Claude Opus 5.5. The descriptions of tools[6] and tools[9] name Claude and Anthropic respectively.",
+      "aliasTargets": "The captured model IDs and labels follow fixtures/selection/print-model-alias-and-unknown.json#/identity/undecided/aliasTargets."
+    }
+  },
+  "normalizations": [
+    "{home} is the per-run root, {profile} its profile directory and {ws} its ws directory. Paths in files and tool inputs use backslashes. The projects key for {ws} uses forward slashes.",
+    "{projectKey} is the workspace path with each non-alphanumeric character replaced by a hyphen. {epochMs} is the backup timestamp in milliseconds. {sessionId} is the Session UUID in the journal filename.",
+    "{dummyKey} is the per-run key with the sk-ant-api03- prefix. {mockPort} and {proxyPort} replace the Provider and proxy ports. {gitSh} and {sshStub} replace the shell and SSH stub paths.",
+    "Lengths count Unicode characters in the captured text before path substitution. Message and block indexes start at zero. The mock numbers requests from one.",
+    "{wtSession} is the WT_SESSION value. {layout} is claude-md or agents-md and {i} is the final number of the case name in the scripted message and tool IDs.",
+    "Rows are zero-based. Strip trailing ASCII spaces only. Keep U+00A0 after the empty composer prompt and after the space following ⎿. On row 14, {verb}, {n} and {clock} replace the completion verb, elapsed seconds and local time.",
+    "Arrival times and gaps are observations. They do not set a deadline or a required order.",
+    "systemLengths lists the character counts of system[0], system[1] and system[2] in order.",
+    "{instructionsReminder} and {attributionReminder} follow fixtures/context/instruction-files-print.json#/requestLayout. {nestedReminder} labels a text block containing a file path and its instruction marker after the tool result."
+  ],
+  "coverage": "One run per named case, four fresh launches per layout. All eight agreed on the request sequence, models, tool counts, prompt positions, Read result, child and scoped reminders, normalized screens and exit status. Within each layout the instruction markers and lengths agreed. These adapted seeds do not reproduce the two original layouts in fixtures/context/interactive-instruction-layouts-120x40.json#/layouts. These runs establish no fixed order or timing bound."
+}

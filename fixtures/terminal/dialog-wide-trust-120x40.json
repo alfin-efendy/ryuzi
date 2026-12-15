@@ -1,0 +1,135 @@
+{
+  "case": "dialog-wide-trust-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "b6c8a020-3a0c-4072-9c02-7e89b76597f7",
+  "platform": "Windows",
+  "host": "Inbox Windows pseudo console (conhost) with WT_SESSION set. Rows and cells are those of the capture's screen model.",
+  "conditions": [
+    "Each run used the default fullscreen renderer inside a command sandbox with a fresh home, profile, app data, temporary directory and workspace. The comparator's SHA-256 prefix was 22c67de30d21ccd5.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile} and the working directory is {home}\\ws. PATH contains only system directories without git. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points to a stub.",
+    "NO_COLOR, DISABLE_TELEMETRY, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are all set to 1. HTTP_PROXY and HTTPS_PROXY point to a closed loopback port. NO_PROXY=127.0.0.1,localhost.",
+    "The profile's .claude.json sets hasCompletedOnboarding to true and lastOnboardingVersion to 2.1.337. customApiKeyResponses.approved contains the dummy key's last 20 characters. The profile's settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The profile seed has no projects key. The workspace is empty. The two trust-git cases have a local Git repository at {home} with no remote. The other two have no repository.",
+    "The path component is ws-a followed by 60 copies of 漢 (U+6F22). The directory just before it has an extra x in p1. asciiPrefixWidth counts the path through ws-a, excluding the row indent.",
+    "Wait for the trust dialog, sleep 2000 ms and take trust-wide before any key. Each case has two independent launches with different keys after this snapshot.",
+    "ANTHROPIC_API_KEY holds a dummy key and ANTHROPIC_BASE_URL points to the loopback mock. The queue was empty and the specified title reply was 'ok'. The mock's command line was not captured."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": [],
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "trust-p0",
+      "asciiPrefixWidth": 52,
+      "rows": { "4": " {probeDir}\\c02-b\\t0\\ws-a{33 × 漢}", "5": " {27 × 漢}\\{run}\\ws" },
+      "pathRows": [
+        { "row": 4, "displayWidth": 119, "hanCount": 33, "lastOccupiedCol": 118, "lastWideSpan": [117, 118] },
+        { "row": 5, "displayWidth": 64, "hanCount": 27, "lastOccupiedCol": 63, "lastWideSpan": [53, 54] }
+      ]
+    },
+    {
+      "name": "trust-p1",
+      "asciiPrefixWidth": 53,
+      "rows": { "4": " {probeDir}\\c02-b\\t0x\\ws-a{32 × 漢}", "5": " {28 × 漢}\\{run}\\ws" },
+      "pathRows": [
+        { "row": 4, "displayWidth": 118, "hanCount": 32, "lastOccupiedCol": 117, "lastWideSpan": [116, 117] },
+        { "row": 5, "displayWidth": 66, "hanCount": 28, "lastOccupiedCol": 65, "lastWideSpan": [55, 56] }
+      ]
+    },
+    {
+      "name": "trust-git-p0",
+      "asciiPrefixWidth": 52,
+      "rows": {
+        "4": " {probeDir}\\c02-b\\g0\\ws-a{33 × 漢}",
+        "5": " {27 × 漢}\\{run}\\ws",
+        "15": " │ {probeDir}/c02-b/g0/ws-a{32 × 漢}",
+        "16": " │ {28 × 漢}/{run}"
+      },
+      "pathRows": [
+        { "row": 4, "displayWidth": 119, "hanCount": 33, "lastOccupiedCol": 118, "lastWideSpan": [117, 118] },
+        { "row": 5, "displayWidth": 64, "hanCount": 27, "lastOccupiedCol": 63, "lastWideSpan": [53, 54] },
+        { "row": 15, "displayWidth": 119, "hanCount": 32, "lastOccupiedCol": 118, "lastWideSpan": [117, 118] },
+        { "row": 16, "displayWidth": 65, "hanCount": 28, "lastOccupiedCol": 64, "lastWideSpan": [57, 58] }
+      ]
+    },
+    {
+      "name": "trust-git-p1",
+      "asciiPrefixWidth": 53,
+      "rows": {
+        "4": " {probeDir}\\c02-b\\g0x\\ws-a{32 × 漢}",
+        "5": " {28 × 漢}\\{run}\\ws",
+        "15": " │ {probeDir}/c02-b/g0x/ws-a{31 × 漢}",
+        "16": " │ {29 × 漢}/{run}"
+      },
+      "pathRows": [
+        { "row": 4, "displayWidth": 118, "hanCount": 32, "lastOccupiedCol": 117, "lastWideSpan": [116, 117] },
+        { "row": 5, "displayWidth": 66, "hanCount": 28, "lastOccupiedCol": 65, "lastWideSpan": [55, 56] },
+        { "row": 15, "displayWidth": 118, "hanCount": 31, "lastOccupiedCol": 117, "lastWideSpan": [116, 117] },
+        { "row": 16, "displayWidth": 67, "hanCount": 29, "lastOccupiedCol": 66, "lastWideSpan": [59, 60] }
+      ]
+    }
+  ],
+  "expected": {
+    "trustDialog": {
+      "label": "trust-wide",
+      "buffer": "main",
+      "styles": [],
+      "softWrappedRows": [],
+      "frame": "The workspace rows replace rows 4 and 5 of fixtures/terminal/header-path-overflow.json at expected.trustDialog.120x40.rows. Rows 7–8 and 12 match rows 6–7 and 11 of fixtures/terminal/trust-git-subfolder-and-home.json at $.repositoryDialogRows.rows. Row 10 matches $.repositoryDialogRows.rows[\"9\"] there.",
+      "workspaceOnly": {
+        "selectedRow": 14,
+        "cursor": { "visible": false, "row": 17, "column": 33 },
+        "choices": "Rows 14, 15 and 17 are fixtures/terminal/header-path-overflow.json at expected.trustDialog.120x40.rows 14, 15 and 17, with '❯ No, exit' selected."
+      },
+      "repository": {
+        "selectedRow": 20,
+        "cursor": { "visible": false, "row": 23, "column": 33 },
+        "rows": {
+          "17": " This repository holds your home folder. Saying yes trusts every folder in it, including anything added later, but not",
+          "18": " other repositories. This repository's settings can run commands."
+        },
+        "choices": "Row 14 and rows 20, 21 and 23 are fixtures/terminal/trust-git-subfolder-and-home.json at repositoryDialogRows.rows 13, 17, 18 and 20, with '❯ No, exit' selected. Both repository path rows start with ' │ ' and use forward slashes."
+      },
+      "rule": "The workspace uses backslashes. In both the workspace and repository paths the last 漢 before the break ends at column 118 for p0 and 117 for p1. Column 119 is empty. The next 漢 starts the continuation after the same indent."
+    }
+  },
+  "launches": [
+    {
+      "name": "run-1",
+      "keys": ["Down", "Enter"],
+      "expect": {
+        "afterAccept": "A 400 ms sleep separates Down and Enter. After the 15000 ms wait for exit, the snapshot labeled after-decline shows the alternate-screen composer.",
+        "then": ["Ctrl+C", "Ctrl+C"],
+        "exitCode": 0,
+        "providerRequests": 0,
+        "profileProjects": {
+          "workspaceOnly": "As in fixtures/terminal/trust-two-workspaces.json at $.launches[0].expect.profileProjects with {workspaceFwd} for {workspaceAFwd}.",
+          "repository": "As in fixtures/terminal/trust-git-subfolder-and-home.json at $.sequences[0].launches[0].expect.profileProjects with {homeFwd} for {repoFwd}."
+        }
+      }
+    },
+    {
+      "name": "run-2",
+      "keys": ["Enter"],
+      "expect": {
+        "providerRequests": 0,
+        "afterExit": "The exit code matches fixtures/terminal/trust-decline.json at $.launches[0].expect.exitCode. The lines at $.launches[0].expect.rowsFromTop[20] and [21] there appear at rows 19–20 without Git and 25–26 with Git. The visible cursor is at column 0 of row 21 or 27 respectively. Both cleanup Ctrl+C writes follow process exit.",
+        "files": "Only the projects key and workspace state are compared here. Both match fixtures/terminal/trust-decline.json at $.launches[0].expect.files."
+      }
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "productName": "Claude Code in trust-wide row 10 and the first exit line of run-2. The second exit line uses the command claude.",
+      "profileFormat": "The comparator records trust in .claude.json."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile subdirectory and {workspaceFwd} the absolute workspace path with forward slashes.",
+    "{homeFwd} is {home} with forward slashes. {run} is run-1 or run-2, the final component of {home}.",
+    "{probeDir} replaces the 38 ASCII cells before the separator preceding c02-b, using the separators shown in each row. {N × 漢} is N copies of 漢.",
+    "Rows and columns are zero-based. displayWidth counts the indent and two cells per 漢 before path substitution. lastWideSpan includes both endpoints. The full rows preserve the first 60 characters and any remaining suffix."
+  ],
+  "coverage": "Two runs for each of trust-p0, trust-p1, trust-git-p0 and trust-git-p1 (eight launches). Each pair agreed on the normalized trust-wide rows, widths, wide cells, selection, cursor, styles, soft wraps and zero requests. Only run-2 declined. Only run-1 accepted. No repeat of either decision for a given path. Other sizes, renderers and Windows Terminal itself were not covered."
+}

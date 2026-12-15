@@ -208,7 +208,7 @@
   "staticReading": {
     "source": "chunk-hazx8h7g.js (the dialog), chunk-9znkp7ez.js (its export), chunk-tjy9h1te.js (the startup order)",
     "notes": [
-      "shown after the trust step and the project MCP server step, when neither flag is set and a non-user instruction file imports a path outside its bounds or through a link",
+      "shown after the trust step and the project MCP server step, when neither flag is set and a non-user instruction file imports a path outside its bounds. In imports-dialog-link-symlink, the comparator opened the composer without a dialog and both flags remained absent.",
       "up to 8 imports are listed; with more, the first 6 and the two summary rows; a long path is cut in the middle",
       "No is listed first and focused; Esc is the disable action; input within 250 ms of the dialog opening is ignored",
       "a choice writes hasClaudeMdExternalIncludesApproved (the choice) and hasClaudeMdExternalIncludesWarningShown true into the project's entry",

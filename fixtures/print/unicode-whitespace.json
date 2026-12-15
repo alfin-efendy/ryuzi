@@ -1,0 +1,350 @@
+{
+  "case": "print-unicode-whitespace",
+  "family": "F01",
+  "status": "characterized",
+  "evidenceId": "ac8ea854-3241-4d13-bb6c-45048e9fc800",
+  "platform": "Windows",
+  "host": "none: all three standard streams piped",
+  "comparator": "SHA-256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Inside a command sandbox. Each run has a fresh home, profile, temporary directory and trusted workspace. HOME and USERPROFILE name {home}. TEMP and TMP name {home}\\temp. The working directory is {ws}.",
+    "The initial {profile}\\.claude.json contains only projects with hasTrustDialogAccepted true under the forward-slash spelling of {ws}. User settings in {profile}\\settings.json are {\"disableAutoMode\":\"disable\"}.",
+    "System PATH, color off, telemetry, nonessential traffic and updates disabled. HTTP_PROXY and HTTPS_PROXY point at a dead loopback proxy. NO_PROXY=127.0.0.1,localhost. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points at a stub.",
+    "Dummy API key and a loopback mock. The default reply for a title request is ok. Stdin closes at EOF after the stated bytes, immediately for empty stdin.",
+    "Each queued stream starts with 12 input tokens and 1 output token, sends one block in one delta and finishes with 5 output tokens. The mock substitutes the requested model."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "reply": "UNICODE_DONE",
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 5
+    }
+  },
+  "cases": [
+    {
+      "name": "c3-arg-00a0",
+      "argv": [
+        "-p",
+        "\u00a0",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c3_a1",
+        "stop_reason": "end_turn",
+        "requestSeq": null
+      },
+      "expect": {
+        "stdoutUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "fixtures/print/whitespace-only-input.json expected.stderrUtf8",
+        "stderrLineCount": 1
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 124,
+        "seconds": 2.32
+      }
+    },
+    {
+      "name": "c3-arg-2003",
+      "argv": [
+        "-p",
+        "\u2003",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c3_a2",
+        "stop_reason": "end_turn",
+        "requestSeq": null
+      },
+      "expect": {
+        "stdoutUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "fixtures/print/whitespace-only-input.json expected.stderrUtf8",
+        "stderrLineCount": 1
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 124,
+        "seconds": 1.65
+      }
+    },
+    {
+      "name": "c3-arg-0085",
+      "argv": [
+        "-p",
+        "\u0085",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c3_a3",
+        "stop_reason": "end_turn",
+        "requestSeq": 1
+      },
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "UNICODE_DONE"
+        },
+        "stdoutJsonAbsentKeys": [
+          "error",
+          "errors"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "promptCodePoints": [
+          "U+0085"
+        ],
+        "promptBlockUtf8": "\u0085",
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7117
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9262
+        }
+      },
+      "observed": {
+        "stdoutBytes": 1687,
+        "stderrBytes": 0,
+        "seconds": 1.64,
+        "stdoutPrefix60": "{\"duration_api_ms\":22,\"stop_reason\":\"end_turn\",\"session_id\":"
+      }
+    },
+    {
+      "name": "c3-arg-feff",
+      "argv": [
+        "-p",
+        "\ufeff",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c3_a4",
+        "stop_reason": "end_turn",
+        "requestSeq": null
+      },
+      "expect": {
+        "stdoutUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "fixtures/print/whitespace-only-input.json expected.stderrUtf8",
+        "stderrLineCount": 1
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 124,
+        "seconds": 1.5
+      }
+    },
+    {
+      "name": "c3-stdin-00a0",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "\u00a0\n",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c3_s1",
+        "stop_reason": "end_turn",
+        "requestSeq": null
+      },
+      "expect": {
+        "stdoutUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "fixtures/print/whitespace-only-input.json expected.stderrUtf8",
+        "stderrLineCount": 1
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 124,
+        "seconds": 1.47
+      }
+    },
+    {
+      "name": "c3-stdin-2003",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "\u2003\n",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c3_s2",
+        "stop_reason": "end_turn",
+        "requestSeq": null
+      },
+      "expect": {
+        "stdoutUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "fixtures/print/whitespace-only-input.json expected.stderrUtf8",
+        "stderrLineCount": 1
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 124,
+        "seconds": 1.48
+      }
+    },
+    {
+      "name": "c3-stdin-0085",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "\u0085\n",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c3_s3",
+        "stop_reason": "end_turn",
+        "requestSeq": 1
+      },
+      "expect": {
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "UNICODE_DONE"
+        },
+        "stdoutJsonAbsentKeys": [
+          "error",
+          "errors"
+        ],
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "providerRequests": 1,
+        "promptCodePoints": [
+          "U+0085",
+          "U+000A"
+        ],
+        "promptBlockUtf8": "\u0085\n",
+        "proseCharacters": {
+          "systemTextCharacters": [
+            74,
+            62,
+            7121
+          ],
+          "messages[0].content[0].text": 580,
+          "messages[1].content[0].text": 9264
+        }
+      },
+      "observed": {
+        "stdoutBytes": 1688,
+        "stderrBytes": 0,
+        "seconds": 2.35,
+        "stdoutPrefix60": "{\"duration_api_ms\":29,\"stop_reason\":\"end_turn\",\"session_id\":"
+      }
+    },
+    {
+      "name": "c3-stdin-feff",
+      "argv": [
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        "claude-opus-5-5"
+      ],
+      "stdinUtf8": "\ufeff\n",
+      "queuedReply": {
+        "file": "queue-1.sse",
+        "id": "msg_c3_s4",
+        "stop_reason": "end_turn",
+        "requestSeq": null
+      },
+      "expect": {
+        "stdoutUtf8": "",
+        "exitCode": 1,
+        "providerRequests": 0,
+        "stderrUtf8": "fixtures/print/whitespace-only-input.json expected.stderrUtf8",
+        "stderrLineCount": 1
+      },
+      "observed": {
+        "stdoutBytes": 0,
+        "stderrBytes": 124,
+        "seconds": 1.49
+      }
+    }
+  ],
+  "expected": {
+    "stdoutFraming": "fixtures/print/json-result.json expected.stdoutFraming",
+    "stdoutJsonTemplate": "fixtures/print/json-result.json expected.stdoutJsonTemplate for key order. The fields recorded here are the ones compared.",
+    "request": {
+      "model": "claude-opus-5-5",
+      "toolsOffered": "fixtures/authorization/bash-default-deny-print.json expected.toolsOffered",
+      "toolInputs": "fixtures/cli/combined-continue-prompt.json expected.request.propertiesInOrder and fixtures/cli/combined-continue-prompt.json expected.request.findingProperties",
+      "descriptionCharacters": "fixtures/cli/combined-continue-prompt.json expected.request.descriptionCharacters",
+      "promptPlacement": "Request 1, user messages[0].content[1].text"
+    },
+    "whitespace": "The six refusals have the streams and status of fixtures/print/whitespace-only-input.json expected even with JSON selected. Neither U+0085 case emits a diagnostic.",
+    "processes": {
+      "runningAfterExit": 0
+    },
+    "nonLoopback": []
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the supplied model ID.",
+      "profile": ".claude.json and CLAUDE_CONFIG_DIR are comparator names."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws directory and {profile} its profile directory. {dummyKey} and {mockPort} stand for the per-run key and loopback port.",
+    "Each case queues provider.reply once with the ID in queuedReply. The file name is relative to the capture. requestSeq counts from one and is null for an unused reply.",
+    "Elapsed seconds and stream byte counts are observations before normalization.",
+    "Message, block and tool indexes start at zero. Prose lengths count Unicode code points before substitutions. systemTextCharacters follows system[].text in order. Tool description lengths follow tools[].description in every request. No case markers occur in those descriptions or the system text."
+  ],
+  "coverage": "8 variants of print-unicode-whitespace, one run each inside a command sandbox. No repeat runs to compare. Exact pipe closure times and onboarding status are unverified. Argument and stdin agree on acceptance for each code point."
+}

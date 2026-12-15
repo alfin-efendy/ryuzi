@@ -1,0 +1,99 @@
+{
+  "case": "editor-hint-graphemes-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "b6c8a020-3a0c-4072-9c02-7e89b76597f7",
+  "platform": "Windows",
+  "host": "Inbox Windows pseudo console (conhost) with WT_SESSION set. Rows and cells are those of the capture's screen model.",
+  "conditions": [
+    "Each run used the default fullscreen renderer inside a command sandbox with a fresh home, profile, app data, temporary directory and workspace. The comparator's SHA-256 prefix was 22c67de30d21ccd5.",
+    "HOME and USERPROFILE point to {home}, CLAUDE_CONFIG_DIR to {profile} and the working directory is {home}\\ws. PATH contains only system directories without git. GIT_ALLOW_PROTOCOL=file, GIT_TERMINAL_PROMPT=0 and GIT_SSH_COMMAND points to a stub.",
+    "NO_COLOR, DISABLE_TELEMETRY, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, CLAUDE_CODE_DISABLE_CLAUDE_MDS and CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL are all set to 1. HTTP_PROXY and HTTPS_PROXY point to a closed loopback port. NO_PROXY=127.0.0.1,localhost.",
+    "The profile's .claude.json sets hasCompletedOnboarding to true and lastOnboardingVersion to 2.1.337. customApiKeyResponses.approved contains the dummy key's last 20 characters. The profile's settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The seed includes projects[{workspaceFwd}].hasTrustDialogAccepted true.",
+    "EDITOR is unset. Each launch sets VISUAL to the case's value. No editor was launched.",
+    "Wait for the composer, sleep 1500 ms and take start. Type EDITOR_DRAFT, sleep 300 ms, press Ctrl+J, sleep 400 ms and take editor-hint. Press Ctrl+C, sleep 500 ms and take editor-clear. Press Ctrl+C twice to exit.",
+    "ANTHROPIC_API_KEY holds a dummy key and ANTHROPIC_BASE_URL points to the loopback mock. The queue was empty and the specified title reply was 'ok'. The mock's command line was not captured."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "cases": [
+    {
+      "name": "eh-zwj",
+      "env": { "VISUAL": "👩‍💻" },
+      "hint": "ctrl+g to edit in 👩‍",
+      "cells": [98, 117],
+      "cols114to119": ["114 U+006E", "115 U+0020", "116–117 U+1F469 U+200D", "118–119 empty"],
+      "wideCells": [[34, 116, "👩‍"]],
+      "note": "The input ends in U+1F4BB. Row 34 ends at U+200D in the same wide cell as U+1F469.",
+      "cursor": { "visible": false, "row": 37, "column": 119 },
+      "styles": [[37, 2, 3, "inverse"]],
+      "clearStyles": [[37, 2, 3, "inverse"]],
+      "softWrappedRows": [35, 36, 38]
+    },
+    {
+      "name": "eh-skin",
+      "env": { "VISUAL": "👍🏽" },
+      "hint": "ctrl+g to edit in 👍🏽",
+      "cells": [98, 119],
+      "cols114to119": ["114 U+006E", "115 U+0020", "116–117 U+1F44D", "118–119 U+1F3FD"],
+      "wideCells": [[34, 116, "👍"], [34, 118, "🏽"]],
+      "cursor": { "visible": false, "row": 37, "column": 119 },
+      "styles": [[37, 2, 3, "inverse"]],
+      "clearStyles": [[37, 2, 3, "inverse"]],
+      "softWrappedRows": [34, 35, 36, 38]
+    },
+    {
+      "name": "eh-flag",
+      "env": { "VISUAL": "🇮🇩" },
+      "hint": "ctrl+g to edit in 🇮🇩──",
+      "cells": [98, 119],
+      "cols114to119": ["114 U+006E", "115 U+0020", "116 U+1F1EE", "117 U+1F1E9", "118 U+2500", "119 U+2500"],
+      "wideCells": [],
+      "rows": { "35": "{118 × ─}❯ ", "36": "EDITOR_DRAFT", "37": "" },
+      "note": "Row 34 ends with two rule cells. The prompt is at columns 118–119 of row 35 and the draft begins at column 0 of row 36.",
+      "cursor": { "visible": false, "row": 37, "column": 118 },
+      "styles": [[37, 0, 1, "inverse"]],
+      "clearStyles": [],
+      "softWrappedRows": [34, 35, 36, 38]
+    },
+    {
+      "name": "eh-han",
+      "env": { "VISUAL": "漢字" },
+      "hint": "ctrl+g to edit in 漢字",
+      "cells": [96, 117],
+      "cols114to119": ["114–115 U+6F22", "116–117 U+5B57", "118–119 empty"],
+      "wideCells": [[34, 114, "漢"], [34, 116, "字"]],
+      "cursor": { "visible": false, "row": 37, "column": 119 },
+      "styles": [[37, 2, 3, "inverse"]],
+      "clearStyles": [[37, 2, 3, "inverse"]],
+      "softWrappedRows": [35, 36, 38]
+    }
+  ],
+  "expected": {
+    "hintRow": "At editor-hint, hint gives all occupied text on row 34, including any rule cells. The prefix matches fixtures/terminal/editor-name-hint-120x40.json at $.expected.hintRow. In eh-skin the modifier occupies columns 118–119, extending past the one-based cell 118 in fixtures/terminal/composer-editing-120x40.json at $.layout.aboveDraft. The full-width rule above the draft matches that layout except in eh-flag.",
+    "rows": { "36": "❯ EDITOR_DRAFT", "37": "" },
+    "drawnCursor": "The rows above apply unless a case gives its own rows. The inverse cell on row 37 is at column 2 except in eh-flag, where it is at column 0.",
+    "editorClear": {
+      "rows": { "37": "❯ " },
+      "cursor": { "visible": false, "row": 39, "column": 51 },
+      "frame": "Row 34 after Ctrl+C matches fixtures/terminal/editor-ide-name-hint-120x40.json at $.expected.hintRow and fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json at $.expected.hintRow. At start and editor-clear, rows 35–39 have the text of fixtures/authorization/mode-cycle-no-auto-120x40.json at steps[0].rows, with U+00A0 after ❯. At editor-clear only eh-flag has no inverse span."
+    },
+    "exitCode": 0,
+    "providerRequests": 0
+  },
+  "identity": {
+    "undecided": {
+      "model": "claude-opus-5-5 is the comparator model ID in argv.",
+      "profileFormat": "The comparator's .claude.json contains the workspace trust entry."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {profile} its profile subdirectory and {workspaceFwd} the absolute workspace path with forward slashes.",
+    "Rows and cells are zero-based. As in fixtures/terminal/editor-name-trim-and-ide-keys-120x40.json at normalizations, the cells pair gives the first and last occupied columns. cols114to119 lists inclusive spans with their code points. wideCells gives [row, first column, text] for each two-cell entry on row 34.",
+    "The hint omits the spaces before cells[0]. {118 × ─} is 118 copies of U+2500. U+00A0 following ❯ is retained. styles and clearStyles are [row, start, exclusive end, style] at editor-hint and editor-clear. cursor records the hidden terminal cursor separately. softWrappedRows was the same at both snapshots for each case.",
+    "Sleep values are scenario inputs. From the input write to the snapshot step record the four runs took 1298–1311 ms for editor-hint and 1378–1409 ms for editor-clear. These elapsed times are not compared."
+  ],
+  "coverage": "One run each of eh-zwj, eh-skin, eh-flag and eh-han (four launches). All four cleared the draft, sent no requests and exited 0. No VISUAL value was repeated. Ctrl+G, editor invocation, other sizes, the classic renderer and Windows Terminal itself were not covered."
+}
