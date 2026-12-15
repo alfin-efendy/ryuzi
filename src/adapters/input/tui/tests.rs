@@ -25,6 +25,7 @@ use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 mod panel;
+mod shortcuts;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;

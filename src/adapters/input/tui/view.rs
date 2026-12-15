@@ -413,7 +413,7 @@ pub fn text_width(width: usize) -> usize {
 /// screen (fixtures/terminal/paste-threshold-short-screens.json: no footer row at 9 and 8 rows,
 /// nor when three draft rows fill 12 rows or two fill 11). A tall draft shows at most
 /// [`draft_area`] rows, so the footer row stays (fixtures/terminal/tall-draft-footer.json).
-fn has_footer_row(draft_rows: usize, height: usize) -> bool {
+pub(super) fn has_footer_row(draft_rows: usize, height: usize) -> bool {
     2 * (draft_rows + 4) <= height
 }
 
@@ -434,6 +434,43 @@ fn footer_rows(footer: &str, width: usize) -> Vec<String> {
         .into_iter()
         .map(|row| format!("  {row}"))
         .collect()
+}
+
+pub(super) const SHORTCUTS: [&[&str]; 3] = [
+    &["/ for commands", "@ for file paths"],
+    &[
+        "esc esc to clear input",
+        "shift+tab to cycle modes",
+        "ctrl+o to see full transcript",
+        "backslash (\\) then enter for newline",
+    ],
+    &[],
+];
+
+/// Keep the full panel's column widths even when a column has no supported keys.
+/// The first two include a two-cell gap. Shrink all three proportionally between
+/// the outer margins, rounding cumulative boundaries to the nearest cell.
+fn shortcut_rows(width: usize, columns: [&[&str]; 3]) -> Vec<String> {
+    let available = text_width(width).min(84);
+    let edge = |units: usize| 2 + (available * units + 42) / 84;
+    let starts = [edge(0), edge(24), edge(59)];
+    let ends = [edge(24) - 2, edge(59) - 2, edge(84)];
+    let mut rows = Vec::<String>::new();
+    for (i, entries) in columns.into_iter().enumerate() {
+        let start = starts[i];
+        let cells = ends[i].saturating_sub(start);
+        let lines = entries.iter().flat_map(|entry| wrap::words(entry, cells));
+        for (index, line) in lines.enumerate() {
+            if index == rows.len() {
+                rows.push(String::new());
+            }
+            let row = &mut rows[index];
+            // All shortcut labels are ASCII.
+            row.push_str(&" ".repeat(start.saturating_sub(row.len())));
+            row.push_str(&line);
+        }
+    }
+    rows
 }
 
 /// The draft as drawn: its rows, the first after '❯' and a no-break space and the others
@@ -729,6 +766,7 @@ pub struct Frame<'a> {
     pub menu: Option<Menu>,
     pub notice: Option<String>,
     pub footer: Option<String>,
+    pub shortcuts: Option<[&'a [&'a str]; 3]>,
     pub model: Option<String>,
     /// The information notice under the header, after [`INFO`].
     pub info: Option<String>,
@@ -1000,10 +1038,17 @@ impl Frame<'_> {
             .0
             .saturating_sub(area_rows / 2)
             .min(rows - shown);
-        let footer = match (has_footer_row(shown, height), self.footer.as_deref()) {
-            (false, _) => Vec::new(),
-            (true, Some(footer)) => footer_rows(footer, width),
-            (true, None) => vec![String::new()],
+        let footer = if !has_footer_row(shown, height) {
+            Vec::new()
+        } else if let Some(columns) = self.shortcuts {
+            let mut rows = shortcut_rows(width, columns);
+            // Below 60x20 the panel was not measured. Show only the rows that fit.
+            rows.truncate(height.saturating_sub(shown + 3));
+            rows
+        } else if let Some(footer) = &self.footer {
+            footer_rows(footer, width)
+        } else {
+            vec![String::new()]
         };
         (shown, skipped, footer)
     }
@@ -1171,6 +1216,10 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.extend(menu.classic(width, height));
         return rows;
     }
+    if frame.shortcuts.is_some() {
+        rows.extend(frame.shown_draft(width, height).2);
+        return rows;
+    }
     let left = frame.footer.as_deref().unwrap_or_default();
     let footer = match &frame.notice {
         Some(notice) => {
@@ -1256,7 +1305,7 @@ pub(super) fn cut(text: &str, room: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::menu::Item;
     use super::*;
     use std::path::PathBuf;
@@ -1554,7 +1603,11 @@ mod tests {
 
     /// `frame` drawn on a screen `width` by `height`: its rows without trailing spaces, the
     /// covered cell of a wide character left out, and the inverse cells.
-    fn drawn(frame: &Frame, width: u16, height: u16) -> (Vec<String>, Vec<(usize, usize)>) {
+    pub(in super::super) fn drawn(
+        frame: &Frame,
+        width: u16,
+        height: u16,
+    ) -> (Vec<String>, Vec<(usize, usize)>) {
         use unicode_width::UnicodeWidthStr;
         let area = Rect::new(0, 0, width, height);
         let mut buf = Buffer::empty(area);

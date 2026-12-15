@@ -259,6 +259,7 @@ impl Files {
 #[derive(Debug, Default)]
 pub struct Composer {
     draft: Draft,
+    pub(super) shortcuts: bool,
     exit: Option<(ExitKey, Instant)>,
     esc: Option<Instant>,
     empty_esc: Option<Instant>,
@@ -378,6 +379,32 @@ impl Composer {
 
     pub fn draft(&self) -> &Draft {
         &self.draft
+    }
+
+    /// The shortcuts footer gets first refusal on composer input, even before
+    /// Escape can interrupt a running Turn. Other keys keep their usual handling.
+    pub(super) fn shortcut_input(&mut self, input: &Input, has_room: bool) -> bool {
+        if !has_room && *input == Input::Key(Key::Char('?')) {
+            self.shortcuts = false;
+            return false;
+        }
+        if self.shortcuts {
+            if *input == Input::Key(Key::Down) {
+                return true;
+            }
+            self.shortcuts = false;
+            return matches!(
+                input,
+                Input::Key(Key::Char('?') | Key::Esc | Key::Backspace | Key::Enter)
+            );
+        }
+        if *input == Input::Key(Key::Char('?')) && self.draft.is_empty() {
+            self.empty_esc = None;
+            self.exit = None;
+            self.shortcuts = true;
+            return true;
+        }
+        false
     }
 
     /// A withdrawn Turn's `prompt` comes back as the draft, the cursor at its end; a draft typed

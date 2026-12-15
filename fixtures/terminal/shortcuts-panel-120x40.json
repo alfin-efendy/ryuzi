@@ -1,0 +1,95 @@
+{
+  "case": "shortcuts-panel-120x40",
+  "family": "F02",
+  "status": "characterized",
+  "evidenceId": "4f0e4d0a-6d0b-4b55-9b83-3c1a52a0f2c1",
+  "platform": "Windows",
+  "host": "conpty-capture on the inbox Windows pseudo console (conhost)",
+  "conditions": [
+    "Pin 22c67de30d21ccd5, onboarded profile, trusted workspace shown as ~\\ws, loopback mock. No non-loopback connections were recorded.",
+    "Fullscreen at 120x40 with --permission-mode default and auto mode disabled by a setting, except for the sh-modes arguments below. Each sh-narrow launch resized to 80x24 or 60x20 before typing ?. The composer was empty unless specified.",
+    "sh-close used a fresh launch per key. sh-text typed a? in one launch and ? then a then Backspace in another. No requests in these cases or sh-open, sh-narrow and sh-modes.",
+    "sh-history submitted Say hi. before opening. sh-turn submitted Hello. and opened before the reply. Each made one request. sh-modes launched with --permission-mode plan and acceptEdits."
+  ],
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--permission-mode", "default"],
+  "stdinUtf8": null,
+  "expected": {
+    "columns": [
+      ["! for shell mode", "/ for commands", "@ for file paths", "/btw for side question"],
+      ["esc esc to clear input", "shift+tab to cycle modes", "ctrl+o to see full transcript", "ctrl+t to toggle tasks", "backslash (\\) then enter for newline"],
+      ["ctrl+shift+_ to undo", "alt+v to paste images", "alt+p to switch model", "ctrl+s to stash prompt", "ctrl+g to edit in $EDITOR", "/keybindings to customize"]
+    ],
+    "layouts": [
+      {
+        "size": [120, 40],
+        "starts": [2, 26, 61],
+        "rows": [
+          "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+          "  / for commands          shift+tab to cycle modes           alt+v to paste images",
+          "  @ for file paths        ctrl+o to see full transcript      alt+p to switch model",
+          "  /btw for side question  ctrl+t to toggle tasks             ctrl+s to stash prompt",
+          "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+          "                          newline                            /keybindings to customize"
+        ]
+      },
+      {
+        "size": [80, 24],
+        "starts": [2, 24, 55],
+        "rows": [
+          "  ! for shell mode      esc esc to clear input         ctrl+shift+_ to undo",
+          "  / for commands        shift+tab to cycle modes       alt+v to paste images",
+          "  @ for file paths      ctrl+o to see full transcript  alt+p to switch model",
+          "  /btw for side         ctrl+t to toggle tasks         ctrl+s to stash prompt",
+          "  question              backslash (\\) then enter for   ctrl+g to edit in",
+          "                        newline                        $EDITOR",
+          "                                                       /keybindings to",
+          "                                                       customize"
+        ]
+      },
+      {
+        "size": [60, 20],
+        "starts": [2, 18, 41],
+        "rows": [
+          "  ! for shell     esc esc to clear       ctrl+shift+_ to",
+          "  mode            input                  undo",
+          "  / for commands  shift+tab to cycle     alt+v to paste",
+          "  @ for file      modes                  images",
+          "  paths           ctrl+o to see full     alt+p to switch",
+          "  /btw for side   transcript             model",
+          "  question        ctrl+t to toggle       ctrl+s to stash",
+          "                  tasks                  prompt",
+          "                  backslash (\\) then     ctrl+g to edit in",
+          "                  enter for newline      $EDITOR",
+          "                                         /keybindings to",
+          "                                         customize"
+        ]
+      }
+    ],
+    "keys": [
+      { "key": "?", "open": false, "draft": "" },
+      { "key": "Escape", "open": false, "draft": "" },
+      { "key": "Backspace", "open": false, "draft": "" },
+      { "key": "Enter", "open": false, "draft": "", "requests": 0 },
+      { "key": "a", "open": false, "draft": "a" },
+      { "key": "Space", "open": false, "draft": " ", "cursorColumn": 3 },
+      { "key": "Down", "open": true, "draft": "" },
+      { "key": "Ctrl+C", "open": false, "draft": "", "hint": "  Press Ctrl-C again to exit" }
+    ],
+    "placement": "sh-open and sh-history replace the footer below the lower rule. The upper rule moves from row 36 to 31 and back. History stays at rows 6 to 10 including ● HIST-DONE on row 8.",
+    "text": "a? stays literal. Typing a on the panel inserts it and Backspace then clears it without reopening.",
+    "turn": "The same rows remain after ● TURN-DONE replaces the running state. Plan and acceptEdits show the same panel."
+  },
+  "difference": {
+    "leftOut": [
+      "! for shell mode", "/btw for side question", "ctrl+t to toggle tasks",
+      "ctrl+shift+_ to undo", "alt+v to paste images", "alt+p to switch model",
+      "ctrl+s to stash prompt", "ctrl+g to edit in $EDITOR", "/keybindings to customize"
+    ],
+    "rule": "Remove unsupported entries with their continuation rows. Close gaps within each column and keep its start cell."
+  },
+  "normalizations": [
+    "Only rows under the lower rule are listed, with trailing spaces trimmed. Row and column numbers start at zero. The Space key is distinguished by its cursor. Ctrl+C's immediate hint expires before the final snapshot."
+  ],
+  "coverage": "sh-open, sh-close, sh-text, sh-narrow, sh-history, sh-turn and sh-modes. The second sh-text launch ended by harness termination after its snapshots. The agents suffix and classic renderer are outside this comparison."
+}

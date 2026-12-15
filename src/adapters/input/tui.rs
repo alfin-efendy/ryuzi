@@ -1189,6 +1189,7 @@ struct Shown {
     menu: Option<Menu>,
     notice: Option<String>,
     footer: Option<String>,
+    shortcuts: bool,
     model: Option<String>,
     startup: Option<String>,
     spinner: Option<String>,
@@ -1267,6 +1268,10 @@ impl Shell<'_> {
         }
         if let Some(skills) = &self.skills {
             skills.input(now);
+        }
+        let shortcut_room = view::has_footer_row(1, height);
+        if !self.conversation.modal() && self.composer.shortcut_input(&input, shortcut_room) {
+            return Vec::new();
         }
         match input {
             Input::Key(key)
@@ -2271,6 +2276,7 @@ impl Shell<'_> {
                 .or_else(|| self.mode_footer())
                 .or_else(|| self.interrupt_hint().map(str::to_owned))
                 .or_else(|| self.composer.agents_hint().map(str::to_owned)),
+            shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
             spinner: self.conversation.spinner(Instant::now()),
@@ -2289,6 +2295,7 @@ impl Shell<'_> {
             menu: shown.menu.clone(),
             notice: shown.notice.clone(),
             footer: shown.footer.clone(),
+            shortcuts: shown.shortcuts.then_some(view::SHORTCUTS),
             model: shown.model.clone(),
             info: self.info.clone(),
             startup: shown.startup.clone(),
@@ -2315,8 +2322,7 @@ impl Shell<'_> {
     /// The footer of a mode other than the default one, with the interrupt hint while a Turn runs
     /// with an empty draft (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
-    /// terminal/classic-stream-and-esc-120x40.json). The default mode's footer names the '?'
-    /// shortcuts, which Ryuzi does not have, so it stays as it was.
+    /// terminal/classic-stream-and-esc-120x40.json).
     fn mode_footer(&self) -> Option<String> {
         let busy = self.conversation.busy() && self.composer.draft().is_empty();
         let footer = match (self.conversation.mode(), busy) {
