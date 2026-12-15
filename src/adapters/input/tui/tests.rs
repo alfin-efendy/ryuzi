@@ -6755,6 +6755,40 @@ fn journal_shell<'a>(
 }
 
 #[test]
+fn resume_skips_only_the_record_with_a_bad_checksum() {
+    use std::fs;
+    let scratch = Scratch::new("resume-checksum");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(
+        &mut boot,
+        vec![text("Alpha reply."), text("Delta reply.")],
+        allow_bash(),
+        None,
+        &path,
+    );
+    shell.prompt("Alpha topic.");
+    let prefix = fs::read_to_string(&path).unwrap();
+    shell.prompt("Delta topic.");
+    drop(shell);
+
+    let mut expected = kept(&path);
+    let reply = Record::Message(Message::AssistantBlocks(text("Delta reply.")));
+    let index = expected.iter().position(|r| *r == reply).unwrap();
+    expected.remove(index);
+    assert!(matches!(expected[index], Record::TurnEnded { .. }));
+
+    // Change one byte of the appended reply, keeping valid JSON and the original CRC.
+    let mut damaged = fs::read_to_string(&path).unwrap();
+    let appended = damaged.strip_prefix(&prefix).unwrap();
+    let at = prefix.len() + appended.find("Delta reply.").unwrap();
+    damaged.replace_range(at..at + 1, "d");
+    fs::write(&path, &damaged).unwrap();
+    assert_eq!(kept(&path), expected);
+    assert_eq!(fs::read_to_string(path).unwrap(), damaged);
+}
+
+#[test]
 fn cancelling_context_and_compact_keeps_the_local_result_across_restart() {
     let scratch = Scratch::new("cancel-context");
     let path = scratch.0.join("session.jsonl");
@@ -7422,18 +7456,23 @@ pub(super) fn foreground_shell<'a>(boot: &'a mut Boot, cwd: &Path) -> (Shell<'a>
     )
     .unwrap();
     let call = bash_call("move", ". wait.sh", "Wait");
-    let (mut shell, folder) = local_shell(boot, cwd, call, None);
+    let (mut shell, folder) = local_shell(boot, cwd, vec![call], None);
     shell.enter("Run it.");
     shell.take_until(|s| s.screen().iter().any(|row| row.contains("ctrl+b")));
     (shell, folder)
 }
 
-fn background_shell<'a>(boot: &'a mut Boot, cwd: &Path) -> (Shell<'a>, PathBuf) {
-    let mut call = bash_call("task", "echo finished", "Echo");
-    if let Content::ToolUse(tool) = &mut call {
-        tool.input.insert("run_in_background".into(), true.into());
-    }
-    local_shell(boot, cwd, call, None)
+fn background_shell<'a>(boot: &'a mut Boot, cwd: &Path, runs: usize) -> (Shell<'a>, PathBuf) {
+    let calls = (0..runs)
+        .map(|i| {
+            let mut call = bash_call(&format!("task-{i}"), "echo finished", "Echo");
+            if let Content::ToolUse(tool) = &mut call {
+                tool.input.insert("run_in_background".into(), true.into());
+            }
+            call
+        })
+        .collect();
+    local_shell(boot, cwd, calls, None)
 }
 
 #[cfg(windows)]
@@ -7460,7 +7499,7 @@ pub(super) fn held_shell<'a>(
     // For the exit case, wait for the child before the first poll. Its output
     // might otherwise arrive only in the final drain, after polling has ended.
     let prefix = if exited { 0 } else { 1 };
-    let (mut shell, folder) = local_shell(boot, cwd, call, Some((prefix, hold)));
+    let (mut shell, folder) = local_shell(boot, cwd, vec![call], Some((prefix, hold)));
     shell.enter("Run it.");
     held.recv_timeout(Duration::from_secs(10)).unwrap();
     shell.take_until(|s| s.screen().iter().any(|row| row.contains("ctrl+b")));
@@ -7470,10 +7509,13 @@ pub(super) fn held_shell<'a>(
 fn local_shell<'a>(
     boot: &'a mut Boot,
     cwd: &Path,
-    call: Content,
+    calls: Vec<Content>,
     after_output: Option<(usize, tools::AfterOutput)>,
 ) -> (Shell<'a>, PathBuf) {
-    let turns = vec![vec![call], text("Started."), text("Notified.")];
+    let turns = calls
+        .into_iter()
+        .flat_map(|call| [vec![call], text("Started."), text("Notified.")])
+        .collect();
     let (conversation, _) = talk(chat(&[anthropic().turns(turns).shared()]));
     let (mut local, folder) = tools::Local::for_task_test(cwd);
     local.after_output = after_output;
@@ -7491,76 +7533,46 @@ fn local_shell<'a>(
     (shell, folder)
 }
 
-#[test]
-fn fork_background_output_uses_the_child_journal() {
-    use std::fs;
-    let scratch = Scratch::new("fork-background");
-    let mut boot = Boot::default();
-    let (mut shell, folder) = background_shell(&mut boot, &scratch.0);
-    let open = |mode| {
-        sessions::open_in(
-            Some(scratch.0.clone()),
-            &mode,
-            Opener::Shell,
-            true,
-            &scratch.0,
-            None,
-        )
-        .unwrap()
-    };
-    let mut parent = open(cli::Reopen::New);
-    parent.recorder.command("/resume", &[]).unwrap();
-    let original = folder.join(&parent.id);
-    fs::create_dir_all(&original).unwrap();
-    fs::write(original.join("keep"), "parent").unwrap();
-    let fork = open(cli::Reopen::Fork {
-        source: Box::new(cli::Reopen::Resume(parent.id)),
-        id: None,
-    });
-    shell.session = fork.id;
-    shell.transcript = shell
-        .conversation
-        .open_journal(fork.recorder, &fork.reopened);
-    let child = folder.join(&shell.session);
-    fs::create_dir_all(&child).unwrap();
-    shell.prompt("Run it.");
-    shell.wait(|s| s.can_resume());
-    let tasks = child.join("tasks");
-    assert!(tasks.is_dir(), "expected output in {tasks:?}");
-    let output = fs::read_dir(tasks).unwrap().next().unwrap().unwrap().path();
-    assert!(fs::read_to_string(&output).unwrap().contains("finished"));
-    assert!(!original.join("tasks").exists());
-    leave_background_session(&mut shell, &scratch);
-    assert!(!output.exists());
-    assert!(child.is_dir());
-    drop(shell);
-    assert!(child.is_dir());
-    assert_eq!(fs::read_to_string(original.join("keep")).unwrap(), "parent");
+fn finished_background_tasks<'a>(
+    boot: &'a mut Boot,
+    scratch: &Scratch,
+    runs: usize,
+) -> (Shell<'a>, PathBuf, String) {
+    let (mut shell, folder) = background_shell(boot, &scratch.0, runs);
+    assert!(shell.clear("/clear".into()));
+    let target = shell.session.clone();
+    assert!(shell.clear("/clear".into()));
+    let old = shell.session.clone();
+    for _ in 0..runs {
+        shell.prompt("Run it.");
+        shell.wait(|s| s.can_resume());
+    }
+    (shell, folder.join(old), target)
 }
 
-fn finished_background_task<'a>(boot: &'a mut Boot, scratch: &Scratch) -> (Shell<'a>, PathBuf) {
-    let (mut shell, folder) = background_shell(boot, &scratch.0);
-    let saved = Reopened {
-        id: Some("old".into()),
-        ..Default::default()
-    };
-    let writer = Writer::create(scratch.0.join("old.jsonl"), &scratch.0, Entrypoint::Shell);
-    shell
-        .conversation
-        .open_journal(Recorder::new(Box::new(writer)), &saved);
-    shell.prompt("Run it.");
-    shell.wait(|s| s.can_resume());
-    (shell, folder.join("old"))
+fn finished_background_task<'a>(
+    boot: &'a mut Boot,
+    scratch: &Scratch,
+) -> (Shell<'a>, PathBuf, String) {
+    finished_background_tasks(boot, scratch, 1)
 }
 
-fn leave_background_session(shell: &mut Shell<'_>, scratch: &Scratch) {
+fn leave_background_session(shell: &mut Shell<'_>, target: &str) {
     assert!(shell.can_resume());
-    shell
-        .conversation
-        .resume_session(allow_bash(), read_places(), Default::default());
-    shell
-        .conversation
-        .open_journal(cleared_journal(scratch), &Reopened::default());
+    shell.enter("/rewind");
+    shell.key(Key::Home);
+    shell.key(Key::Enter);
+    assert_eq!(shell.session, target);
+}
+
+#[test]
+fn resume_removes_the_empty_session_folder() {
+    let scratch = Scratch::new("resume-empty");
+    let mut boot = Boot::default();
+    let (mut shell, old, target) = finished_background_task(&mut boot, &scratch);
+    assert!(old.is_dir() && tools::listed(&old));
+    leave_background_session(&mut shell, &target);
+    assert!(!old.exists());
 }
 
 #[test]
@@ -7568,15 +7580,25 @@ fn resume_releases_background_output() {
     use std::fs;
     let scratch = Scratch::new("resume-output");
     let mut boot = Boot::default();
-    let (mut shell, old) = finished_background_task(&mut boot, &scratch);
+    let (mut shell, old, target) = finished_background_task(&mut boot, &scratch);
+    let tasks = old.join("tasks");
+    let output = fs::read_dir(&tasks)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
     assert!(old.is_dir() && tools::listed(&old));
-    leave_background_session(&mut shell, &scratch);
-    assert!(!old.exists());
-    assert!(!tools::listed(&old));
-    fs::create_dir_all(&old).unwrap();
     let peer = old.join("peer.output");
     fs::write(&peer, "second writer").unwrap();
+    leave_background_session(&mut shell, &target);
+    assert!(!output.exists());
+    assert!(!tasks.exists());
+    assert!(!tools::listed(&old));
+    assert!(old.is_dir());
+    assert_eq!(fs::read_to_string(&peer).unwrap(), "second writer");
     drop(shell);
+    assert!(old.is_dir());
     assert_eq!(fs::read_to_string(peer).unwrap(), "second writer");
 }
 
@@ -7585,7 +7607,7 @@ fn resume_preserves_peer_background_output() {
     use std::fs;
     let scratch = Scratch::new("resume-peer");
     let mut boot = Boot::default();
-    let (mut shell, old) = finished_background_task(&mut boot, &scratch);
+    let (mut shell, old, target) = finished_background_task(&mut boot, &scratch);
     let tasks = old.join("tasks");
     let output = fs::read_dir(&tasks)
         .unwrap()
@@ -7595,12 +7617,12 @@ fn resume_preserves_peer_background_output() {
         .path();
     let peer = tasks.join("peer.output");
     fs::write(&peer, "second writer").unwrap();
-    leave_background_session(&mut shell, &scratch);
+    leave_background_session(&mut shell, &target);
     assert!(!output.exists());
-    assert!(old.is_dir());
+    assert!(tasks.is_dir() && old.is_dir());
     assert_eq!(fs::read_to_string(&peer).unwrap(), "second writer");
     drop(shell);
-    assert!(old.is_dir());
+    assert!(tasks.is_dir() && old.is_dir());
     assert_eq!(fs::read_to_string(peer).unwrap(), "second writer");
 }
 
@@ -7611,19 +7633,22 @@ fn exit_retries_background_output_held_at_resume() {
     use std::os::windows::fs::OpenOptionsExt;
     let scratch = Scratch::new("resume-retry");
     let mut boot = Boot::default();
-    let (mut shell, old) = finished_background_task(&mut boot, &scratch);
-    let output = fs::read_dir(old.join("tasks"))
+    let (mut shell, old, target) = finished_background_tasks(&mut boot, &scratch, 2);
+    let mut outputs: Vec<_> = fs::read_dir(old.join("tasks"))
         .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    outputs.sort();
+    let [output, free] = outputs.as_slice() else {
+        panic!("expected two background outputs: {outputs:?}");
+    };
     let held = fs::File::options()
         .read(true)
         .share_mode(0)
-        .open(&output)
+        .open(output)
         .unwrap();
-    leave_background_session(&mut shell, &scratch);
+    leave_background_session(&mut shell, &target);
+    assert!(!free.exists());
     assert!(output.exists());
     let registered = tools::listed(&old);
     drop(held);

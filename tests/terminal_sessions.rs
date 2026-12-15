@@ -1625,9 +1625,190 @@ fn slash_resume_hands_off_the_writer_and_continues_only_the_chosen_history() {
     }
 }
 
+/// Two background commands with distinct output and a reply to each notification.
+fn background_mock(probe: &Probe) -> MockProvider {
+    use common::mock::text_script;
+
+    let dir = probe.dir("mock");
+    let mut args = Vec::new();
+    for name in ["first", "second"] {
+        let input = serde_json::json!({
+            "command": format!("echo {name}"),
+            "description": "Echo",
+            "run_in_background": true,
+        });
+        for (i, script) in [
+            tool_use_script(name, name, "Bash", &input.to_string()),
+            text_script(&format!("{name}-started"), "Started."),
+            text_script(&format!("{name}-done"), &format!("Finished {name}.")),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let file = dir.join(format!("{name}-{i}.sse"));
+            fs::write(&file, script).unwrap();
+            args.extend(["--queue-events".into(), file.to_string_lossy().into_owned()]);
+        }
+    }
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    MockProvider::start_with(&dir, &args)
+}
+
+fn task_output(temp: &Path, marker: &str) -> std::path::PathBuf {
+    tree(temp)
+        .iter()
+        .filter(|path| path.ends_with(".output"))
+        .map(|path| temp.join(path))
+        .find(|path| fs::read_to_string(path).unwrap().contains(marker))
+        .unwrap_or_else(|| panic!("missing {marker} output in {:?}", tree(temp)))
+}
+
+/// /clear installs a new writer without releasing the first Session's output,
+/// even when its command has already finished.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_releases_only_the_session_after_clear() {
+    use common::shell::{post, raw};
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"permissions":{"allow":["Bash"]}}"#);
+    let mock = background_mock(&probe);
+    let env = environment(&mock);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/check", listener.local_addr().unwrap());
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        raw("first", "First task.\r"),
+        wait_for("first notified", "Finished first."),
+        raw("clear", "/clear\r"),
+        raw("second", "Second task.\r"),
+        wait_for("second notified", "Finished second."),
+        post("before switch", &url),
+        raw("list", "/resume\r"),
+        keys("choose", &["Enter"]),
+        wait_for("restored", "Finished first."),
+        post("after switch", &url),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let first = std::thread::scope(|scope| {
+        let inspect = scope.spawn(|| {
+            let socket = next_post(&listener);
+            let first = task_output(&probe.temp, "first");
+            let second = task_output(&probe.temp, "second");
+            assert!(first.parent().unwrap().ends_with(format!("{U}/tasks")));
+            assert_ne!(first.parent(), second.parent());
+            let contents = fs::read(&first).unwrap();
+            respond(socket);
+
+            let socket = next_post(&listener);
+            let removed = !second.exists();
+            let kept = fs::read(&first);
+            respond(socket);
+            assert!(removed);
+            assert_eq!(kept.unwrap(), contents);
+            first
+        });
+        let capture = probe.launch_with(&["--session-id", U], &ws, SIZE, &steps, &env);
+        assert_eq!(capture.exit_code(), 0);
+        assert!(capture.waited("restored"));
+        inspect.join().unwrap()
+    });
+    assert!(!first.exists());
+}
+
+/// As in sessions/interactive-forks-and-ids-120x40.json, launch the fork
+/// with a chosen child ID, then use /resume to return to its parent.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn fork_background_output_uses_the_child_journal() {
+    use common::shell::{post, raw};
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    probe.write_settings(r#"{"permissions":{"allow":["Bash"]}}"#);
+    let mock = background_mock(&probe);
+    let env = environment(&mock);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/check", listener.local_addr().unwrap());
+
+    // Find the actual temporary tree while the parent owns its first output.
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        raw("first", "First task.\r"),
+        wait_for("first notified", "Finished first."),
+        post("parent", &url),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let parent = std::thread::scope(|scope| {
+        let inspect = scope.spawn(|| {
+            let socket = next_post(&listener);
+            let first = task_output(&probe.temp, "first");
+            let parent = first.parent().unwrap().parent().unwrap().to_owned();
+            fs::write(parent.join("keep"), "parent").unwrap();
+            respond(socket);
+            parent
+        });
+        let capture = probe.launch_with(&["--session-id", U], &ws, SIZE, &steps, &env);
+        assert_eq!(capture.exit_code(), 0);
+        inspect.join().unwrap()
+    });
+    assert!(parent.ends_with(U));
+    let child = parent.with_file_name(CHILD);
+    fs::create_dir(&child).unwrap();
+    let tasks = child.join("tasks");
+    let mut steps = vec![
+        wait_for("inherited", "Finished first."),
+        raw("second", "Second task.\r"),
+        wait_for("second notified", "Finished second."),
+        post("before switch", &url),
+        raw("list", "/resume\r"),
+        keys("choose", &["Enter"]),
+        post("after switch", &url),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let socket = next_post(&listener);
+            let output = task_output(&probe.temp, "second");
+            assert_eq!(output.parent().unwrap(), tasks);
+            assert!(!parent.join("tasks").exists());
+            respond(socket);
+
+            let socket = next_post(&listener);
+            assert!(!output.exists());
+            assert!(!tasks.exists());
+            assert!(child.is_dir());
+            respond(socket);
+        });
+        probe.launch_with(
+            &["--session-id", CHILD, "--resume", U, "--fork-session"],
+            &ws,
+            SIZE,
+            &steps,
+            &env,
+        )
+    });
+    assert_eq!(capture.exit_code(), 0);
+    assert_screen(capture.screen("after-exit"), &hint_rows(U), "parent");
+    assert!(child.is_dir());
+    assert_eq!(fs::read_to_string(parent.join("keep")).unwrap(), "parent");
+    let project = probe.profile.join("projects").join(&journals(&probe)[0]);
+    let journal = fs::read_to_string(project.with_file_name(format!("{CHILD}.jsonl"))).unwrap();
+    assert!(journal.contains(&format!(r#""requestSessionId":"{U}""#)));
+    assert!(journal.contains("Second task."));
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn slash_resume_writes_background_and_long_output_in_the_selected_session() {
+    use std::io::Write;
+
+    use common::fetch::FetchReceiver;
     use common::mock::text_script;
     use common::shell::{post, raw};
 
@@ -1635,9 +1816,22 @@ fn slash_resume_writes_background_and_long_output_in_the_selected_session() {
     let ws = probe.dir("ws");
     probe.seed_profile(&[&ws]);
     let dir = probe.dir("mock");
-    let mut args = Vec::new();
+    let receiver = FetchReceiver::new();
+    let fetch_url = receiver.url("https", "/blob");
+    let ca = dir.join("ca.pem");
+    fs::write(&ca, &receiver.cert).unwrap();
+    let payload = b"fetched-bytes";
+    let mut args = vec!["--target-model".to_owned(), MODEL.to_owned()];
     for (i, script) in [
         text_script("seed", "Saved."),
+        tool_use_script(
+            "first-task",
+            "first-task",
+            "Bash",
+            r#"{"command":"sleep 1; echo departing","description":"First","run_in_background":true}"#,
+        ),
+        text_script("first-started", "First started."),
+        text_script("first-notified", "First notified."),
         tool_use_script(
             "long",
             "long",
@@ -1645,6 +1839,13 @@ fn slash_resume_writes_background_and_long_output_in_the_selected_session() {
             r#"{"command":"seq 1 40000","description":"Count"}"#,
         ),
         text_script("done", "Counted."),
+        tool_use_script(
+            "fetch",
+            "fetch",
+            "WebFetch",
+            &serde_json::json!({"url": fetch_url, "prompt": "Check the payload."}).to_string(),
+        ),
+        text_script("fetched", "Fetched."),
         tool_use_script(
             "task",
             "task",
@@ -1666,7 +1867,15 @@ fn slash_resume_writes_background_and_long_output_in_the_selected_session() {
     }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let mock = MockProvider::start_with(&dir, &args);
-    let env = environment(&mock);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", MODEL.to_owned()),
+        (
+            "ANTHROPIC_SMALL_FAST_MODEL",
+            "anthropic::fixture-helper".to_owned(),
+        ),
+        ("SSL_CERT_FILE", ca.to_string_lossy().into_owned()),
+    ];
     probe.launch_with(
         &["--session-id", U],
         &ws,
@@ -1681,32 +1890,80 @@ fn slash_resume_writes_background_and_long_output_in_the_selected_session() {
     let url = format!("http://{}/check", listener.local_addr().unwrap());
     let mut steps = vec![
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        raw("first-run", "Start first.\r"),
+        wait_for("first-notified", "First notified."),
+        post("before-switch", &url),
         raw("list", "/resume\r"),
         keys("choose", &["Enter"]),
         wait_for("chosen", "Saved."),
+        post("after-switch", &url),
         raw("count", "Count.\r"),
         wait_for("counted", "Counted."),
+        raw("fetch", "Fetch it.\r"),
+        wait_for("fetched", "Fetched."),
         raw("run", "Start it.\r"),
         wait_for("notified", "Notified."),
         post("inspect", &url),
     ];
     steps.extend(exit_by_ctrl_c_twice());
-    // Inspect the real files while the shell still owns its output.
-    let (output, peer) = std::thread::scope(|scope| {
-        let inspect = scope.spawn(|| {
-            let socket = next_post(&listener);
-            let files = tree(&probe.temp);
+    // Inspect the real files before the switch, after the switch, and while the
+    // selected Session still owns its output.
+    let (departing_peer, output, peer, server) = std::thread::scope(|scope| {
+        let temp = &probe.temp;
+        let listener = &listener;
+        let inspect = scope.spawn(move || {
+            let socket = next_post(listener);
+            let files = tree(temp);
             let task = files.iter().find(|path| path.ends_with(".output")).unwrap();
-            let output = probe.temp.join(task);
+            let departing = temp.join(task);
+            let departing_tasks = departing.parent().unwrap().to_path_buf();
+            assert!(!departing_tasks.ends_with(format!("{U}/tasks")));
+            assert!(fs::read_to_string(&departing).unwrap().contains("departing"));
+            let departing_peer = departing.with_file_name("peer.output");
+            fs::write(&departing_peer, "departing peer").unwrap();
+            respond(socket);
+
+            let socket = next_post(listener);
+            assert!(!departing.exists());
+            assert_eq!(fs::read_to_string(&departing_peer).unwrap(), "departing peer");
+            assert!(departing_tasks.is_dir());
+            let server = receiver.receive(
+                move |_, stream| {
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",
+                        payload.len()
+                    )
+                    .unwrap();
+                    stream.write_all(payload).unwrap();
+                },
+                1,
+            );
+            respond(socket);
+
+            let socket = next_post(listener);
+            let files = tree(temp);
+            let output = files
+                .iter()
+                .filter(|path| path.ends_with(".output"))
+                .map(|path| temp.join(path))
+                .find(|path| path != &departing_peer)
+                .unwrap();
             assert!(output.parent().unwrap().ends_with(format!("{U}/tasks")));
             assert!(fs::read_to_string(&output).unwrap().contains("finished"));
             let peer = output.with_file_name("peer.output");
             fs::write(&peer, "peer").unwrap();
             respond(socket);
-            (output, peer)
+            (departing_peer, output, peer, server)
         });
         let capture = probe.launch_with(
-            &["--permission-mode", "default", "--allowedTools", "Bash"],
+            &[
+                "--permission-mode",
+                "default",
+                "--allowedTools",
+                "Bash",
+                "WebFetch(domain:127.0.0.1)",
+            ],
             &ws,
             SIZE,
             &steps,
@@ -1715,15 +1972,52 @@ fn slash_resume_writes_background_and_long_output_in_the_selected_session() {
         assert_eq!(capture.exit_code(), 0);
         inspect.join().unwrap()
     });
-    let saved = fs::read_dir(results)
+    assert!(server.join().unwrap()[0].starts_with("GET /blob "));
+    let saved_files: Vec<_> = fs::read_dir(&results)
         .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    assert!(fs::read_to_string(saved).unwrap().ends_with("40000\n"));
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    let bash_saved = saved_files
+        .iter()
+        .find(|path| path.extension().is_some_and(|ext| ext == "txt"))
+        .unwrap_or_else(|| panic!("missing Bash long output in {saved_files:?}"));
+    assert!(fs::read_to_string(bash_saved).unwrap().ends_with("40000\n"));
+    let fetched = saved_files
+        .iter()
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("webfetch-") && name.ends_with(".bin"))
+        })
+        .unwrap_or_else(|| panic!("missing WebFetch binary output in {saved_files:?}"));
+    assert_eq!(fs::read(fetched).unwrap(), payload);
+    assert_eq!(
+        fs::read_to_string(departing_peer).unwrap(),
+        "departing peer"
+    );
     assert!(!output.exists());
     assert_eq!(fs::read_to_string(peer).unwrap(), "peer");
+}
+
+fn checked_journal_record(line: &str) -> serde_json::Value {
+    const TAIL: usize = r#","crc":"00000000"}"#.len();
+    let start = line
+        .len()
+        .checked_sub(TAIL)
+        .unwrap_or_else(|| panic!("journal line missing crc: {line}"));
+    let hex = line[start..]
+        .strip_prefix(r#","crc":""#)
+        .and_then(|rest| rest.strip_suffix(r#""}"#))
+        .unwrap_or_else(|| panic!("journal line malformed crc: {line}"));
+    let body = format!("{}}}", &line[..start]);
+    let mut crc = flate2::Crc::new();
+    crc.update(body.as_bytes());
+    assert_eq!(
+        u32::from_str_radix(hex, 16).unwrap(),
+        crc.sum(),
+        "journal checksum mismatch: {line}"
+    );
+    serde_json::from_str(&body).unwrap()
 }
 
 /// sessions/resume-picker-and-continue-120x40.json, launches 6 and 7.
@@ -1856,12 +2150,22 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
     assert_eq!(messages[1]["role"], "system");
     assert_eq!(messages[2]["role"], "assistant");
     assert_eq!(messages[2]["content"][0]["text"], "Alpha reply.");
-    assert_eq!(messages[3]["role"], "user");
-    assert_eq!(messages[3]["content"][0]["text"], prompt);
+    assert_eq!(
+        messages[3],
+        serde_json::json!({
+            "role": "user",
+            "content": [{
+                "type": "text",
+                "text": prompt,
+                "cache_control": {"type": "ephemeral"},
+            }],
+        })
+    );
     assert_eq!(journals(&probe), kept);
     assert!(kept
         .iter()
         .any(|path| path.ends_with(&format!("{U}.jsonl"))));
+    let mut delta_clock = None;
     for (file, before) in journals_before {
         let after = fs::read_to_string(&file).unwrap();
         if file.ends_with(format!("{U}.jsonl")) {
@@ -1874,10 +2178,8 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
                 .unwrap();
             // ADR 0010 keeps Ryuzi's journal format. Launch 7 adds a snapshot
             // and the complete Turn, with the route on the prompt.
-            let records: Vec<serde_json::Value> = appended
-                .lines()
-                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-                .collect();
+            let records: Vec<serde_json::Value> =
+                appended.lines().map(checked_journal_record).collect();
             let [snapshot, user, reply, end] = records.as_slice() else {
                 panic!("unexpected Delta records: {records:#?}");
             };
@@ -1909,11 +2211,12 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
             assert_eq!(end["type"], "system");
             assert_eq!(end["subtype"], "turn_duration");
             assert!(end["durationMs"].is_u64());
-            assert!(end["clock"].is_string());
+            delta_clock = Some(end["clock"].as_str().unwrap().to_owned());
         } else {
             assert_eq!(after, before);
         }
     }
+    let delta_clock = delta_clock.unwrap();
     assert_eq!(probe.history().last().unwrap()["sessionId"].str(), U);
     let log = mock.log();
     let delta = log
@@ -1927,7 +2230,8 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
         let name = header[0].str();
         assert!(!name.to_ascii_lowercase().contains("session"), "{name}");
     }
-    // A syntactically valid record with a bad checksum disappears on reopen.
+    // Reopen the intact append. resume_skips_only_the_record_with_a_bad_checksum
+    // covers a damaged reply with valid JSON.
     let mut steps = vec![wait_for("reopened", MODEL)];
     steps.extend(exit_by_ctrl_c_twice());
     let reopened = probe.launch_with(&["--resume", U], &ws, SIZE, &steps, &env);
@@ -1935,7 +2239,15 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
     let screen = reopened.screen("reopened");
     let rows: Vec<_> = (0..SIZE.1).map(|n| row(screen, n)).collect();
     assert!(rows.contains(&format!("❯ {prompt}")), "{rows:#?}");
-    assert!(rows.iter().any(|row| row == "● Delta reply."), "{rows:#?}");
+    let reply_row = rows
+        .iter()
+        .position(|row| row == "● Delta reply.")
+        .unwrap_or_else(|| panic!("missing Delta reply row: {rows:#?}"));
+    assert!(
+        rows[reply_row + 2].starts_with("✻ ")
+            && rows[reply_row + 2].ends_with(&format!(" · done {delta_clock}")),
+        "{rows:#?}"
+    );
     assert_eq!(requested(&mock), [MODEL; 4]);
 }
 
