@@ -8,19 +8,28 @@ const ALLOWED: &[&str] = &["--allowedTools", "Bash(mkdir marker)"];
 const SUCCESS: &str = "(Bash completed with no output)";
 const BOUNDS: &str =
     include_str!("../../fixtures/extensions/pretooluse-hook-bounds-and-json-print.json");
+const USER_HOOKS: &str =
+    include_str!("../../fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json");
+const RULES: &str =
+    include_str!("../../fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json");
+const TOOL_HOOKS: &str = include_str!("../../fixtures/extensions/tool-use-hooks-print.json");
 
 fn mkdir() -> Value {
     json!({"command":"mkdir marker","description":"Create a marker directory"})
+}
+
+fn hook_json(action: &str) -> String {
+    let fixture: Value = serde_json::from_str(BOUNDS).unwrap();
+    let line = &fixture["contributions"][".claude/hooks/json/{name}.json"]
+        [action.trim_start_matches("json-")];
+    line.as_str().unwrap().to_owned()
 }
 
 fn answer(action: &str) -> String {
     if action == "quiet" {
         return String::new();
     }
-    let fixture: Value = serde_json::from_str(BOUNDS).unwrap();
-    let line = &fixture["contributions"][".claude/hooks/json/{name}.json"]
-        [action.trim_start_matches("json-")];
-    format!("echo '{}'", line.as_str().unwrap())
+    format!("echo '{}'", hook_json(action))
 }
 
 fn config(dirs: &FreshDirs, body: &str) -> Value {
@@ -28,10 +37,102 @@ fn config(dirs: &FreshDirs, body: &str) -> Value {
     json!({"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[handler]}]}})
 }
 
+fn keys(value: &Value) -> Vec<&str> {
+    value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
+fn stable(value: &Value) -> Value {
+    let mut filtered = serde_json::Map::new();
+    for (name, member) in value.as_object().unwrap() {
+        if !matches!(
+            name.as_str(),
+            "uuid" | "session_id" | "written_at" | "timestamp" | "request_id"
+        ) {
+            filtered.insert(name.clone(), member.clone());
+        }
+    }
+    Value::Object(filtered)
+}
+
+fn result_keys(stream: bool) -> Vec<String> {
+    let fixture: Value = serde_json::from_str(if stream {
+        include_str!("../../fixtures/print/stream-json-two-deltas.json")
+    } else {
+        include_str!("../../fixtures/print/json-result.json")
+    })
+    .unwrap();
+    let template = if stream {
+        &fixture["expected"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record["record"] == "result/success")
+            .unwrap()["template"]
+    } else {
+        &fixture["expected"]["stdoutJsonTemplate"]
+    };
+    template.as_object().unwrap().keys().cloned().collect()
+}
+
+fn replace_claude(value: &Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(text.replace("Claude", "Ryuzi")),
+        Value::Array(items) => Value::Array(items.iter().map(replace_claude).collect()),
+        Value::Object(members) => Value::Object(
+            members
+                .iter()
+                .map(|(name, member)| (name.clone(), replace_claude(member)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn project_key(path: &std::path::Path) -> String {
+    path.to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+fn size(bytes: usize) -> String {
+    let one_decimal = |value: f64| {
+        let text = format!("{value:.1}");
+        text.strip_suffix(".0").map_or(text.clone(), str::to_owned)
+    };
+    let kb = bytes as f64 / 1024.0;
+    if kb < 1.0 {
+        return format!("{bytes} bytes");
+    }
+    if kb < 1024.0 {
+        return format!("{}KB", one_decimal(kb));
+    }
+    let mb = kb / 1024.0;
+    if mb < 1024.0 {
+        return format!("{}MB", one_decimal(mb));
+    }
+    format!("{}GB", one_decimal(mb / 1024.0))
+}
+
+fn hash16(text: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+    digest.as_ref()[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 struct Replay {
     records: Vec<Value>,
     bodies: Vec<Value>,
     stderr: String,
+    reply: String,
+    stream: bool,
 }
 
 impl Replay {
@@ -54,8 +155,22 @@ impl Replay {
         assert_eq!(self.stderr, "");
         assert_eq!(self.bodies.len(), 2);
         let result = self.result();
+        assert_eq!(
+            keys(result),
+            result_keys(self.stream)
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(result["type"], "result");
         assert_eq!(result["subtype"], "success");
+        assert_eq!(result["is_error"], false);
         assert_eq!(result["num_turns"], 2);
+        assert_eq!(result["result"], self.reply);
+        assert_eq!(result["stop_reason"], "end_turn");
+        assert_eq!(result["terminal_reason"], "completed");
+        assert_eq!(result["safety_stops"], 0);
+        assert_eq!(result["api_error_status"], Value::Null);
         assert_eq!(
             result["permission_denials"],
             if error {
@@ -64,26 +179,97 @@ impl Replay {
                 json!([])
             }
         );
+        assert_eq!(self.tool()["type"], "tool_result");
         assert_eq!(self.tool()["is_error"], error);
         assert_eq!(self.tool()["tool_use_id"], id);
+        assert_eq!(
+            keys(self.tool()),
+            if error {
+                [
+                    "type",
+                    "content",
+                    "is_error",
+                    "tool_use_id",
+                    "cache_control",
+                ]
+            } else {
+                [
+                    "tool_use_id",
+                    "type",
+                    "content",
+                    "is_error",
+                    "cache_control",
+                ]
+            }
+        );
         assert_eq!(self.tool()["cache_control"]["type"], "ephemeral");
         assert_eq!(self.bodies[1]["messages"][2]["content"][0]["input"], *input);
         if self.records.len() > 1 {
+            assert_eq!(self.records[0]["type"], "system");
             assert_eq!(self.records[0]["subtype"], "init");
+            assert_eq!(self.records[1]["type"], "assistant");
+            assert_eq!(self.records[1]["message"]["content"][0]["type"], "tool_use");
+            assert_eq!(self.records[1]["message"]["content"][0]["id"], id);
             assert_eq!(self.records[1]["message"]["content"][0]["input"], *input);
             let user = self.record("user");
             assert_eq!(
-                user["message"]["content"][0]["content"],
-                self.tool()["content"]
+                keys(user),
+                [
+                    "type",
+                    "message",
+                    "parent_tool_use_id",
+                    "session_id",
+                    "uuid",
+                    "timestamp",
+                    "tool_use_result",
+                    "tool_result_meta"
+                ]
             );
+            assert_eq!(user["type"], "user");
+            assert_eq!(user["parent_tool_use_id"], Value::Null);
+            assert_eq!(user["session_id"], result["session_id"]);
+            assert_eq!(user["uuid"].as_str().unwrap().len(), 36, "{}", user["uuid"]);
+            assert_ne!(user["uuid"], user["session_id"]);
+            assert!(user["timestamp"].as_str().unwrap().ends_with('Z'));
+            assert_eq!(keys(&user["message"]), ["role", "content"]);
+            assert_eq!(user["message"]["role"], "user");
+            let block = &user["message"]["content"][0];
+            assert_eq!(
+                keys(block),
+                if error {
+                    ["type", "content", "is_error", "tool_use_id"]
+                } else {
+                    ["tool_use_id", "type", "content", "is_error"]
+                }
+            );
+            assert_eq!(block["type"], "tool_result");
+            assert_eq!(block["tool_use_id"], id);
+            assert_eq!(block["is_error"], error);
+            assert_eq!(block["content"], self.tool()["content"]);
             if error {
                 assert_eq!(
                     user["tool_use_result"],
                     format!("Error: {}", self.tool()["content"].as_str().unwrap())
                 );
+            } else {
+                assert_eq!(
+                    user["tool_use_result"],
+                    json!({"stdout":"","stderr":"","interrupted":false,"isImage":false,
+                        "noOutputExpected":true})
+                );
             }
+            let before_result = &self.records[self.records.len() - 2];
+            assert_eq!(before_result["type"], "assistant");
+            assert_eq!(before_result["message"]["content"][0]["type"], "text");
+            assert_eq!(before_result["message"]["content"][0]["text"], self.reply);
         }
     }
+}
+
+struct Options<'a> {
+    prompt: &'a str,
+    model: Option<&'a str>,
+    reply: &'a str,
 }
 
 fn execute(
@@ -93,6 +279,35 @@ fn execute(
     flags: &[&str],
     format: &str,
 ) -> Replay {
+    // The bounds, decision and tool-use-hooks recordings pass no --model; Ryuzi has no
+    // built-in Model (ADR 0020), so ANTHROPIC_MODEL supplies the recorded claude-opus-5-5.
+    execute_with(
+        dirs,
+        settings,
+        calls,
+        flags,
+        format,
+        Options {
+            prompt: "Create the marker directory.",
+            model: None,
+            reply: "Mock reply.",
+        },
+    )
+}
+
+fn execute_with(
+    dirs: &FreshDirs,
+    settings: &Value,
+    calls: &[(&str, &str, Value)],
+    flags: &[&str],
+    format: &str,
+    options: Options<'_>,
+) -> Replay {
+    let Options {
+        prompt,
+        model,
+        reply,
+    } = options;
     user(dirs, settings);
     let paths: Vec<_> = calls
         .iter()
@@ -111,8 +326,12 @@ fn execute(
     for path in &paths {
         queue.extend(["--queue-events", path.to_str().unwrap()]);
     }
+    queue.extend(["--reply", reply]);
     let mock = MockProvider::start_with(dirs.harness(), &queue);
-    let mut args = vec!["-p", "Create the marker directory."];
+    let mut args = vec!["-p", prompt];
+    if let Some(model) = model {
+        args.extend(["--model", model]);
+    }
     args.extend_from_slice(flags);
     if format == "json" {
         args.extend(["--output-format", "json"]);
@@ -125,8 +344,10 @@ fn execute(
     let mut cmd = dirs.command(&args);
     cmd.env("RYUZI_CONFIG_DIR", dirs.dir("config"))
         .env("ANTHROPIC_API_KEY", DUMMY_KEY)
-        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
         .env("ANTHROPIC_BASE_URL", mock.base_url());
+    if model.is_none() {
+        cmd.env("ANTHROPIC_MODEL", "claude-opus-5-5");
+    }
     let output = feed(&mut cmd, "");
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{stderr}");
@@ -140,6 +361,8 @@ fn execute(
         records,
         bodies,
         stderr,
+        reply: reply.to_owned(),
+        stream: format != "json",
     }
 }
 
@@ -170,10 +393,7 @@ fn stdin(dirs: &FreshDirs, replay: &Replay, id: &str, input: &Value) {
 }
 
 fn hk(index: usize) {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json"
-    ))
-    .unwrap();
+    let fixture: Value = serde_json::from_str(USER_HOOKS).unwrap();
     let case = &fixture["cases"][index];
     let exp = &case["expect"];
     let hook = &exp["hookRuns"][0]["stdinJson"];
@@ -196,18 +416,41 @@ fn hk(index: usize) {
             .unwrap()
             .insert(0, json!({"matcher":"Edit|Write","hooks":[miss]}));
     }
-    let flags: &[&str] = if index == 3 {
-        &[]
-    } else {
-        &["--allowedTools", "Bash(echo *)"]
-    };
-    let replay = execute(
+    // The recording's argv is -p "Run the echo command." --model claude-opus-5-5
+    // --output-format json with no --allowedTools; echo needs no rule.
+    let replay = execute_with(
         &dirs,
         &settings,
         &[("Bash", id, input.clone())],
-        flags,
+        &[],
         "json",
+        Options {
+            prompt: "Run the echo command.",
+            model: Some("claude-opus-5-5"),
+            reply: "Done.",
+        },
     );
+    assert_eq!(replay.records.len(), 1);
+    assert_eq!(replay.bodies.len(), 2);
+    for body in &replay.bodies {
+        assert_eq!(body["model"], "claude-opus-5-5");
+        assert_eq!(
+            body["messages"][0]["content"][1]["text"],
+            "Run the echo command."
+        );
+    }
+    assert_eq!(
+        keys(replay.result()),
+        fixture["expected"]["stdoutKeys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| key.as_str().unwrap())
+            .collect::<Vec<_>>()
+    );
+    for (name, value) in fixture["expected"]["stdoutJson"].as_object().unwrap() {
+        assert_eq!(&replay.result()[name.as_str()], value, "result {name}");
+    }
     stdin(&dirs, &replay, id, input);
     replay.check(input, id, exp["bashRuns"] == false);
     assert_eq!(
@@ -219,7 +462,8 @@ fn hk(index: usize) {
         0 => {
             assert!(dirs.workspace.join("before").exists());
             assert!(!dirs.workspace.join("pre_allow_marker.txt").exists());
-            // The recording refuses with "Output redirection to '{path}' needs approval."
+            // The recording refuses with "Output redirection to '{ws}\\pre_allow_marker.txt'
+            // needs approval." and a space plus 214 characters of guidance (340 in all).
             // Ryuzi words a refused redirection inside the Workspace as any other command it
             // would ask about.
             assert_eq!(
@@ -237,7 +481,11 @@ fn hk(index: usize) {
             )
         ),
         2 => assert_eq!(text, "PreToolUse:Bash hook error: DENY_DELTA"),
-        _ => assert_eq!(text, "one"),
+        // hk-pre-json-allow's recorded secondRequestToolResult is content "one".
+        3 => assert_eq!(text, "one"),
+        // hk-matcher's recorded secondRequestToolResult is content "one".
+        6 => assert_eq!(text, "one"),
+        _ => unreachable!(),
     }
     assert!(!dirs.workspace.join("miss").exists());
     assert!(!replay.bodies[1].to_string().contains("ALLOW_IOTA"));
@@ -286,10 +534,10 @@ fn exit(code: i32, format: &str) {
     replay.check(&mkdir(), ID, code == 2);
     assert_eq!(dirs.workspace.join("marker").exists(), code != 2);
     assert!(!replay.bodies[1].to_string().contains(out));
+    let command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
     if code == 2 {
-        let command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-            .as_str()
-            .unwrap();
         assert_eq!(
             replay.tool()["content"],
             format!("PreToolUse:Bash hook error: [{command}]: {err}\n")
@@ -297,43 +545,121 @@ fn exit(code: i32, format: &str) {
     } else {
         assert_eq!(replay.tool()["content"], SUCCESS);
     }
-    if format == "include" {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../fixtures/extensions/tool-use-hooks-print.json"
-        ))
-        .unwrap();
+    if format == "json" {
+        let fixture: Value = serde_json::from_str(TOOL_HOOKS).unwrap();
+        let index = match code {
+            0 => 0,
+            2 => 2,
+            _ => 4,
+        };
+        let expected = &fixture["cases"][index]["expect"]["stdoutJson"];
+        assert_eq!(replay.records.len(), 1);
+        for (name, value) in expected.as_object().unwrap() {
+            assert_eq!(&replay.result()[name.as_str()], value, "{name}");
+        }
+    } else if format == "include" {
+        let fixture: Value = serde_json::from_str(TOOL_HOOKS).unwrap();
         let records = &fixture["cases"][match code {
             0 => 1,
             2 => 3,
             _ => 5,
         }]["expect"]["records"];
-        let user = records
-            .as_array()
-            .unwrap()
+        let entries = records.as_array().unwrap();
+        let user = entries.iter().find(|r| r["type"] == "user").unwrap();
+        let response = entries
             .iter()
-            .find(|r| r["type"] == "user")
+            .find(|r| r["subtype"] == "hook_response")
             .unwrap();
+        let recorded_content = user["message"]["content"][0]["content"].as_str().unwrap();
+        let expected_content = if code == 2 {
+            recorded_content.replace("bash .claude/hooks/c10-hook.sh PreToolUse block2", command)
+        } else {
+            recorded_content.to_owned()
+        };
+        assert_eq!(replay.tool()["content"], expected_content);
+        let expected_tool_use_result = if code == 2 {
+            Value::String(format!("Error: {expected_content}"))
+        } else {
+            user["tool_use_result"].clone()
+        };
         pair(
             &replay.records[2..],
             "PreToolUse",
-            &format!("{out}\n"),
-            &format!("{err}\n"),
-            code,
-            if code == 0 { "success" } else { "error" },
+            response["stdout"].as_str().unwrap(),
+            response["stderr"].as_str().unwrap(),
+            response["exit_code"].as_i64().unwrap() as i32,
+            response["outcome"].as_str().unwrap(),
         );
         assert_eq!(
-            replay.record("user")["tool_result_meta"],
-            user["tool_result_meta"]
+            replay.record("user")["tool_result_meta"].to_string(),
+            user["tool_result_meta"].to_string()
         );
-        if code != 2 {
-            assert_eq!(
-                replay.record("user")["tool_use_result"],
-                user["tool_use_result"]
-            );
-        }
+        assert_eq!(
+            replay.record("user")["tool_use_result"],
+            expected_tool_use_result
+        );
+        assert_eq!(
+            replay.record("user")["message"]["content"][0]["content"],
+            expected_content
+        );
+        let expected_kinds: Vec<&str> = if code == 2 {
+            vec![
+                "init",
+                "assistant",
+                "hook_started",
+                "hook_response",
+                "user",
+                "assistant",
+                "result",
+            ]
+        } else {
+            vec![
+                "init",
+                "assistant",
+                "hook_started",
+                "hook_response",
+                "hook_started",
+                "hook_response",
+                "user",
+                "assistant",
+                "result",
+            ]
+        };
+        assert_eq!(expected_kinds.len(), entries.len());
+        let kinds: Vec<&str> = replay
+            .records
+            .iter()
+            .map(|record| {
+                if record["type"] == "system" {
+                    record["subtype"].as_str().unwrap()
+                } else {
+                    record["type"].as_str().unwrap()
+                }
+            })
+            .collect();
+        // Known difference: the recording also has a PostToolUse command hook, whose
+        // hook_started and hook_response records follow the PreToolUse pair for exit 0 and
+        // exit 1. Ryuzi does not run PostToolUse hooks yet.
+        assert_eq!(kinds, without_post_pair(&expected_kinds));
     } else {
-        assert_eq!(replay.records.len(), if format == "json" { 1 } else { 5 });
+        // No fixture records stream-json without --include-hook-events here.
+        assert_eq!(replay.records.len(), 5);
     }
+}
+
+/// The recorded record kinds without the PostToolUse hook's pair, which follows the
+/// PreToolUse pair. Ryuzi does not run PostToolUse hooks yet; when it does, the callers
+/// compare the recorded kinds as they are.
+fn without_post_pair<'a>(recorded: &[&'a str]) -> Vec<&'a str> {
+    let pair = ["hook_started", "hook_response"];
+    let mut kinds = recorded.to_vec();
+    if let Some(at) = kinds
+        .windows(4)
+        .position(|w| w[..2] == pair && w[2..] == pair)
+    {
+        kinds.drain(at + 2..at + 4);
+    }
+    kinds
 }
 
 #[test]
@@ -366,13 +692,11 @@ fn without_hook_events() {
 }
 
 fn rule(index: usize) {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json"
-    ))
-    .unwrap();
+    let fixture: Value = serde_json::from_str(RULES).unwrap();
     let case = &fixture["cases"][index];
+    let action = case["action"].as_str().unwrap();
     let dirs = FreshDirs::new();
-    let mut settings = config(&dirs, &answer(case["action"].as_str().unwrap()));
+    let mut settings = config(&dirs, &answer(action));
     let mut flags = Vec::new();
     if index == 4 {
         flags.extend(["--disallowedTools", "Bash(mkdir marker)"]);
@@ -389,23 +713,76 @@ fn rule(index: usize) {
         .replace("Claude", "Ryuzi");
     assert_eq!(replay.tool()["content"], text);
     assert_eq!(
-        replay.record("user")["tool_result_meta"],
-        fixture["toolResultMeta"][kind]
+        replay.record("user")["tool_result_meta"].to_string(),
+        fixture["toolResultMeta"][kind].to_string()
     );
-    let extra = &replay.records[4];
-    if case["expect"]["permissionDeniedRecord"] != "none" {
-        assert_eq!(extra["subtype"], "permission_denied");
-        assert_eq!(extra["decision_reason_type"], "rule");
-        assert_eq!(extra["message"], text);
-    } else if kind == "hookDeny" {
-        assert_eq!(extra["subtype"], "informational");
-        assert_eq!(
-            extra["content"],
-            "PreToolUse:Bash says: c10 JSON system message"
-        );
+    assert_eq!(
+        replay.record("user")["tool_use_result"],
+        format!("Error: {text}")
+    );
+    let expected_stdout = if action == "quiet" {
+        String::new()
     } else {
-        assert_eq!(extra["type"], "user");
+        format!("{}\n", hook_json(action))
+    };
+    pair(
+        &replay.records[2..],
+        "PreToolUse",
+        &expected_stdout,
+        "",
+        0,
+        "success",
+    );
+    let denied = &case["expect"]["permissionDeniedRecord"];
+    let has_extra = !(denied == "none" && kind != "hookDeny");
+    if denied != "none" {
+        let expected = match denied {
+            Value::Object(_) => replace_claude(denied),
+            Value::String(text) if text.starts_with("as for allow against an ask rule") => {
+                replace_claude(&fixture["cases"][5]["expect"]["permissionDeniedRecord"])
+            }
+            other => panic!("permissionDeniedRecord: {other:?}"),
+        };
+        let extra = stable(&replay.records[4]);
+        assert_eq!(keys(&extra), keys(&expected));
+        assert_eq!(extra, expected);
+        assert!(replay.records[4].get("decision_reason").is_none());
+    } else if kind == "hookDeny" {
+        let expected = match &case["expect"]["informational"] {
+            Value::Object(_) => replace_claude(&case["expect"]["informational"]),
+            Value::String(text) if text.starts_with("as for deny against a deny rule") => {
+                replace_claude(&fixture["cases"][2]["expect"]["informational"])
+            }
+            other => panic!("informational: {other:?}"),
+        };
+        let extra = stable(&replay.records[4]);
+        assert_eq!(keys(&extra), keys(&expected));
+        assert_eq!(extra, expected);
+    } else {
+        assert_eq!(replay.records[4]["type"], "user");
     }
+    assert_eq!(replay.records.len(), if has_extra { 8 } else { 7 });
+    assert_eq!(replay.records[0]["type"], "system");
+    assert_eq!(replay.records[0]["subtype"], "init");
+    assert_eq!(replay.records[0]["permissionMode"], "default");
+    assert_eq!(replay.records[1]["type"], "assistant");
+    assert_eq!(
+        replay.records[1]["message"]["content"][0]["type"],
+        "tool_use"
+    );
+    assert_eq!(replay.records[2]["type"], "system");
+    assert_eq!(replay.records[2]["subtype"], "hook_started");
+    assert_eq!(replay.records[3]["type"], "system");
+    assert_eq!(replay.records[3]["subtype"], "hook_response");
+    let user = if has_extra { 5 } else { 4 };
+    assert_eq!(replay.records[user]["type"], "user");
+    assert_eq!(replay.records[user + 1]["type"], "assistant");
+    assert_eq!(
+        replay.records[user + 1]["message"]["content"][0]["text"],
+        "Mock reply."
+    );
+    assert_eq!(replay.records[user + 2]["type"], "result");
+    assert_eq!(replay.records[user + 2]["subtype"], "success");
     for omitted in [
         "JSON ask reason",
         "JSON allow reason",
@@ -476,29 +853,45 @@ fn typed_case(action: &str) {
     );
     stdin(&dirs, &replay, ID, &mkdir());
     replay.check(&mkdir(), ID, !ok);
-    let meta = &replay.record("user")["tool_result_meta"][0];
+    pair(
+        &replay.records[2..],
+        "PreToolUse",
+        &format!("{}\n", hook_json(action)),
+        "",
+        0,
+        "success",
+    );
+    let meta = &replay.record("user")["tool_result_meta"];
     assert_eq!(dirs.workspace.join("marker").exists(), action == "allow");
     assert_eq!(dirs.workspace.join("marker2").exists(), action == "update");
     assert!(!replay.bodies[1].to_string().contains("JSON system message"));
     if ok {
         assert_eq!(replay.tool()["content"], SUCCESS);
-        assert_eq!(
-            meta["permission_decision"],
-            json!({"decision":"accept","source":"hook","reason_type":"hook"})
-        );
-        assert_eq!(meta.get("input_changed").is_some(), action == "update");
+        let expected = if action == "update" {
+            json!([{"id":ID,"input_changed":true,
+                "permission_decision":{"decision":"accept","source":"hook","reason_type":"hook"}}])
+        } else {
+            json!([{"id":ID,
+                "permission_decision":{"decision":"accept","source":"hook","reason_type":"hook"}}])
+        };
+        assert_eq!(meta.to_string(), expected.to_string());
+        if action == "update" {
+            assert_eq!(meta[0]["input_changed"], true);
+        } else {
+            assert_eq!(meta[0].get("input_changed"), None);
+        }
         assert!(!replay.bodies[1].to_string().contains("marker2"));
     } else if action == "ask" {
         assert_eq!(replay.tool()["content"], "c10 JSON ask reason");
-        assert_eq!(meta["non_execution_kind"], "user-rejected");
-        assert_eq!(
-            replay.record("permission_denied")["decision_reason_type"],
-            "hook"
-        );
-        assert_eq!(
-            replay.record("permission_denied")["decision_reason"],
-            "c10 JSON ask reason"
-        );
+        let expected = json!([{"id":ID,"non_execution_kind":"user-rejected",
+            "permission_decision":{"decision":"reject","source":"config"}}]);
+        assert_eq!(meta.to_string(), expected.to_string());
+        let denied = stable(&replay.records[4]);
+        let expected = json!({"type":"system","subtype":"permission_denied",
+            "tool_name":"Bash","tool_use_id":ID,"decision_reason_type":"hook",
+            "decision_reason":"c10 JSON ask reason","message":"c10 JSON ask reason"});
+        assert_eq!(keys(&denied), keys(&expected));
+        assert_eq!(denied, expected);
     } else {
         let reason = if action == "block" {
             "legacy block"
@@ -509,15 +902,76 @@ fn typed_case(action: &str) {
             replay.tool()["content"],
             format!("PreToolUse:Bash hook error: c10 JSON {reason} reason")
         );
-        assert_eq!(meta["refused_by"], "hook");
+        let expected = json!([{"id":ID,"non_execution_kind":"permission-rule",
+            "refused_by":"hook",
+            "permission_decision":{"decision":"reject","source":"hook","reason_type":"hook"}}]);
+        assert_eq!(meta.to_string(), expected.to_string());
         if action == "deny" {
-            assert_eq!(
-                replay.records[4]["content"],
-                "PreToolUse:Bash says: c10 JSON system message"
-            );
-            assert_eq!(replay.records[4]["level"], "notice");
+            let notice = stable(&replay.records[4]);
+            let expected = json!({"type":"system","subtype":"informational",
+                "content":"PreToolUse:Bash says: c10 JSON system message","level":"notice"});
+            assert_eq!(keys(&notice), keys(&expected));
+            assert_eq!(notice, expected);
         }
     }
+    let expected_kinds: Vec<&str> = match action {
+        "deny" => vec![
+            "init",
+            "assistant",
+            "hook_started",
+            "hook_response",
+            "informational",
+            "user",
+            "assistant",
+            "result",
+        ],
+        "ask" => vec![
+            "init",
+            "assistant",
+            "hook_started",
+            "hook_response",
+            "permission_denied",
+            "user",
+            "assistant",
+            "result",
+        ],
+        "block" => vec![
+            "init",
+            "assistant",
+            "hook_started",
+            "hook_response",
+            "user",
+            "assistant",
+            "result",
+        ],
+        "allow" | "update" => vec![
+            "init",
+            "assistant",
+            "hook_started",
+            "hook_response",
+            "hook_started",
+            "hook_response",
+            "user",
+            "assistant",
+            "result",
+        ],
+        other => panic!("unknown action {other}"),
+    };
+    let kinds: Vec<&str> = replay
+        .records
+        .iter()
+        .map(|record| {
+            if record["type"] == "system" {
+                record["subtype"].as_str().unwrap()
+            } else {
+                record["type"].as_str().unwrap()
+            }
+        })
+        .collect();
+    // Known difference: for allow and update the recording also has the PostToolUse hook's
+    // hook_started and hook_response records after the PreToolUse pair. Ryuzi does not run
+    // PostToolUse hooks yet.
+    assert_eq!(kinds, without_post_pair(&expected_kinds));
 }
 #[test]
 fn deny_with_system_message() {
@@ -584,30 +1038,42 @@ fn large(n: usize, err: bool) {
             if err { "e" } else { "o" }
         ),
     );
+    let include = !(err && n > 1 << 20);
     let replay = execute(
         &dirs,
         &settings,
         &[("Bash", ID, mkdir())],
         ALLOWED,
-        if err && n > 1 << 20 {
-            "stream"
-        } else {
-            "include"
-        },
+        if include { "include" } else { "stream" },
     );
     stdin(&dirs, &replay, ID, &mkdir());
     replay.check(&mkdir(), ID, err);
     let result = replay.tool()["content"].as_str().unwrap();
     if !err {
+        // Recorded bigout13000000: hook_response output and stdout are each 8,941,418
+        // characters, and projects/{projectKey}/{sessionId}/tool-results/
+        // hook-{uuid}-{hash32}-stdout.txt holds 8,941,418 bytes. Ryuzi's own bound is
+        // 1 MiB per stream and it saves nothing once output is discarded.
         assert_eq!(result, SUCCESS);
-        assert_eq!(
-            replay.record("hook_response")["stdout"]
-                .as_str()
-                .unwrap()
-                .len(),
-            1 << 20
+        let expected = "o".repeat(1 << 20);
+        pair(
+            &replay.records[2..],
+            "PreToolUse",
+            &expected,
+            "",
+            0,
+            "success",
         );
+        assert_eq!(expected.len(), 1 << 20);
         assert!(!replay.bodies[1].to_string().contains("ooooooo"));
+        assert!(!replay
+            .records
+            .iter()
+            .any(|record| record.to_string().contains("Full output saved to: ")));
+        assert!(!dirs
+            .entries("config")
+            .iter()
+            .any(|entry| entry.contains("tool-results")));
         return;
     }
     let cmd = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
@@ -616,42 +1082,78 @@ fn large(n: usize, err: bool) {
     let prefix = format!("[{cmd}]: ");
     let text = result.strip_prefix("PreToolUse:Bash hook error: ").unwrap();
     if n == 50000 {
-        assert_eq!(text, format!("{prefix}{}", "e".repeat(n)));
-        assert_eq!(
-            replay.record("hook_response")["stderr"]
-                .as_str()
-                .unwrap()
-                .len(),
-            n
+        // Recorded bigerr50000: 50,085 characters with the fixture's command, no file.
+        let full = format!("{prefix}{}", "e".repeat(n));
+        assert_eq!(text, full);
+        assert_eq!(result, format!("PreToolUse:Bash hook error: {full}"));
+        let stderr = "e".repeat(n);
+        pair(&replay.records[2..], "PreToolUse", "", &stderr, 2, "error");
+        assert_eq!(stderr.len(), 50_000);
+        assert!(!dirs
+            .entries("config")
+            .iter()
+            .any(|entry| entry.contains("tool-results")));
+    } else if n <= 1 << 20 {
+        // Recorded bigerr52000 and bigerr100000: N 2057 and 50058, S 50.8KB and 97.7KB,
+        // toolResultLength 52423 and 52416, savedFileBytes 52057 and 100058. Ryuzi's
+        // command path differs, so N, S and the file length follow Ryuzi's own command,
+        // while its 50,000-character cut and persisted-output text match the recording.
+        let full = format!("{prefix}{}", "e".repeat(n));
+        let head = &full[..25000];
+        let tail = &full[full.len() - 25000..];
+        let omitted = full.len() - 50000;
+        let session = replay.result()["session_id"].as_str().unwrap();
+        let expected_path = dirs
+            .dir("config")
+            .join("projects")
+            .join(project_key(&dirs.workspace))
+            .join(session)
+            .join("tool-results")
+            .join(format!(
+                "hook-{ID}-PreToolUse-{}-blockingError.txt",
+                hash16(&full)
+            ));
+        let expected = format!(
+            "PreToolUse:Bash hook error: {head}\n\n... [{omitted} characters truncated] \
+             ...\n\n{tail}\n\n<persisted-output>\nOutput too large ({}). Full output saved \
+             to: {}\n\nPreview (first 2KB):\n{}\n...\n</persisted-output>",
+            size(full.len()),
+            expected_path.display(),
+            &full[..2000]
         );
+        assert_eq!(result, expected);
+        assert_eq!(fs::read_to_string(&expected_path).unwrap(), full);
+        assert_eq!(
+            fs::metadata(&expected_path).unwrap().len() as usize,
+            full.len()
+        );
+        let stderr = "e".repeat(n);
+        pair(&replay.records[2..], "PreToolUse", "", &stderr, 2, "error");
     } else {
+        // Recorded bigerr13000000: toolResultLength 52426 with N 12950060 and S 8.5MB,
+        // saving 8,941,478 bytes at projects/{projectKey}/{sessionId}/tool-results/
+        // hook-toolu_c10_000001-PreToolUse-{hash32}-blockingError.txt (itself cut from
+        // 13,000,000 bytes). Ryuzi's own bound is 1 MiB per stream and it saves nothing
+        // once output was discarded.
+        let kept = "e".repeat(1 << 20);
+        let truncated = format!("{prefix}{kept}");
+        let head = &truncated[..25000];
+        let tail = &truncated[truncated.len() - 25000..];
         let omitted = prefix.len() + n - 50000;
-        let full = format!("{prefix}{}", "e".repeat(n.min(1 << 20)));
-        assert!(text.starts_with(&format!(
-            "{}\n\n... [{omitted} characters truncated] ...\n\n{}",
-            &full[..25000],
-            "e".repeat(25000)
-        )));
-        if n <= 1 << 20 {
-            let path = text
-                .split_once("Full output saved to: ")
-                .unwrap()
-                .1
-                .lines()
-                .next()
-                .unwrap();
-            assert!(
-                path.contains("hook-toolu_c10_000001-PreToolUse-")
-                    && path.ends_with("-blockingError.txt")
-            );
-            assert_eq!(fs::read_to_string(path).unwrap(), full);
-            assert!(text.ends_with(&format!(
-                "Preview (first 2KB):\n{}\n...\n</persisted-output>",
-                &full[..2000]
-            )));
-        } else {
-            assert!(!text.contains("Full output saved"));
-        }
+        let notice = format!("\n\n... [{omitted} characters truncated] ...\n\n");
+        assert_eq!(text, format!("{head}{notice}{tail}"));
+        assert_eq!(text.len(), 25_000 + notice.len() + 25_000);
+        assert_eq!(
+            result,
+            format!("PreToolUse:Bash hook error: {head}{notice}{tail}")
+        );
+        assert_eq!(kept.len(), 1 << 20);
+        assert!(!result.contains("Full output saved to: "));
+        assert!(!result.contains("<persisted-output>"));
+        assert!(!dirs
+            .entries("config")
+            .iter()
+            .any(|entry| entry.contains("tool-results")));
     }
 }
 #[test]

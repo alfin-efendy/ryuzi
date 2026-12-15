@@ -330,12 +330,7 @@ impl Records {
                         ("stderr", string("")),
                         ("interrupted", run.interrupted.to_string()),
                         ("isImage", "false".to_owned()),
-                        (
-                            "noOutputExpected",
-                            (!matches!(hook, Meta::Ordinary)
-                                && result.content == "(Bash completed with no output)")
-                                .to_string(),
-                        ),
+                        ("noOutputExpected", run.output.trim().is_empty().to_string()),
                     ]),
                     None => string(&result.content),
                 };
@@ -359,17 +354,35 @@ impl Records {
                 entry(("non_execution_kind", string("tool-error"))),
             ),
         };
-        let meta=match (hook,report) {
-            (Meta::Allowed{changed},Report::Ran{..}|Report::Fetched{..}|Report::Searched{..}|Report::Mcp{..})=>{
-                let mut entry=json!({"id":call.id});
-                if changed {entry["input_changed"]=json!(true);}
-                entry["permission_decision"]=json!({"decision":"accept","source":"hook","reason_type":"hook"});
+        let meta = match (hook, report) {
+            (
+                Meta::Allowed { changed },
+                Report::Ran { .. }
+                | Report::Fetched { .. }
+                | Report::Searched { .. }
+                | Report::Mcp { .. },
+            ) => {
+                let mut entry = json!({"id":call.id});
+                if changed {
+                    entry["input_changed"] = json!(true);
+                }
+                entry["permission_decision"] =
+                    json!({"decision":"accept","source":"hook","reason_type":"hook"});
                 json!([entry]).to_string()
             }
-            (Meta::Checked,Report::Ran{grant:Grant::Rule(_),..})=>json!([{"id":call.id,
-                "permission_decision":{"decision":"accept","source":"config","reason_type":"rule"}}]).to_string(),
-            (kind,Report::Denied | Report::RedirectionDenied(_)) if !matches!(kind,Meta::Ordinary)=>denial_meta(&self.session,call,result,kind),
-            _=>meta,
+            (
+                Meta::Checked,
+                Report::Ran {
+                    grant: rule @ Grant::Rule(_),
+                    ..
+                },
+            ) => entry(("permission_decision", decision(*rule))),
+            (kind, Report::Denied | Report::RedirectionDenied(_))
+                if !matches!(kind, Meta::Ordinary) =>
+            {
+                denial_meta(&self.session, call, result, kind)
+            }
+            _ => meta,
         };
         let mut members = vec![
             ("type", string("user")),
@@ -691,12 +704,15 @@ impl Records {
 
 /// The permission decision of a call that ran: an allow rule from a settings file is the user's
 /// lasting decision, as the comparator reports one from the user file
-/// (fixtures/print/stream-json-thinking-and-tool.json); a rule from the command line or the
-/// Session is temporary; the mode or the workspace is the configuration's.
+/// (fixtures/print/stream-json-thinking-and-tool.json); a rule from the command line reports
+/// the configuration's rule (fixtures/context/tool-input-key-order-print.json and
+/// fixtures/extensions/tool-use-hooks-print.json); a Session grant is temporary; the mode or
+/// the workspace is the configuration's.
 fn decision(grant: Grant) -> String {
     let (source, reason) = match grant {
         Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
-        Grant::Rule(Source::CliArg | Source::Session) => ("user_temporary", "rule"),
+        Grant::Rule(Source::CliArg) => ("config", "rule"),
+        Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
     };
     object(&[
@@ -1209,6 +1225,28 @@ mod tests {
         ];
         for (before, event, after, reported) in steps {
             assert_eq!(estimate(before, &event), (after, reported), "{event:?}");
+        }
+    }
+
+    /// fixtures/print/stream-json-thinking-and-tool.json reports a user file's rule as
+    /// user_permanent; fixtures/context/tool-input-key-order-print.json and
+    /// fixtures/extensions/tool-use-hooks-print.json report --allowedTools as config's rule.
+    #[test]
+    fn a_permission_grant_reports_its_own_source() {
+        let expected = |source: &str, reason: &str| {
+            format!(r#"{{"decision":"accept","source":"{source}","reason_type":"{reason}"}}"#)
+        };
+        for (grant, source, reason) in [
+            (Grant::Rule(Source::User), "user_permanent", "rule"),
+            (Grant::Rule(Source::Project), "user_permanent", "rule"),
+            (Grant::Rule(Source::Local), "user_permanent", "rule"),
+            (Grant::Rule(Source::CliArg), "config", "rule"),
+            (Grant::Rule(Source::Session), "user_temporary", "rule"),
+            (Grant::Mode, "config", "mode"),
+            (Grant::PlanFile, "config", "mode"),
+            (Grant::Workspace, "config", "mode"),
+        ] {
+            assert_eq!(decision(grant), expected(source, reason));
         }
     }
 }
