@@ -103,6 +103,7 @@ pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
 
 #[derive(Default)]
 pub struct TurnOptions {
+    pub mcp_config: Option<String>,
     pub max_turns: Option<usize>,
     pub max_budget: Option<print::Usd>,
     pub combo_targets: Vec<crate::application::combo::Target>,
@@ -607,6 +608,27 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
+            _ if word.starts_with("--mcp-config=") => {
+                return refused("Error: use --mcp-config followed by one JSON file path.");
+            }
+            "--mcp-config" => {
+                const ONE: &str = "Error: --mcp-config requires exactly one JSON file path.";
+                let Some(path) = words
+                    .next()
+                    .filter(|s| !s.is_empty() && !s.starts_with('-'))
+                else {
+                    return refused(ONE);
+                };
+                if limits.mcp_config.is_some() || words.peek().is_some_and(|s| !s.starts_with('-'))
+                {
+                    return refused(ONE);
+                }
+                if path.trim_start().starts_with(['{', '[', '"']) {
+                    return refused("Error: --mcp-config requires a file path, not inline JSON.");
+                }
+                limits.mcp_config = Some(path.to_owned());
+                continue;
+            }
             "--max-turns" if limits.max_turns.is_none() => {
                 const OPTION: &str = "--max-turns <turns>";
                 let value = words.next().ok_or(UsageError::MissingValue(OPTION))?;

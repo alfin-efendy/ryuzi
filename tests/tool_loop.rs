@@ -10,6 +10,8 @@
 //! `permissions.additionalDirectories` and the Read rule forms.
 
 mod common;
+#[path = "common/mcp.rs"]
+mod mcp;
 #[cfg(windows)]
 #[path = "common/notebook.rs"]
 mod notebook;

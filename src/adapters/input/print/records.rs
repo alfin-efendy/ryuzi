@@ -8,7 +8,7 @@ use std::env;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{
     cli, connection_dropped, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
@@ -16,7 +16,7 @@ use super::{
     Turn, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
-use crate::adapters::output::process;
+use crate::adapters::output::{mcp, process};
 use crate::application::chat::Outgoing;
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
@@ -30,6 +30,7 @@ use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
 /// the plugins it loaded and those that failed, and the results written so far with their usage.
 pub struct Records {
+    mcp_tools: Vec<(String, String, String)>,
     session: String,
     model: String,
     mode: Mode,
@@ -45,6 +46,7 @@ impl Records {
     pub fn new(model: ModelRef, mode: Mode, session: String, inventory: &Inventory) -> Records {
         let (plugins, plugin_errors) = plugin_lists(inventory);
         Records {
+            mcp_tools: Vec::new(),
             session,
             model: model.id,
             mode,
@@ -64,14 +66,33 @@ impl Records {
     /// built-in inventories, vendor features or paths Ryuzi has no equivalent of, Ryuzi reports
     /// empty lists, its own state and ADR 0020's zero values
     /// (.scratch/full-product/clearances/P08.json).
-    pub fn init<E: Effects>(&self, actions: &Actions<E>, key_source: &str) {
+    pub fn init<E: Effects>(&mut self, actions: &Actions<E>, key_source: &str) {
         let empty = || "[]".to_owned();
         let (yes, no) = (|| "true".to_owned(), || "false".to_owned());
-        let tools: Vec<String> = actions
+        let mut tools: Vec<String> = actions
             .offered()
             .iter()
+            .filter(|tool| !tool.name.starts_with("mcp__"))
             .map(|tool| string(tool.name))
             .collect();
+        self.mcp_tools.clear();
+        let mut servers = Vec::new();
+        for server in actions.servers() {
+            let status = if let Some(display) = &server.display_name {
+                for tool in &server.tools {
+                    let name = server.full_name(tool);
+                    if actions.available(&name) {
+                        tools.push(string(&name));
+                    }
+                    self.mcp_tools
+                        .push((name, display.clone(), tool.name.clone()));
+                }
+                "connected"
+            } else {
+                "failed"
+            };
+            servers.push(json!({"name":server.name,"status":status,"source":"dynamic"}));
+        }
         let errors = self
             .plugin_errors
             .iter()
@@ -82,7 +103,7 @@ impl Records {
             ("cwd", string(&self.cwd)),
             ("session_id", string(&self.session)),
             ("tools", format!("[{}]", tools.join(","))),
-            ("mcp_servers", empty()),
+            ("mcp_servers", Value::Array(servers).to_string()),
             ("model", string(&self.model)),
             ("permissionMode", string(self.mode.name())),
             ("slash_commands", empty()),
@@ -240,19 +261,59 @@ impl Records {
         object(&entries)
     }
 
-    /// Writes the user record of a tool call's result: the tool_result as the next request
-    /// carries it, then what the tool reported and why it ran or did not
+    /// Writes the user record of a tool call's result, then what the tool reported and why
+    /// it ran or did not. Keep MCP text blocks intact even on a text-only Provider path
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
     /// interrupt-during-tool-call.json).
     fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report) {
-        let message = object(&[
-            ("role", string("user")),
-            ("content", format!("[{}]", tool_result_json(result))),
-        ]);
+        let mcp = call.name.starts_with("mcp__");
+        let mut block = tool_result_json(result);
+        if let Report::Mcp {
+            blocks: Some(blocks),
+            ..
+        } = report
+        {
+            let mut value: Value = serde_json::from_str(&block).expect("serialized result");
+            value["content"] = json!(blocks);
+            block = value.to_string();
+        }
+        let message = object(&[("role", string("user")), ("content", format!("[{block}]"))]);
         let entry = |member: (&'static str, String)| {
             format!("[{}]", object(&[("id", string(&call.id)), member]))
         };
         let (used, meta) = match report {
+            Report::Mcp { grant, blocks } => (
+                blocks.as_ref().map_or_else(
+                    || string(&result.content),
+                    |blocks| json!(blocks).to_string(),
+                ),
+                entry((
+                    "permission_decision",
+                    mcp::decision(Some(*grant)).to_string(),
+                )),
+            ),
+            Report::Denied if mcp => {
+                let denial = json!({
+                    "type":"system", "subtype":"permission_denied", "tool_name":call.name,
+                    "tool_use_id":call.id, "message":result.content,
+                    "session_id":self.session, "uuid":uuid_v4()
+                });
+                write(&denial.to_string());
+                (
+                    string(&format!("Error: {}", result.content)),
+                    json!([{"id":call.id,"non_execution_kind":"user-rejected",
+                    "permission_decision":mcp::decision(None)}])
+                    .to_string(),
+                )
+            }
+            Report::Refused if mcp => {
+                let text = result
+                    .content
+                    .strip_prefix("<tool_use_error>")
+                    .and_then(|s| s.strip_suffix("</tool_use_error>"))
+                    .unwrap_or(&result.content);
+                (string(text), String::new())
+            }
             Report::Ran { grant, shell, .. } => {
                 let used = match shell {
                     Some(run) => object(&[
@@ -288,7 +349,7 @@ impl Records {
                 entry(("non_execution_kind", string("tool-error"))),
             ),
         };
-        write(&object(&[
+        let mut members = vec![
             ("type", string("user")),
             ("message", message),
             ("parent_tool_use_id", "null".to_owned()),
@@ -296,8 +357,11 @@ impl Records {
             ("uuid", string(&uuid_v4())),
             ("timestamp", string(&now())),
             ("tool_use_result", used),
-            ("tool_result_meta", meta),
-        ]));
+        ];
+        if !meta.is_empty() {
+            members.push(("tool_result_meta", meta));
+        }
+        write(&object(&members));
     }
 
     /// Writes the user record of an interruption, `text`: after an interrupted tool call, or
@@ -425,6 +489,28 @@ impl Records {
         }
         if aborted {
             members.push(("aborted", "true".into()));
+        }
+        if let Block::ToolUse(call) = &part.block {
+            if call.name.starts_with("mcp__") {
+                let tool = self
+                    .mcp_tools
+                    .iter()
+                    .find(|(name, _, _)| name == &call.name);
+                let name = tool.map_or_else(
+                    || call.name.rsplit("__").next().unwrap_or_default(),
+                    |(_, _, name)| name.as_str(),
+                );
+                let mut chars = name.chars();
+                let display = chars.next().map_or_else(String::new, |first| {
+                    format!("{}{}", first.to_uppercase(), chars.as_str())
+                });
+                let mut meta = json!({"id":call.id,"display_name":display});
+                if let Some((_, server, name)) = tool {
+                    meta["server_display_name"] = json!(server);
+                    meta["tool_name"] = json!(name);
+                }
+                members.push(("tool_use_meta", json!([meta]).to_string()));
+            }
         }
         members.extend(extra);
         write(&object(&members));

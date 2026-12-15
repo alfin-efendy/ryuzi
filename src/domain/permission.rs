@@ -100,6 +100,10 @@ impl Rule {
         if tool.is_empty() || !tool.chars().all(name) {
             return None;
         }
+        // MCP rules match the literal full name only, including no (*) suffix.
+        if tool.starts_with("mcp__") && content.is_some() {
+            return None;
+        }
         Some(Rule {
             tool: tool.to_owned(),
             content: content
@@ -315,6 +319,7 @@ pub enum Call<'a> {
     WebFetch(&'a str),
     WebSearch,
     ToolSearch,
+    Mcp(&'a str),
 }
 
 /// The decision for one call.
@@ -584,6 +589,20 @@ impl Policy {
                 })
             }
             Call::WebFetch(host) => self.decide_web_fetch(host),
+            Call::Mcp(name) => {
+                // Whole-tool denials already remove the tool via disables().
+                let exact =
+                    |(rule, _): &(Rule, Source)| rule.tool == name && rule.content.is_none();
+                if !self.ask.iter().any(exact) {
+                    if let Some((_, source)) = self.allow.iter().find(|rule| exact(rule)) {
+                        return Decision::Allow(Grant::Rule(*source));
+                    }
+                    if self.mode == Mode::BypassPermissions {
+                        return Decision::Allow(Grant::Mode);
+                    }
+                }
+                Decision::Ask(Ask::Rule)
+            }
             Call::ToolSearch => {
                 if let Some((rule, source)) = self
                     .ask

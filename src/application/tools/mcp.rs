@@ -1,0 +1,104 @@
+//! Stdio servers selected for a print run. The tool loop sees only their
+//! inventory and calls, never the child processes or their protocol.
+use super::{Actions, Effects, Grant, Report, ToolResult, ToolSpec, ToolUse};
+use serde_json::Value;
+
+pub trait Mcp: Send {
+    fn servers(&self) -> &[Server];
+    fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String>;
+}
+
+pub struct Server {
+    pub name: String,
+    /// The name returned by initialize, absent on a failed connection.
+    pub display_name: Option<String>,
+    pub tools: Vec<Tool>,
+}
+
+pub struct Tool {
+    pub name: String,
+    pub description: Option<String>,
+    pub input_schema: Value,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct CallResult {
+    pub content: Vec<Value>,
+    pub is_error: bool,
+}
+
+impl Server {
+    pub fn full_name(&self, tool: &Tool) -> String {
+        format!("mcp__{}__{}", self.name, tool.name)
+    }
+}
+
+pub fn text(blocks: &[Value]) -> Result<String, String> {
+    let mut parts = Vec::new();
+    for block in blocks {
+        let kind = block["type"].as_str().unwrap_or("missing");
+        if kind != "text" {
+            return Err(format!("Unsupported MCP content block type: {kind}"));
+        }
+        parts.push(block["text"].as_str().ok_or("Invalid MCP text block")?);
+    }
+    Ok(parts.join("\n"))
+}
+
+impl<E: Effects> Actions<E> {
+    pub fn with_mcp(mut self, client: impl Mcp + 'static) -> Self {
+        // ToolSpec borrows static strings. A print process has a single,
+        // fixed inventory. Intern its definitions once, never per request.
+        let mut specs = Vec::new();
+        for server in client.servers() {
+            for tool in &server.tools {
+                specs.push(ToolSpec {
+                    name: server.full_name(tool).leak(),
+                    description: tool.description.clone().unwrap_or_default().leak(),
+                    schema: tool.input_schema.to_string().leak(),
+                });
+            }
+        }
+        self.judged().mcp_tools = specs;
+        self.mcp = Some(Box::new(client));
+        self
+    }
+
+    pub fn servers(&self) -> &[Server] {
+        self.mcp.as_ref().map_or(&[], |mcp| mcp.servers())
+    }
+
+    fn call_mcp(&mut self, call: &ToolUse) -> Result<CallResult, String> {
+        let client = self.mcp.as_mut().expect("checked MCP inventory");
+        // Resolve against the advertised names. A name can itself contain "__".
+        let mut matches = client.servers().iter().flat_map(|server| {
+            server.tools.iter().filter_map(move |tool| {
+                (server.full_name(tool) == call.name).then_some((&server.name, &tool.name))
+            })
+        });
+        let (server, tool) = matches.next().expect("available MCP tool");
+        if matches.next().is_some() {
+            return Err(format!("Ambiguous MCP tool: {}", call.name));
+        }
+        let (server, tool) = (server.clone(), tool.clone());
+        client.call(&server, &tool, call)
+    }
+
+    pub(super) fn run_mcp(&mut self, call: &ToolUse, grant: Grant) -> (ToolResult, Report) {
+        let reply = self
+            .call_mcp(call)
+            .and_then(|reply| Ok((text(&reply.content)?, reply)));
+        let (text, error, blocks) = match reply {
+            Ok((text, reply)) => (text, reply.is_error.then_some(true), Some(reply.content)),
+            Err(message) => (
+                format!("<tool_use_error>{message}</tool_use_error>"),
+                Some(true),
+                None,
+            ),
+        };
+        (
+            ToolResult::ran(&call.id, text, error),
+            Report::Mcp { grant, blocks },
+        )
+    }
+}

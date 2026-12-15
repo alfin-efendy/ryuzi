@@ -19,7 +19,7 @@ use adapters::output::plugins::{Added, Installed};
 use adapters::output::profile::{self, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
-    commands, files, git, git_ignore, instructions, plugins, process, repository, settings,
+    commands, files, git, git_ignore, instructions, mcp, plugins, process, repository, settings,
     temporary,
 };
 use application::chat::{BareLogout, Chat, Credential, CredentialStore, LogoutError, Provider};
@@ -129,6 +129,16 @@ fn main() -> ExitCode {
             None => cli::unsupported(),
         },
         Ok(Invocation::Print(mut options)) => {
+            let servers = match options
+                .limits
+                .mcp_config
+                .as_deref()
+                .map(mcp::config)
+                .transpose()
+            {
+                Ok(servers) => servers,
+                Err(message) => return cli::refuse(&format!("Error: --mcp-config: {message}"), 1),
+            };
             // The system prompt options' files are read before anything else (fixtures/context/
             // system-prompt-options-print.json: a missing one ends the run with nothing left).
             let system = match system_options(&options.system) {
@@ -211,6 +221,9 @@ fn main() -> ExitCode {
                 options.persist,
             )
             .with_web_search(web_search);
+            if let Some(servers) = servers {
+                actions = actions.with_mcp(mcp::Client::start(servers, &workspace));
+            }
             if options.slash_commands {
                 let (user, project) =
                     commands::contributions(&workspace, profile::data_dir().as_deref(), |_| true);

@@ -1,7 +1,4 @@
-//! The MCP client, one stdio peer at a time.
-
-// Print mode's --mcp-config will be the first caller.
-#![cfg_attr(not(test), allow(dead_code))]
+//! The MCP client and the stdio peers of a print run.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
@@ -11,7 +8,25 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
+use crate::application::tools::mcp::{CallResult, Mcp, Server, Tool};
+use crate::domain::action::ToolUse;
+use crate::domain::permission::Grant;
+
 mod stdio;
+
+pub fn decision(grant: Option<Grant>) -> Value {
+    match grant {
+        None => json!({"decision":"reject","source":"config"}),
+        Some(grant) => {
+            let reason = if matches!(grant, Grant::Rule(_)) {
+                "rule"
+            } else {
+                "mode"
+            };
+            json!({"decision":"accept","source":"config","reason_type":reason})
+        }
+    }
+}
 
 pub struct StdioConfig {
     pub command: String,
@@ -21,21 +36,126 @@ pub struct StdioConfig {
 
 pub struct ServerInfo {
     pub name: String,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub version: String,
     pub capabilities: Value,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub protocol_version: String,
 }
 
-pub struct Tool {
-    pub name: String,
-    pub description: Option<String>,
-    pub input_schema: Value,
+/// Read and validate every entry before starting even the first process.
+pub fn config(path: &str) -> Result<Vec<(String, StdioConfig)>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read file {path}: {e}"))?;
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("invalid JSON in {path}: {e}"))?;
+    let root = value
+        .as_object()
+        .ok_or("expected a JSON object with mcpServers")?;
+    let servers = root
+        .get("mcpServers")
+        .and_then(Value::as_object)
+        .ok_or("expected a JSON object with mcpServers")?;
+    if root.len() != 1 {
+        return Err("expected only mcpServers at the top level".into());
+    }
+    servers
+        .iter()
+        .map(|(name, entry)| {
+            // A server's name becomes part of its tools' names, and a Provider accepts only
+            // these characters there. The comparator rewrites other names: not measured.
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+            if name.is_empty() || !name.chars().all(plain) {
+                return Err(format!(
+                    "unsupported server name {name:?}: use letters, digits, _ and -"
+                ));
+            }
+            let fields = entry
+                .as_object()
+                .ok_or_else(|| format!("{name} must be an object"))?;
+            for key in fields.keys() {
+                if !matches!(key.as_str(), "command" | "args" | "env") {
+                    return Err(format!("unsupported field {key} on server {name}"));
+                }
+            }
+            let command = entry["command"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| format!("{name}.command must be a nonempty string"))?
+                .to_owned();
+            let args = serde_json::from_value(entry["args"].clone())
+                .map_err(|_| format!("{name}.args must be an array of strings"))?;
+            let env = match entry.get("env") {
+                None => BTreeMap::new(),
+                Some(env) if env.is_object() => serde_json::from_value(env.clone())
+                    .map_err(|_| format!("{name}.env values must be strings"))?,
+                Some(_) => return Err(format!("{name}.env must be an object")),
+            };
+            Ok((name.clone(), StdioConfig { command, args, env }))
+        })
+        .collect()
 }
 
-#[derive(Debug, PartialEq)]
-pub struct CallResult {
-    pub content: Vec<Value>,
-    pub is_error: bool,
+pub struct Client {
+    servers: Vec<Server>,
+    peers: BTreeMap<String, Peer>,
+}
+
+impl Client {
+    pub fn start(configs: Vec<(String, StdioConfig)>, workspace: &Path) -> Self {
+        let mut peers = BTreeMap::new();
+        let mut servers = Vec::new();
+        for (name, config) in configs {
+            let mut server = Server {
+                name,
+                display_name: None,
+                tools: Vec::new(),
+            };
+            if let Ok(mut peer) = Peer::connect(&config, workspace) {
+                let tools = if peer.info.capabilities["tools"].is_object() {
+                    peer.list_tools()
+                } else {
+                    Ok(Vec::new())
+                };
+                if let Ok(tools) = tools {
+                    server.display_name = Some(peer.info.name.clone());
+                    server.tools = tools;
+                    peers.insert(server.name.clone(), peer);
+                } else {
+                    peer.close();
+                }
+            }
+            servers.push(server);
+        }
+        Self { servers, peers }
+    }
+}
+
+impl Mcp for Client {
+    fn servers(&self) -> &[Server] {
+        &self.servers
+    }
+
+    fn call(&mut self, server: &str, tool: &str, call: &ToolUse) -> Result<CallResult, String> {
+        self.peers
+            .get_mut(server)
+            .ok_or_else(|| format!("MCP server {server} is unavailable"))?
+            .call_tool(tool, Value::Object(call.input.clone()), &call.id)
+            .map_err(|error| match error {
+                Error::Failed(text) => text,
+                Error::Rpc(error) => error["message"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| error.to_string()),
+            })
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        for peer in std::mem::take(&mut self.peers).into_values() {
+            peer.close();
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]

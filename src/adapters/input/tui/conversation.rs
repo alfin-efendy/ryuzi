@@ -768,7 +768,7 @@ impl Running {
             _ => {}
         }
         match report {
-            Report::Ran { .. } => call.phase = Phase::Ran,
+            Report::Ran { .. } | Report::Mcp { .. } => call.phase = Phase::Ran,
             Report::Searched { requests, .. } => {
                 let status = match requests {
                     0 => "Did no searches".to_owned(),

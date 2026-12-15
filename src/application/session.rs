@@ -12,7 +12,7 @@ use crate::domain::action::Content;
 use crate::domain::context::Attachment;
 use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::model::ModelRef;
-use crate::domain::permission::{Mode, Source};
+use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::session::Message;
 
 /// A new approval and a subsequent use of its saved rule have different journal fields.
@@ -25,6 +25,7 @@ pub enum SkillDecision {
 
 /// Additional fields on ordinary user records. Replay needs only the original message blocks.
 pub enum ToolRecord<'a> {
+    Mcp(Option<Grant>, Option<serde_json::Value>),
     Loaded(&'a str, SkillDecision),
     Body(&'a str),
     Disabled(&'a str),
@@ -593,6 +594,10 @@ impl Recorder {
         protect_record(&mut record, &self.mask);
         let name;
         let detail = match detail {
+            ToolRecord::Mcp(grant, Some(mut content)) => {
+                protect_input(None, &mut content, &self.mask);
+                ToolRecord::Mcp(grant, Some(content))
+            }
             ToolRecord::Loaded(skill, decision) => {
                 name = self.mask.redact(skill);
                 ToolRecord::Loaded(&name, decision)

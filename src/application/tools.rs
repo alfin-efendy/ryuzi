@@ -5,6 +5,7 @@
 //! their identity spans; tool descriptions are Ryuzi's own.
 
 pub mod bash;
+pub mod mcp;
 pub mod plan;
 pub use plan::PlanEntry;
 pub mod question;
@@ -538,6 +539,10 @@ pub enum Report {
     },
     /// Service requests for the transcript, separate from Provider usage.
     Searched { grant: Grant, requests: u64 },
+    Mcp {
+        grant: Grant,
+        blocks: Option<Vec<Value>>,
+    },
     /// WebFetch received a page and reported its response metadata.
     Fetched {
         grant: Grant,
@@ -1013,6 +1018,7 @@ pub enum Folder {
 /// a path, never while a Turn waits for a reply, an answer or an effect.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Judgement {
+    mcp_tools: Vec<ToolSpec>,
     skills: Option<(Arc<Catalog>, String)>,
     pub mode_revision: u64,
     interactive: bool,
@@ -1161,6 +1167,12 @@ impl Judgement {
         let searching = !self.pool().is_empty();
         let mut tools = TOOLS
             .into_iter()
+            .chain(
+                self.mcp_tools
+                    .iter()
+                    .copied()
+                    .filter(|t| self.discovery.loaded.contains(t.name)),
+            )
             .filter(|tool| tool.name != "ToolSearch" || searching)
             .filter(|tool| {
                 !searching || !deferred(tool.name) || self.discovery.loaded.contains(tool.name)
@@ -1285,6 +1297,7 @@ type FindSkills = fn(&Path, &Path) -> Vec<(PathBuf, Vec<Command>)>;
 /// interactive, the Session's ID and the folder long outputs are saved in, and the background
 /// commands still running.
 pub struct Actions<E: Effects> {
+    mcp: Option<Box<dyn mcp::Mcp>>,
     #[cfg(test)]
     pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
     judgement: SharedJudgement,
@@ -1334,7 +1347,10 @@ pub fn is_web_tool(name: &str) -> bool {
 }
 
 fn deferred(name: &str) -> bool {
-    name == "NotebookEdit" || name == plan::SPEC.name || is_web_tool(name)
+    name == "NotebookEdit"
+        || name == plan::SPEC.name
+        || is_web_tool(name)
+        || name.starts_with("mcp__")
 }
 
 /// The edit a NotebookEdit call asks for, or none for an input the comparator's schema refuses:
@@ -1412,6 +1428,7 @@ impl<E: Effects> Actions<E> {
             #[cfg(test)]
             steps: None,
             judgement: Arc::new(Mutex::new(Judgement {
+                mcp_tools: Vec::new(),
                 skills: None,
                 interactive: false,
                 policy,
@@ -1423,6 +1440,7 @@ impl<E: Effects> Actions<E> {
                 discovery: Default::default(),
             })),
             effects,
+            mcp: None,
             expand_skill: None,
             find_skills: None,
             skill_body: None,
@@ -2155,10 +2173,13 @@ impl<E: Effects> Actions<E> {
         self.judged().offered(shell)
     }
 
-    fn available(&self, name: &str) -> bool {
+    pub(crate) fn available(&self, name: &str) -> bool {
         let judged = self.judged();
         judged.places.root().is_some()
-            && TOOLS.iter().any(|tool| tool.name == name)
+            && TOOLS
+                .iter()
+                .chain(&judged.mcp_tools)
+                .any(|tool| tool.name == name)
             && !judged.disabled(name)
             && (name != "ToolSearch" || !judged.pool().is_empty())
             && (name != "Bash" || self.effects.has_shell())
@@ -2354,6 +2375,7 @@ impl<E: Effects> Actions<E> {
         let judged = self.judged().clone();
         let decide = |call: Call| judged.policy.decide(call, &judged.places);
         let decision = match (name, call.text("command"), path.as_deref()) {
+            (name, ..) if name.starts_with("mcp__") => decide(Call::Mcp(name)),
             ("ToolSearch", ..) => {
                 if let Err(issue) = tool_search::query(call) {
                     return refused(issue);
@@ -3795,6 +3817,8 @@ pub fn run_turn<E: Effects>(
                             change: None,
                         },
                     )
+                } else if call.name.starts_with("mcp__") {
+                    actions.run_mcp(call, grant)
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
                         let reply = actions.effects.web_search(search, interrupt);
@@ -3833,6 +3857,16 @@ pub fn run_turn<E: Effects>(
                         .map(|change| RecordDetail::PlanWrite(change, actions.judged().plan.owned)),
                     _ => Some(RecordDetail::Report(&report)),
                 };
+                if call.name.starts_with("mcp__") {
+                    tool_record = match &report {
+                        Report::Mcp { grant, blocks } => Some(ToolRecord::Mcp(
+                            Some(*grant),
+                            blocks.clone().map(Value::Array),
+                        )),
+                        Report::Denied => Some(ToolRecord::Mcp(None, None)),
+                        _ => None,
+                    };
+                }
                 let detail = if let Some(metadata) = tool_record {
                     Some(RecordDetail::Tool(metadata))
                 } else if let Some(review) = review {
@@ -4025,6 +4059,77 @@ mod tests {
                 if result.content.contains("InputValidationError"))
             );
         }
+    }
+
+    #[test]
+    fn mcp_rejects_non_text_blocks_and_keeps_calling() {
+        use serde_json::json;
+        struct Fake(mcp::Server);
+        impl mcp::Mcp for Fake {
+            fn servers(&self) -> &[mcp::Server] {
+                std::slice::from_ref(&self.0)
+            }
+            fn call(
+                &mut self,
+                server: &str,
+                tool: &str,
+                call: &ToolUse,
+            ) -> Result<mcp::CallResult, String> {
+                assert_eq!((server, tool), ("peer", "echo"));
+                assert_eq!(call.input["extra"], json!([42]));
+                Ok(mcp::CallResult {
+                    content: if call.id == "a" {
+                        vec![json!({"type":"image"})]
+                    } else {
+                        vec![
+                            json!({"type":"text","text":"one"}),
+                            json!({"type":"text","text":"two"}),
+                        ]
+                    },
+                    is_error: false,
+                })
+            }
+        }
+        let fake = Fake(mcp::Server {
+            name: "peer".into(),
+            display_name: Some("display".into()),
+            tools: vec![mcp::Tool {
+                name: "echo".into(),
+                description: None,
+                input_schema: json!({"type":"object"}),
+            }],
+        });
+        let mut memory = Memory::default();
+        let mut policy = Policy::default();
+        policy.allow(Rule::parse("mcp__peer__echo").unwrap(), Source::CliArg);
+        let mut actions = Actions::new(policy, places(), &mut memory).with_mcp(fake);
+        assert_eq!(actions.servers().len(), 1);
+        let calls =
+            ["a", "b"].map(|id| Content::ToolUse(call(id, "mcp__peer__echo", r#"{"extra":[42]}"#)));
+        let mut replies = [
+            reply(calls.into(), "tool_use"),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let turn = run_turn(
+            &mut actions,
+            &[Message::User("go".into())],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| panic!(),
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        let Message::UserBlocks(blocks) = &turn.messages[1] else {
+            panic!()
+        };
+        let [Content::ToolResult(a), Content::ToolResult(b)] = blocks.as_slice() else {
+            panic!()
+        };
+        assert!(a.content.contains("image"));
+        assert_eq!(a.outcome, Outcome::Ran(Some(true)));
+        assert_eq!(b.content, "one\ntwo");
     }
 
     fn search_call(query: &str) -> ToolUse {

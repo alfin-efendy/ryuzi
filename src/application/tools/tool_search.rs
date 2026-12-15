@@ -1,4 +1,4 @@
-//! Deferred built-ins. The Session journal already records the exact names in each
+//! Deferred tools. The Session journal already records the exact names in each
 //! successful result, including results before a manual summary.
 use super::{deferred, Judgement, ToolSpec, ToolUse, TOOLS};
 use crate::domain::action::{Content, Outcome, ToolResult};
@@ -122,6 +122,7 @@ impl Judgement {
             .filter(|t| deferred(t.name) && !self.disabled(t.name))
             .collect::<Vec<_>>();
         pool.sort_by_key(|t| t.name);
+        pool.extend(self.mcp_tools.iter().filter(|t| !self.disabled(t.name)));
         pool
     }
 
@@ -165,7 +166,7 @@ impl Judgement {
             if deferred(tool.name) {
                 names.push(tool.name);
             }
-            let parameters: Value = serde_json::from_str(tool.schema).expect("built-in schema");
+            let parameters: Value = serde_json::from_str(tool.schema).expect("tool schema");
             let definition =
                 json!({"description":tool.description,"name":tool.name,"parameters":parameters});
             writeln!(text, "<function>{definition}</function>").unwrap();

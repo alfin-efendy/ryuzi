@@ -866,6 +866,10 @@ impl Writer {
                         ],
                     ),
                     Message::UserBlocks(blocks) => {
+                        let mut content = blocks_json(blocks);
+                        if let Some(ToolRecord::Mcp(_, Some(result))) = &tool {
+                            content[0]["content"] = result.clone();
+                        }
                         if let Some(detail) = tool {
                             encode_tool(&mut object, blocks, detail, &self.assistant);
                         }
@@ -881,7 +885,6 @@ impl Writer {
                         if matches!(record, Record::PlanInterruption(_)) {
                             object.insert("rowSource".into(), json!("harness"));
                         }
-                        let mut content = blocks_json(blocks);
                         if let Record::InvalidResultFlags { indices, .. } = record {
                             for &index in indices {
                                 content[index]["is_error"] = Value::Null;
@@ -1622,6 +1625,13 @@ fn encode_tool(
     };
     object.insert("sourceToolAssistantUUID".into(), json!(assistant));
     let value = match detail {
+        ToolRecord::Mcp(grant, content) => {
+            object.insert("permissionDecision".into(), super::mcp::decision(grant));
+            if grant.is_none() {
+                object.insert("toolDenialKind".into(), json!("user-rejected"));
+            }
+            content.unwrap_or_else(|| json!(format!("Error: {}", result.content)))
+        }
         ToolRecord::Loaded(name, decision) => {
             object.insert("permissionDecision".into(), skill_decision(decision));
             object.insert("toolResultScreened".into(), json!(false));
@@ -1986,7 +1996,12 @@ fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
                 }),
                 "tool_result" => Content::ToolResult(ToolResult {
                     tool_use_id: text("tool_use_id")?,
-                    content: text("content")?,
+                    content: match block.get("content")? {
+                        Value::Array(blocks) => {
+                            crate::application::tools::mcp::text(blocks).ok()?
+                        }
+                        _ => text("content")?,
+                    },
                     image: match block.get("image") {
                         None => None,
                         Some(image) => Some(Image {
