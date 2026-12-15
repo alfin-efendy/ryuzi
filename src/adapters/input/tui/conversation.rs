@@ -138,6 +138,8 @@ pub struct Conversation {
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
     /// offers no tools.
     actions: Option<(SharedActions, SaveRule)>,
+    /// Last count before a Turn takes the Actions lock, for the footer only.
+    footer_shells: usize,
     /// The places the Actions judge calls against when the shell opened, which a call's rows
     /// name its file from.
     places: Option<Places>,
@@ -2639,6 +2641,7 @@ impl Conversation {
             detailed: false,
             placeholder: None,
             actions: None,
+            footer_shells: 0,
             places: None,
             journal: None,
             attach: None,
@@ -4311,6 +4314,7 @@ impl Conversation {
                 });
                 self.prompts += 1;
                 let attached = mentioned.attached.clone();
+                self.footer_shells = self.background_count().unwrap_or(self.footer_shells);
                 let mut running = start(
                     outgoing,
                     line.clone(),
@@ -4389,7 +4393,9 @@ impl Conversation {
         let Some(ended) = ended else {
             return false;
         };
-        if self.background_count() == Some(0) {
+        let count = self.background_count();
+        self.footer_shells = count.unwrap_or(self.footer_shells);
+        if count == Some(0) {
             for entry in transcript.iter_mut().rev() {
                 if let Entry::Row(row) = entry {
                     if row.starts_with("✻ Worked for ") && row.ends_with(STILL_RUNNING) {
@@ -4448,17 +4454,24 @@ impl Conversation {
         }
     }
 
-    pub fn shell_footer(&self) -> String {
-        let mode = view::MANUAL_MODE;
-        if self.busy() {
-            format!("{mode} · esc to interrupt")
-        } else if let Some(count @ 1..) = self.background_count() {
-            // chunk-jg1bzv5f.js, LAn (local_bash).
-            let noun = if count == 1 { "shell" } else { "shells" };
-            format!("{mode} · {count} {noun} · ↓ to manage")
-        } else {
-            format!("{mode} · ? for shortcuts")
+    /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
+    /// unmeasured. Keep the mode alone there. Down cannot yet focus tasks.
+    pub fn shell_footer(&self, empty: bool) -> String {
+        let mut row = view::MANUAL_MODE.to_owned();
+        if self.busy() && !empty {
+            return row;
         }
+        let count = self.background_count().unwrap_or(self.footer_shells);
+        if count > 0 {
+            let noun = if count == 1 { "shell" } else { "shells" };
+            row.push_str(&format!(" · {count} {noun}"));
+        }
+        if self.busy() {
+            row.push_str(" · esc to interrupt");
+        } else if empty && count == 0 {
+            row.push_str(" · ? for shortcuts");
+        }
+        row
     }
 
     /// Stop worker appends before signalling cancellation. The initial

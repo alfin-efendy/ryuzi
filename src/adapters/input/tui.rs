@@ -2492,12 +2492,10 @@ impl Shell<'_> {
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
     fn mode_footer(&self) -> Option<String> {
-        let busy = self.conversation.busy() && self.composer.draft().is_empty();
+        let empty = self.composer.draft().is_empty();
+        let busy = self.conversation.busy() && empty;
         let footer = match (self.conversation.mode(), busy) {
-            (Mode::Default, _) if self.composer.draft().is_empty() => {
-                return Some(self.conversation.shell_footer());
-            }
-            (Mode::Default, _) => view::MANUAL_MODE,
+            (Mode::Default, _) => return Some(self.conversation.shell_footer(empty)),
             (Mode::BypassPermissions, _) => return None,
             (Mode::AcceptEdits, false) => "  ⏵⏵ accept edits on (shift+tab to cycle)",
             (Mode::AcceptEdits, true) => {

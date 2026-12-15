@@ -25,6 +25,7 @@ use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
+mod background_footer;
 mod default_footer;
 mod effort_panel;
 mod escape;
@@ -9160,10 +9161,8 @@ fn calls_in_replies_of_their_own_each_keep_a_row() {
     assert_eq!(screen[17], "● Checks done.");
 }
 
-#[test]
-fn ctrl_b_footer_counts_shells() {
-    let mut boot = Boot::default();
-    let calls = (1..=3)
+fn background_calls(count: usize) -> Vec<Content> {
+    (1..=count)
         .map(|i| {
             let mut call = bash_call(&format!("task{i}"), "echo ready", "Echo");
             if let Content::ToolUse(tool) = &mut call {
@@ -9171,9 +9170,14 @@ fn ctrl_b_footer_counts_shells() {
             }
             call
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn ctrl_b_footer_counts_shells() {
+    let mut boot = Boot::default();
     let turns = vec![
-        calls,
+        background_calls(3),
         text("Started."),
         text("One done."),
         text("Two done."),
@@ -9182,9 +9186,10 @@ fn ctrl_b_footer_counts_shells() {
     shell.prompt("Start three.");
     for count in [3, 2, 1] {
         let noun = if count == 1 { "shell" } else { "shells" };
+        // background/two-shells-120x40.json: Down would need to focus the task list.
         assert_eq!(
             shell.screen()[39],
-            format!("  ⏸ manual mode on · {count} {noun} · ↓ to manage")
+            format!("  ⏸ manual mode on · {count} {noun}")
         );
         if count > 1 {
             let task = format!("{TASK}{count}");

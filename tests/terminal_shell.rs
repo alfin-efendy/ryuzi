@@ -2380,7 +2380,7 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
             "2 lines)\n     (ctrl+b to run in background)",
         )),
         keys("move", &["Ctrl+B"]),
-        wait_for_within("moved", "1 shell · ↓ to manage", 5000),
+        wait_for_within("moved", "● Moved.\n\n✻ Worked for ", 5000),
         wait_for_within("done", "● Notified.\n\n✻ Worked for ", 60_000),
         text("again", "Start the background wait."),
         quick(keys("send-again", &["Enter"])),
@@ -2389,7 +2389,7 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
             "2 lines)\n     (ctrl+b to run in background)",
         )),
         keys("move-again", &["Ctrl+B"]),
-        wait_for("second", "1 shell · ↓ to manage"),
+        wait_for("second", "● Moved again.\n\n✻ Worked for "),
         keys_apart("exit-ryuzi", &["Ctrl+C", "Ctrl+C"], 100),
         wait_for("returned", "Ryuzi returned"),
         sleep("check", 1000),
@@ -2473,6 +2473,8 @@ fn assert_bash_row(step: usize, index: usize, template: &str, actual: &str) {
             "{actual}"
         ),
         (1, 37) => assert_eq!(actual.replace('\u{a0}', " "), template),
+        // bash-process-control-120x40.json step 2: Down cannot yet focus tasks here.
+        (1, 39) => assert_eq!(actual, template.trim_end_matches(" · ↓ to manage")),
         (5, 39) => assert_eq!(actual, template.trim_end_matches("{agentsSuffix}")),
         _ => {
             let pattern = regex::escape(template)
