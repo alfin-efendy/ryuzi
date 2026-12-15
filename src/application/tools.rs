@@ -198,11 +198,12 @@ const DONT_ASK_GUIDANCE: &str = "You may try other tools that fit the task in an
 /// Controls a running Action. Only an interactive foreground Bash call can be moved.
 #[derive(Clone, Default)]
 pub struct Cancel {
+    #[cfg(test)]
+    pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
     cancelled: Arc<AtomicBool>,
+    dispatch: Arc<Mutex<Dispatch>>,
     interrupt: super::retry::Interrupt,
     foreground: Arc<Mutex<Option<bash::Foreground>>>,
-    /// A move can finish before the Turn checks for the Escape read with it.
-    move_requested: Arc<AtomicBool>,
     /// A replacement cannot split a local mutation from its result, or
     /// a committed result from its notification.
     results_closed: Arc<Mutex<bool>>,
@@ -210,6 +211,24 @@ pub struct Cancel {
     pub file_pause: Arc<Mutex<Option<FilePause>>>,
     #[cfg(test)]
     pub release_on_contention: Option<std::sync::mpsc::Sender<()>>,
+}
+
+/// The mutex orders Escape with dispatch. Only a new Turn gets a fresh stop flag.
+#[derive(Default)]
+struct Dispatch {
+    stopping: bool,
+    worker: Worker,
+    returned_bash: Option<String>,
+}
+
+/// Routes cancellation to the worker or the shell's streaming-reply path.
+#[derive(Default, PartialEq)]
+enum Worker {
+    #[default]
+    Reply,
+    Tools,
+    Web,
+    Finished,
 }
 
 #[cfg(test)]
@@ -220,6 +239,56 @@ pub struct FilePause {
 }
 
 impl Cancel {
+    fn dispatch(&self) -> MutexGuard<'_, Dispatch> {
+        self.dispatch.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.dispatch().stopping
+    }
+
+    fn start(&self, worker: Worker) -> bool {
+        let mut dispatch = self.dispatch();
+        if dispatch.stopping {
+            return false;
+        }
+        dispatch.worker = worker;
+        true
+    }
+
+    pub fn finished(&self) {
+        self.dispatch().worker = Worker::Finished;
+    }
+
+    /// A second Escape cannot replace a Turn that is already stopping.
+    /// Return false when the shell needs to withdraw or replace it.
+    pub fn escape(&self, keep_reply: bool, replace: bool) -> bool {
+        let mut dispatch = self.dispatch();
+        if dispatch.stopping || dispatch.worker == Worker::Finished {
+            return true;
+        }
+        if dispatch.worker == Worker::Reply && keep_reply && !replace {
+            return true;
+        }
+        dispatch.stopping = true;
+        if dispatch.worker == Worker::Reply {
+            return false;
+        }
+        self.cancel();
+        if dispatch.worker == Worker::Web {
+            drop(dispatch);
+            self.interrupt.set();
+        }
+        !replace
+    }
+
+    pub fn can_move(&self, id: &str) -> bool {
+        self.foreground()
+            .as_ref()
+            .is_some_and(|shell| shell.call == id)
+            || self.dispatch().returned_bash.as_deref() == Some(id)
+    }
+
     pub fn close_results(&self) {
         #[cfg(test)]
         if let Some(release) = &self.release_on_contention {
@@ -282,14 +351,31 @@ impl Cancel {
     }
 
     pub fn background(&self, id: &str, after: bash::AfterMove) {
-        self.move_requested.store(true, Ordering::SeqCst);
-        if let Some(shell) = self.foreground().as_mut().filter(|shell| shell.call == id) {
+        self.try_background(id, after);
+    }
+
+    /// An exit can win the race with the trailing Escape. If the batch
+    /// has already advanced, the caller must route that key normally.
+    pub fn try_background(&self, id: &str, after: bash::AfterMove) -> bool {
+        let mut foreground = self.foreground();
+        if let Some(shell) = foreground.as_mut().filter(|shell| shell.call == id) {
             if shell.requested != Some(bash::AfterMove::Interrupt) {
                 shell.requested = Some(after);
+                if after == bash::AfterMove::Interrupt {
+                    self.dispatch().stopping = true;
+                }
             }
-        } else if after == bash::AfterMove::Interrupt {
-            self.cancel();
+            return true;
         }
+        if after == bash::AfterMove::Interrupt {
+            drop(foreground);
+            let mut current = self.dispatch();
+            if current.returned_bash.as_deref() == Some(id) {
+                current.stopping = true;
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -1153,6 +1239,8 @@ fn content_hash(bytes: &[u8]) -> u64 {
 /// interactive, the Session's ID and the folder long outputs are saved in, and the background
 /// commands still running.
 pub struct Actions<E: Effects> {
+    #[cfg(test)]
+    pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
     judgement: SharedJudgement,
     effects: E,
     read: Reads,
@@ -1163,6 +1251,32 @@ pub struct Actions<E: Effects> {
     plan_profile: Option<PathBuf>,
     session: Option<(String, PathBuf)>,
     tasks: Vec<Started>,
+}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub enum ToolStep {
+    Ready,
+    Bash,
+    Returned,
+    Question,
+    Handoff,
+    End,
+    Running,
+    Recorded,
+    Answered,
+}
+
+#[cfg(test)]
+impl Cancel {
+    pub fn pause_step(&self, step: ToolStep) {
+        if let Some(steps) = &self.steps {
+            let (resume, held) = std::sync::mpsc::channel();
+            if steps.send((step, resume)).is_ok() {
+                held.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+        }
+    }
 }
 
 pub fn is_web_tool(name: &str) -> bool {
@@ -1237,6 +1351,8 @@ const FOLDER_CHOICE_CAP: usize = 160;
 impl<E: Effects> Actions<E> {
     pub fn new(policy: Policy, places: Places, effects: E) -> Actions<E> {
         Actions {
+            #[cfg(test)]
+            steps: None,
             judgement: Arc::new(Mutex::new(Judgement {
                 interactive: false,
                 policy,
@@ -2133,6 +2249,7 @@ impl<E: Effects> Actions<E> {
         call: &ToolUse,
         grant: Grant,
         cancel: &Cancel,
+        protect_result: impl FnOnce(),
         summarize: impl FnOnce(&str) -> Result<Reply, TurnError>,
     ) -> (ToolResult, Report) {
         let fetch = web_fetch::Fetch::parse(call).expect("the checked WebFetch input");
@@ -2144,6 +2261,7 @@ impl<E: Effects> Actions<E> {
                 let (prompt, note) = match fetch.summary(&page.text) {
                     Ok(summary) => summary,
                     Err(notice) => {
+                        protect_result();
                         return (
                             ToolResult::ran(&call.id, notice, None),
                             Report::Ran {
@@ -2163,6 +2281,7 @@ impl<E: Effects> Actions<E> {
                 }
                 match reply {
                     Ok(reply) => {
+                        protect_result();
                         return (
                             ToolResult::ran(
                                 &call.id,
@@ -2190,6 +2309,7 @@ impl<E: Effects> Actions<E> {
                 return (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
             }
         };
+        protect_result();
         (
             ToolResult::ran(&call.id, text, error),
             Report::Ran {
@@ -2226,7 +2346,7 @@ impl<E: Effects> Actions<E> {
     #[cfg(test)]
     fn run(&mut self, call: &ToolUse, grant: Grant, cancel: &Cancel) -> (ToolResult, Report) {
         let plan = self.judged().plan.clone();
-        self.run_with_plan(call, grant, cancel, &plan)
+        self.run_with_plan(call, grant, cancel, &plan, || {})
     }
 
     /// Runs `call`, which was allowed under `grant`, until it ends or `cancel` is set.
@@ -2236,6 +2356,7 @@ impl<E: Effects> Actions<E> {
         grant: Grant,
         cancel: &Cancel,
         plan: &plan::Plan,
+        protect_result: impl FnOnce(),
     ) -> (ToolResult, Report) {
         let ran =
             |content: String, is_error: Option<bool>| ToolResult::ran(&call.id, content, is_error);
@@ -2270,9 +2391,11 @@ impl<E: Effects> Actions<E> {
                 };
                 if call.input.get("run_in_background") == Some(&Value::Bool(true)) {
                     let task = self.effects.start_task(&shell, session);
+                    protect_result();
                     return self.started(call, command, grant, task, false);
                 }
                 let run = self.effects.bash(&shell, cancel);
+                protect_result();
                 // Exit or timeout can win before the worker takes the move. Keep
                 // the command's result and carry Escape through to the Turn.
                 if cancel.foreground().take().and_then(|s| s.requested)
@@ -3079,6 +3202,7 @@ pub enum TurnRequest<'a> {
 
 pub enum RecordDetail<'a> {
     Report(&'a Report),
+    Directories,
     PlanWrite(&'a Change, Option<PlanFileId>),
     Review(crate::domain::journal::PlanReview),
     Exit(Option<String>, Mode),
@@ -3177,6 +3301,15 @@ pub fn run_turn<E: Effects>(
                 wire.push(exit);
             }
         }
+        if !cancel.start(Worker::Reply) {
+            return Ok(Turn {
+                reply: total.ok_or(TurnError::Cut)?,
+                messages: added,
+                denials,
+                stopped: true,
+                plan_rejected: false,
+            });
+        }
         let reply = send(TurnRequest::Conversation(&wire))?;
         let calls: Vec<ToolUse> = reply
             .content
@@ -3187,6 +3320,9 @@ pub fn run_turn<E: Effects>(
             })
             .collect();
         let tool_use = reply.stop_reason.as_deref() == Some("tool_use");
+        if tool_use && !calls.is_empty() {
+            cancel.start(Worker::Tools);
+        }
         let blocks =
             (!reply.content.is_empty()).then(|| Message::AssistantBlocks(reply.content.clone()));
         let turn = match total.take() {
@@ -3224,6 +3360,8 @@ pub fn run_turn<E: Effects>(
         let mut said = Vec::new();
         let mut stopped = false;
         let mut plan_rejected = false;
+        #[cfg(test)]
+        cancel.pause_step(ToolStep::Ready);
         for call in &calls {
             if stopped {
                 let cancelled = ToolResult::not_run(&call.id, CANCELLED);
@@ -3235,6 +3373,9 @@ pub fn run_turn<E: Effects>(
             let mut discovered = None;
             let mut committing = None;
             let (answered, report) = loop {
+                if cancel.stopped() {
+                    break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
                 // An answer grants this call even if the user has already cycled
                 // again. An automatic decision lasts only until dispatch.
                 let revision = actions.judged().mode_revision;
@@ -3242,10 +3383,10 @@ pub fn run_turn<E: Effects>(
                 if revision != actions.judged().mode_revision {
                     continue;
                 }
-                if call.name == "ToolSearch" && cancel.is_cancelled() {
+                let automatic = matches!(decision, Check::Run(_));
+                if cancel.stopped() || (call.name == "ToolSearch" && cancel.is_cancelled()) {
                     break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                 }
-                let automatic = matches!(decision, Check::Run(_));
                 let grant = match decision {
                     Check::Run(grant) => grant,
                     Check::Refuse(result, report) => break (result, report),
@@ -3341,13 +3482,27 @@ pub fn run_turn<E: Effects>(
                     }
                     judged.plan.clone()
                 };
+                let worker = if is_web_tool(&call.name) {
+                    Worker::Web
+                } else {
+                    Worker::Tools
+                };
+                if !cancel.start(worker) {
+                    break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
+                }
                 observe(Step::Running(&call.id));
+                #[cfg(test)]
+                cancel.pause_step(ToolStep::Running);
                 if matches!(call.name.as_str(), "Write" | "Edit" | "NotebookEdit") {
                     #[cfg(test)]
                     cancel.pause_file(false);
-                    committing = Some(cancel.begin_result()?);
+                    committing = Some(Ok(cancel.begin_result()?));
                 }
-                break if call.name == "ToolSearch" && cancel.is_cancelled() {
+                // Bash and web calls take the guard after I/O, before building
+                // their result. Replacement can close an in-flight call, but
+                // cannot separate a returned result from its append and Answered.
+                let mut protect_result = || committing = Some(cancel.begin_result());
+                let outcome = if call.name == "ToolSearch" && cancel.is_cancelled() {
                     (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                 } else if call.name == "ToolSearch" {
                     let search = actions
@@ -3365,24 +3520,27 @@ pub fn run_turn<E: Effects>(
                     )
                 } else if call.name == "WebSearch" {
                     web_search::run(call, grant, cancel, |search, interrupt| {
-                        actions.effects.web_search(search, interrupt)
+                        let reply = actions.effects.web_search(search, interrupt);
+                        protect_result();
+                        reply
                     })
                 } else if call.name == "WebFetch" {
-                    actions.run_web_fetch(call, grant, cancel, |prompt| {
+                    actions.run_web_fetch(call, grant, cancel, protect_result, |prompt| {
                         send(TurnRequest::WebFetch(prompt))
                     })
                 } else {
-                    actions.run_with_plan(call, grant, cancel, &plan)
+                    actions.run_with_plan(call, grant, cancel, &plan, protect_result)
                 };
+                #[cfg(test)]
+                cancel.pause_file(true);
+                break outcome;
             };
+            let committing = committing.unwrap_or_else(|| cancel.begin_result())?;
+            if call.name == "Bash" && matches!(report, Report::Ran { .. }) {
+                cancel.dispatch().returned_bash = Some(call.id.clone());
+            }
             #[cfg(test)]
-            cancel.pause_file(true);
-            // For other calls only the append and notification share the lock.
-            // In particular, Bash and Provider I/O have already returned.
-            let committing = match committing {
-                Some(guard) => guard,
-                None => cancel.begin_result()?,
-            };
+            cancel.pause_step(ToolStep::Returned);
             let (answered, report) = if let Some(names) = discovered {
                 actions.record_search((answered, report), names, cancel, |m, report| {
                     record(m, Some(RecordDetail::Report(report)))
@@ -3405,12 +3563,17 @@ pub fn run_turn<E: Effects>(
                 } else {
                     change
                 };
+                if call.name == "Bash" {
+                    cancel.dispatch().returned_bash = None;
+                }
                 record(&result(&answered), detail)?;
                 (answered, report)
             };
             if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
                 denials.push(call.clone());
             }
+            #[cfg(test)]
+            cancel.pause_step(ToolStep::Recorded);
             observe(Step::Answered(call, &answered, &report));
             drop(committing);
             results.push(Content::ToolResult(answered));
@@ -3435,12 +3598,9 @@ pub fn run_turn<E: Effects>(
                     observe(Step::Loaded(&call.id, &shown));
                 }
             }
-            // Ctrl+B followed by Esc keeps the command's result but stops before
-            // the next call or Model request.
-            stopped = report == Report::Rejected
-                || (call.name == "Bash"
-                    && cancel.move_requested.swap(false, Ordering::SeqCst)
-                    && cancel.is_cancelled());
+            stopped = report == Report::Rejected;
+            #[cfg(test)]
+            cancel.pause_step(ToolStep::Answered);
         }
         if !reminders.is_empty() && !actions.judged().interactive {
             record(&Message::UserBlocks(reminders.clone()), None)?;
@@ -3453,12 +3613,14 @@ pub fn run_turn<E: Effects>(
             record(&Message::UserBlocks(said.clone()), None)?;
             results.extend(said);
         }
-        if !stopped && actions.judged().interactive {
+        if !stopped && !cancel.stopped() && actions.judged().interactive {
             // The shell journals the batch while handing it to this request.
             let mut prompts = Ok(Vec::new());
             observe(Step::TakePrompts(&mut prompts));
             results.extend(prompts.map_err(TurnError::Failed)?);
         }
+        // The shell can take Escape before it takes the prompt handoff.
+        stopped |= cancel.stopped();
         let mut messages = vec![Message::UserBlocks(results)];
         if let Some((plan_path, mode)) = exited_plan {
             let (exited, detail) = plan_exit(plan_path, mode);
@@ -3467,7 +3629,7 @@ pub fn run_turn<E: Effects>(
         }
         if !directories.is_empty() {
             let update = Message::System(directories_added(&directories));
-            record(&update, None)?;
+            record(&update, Some(RecordDetail::Directories))?;
             messages.push(update);
         }
         if !stopped {
@@ -4982,15 +5144,21 @@ mod tests {
             r#"{"url":"https://example.invalid/","prompt":"Read it."}"#,
         );
         let cancel = Cancel::default();
-        let (result, report) = actions.run_web_fetch(&fetch, Grant::Mode, &cancel, |prompt| {
-            assert!(prompt.contains("Page contents."));
-            assert!(prompt.contains("Request: Read it."));
-            cancel.cancel();
-            Ok(reply(
-                vec![Content::Text("Late summary.".into())],
-                "end_turn",
-            ))
-        });
+        let (result, report) = actions.run_web_fetch(
+            &fetch,
+            Grant::Mode,
+            &cancel,
+            || {},
+            |prompt| {
+                assert!(prompt.contains("Page contents."));
+                assert!(prompt.contains("Request: Read it."));
+                cancel.cancel();
+                Ok(reply(
+                    vec![Content::Text("Late summary.".into())],
+                    "end_turn",
+                ))
+            },
+        );
         assert_eq!(report, Report::Rejected);
         assert_eq!(result.tool_use_id, fetch.id);
         assert_eq!(result.outcome, Outcome::NotRun);

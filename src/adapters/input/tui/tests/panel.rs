@@ -220,12 +220,7 @@ fn rewind_path(ws: &Path) -> PathBuf {
     crate::adapters::output::journal::path(ws, ws, REWIND_ID)
 }
 
-fn rewind_after_escape(
-    name: &str,
-    mut calls: Vec<Content>,
-    policy: Policy,
-    interrupt: impl FnOnce(&mut Shell),
-) -> Vec<Message> {
+fn rewind_after_escape(name: &str, mut calls: Vec<Content>, policy: Policy) -> Vec<Content> {
     let scratch = Scratch::new(name);
     let ws = &scratch.0;
     let path = ws.join("notes.txt");
@@ -251,8 +246,23 @@ fn rewind_after_escape(
         .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
     shell.enter("Change it.");
     shell.wait(|s| s.conversation.modal());
-    interrupt(&mut shell);
+    // This pause is specific to file mutations, after dispatch and before the write.
+    let (entered, paused) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    shell.conversation.pause_file(
+        release.clone(),
+        crate::application::tools::FilePause {
+            inside: false,
+            entered,
+            resume,
+        },
+    );
+    shell.key(Key::Enter);
+    paused.recv_timeout(Duration::from_secs(10)).unwrap();
+    shell.key(Key::Esc);
+    release.send(()).unwrap();
     shell.wait(|s| !s.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 1);
     let after = record.file(path.to_str().unwrap()).unwrap();
     assert_eq!(after, "after\n");
     std::fs::write(&path, after).unwrap();
@@ -263,7 +273,16 @@ fn rewind_after_escape(
     assert_eq!(std::fs::read_to_string(path).unwrap(), "before\n");
     drop(shell);
     let (_, records) = Writer::open(rewind_path(ws), ws, Entrypoint::Shell).unwrap();
-    journal::history(&records)
+    let mut history = journal::history(&records);
+    let Message::UserBlocks(blocks) = &mut history[2] else {
+        panic!("{history:?}")
+    };
+    // fixtures/sessions/esc-interrupt-resume-120x40.json saves the marker without LF.
+    assert_eq!(
+        blocks.pop(),
+        Some(Content::Text(journal::INTERRUPTED.into()))
+    );
+    std::mem::take(blocks)
 }
 
 #[test]
@@ -283,39 +302,66 @@ fn plain_escape_after_rejection_text_keeps_write() {
         )],
         true,
     );
-    let history = rewind_after_escape("escape-output", vec![bash], policy, |shell| {
-        // Pause after Bash returns successfully, just before its result is recorded.
-        let (entered, paused) = std::sync::mpsc::channel();
-        let (release, resume) = std::sync::mpsc::channel();
-        shell.conversation.pause_file(
-            release.clone(),
-            crate::application::tools::FilePause {
-                inside: true,
-                entered,
-                resume,
-            },
-        );
-        shell.key(Key::Enter);
-        paused.recv_timeout(Duration::from_secs(10)).unwrap();
-        shell.key(Key::Esc);
-        release.send(()).unwrap();
-    });
-    assert!(matches!(&history[2], Message::UserBlocks(b)
-        if matches!(&b[..], [Content::ToolResult(bash), Content::ToolResult(write)]
-            if bash == &ToolResult::ran("bash", REJECTION, Some(false))
-                && write.tool_use_id == "write" && write.content.contains("updated successfully"))));
+    let results = rewind_after_escape("escape-output", vec![bash], policy);
+    assert!(
+        matches!(&results[..], [Content::ToolResult(bash), Content::ToolResult(write)]
+        if bash == &ToolResult::ran("bash", REJECTION, Some(false))
+            && write.tool_use_id == "write" && write.content.contains("updated successfully"))
+    );
+}
+
+#[test]
+fn plain_escape_approved_write_before_dispatch() {
+    let path = r"D:\p\ws\notes.txt";
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        vec![vec![write_call("write", path, "after\n")], text("Done.")],
+        Policy::default(),
+        None,
+        read_places(),
+        vec![(path.into(), b"before\n".to_vec())],
+    );
+    let journal = WaitingJournal::default();
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    let steps = shell.conversation.hold_steps();
+    shell.enter("Change it.");
+    // The question is visible but the worker has yet to receive the answer.
+    let resume = at_step(&steps, ToolStep::Question);
+    drop(steps);
+    shell.wait(|s| s.conversation.modal());
+    shell.key(Key::Enter);
+    shell.key(Key::Esc);
+    resume.send(()).unwrap();
+    finish_turn(&mut shell);
+    assert_eq!(record.file(path).as_deref(), Some("before\n"));
+    assert!(journal.changes.lock().unwrap().is_empty());
+    assert_eq!(record.provider.requests().len(), 1);
+
+    shell.prompt("next");
+    let requests = record.provider.requests();
+    let messages = &requests[1].messages;
+    assert_eq!(
+        messages[2],
+        Message::UserBlocks(vec![
+            Content::ToolResult(ToolResult::not_run("write", REJECTION)),
+            Content::Text(format!("{}\n", journal::INTERRUPTED)),
+        ])
+    );
+    assert_eq!(
+        journal::history(&journal.records.lock().unwrap())[..messages.len()],
+        saved_tool_interruption(messages)
+    );
 }
 
 #[test]
 fn plain_escape_approved_write_rewinds() {
-    let history = rewind_after_escape("escape-write", vec![], Policy::default(), |shell| {
-        shell.key(Key::Enter);
-        shell.key(Key::Esc);
-        assert!(shell.conversation.busy());
-    });
-    assert!(matches!(&history[2], Message::UserBlocks(b)
-        if matches!(&b[..], [Content::ToolResult(r)]
-            if r.tool_use_id == "write" && r.content.contains("updated successfully"))));
+    let results = rewind_after_escape("escape-write", vec![], Policy::default());
+    assert!(matches!(&results[..], [Content::ToolResult(r)]
+        if r.tool_use_id == "write" && r.content.contains("updated successfully")));
 }
 
 fn select_tool(id: &str, name: &str) -> Vec<Content> {

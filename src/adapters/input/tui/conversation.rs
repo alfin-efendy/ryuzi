@@ -162,6 +162,25 @@ struct SessionUsage {
     removed: usize,
 }
 
+struct ReplyUsage {
+    model: String,
+    tokens: turn::Usage,
+    elapsed: Duration,
+}
+
+impl From<&turn::Reply> for ReplyUsage {
+    fn from(reply: &turn::Reply) -> Self {
+        Self {
+            model: reply.model.clone(),
+            tokens: reply.usage.clone(),
+            elapsed: reply
+                .timeline
+                .finished
+                .saturating_duration_since(reply.timeline.sent),
+        }
+    }
+}
+
 impl SessionUsage {
     fn new() -> Self {
         Self {
@@ -174,13 +193,10 @@ impl SessionUsage {
         }
     }
 
-    fn add(&mut self, reply: &turn::Reply) {
-        self.api += reply
-            .timeline
-            .finished
-            .saturating_duration_since(reply.timeline.sent);
-        let total = self.models.entry(reply.model.clone()).or_default();
-        *total = std::mem::take(total) + reply.usage.clone();
+    fn add(&mut self, reply: ReplyUsage) {
+        self.api += reply.elapsed;
+        let total = self.models.entry(reply.model).or_default();
+        *total = std::mem::take(total) + reply.tokens;
     }
 
     fn rows(&self, now: Instant) -> Vec<String> {
@@ -270,10 +286,10 @@ struct Running {
     wait: Option<Wait>,
     /// Ends a running tool call (Esc).
     cancel: Cancel,
-    /// The worker can dispatch a call between the shell's last poll and Escape.
-    dispatched: Arc<Mutex<Option<String>>>,
     /// The tool call being shown.
     call: Option<Call>,
+    /// Release the worker only after the entire console read has been handled.
+    handoff: Option<Sender<Result<Vec<Content>, String>>>,
     /// Complete tool-use blocks waiting for their question, execution or refusal.
     pending: Vec<Call>,
     started: Instant,
@@ -443,7 +459,11 @@ struct Thinking {
 #[derive(Default)]
 struct TurnLog {
     closed: bool,
+    /// A replacement won't receive End with the worker's accumulated usage.
+    completed: Vec<ReplyUsage>,
     deferred_call: Option<String>,
+    /// A prompt can replace the Turn before the worker records the grant.
+    directories: Vec<std::path::PathBuf>,
     records: Vec<Record>,
     remaining: usize,
     reminders: Vec<Content>,
@@ -527,19 +547,6 @@ impl TurnLog {
 }
 
 impl Running {
-    fn running_call(&self) -> Option<&Call> {
-        if let Some(call) = self.call.as_ref().filter(|c| c.phase == Phase::Running) {
-            return Some(call);
-        }
-        // A pending command can already be on screen. Its row alone does
-        // not distinguish a dispatched Bash from one still awaiting approval.
-        let dispatched = self.dispatched.lock().unwrap_or_else(|p| p.into_inner());
-        let id = dispatched.as_ref()?;
-        self.pending
-            .iter()
-            .find(|c| c.tool == "Bash" && &c.id == id)
-    }
-
     /// The same tool rows are due whether poll or replacement takes the event.
     fn tool_event(
         &mut self,
@@ -801,7 +808,7 @@ impl Running {
             }
             Report::Rejected => {
                 let head = match call.phase {
-                    Phase::Running => "No result recorded for 1 call",
+                    Phase::Running | Phase::Stopped => "No result recorded for 1 call",
                     _ => "Did not run 1 call",
                 };
                 transcript.push(Entry::Rows(call.stopped(head)));
@@ -3110,6 +3117,9 @@ impl Conversation {
         if !std::mem::take(&mut call.move_pending) {
             return false;
         }
+        if after == bash::AfterMove::Interrupt {
+            return running.cancel.try_background(&call.id, after);
+        }
         running.cancel.background(&call.id, after);
         true
     }
@@ -3633,7 +3643,8 @@ impl Conversation {
                         if let Some(call) = &mut running.call {
                             call.move_pending = call.move_drawn
                                 && call.phase == Phase::Running
-                                && !running.cancel.is_cancelled();
+                                && !running.cancel.is_cancelled()
+                                && running.cancel.can_move(&call.id);
                         }
                     }
                     return true;
@@ -3642,21 +3653,26 @@ impl Conversation {
                     return true;
                 }
                 return match key {
-                    // A replacement owns the close. Plain Escape leaves a running
-                    // Action and its journal in the worker's hands.
-                    Key::Esc if matches!(queue.front(), Some(super::Effect::Submit(_))) => false,
                     Key::Esc => {
-                        let Some(running) = &self.running else {
+                        let Some(running) = &mut self.running else {
                             return self.detailed;
                         };
-                        let Some(call) = running.running_call() else {
-                            return self.detailed;
-                        };
-                        running.cancel.cancel();
-                        if tools::is_web_tool(&call.tool) {
-                            running.interrupt.set();
+                        let replace = matches!(queue.front(), Some(super::Effect::Submit(_)));
+                        // An undrawn question deferred by route_input must not
+                        // block the worker waiting for another key.
+                        // A background command's notification cannot be withdrawn
+                        // before any of its reply arrives.
+                        let notified = running.prompt.is_none()
+                            && running.received == 0
+                            && running.block.is_empty()
+                            && running.reply.is_empty();
+                        let handled = running.cancel.escape(self.detailed || notified, replace);
+                        if running.waiting.take().is_some() {
+                            if let Some(call) = &mut running.call {
+                                call.phase = Phase::Stopped;
+                            }
                         }
-                        true
+                        handled
                     }
                     Key::CtrlO => {
                         self.detailed = !self.detailed;
@@ -3707,6 +3723,10 @@ impl Conversation {
             Answer::Granted(grant, added)
         };
         if let Some(running) = self.running.as_mut() {
+            if let Answer::Granted(_, Some(dir)) = &answer {
+                let mut log = running.log.lock().unwrap_or_else(|p| p.into_inner());
+                log.directories.push(dir.clone());
+            }
             // Escape can arrive before the worker's Running notification.
             if matches!(
                 answer,
@@ -4432,7 +4452,9 @@ impl Conversation {
         // record. At a permission question the result was already recorded.
         let queued_refusal = waiting
             && tail.is_empty()
-            && matches!(saved.as_slice(), [.., reply, Message::UserBlocks(_)] if single_bash(reply));
+            && matches!(saved.as_slice(), [.., reply, Message::UserBlocks(results)]
+                if single_bash(reply) && matches!(results.first(), Some(Content::ToolResult(r))
+                    if r.outcome == Outcome::NotRun && r.content == REJECTED));
         tail.push(Content::Text(INTERRUPTED.into()));
         if !self.record_interruption(saved, Message::UserBlocks(tail), queued_refusal, transcript) {
             return false;
@@ -4526,6 +4548,11 @@ impl Conversation {
                 additions.push(Message::UserBlocks(results));
             }
         }
+        let log = running.log.lock().unwrap_or_else(|p| p.into_inner());
+        if !log.directories.is_empty() {
+            additions.push(Message::System(tools::directories_added(&log.directories)));
+        }
+        drop(log);
         if !partial.is_empty() {
             additions.push(Message::AssistantBlocks(vec![Content::Text(partial)]));
         }
@@ -4557,6 +4584,12 @@ impl Conversation {
         let Some((running, saved)) = self.stop_turn(transcript) else {
             return;
         };
+        if interrupted {
+            let mut log = running.log.lock().unwrap_or_else(|p| p.into_inner());
+            for reply in log.completed.drain(..) {
+                self.usage.add(reply);
+            }
+        }
         if !self.finish_interruption(running, saved, false, transcript) {
             return;
         }
@@ -4638,17 +4671,6 @@ impl Conversation {
             });
             return None;
         }
-        // A Turn a background command's end started is not withdrawn: until reply content
-        // arrives, Esc leaves it running.
-        let notified = self.running.as_ref().is_some_and(|running| {
-            running.prompt.is_none()
-                && running.received == 0
-                && running.block.is_empty()
-                && running.reply.is_empty()
-        });
-        if notified {
-            return None;
-        }
         let (running, saved) = self.stop_turn(transcript)?;
         // Plan instructions and exits travel with the prompt, before any reply.
         if running.delivered
@@ -4703,6 +4725,7 @@ impl Conversation {
         now: Instant,
         transcript: &mut Vec<Entry>,
         queue: &mut super::Queue,
+        input_pending: bool,
     ) -> bool {
         self.poll_operation(transcript);
         self.show_waiting_prompt();
@@ -4716,7 +4739,11 @@ impl Conversation {
         let now = running.fixed_now.unwrap_or(now);
         let mut took = false;
         let (ended, request_failed) = loop {
-            let event = match running.events.try_recv() {
+            let next = match running.handoff.take() {
+                Some(reply) => Ok(Event::TakePrompts(reply)),
+                None => running.events.try_recv(),
+            };
+            let event = match next {
                 Ok(event) => {
                     took = true;
                     event
@@ -4766,6 +4793,12 @@ impl Conversation {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
                 Event::Delta(Delta::Resent) => running.wait = None,
+                Event::Collect(_) | Event::Plan(..) | Event::Ask(..)
+                    if running.cancel.stopped() =>
+                {
+                    // Dropping the reply sender answers No.
+                    continue;
+                }
                 Event::Collect(dialog) => match self.panel.is_some() {
                     true => running.waiting = Some(Panel::Collect(dialog)),
                     false => self.panel = Some(Panel::Collect(dialog)),
@@ -4833,7 +4866,15 @@ impl Conversation {
                         false => self.panel = Some(Panel::Permission(prompt)),
                     }
                 }
+                Event::TakePrompts(reply) if input_pending => {
+                    running.handoff = Some(reply);
+                    return true;
+                }
                 Event::TakePrompts(reply) => {
+                    if running.cancel.stopped() {
+                        let _ = reply.send(Ok(Vec::new()));
+                        continue;
+                    }
                     let mut prompts = super::waiting_prompts(queue);
                     if let Some(limit) = &mut running.before_command {
                         prompts.truncate(std::mem::take(limit));
@@ -4889,15 +4930,6 @@ impl Conversation {
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
         let stopped = matches!(&ended, Ok(Some(turn)) if turn.stopped);
-        if stopped
-            && running
-                .call
-                .as_ref()
-                .is_some_and(|call| call.phase == Phase::Ran)
-        {
-            running.collapse_call(transcript);
-            transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
-        }
         if stopped {
             // A stopped batch records the later cancellations without an
             // Answered event. Draw their targets as replay does.
@@ -4906,7 +4938,7 @@ impl Conversation {
             }
         }
         if let Ok(Some(turn)) = &ended {
-            self.usage.add(&turn.reply);
+            self.usage.add(ReplyUsage::from(&turn.reply));
         }
         if ended.is_ok() && !stopped {
             running.collapse_call(transcript);
@@ -4928,16 +4960,16 @@ impl Conversation {
                 omitted = true;
             }
         }
-        let deferred_call = if stopped {
-            running
-                .log
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .deferred_call
-                .take()
+        let (deferred_call, deferred_directories) = if stopped {
+            let mut log = running.log.lock().unwrap_or_else(|p| p.into_inner());
+            (log.deferred_call.take(), !log.directories.is_empty())
         } else {
-            None
+            (None, false)
         };
+        if stopped && running.cancel.stopped() && deferred_call.is_none() {
+            running.collapse_call(transcript);
+            transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+        }
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
@@ -4965,7 +4997,7 @@ impl Conversation {
                     .iter()
                     .rposition(|m| matches!(m, Message::UserBlocks(_)))
                 {
-                    let updates = messages.split_off(at + 1);
+                    let mut updates = messages.split_off(at + 1);
                     let mut tail = Vec::new();
                     if let (Some(id), Message::UserBlocks(blocks)) =
                         (deferred_call, &mut messages[at])
@@ -4998,7 +5030,11 @@ impl Conversation {
                     ) {
                         self.queue_paused = waiting;
                     }
+                    let directories = deferred_directories.then(|| updates.pop()).flatten();
                     messages.extend(updates);
+                    if let Some(update) = directories {
+                        self.record_interruption(&mut messages, update, false, transcript);
+                    }
                 }
                 self.chat.finish_with(messages);
             }
@@ -6507,8 +6543,6 @@ fn start(
     let ended = interrupt.clone();
     let cancel = Cancel::with_interrupt(interrupt.clone());
     let stop = cancel.clone();
-    let dispatched = Arc::new(Mutex::new(None));
-    let active = dispatched.clone();
     let (ready, first) = mpsc::channel();
     let log = Arc::new(Mutex::new(TurnLog::default()));
     let worker_log = log.clone();
@@ -6534,6 +6568,13 @@ fn start(
         };
         let mut record = |message: &Message, detail: Option<tools::RecordDetail<'_>>| {
             let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
+            // Keep the marker adjacent to its results in both histories.
+            if !log.closed && matches!(detail, Some(tools::RecordDetail::Directories)) {
+                if stop.stopped() {
+                    return Ok(());
+                }
+                log.directories.clear();
+            }
             // Let poll group the stopped batch's tail with its marker if a prompt waits.
             if !log.closed && stop.is_cancelled() {
                 if let Message::UserBlocks(blocks) = message {
@@ -6577,15 +6618,27 @@ fn start(
                 let mut actions = actions
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
+                #[cfg(test)]
+                let stop = {
+                    let mut control = stop.clone();
+                    control.steps.clone_from(&actions.steps);
+                    control
+                };
                 let messages = outgoing.messages().to_vec();
                 let (asks, steps) = (send.clone(), send.clone());
-                run_turn(
+                let turn = run_turn(
                     &mut actions,
                     &messages,
                     &mut |request| match request {
                         TurnRequest::Conversation(wire) => outgoing
                             .continue_with(wire, &mut delta, &mut |_| {}, &ended)
-                            .inspect_err(&mut sent_error),
+                            .inspect_err(&mut sent_error)
+                            .inspect(|reply| {
+                                let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
+                                if !log.closed && reply.stop_reason.as_deref() == Some("tool_use") {
+                                    log.completed.push(ReplyUsage::from(reply));
+                                }
+                            }),
                         TurnRequest::WebFetch(prompt) => outgoing
                             .helper(prompt)
                             .ok_or_else(|| {
@@ -6605,19 +6658,18 @@ fn start(
                             tools::Inquiry::Plan(approval) => Event::Plan(approval.clone(), reply),
                         };
                         match asks.send(event) {
-                            Ok(()) => answer.recv().unwrap_or(Answer::No),
+                            Ok(()) => {
+                                #[cfg(test)]
+                                stop.pause_step(tools::ToolStep::Question);
+                                answer.recv().unwrap_or(Answer::No)
+                            }
                             Err(_) => Answer::No,
                         }
                     },
                     &mut |step| {
                         let _ = steps.send(match step {
-                            Step::Running(id) => {
-                                *active.lock().unwrap_or_else(|p| p.into_inner()) =
-                                    Some(id.to_owned());
-                                Event::Running(id.to_owned())
-                            }
+                            Step::Running(id) => Event::Running(id.to_owned()),
                             Step::Answered(_, result, report) => {
-                                *active.lock().unwrap_or_else(|p| p.into_inner()) = None;
                                 Event::Answered {
                                     id: result.tool_use_id.clone(),
                                     report: report.clone(),
@@ -6635,6 +6687,8 @@ fn start(
                             Step::TakePrompts(prompts) => {
                                 let (reply, waiting) = mpsc::channel();
                                 if steps.send(Event::TakePrompts(reply)).is_ok() {
+                                    #[cfg(test)]
+                                    stop.pause_step(tools::ToolStep::Handoff);
                                     *prompts = waiting
                                         .recv()
                                         .unwrap_or_else(|_| Err("Turn replaced".into()));
@@ -6648,10 +6702,13 @@ fn start(
                     &stop,
                     &mut record,
                 )
-                .map(Some)
+                .map(Some);
+                #[cfg(test)]
+                stop.pause_step(tools::ToolStep::End);
+                turn
             }
         };
-        *active.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        stop.finished();
         drop(journal);
         let _ = send.send(Event::End {
             result: outcome,
@@ -6670,8 +6727,8 @@ fn start(
         invocation: None,
         wait: None,
         cancel,
-        dispatched,
         call: None,
+        handoff: None,
         pending: Vec::new(),
         started: now,
         #[cfg(test)]
@@ -6730,6 +6787,17 @@ fn interrupted(line: String, transcript: &mut Vec<Entry>) {
 
 #[cfg(test)]
 impl Conversation {
+    pub(super) fn hold_steps(&self) -> Receiver<(tools::ToolStep, Sender<()>)> {
+        let (send, steps) = mpsc::channel();
+        self.actions.as_ref().unwrap().0.lock().unwrap().steps = Some(send);
+        steps
+    }
+
+    pub(super) fn turn_control(&self) -> (Cancel, Interrupt) {
+        let running = self.running.as_ref().unwrap();
+        (running.cancel.clone(), running.interrupt.clone())
+    }
+
     pub(super) fn freeze_turn_clock(&mut self) {
         let running = self.running.as_mut().unwrap();
         running.fixed_now = Some(running.started);

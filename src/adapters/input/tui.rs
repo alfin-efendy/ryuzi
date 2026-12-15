@@ -1747,15 +1747,20 @@ impl Shell<'_> {
 
     /// Takes the running Turn's events at `now`, reporting whether any were taken.
     fn tick(&mut self, now: Instant) -> bool {
-        let took = self
-            .conversation
-            .poll(now, &mut self.transcript, &mut self.queue);
+        let took = self.poll(now, false);
+        self.drain_queue(now);
+        took
+    }
+
+    fn poll(&mut self, now: Instant, input_pending: bool) -> bool {
+        let took =
+            self.conversation
+                .poll(now, &mut self.transcript, &mut self.queue, input_pending);
         if let Some(prompt) = self.conversation.restored_prompt.take() {
             self.composer.restore_prompt(&prompt);
             self.scroll = 0;
         }
         self.tick_skills(now);
-        self.drain_queue(now);
         took
     }
 
@@ -1846,7 +1851,8 @@ impl Shell<'_> {
             self.tick(now);
             effects
         } else {
-            self.tick(now);
+            // Poll before the key, but leave waiting prompts until the whole read is handled.
+            self.poll(now, true);
             dispatch(self)
         }
     }
@@ -1876,6 +1882,7 @@ impl Shell<'_> {
         let effects = self.take_console_input(earlier, console.typing(), input, now, width, height);
         if console.read_complete() {
             self.conversation.finish_move(AfterMove::Continue);
+            self.tick(now);
         }
         effects
     }
@@ -1995,7 +2002,11 @@ impl Shell<'_> {
             && !self.conversation.undrawn_prompt()
             && console.holding_escape();
         if !defer_summary && !matches!(event, Some(Event::Input(_))) {
-            self.tick(now);
+            if console.read_complete() {
+                self.tick(now);
+            } else {
+                self.poll(now, true);
+            }
         }
         match event {
             None => self.composer.expire(now),
@@ -2008,7 +2019,16 @@ impl Shell<'_> {
                 self.conversation.renderer_changed();
             }
             Some(Event::Input(input)) => {
+                let escape_for_turn = self.conversation.turn_running()
+                    && !self.conversation.modal()
+                    && !self.composer.shortcuts
+                    && self.export.is_none()
+                    && input == Input::Key(Key::Esc);
                 let dispatch = |shell: &mut Self| {
+                    if escape_for_turn && !shell.conversation.turn_running() {
+                        shell.drain_queue(now);
+                        return Ok(None);
+                    }
                     let (width, height) = drawing.size()?;
                     if shell.conversation.history_frame().is_some()
                         && (console.take_resize()

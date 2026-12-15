@@ -19,11 +19,13 @@ use crate::adapters::output::recording::Recording;
 use crate::application::chat::{Credential, CredentialStore, Delta, Provider, Request};
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
+use crate::application::tools::ToolStep;
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
+mod escape;
 mod panel;
 mod shortcuts;
 
@@ -3551,24 +3553,221 @@ fn escape_before_running_event(detailed: bool) {
     assert_eq!(shell.screen()[8..=10], no_result_rows("echo held"));
 }
 
+type Steps = std::sync::mpsc::Receiver<(ToolStep, Sender<()>)>;
+
+fn at_step(steps: &Steps, expected: ToolStep) -> Sender<()> {
+    loop {
+        let (step, resume) = steps.recv_timeout(Duration::from_secs(10)).unwrap();
+        if step == expected {
+            return resume;
+        }
+        assert!(
+            matches!(step, ToolStep::Ready | ToolStep::Bash | ToolStep::Returned),
+            "{step:?} before {expected:?}"
+        );
+        resume.send(()).unwrap();
+    }
+}
+
+fn finish_turn(shell: &mut Shell<'_>) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while shell.conversation.busy() {
+        assert!(Instant::now() < until, "{:?}", shell.screen());
+        shell.conversation.poll(
+            Instant::now(),
+            &mut shell.transcript,
+            &mut shell.queue,
+            false,
+        );
+        assert!(
+            !shell.conversation.undrawn_prompt(),
+            "unexpected permission question"
+        );
+        thread::yield_now();
+    }
+}
+
+fn held_turn<'a>(
+    boot: &'a mut Boot,
+    calls: Vec<Content>,
+    detailed: bool,
+) -> (Shell<'a>, ToolRecord, Steps) {
+    let launch = permission::Launch {
+        mode: Some(permission::Mode::AcceptEdits),
+        allow: ["Bash", "WebSearch", "WebFetch"]
+            .map(|tool| Rule::parse(tool).unwrap())
+            .into(),
+        ..Default::default()
+    };
+    let (mut shell, record) = tool_shell_with(
+        boot,
+        anthropic().turns(vec![calls, text("Done.")]).shared(),
+        Policy::new(&launch, &[], true),
+        None,
+        read_places(),
+        vec![
+            (r"D:\p\ws\a.txt".into(), b"before".to_vec()),
+            (
+                r"D:\p\ws\a.ipynb".into(),
+                br#"{"cells":[{"cell_type":"code","id":"a","source":"before"}]}"#.to_vec(),
+            ),
+        ],
+        true,
+    );
+    let steps = shell.conversation.hold_steps();
+    shell.enter("A");
+    if detailed {
+        shell.key(Key::CtrlO);
+    }
+    (shell, record, steps)
+}
+
+#[test]
+fn worker_escape_batch() {
+    for detailed in [true, false] {
+        for web_second in [false, true] {
+            let mut boot = Boot::default();
+            let mut calls = vec![bash_call("a", "echo a", "Print a"), bird_search()];
+            if !web_second {
+                calls.reverse();
+            }
+            let (mut shell, record, steps) = held_turn(&mut boot, calls, detailed);
+            let first = at_step(&steps, ToolStep::Running);
+            shell.tick(Instant::now());
+            first.send(()).unwrap();
+            at_step(&steps, ToolStep::Recorded).send(()).unwrap();
+            at_step(&steps, ToolStep::Answered).send(()).unwrap();
+            // The shell still shows the first call. Only the second can be interrupted.
+            let second = at_step(&steps, ToolStep::Running);
+            drop(steps);
+            let (_, interrupt) = shell.conversation.turn_control();
+            shell.key(Key::Esc);
+            second.send(()).unwrap();
+            finish_turn(&mut shell);
+            assert_eq!(interrupt.is_set(), web_second);
+            assert_eq!(record.provider.requests().len(), 1);
+        }
+    }
+}
+
+#[test]
+fn worker_escape_other_tools() {
+    let path = r"D:\p\ws\a.txt";
+    for detailed in [false, true] {
+        for call in [
+            bird_search(),
+            tool_call(
+                "fetch",
+                "WebFetch",
+                serde_json::json!({
+                    "url":"https://example.invalid/page.html","prompt":"Summarize the page."
+                }),
+            ),
+            tool_call(
+                "find",
+                "ToolSearch",
+                serde_json::json!({"query":"select:WebFetch"}),
+            ),
+            read_call("read", path),
+            tool_call("glob", "Glob", serde_json::json!({"pattern":"*.txt"})),
+            tool_call("grep", "Grep", serde_json::json!({"pattern":"before"})),
+            write_call("write", r"D:\p\ws\b.txt", "after"),
+            edit_call("edit", path, "before", "after", None),
+            tool_call(
+                "cell",
+                "NotebookEdit",
+                serde_json::json!({
+                    "notebook_path":r"D:\p\ws\a.ipynb","cell_id":"a","new_source":"after"
+                }),
+            ),
+        ] {
+            let Content::ToolUse(tool) = &call else {
+                unreachable!()
+            };
+            let name = tool.name.clone();
+            let mut boot = Boot::default();
+            let mut calls = vec![call];
+            if name == "NotebookEdit" {
+                calls.insert(0, read_call("first", r"D:\p\ws\a.ipynb"));
+            }
+            let (mut shell, record, steps) = held_turn(&mut boot, calls, detailed);
+            if name == "NotebookEdit" {
+                for step in [ToolStep::Running, ToolStep::Recorded, ToolStep::Answered] {
+                    at_step(&steps, step).send(()).unwrap();
+                }
+            }
+            let resume = at_step(&steps, ToolStep::Running);
+            drop(steps);
+            let (_, interrupt) = shell.conversation.turn_control();
+            shell.key(Key::Esc);
+            let busy = shell.conversation.busy();
+            resume.send(()).unwrap();
+            assert!(busy, "{name}");
+            assert_eq!(
+                interrupt.is_set(),
+                crate::application::tools::is_web_tool(&name)
+            );
+            finish_turn(&mut shell);
+            assert_eq!(record.provider.requests().len(), 1, "{name}");
+        }
+    }
+}
+
+#[test]
+fn worker_ctrl_b_stale_hint() {
+    use crate::application::tools::bash::AfterMove;
+    let mut boot = Boot::default();
+    let calls = vec![
+        bash_call("a", "echo a", "Print a"),
+        bash_call("b", "echo b", "Print b"),
+    ];
+    let (mut shell, _, steps) = held_turn(&mut boot, calls, false);
+    let first = at_step(&steps, ToolStep::Running);
+    shell.tick(Instant::now());
+    assert!(shell.conversation.move_drawn());
+    first.send(()).unwrap();
+    at_step(&steps, ToolStep::Recorded).send(()).unwrap();
+    at_step(&steps, ToolStep::Answered).send(()).unwrap();
+    at_step(&steps, ToolStep::Running).send(()).unwrap();
+    let resume = at_step(&steps, ToolStep::Bash);
+    drop(steps);
+    let (cancel, _) = shell.conversation.turn_control();
+    assert_eq!(cancel.foreground().as_ref().unwrap().call, "b");
+    shell.key(Key::CtrlB);
+    // A's painted hint cannot arm a move for either command. Only B's own hint can.
+    assert!(!shell.conversation.finish_move(AfterMove::Continue));
+    shell.tick(Instant::now());
+    assert!(shell.conversation.move_drawn());
+    shell.key(Key::CtrlB);
+    assert!(shell.conversation.finish_move(AfterMove::Continue));
+    let moved = cancel.foreground().as_ref().unwrap().requested;
+    resume.send(()).unwrap();
+    finish_turn(&mut shell);
+    assert!(moved == Some(AfterMove::Continue));
+}
+
 #[test]
 fn plain_escape_detailed_tool_cancels() {
     let mut boot = Boot::default();
-    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let call = bash_call("held", "echo held", "Print held");
     let (mut shell, record) = tool_shell(
         &mut boot,
         vec![vec![call], text("Done.")],
         allow_bash(),
-        Some(("echo held", release.clone())),
+        None,
     );
+    let steps = shell.conversation.hold_steps();
     shell.enter("A");
-    shell
-        .wait(|s| !record.ran().is_empty() && s.screen().iter().any(|r| r.contains("$ echo held")));
+    at_step(&steps, ToolStep::Running).send(()).unwrap();
+    let release = at_step(&steps, ToolStep::Bash);
+    drop(steps);
+    shell.tick(Instant::now());
+    assert_eq!(record.ran(), ["echo held"]);
+    assert!(shell.screen().iter().any(|r| r.ends_with("Printing held")));
     shell.key(Key::CtrlO);
     shell.key(Key::Esc);
-    release.store(true, std::sync::atomic::Ordering::SeqCst);
-    shell.wait(|s| !s.conversation.busy());
+    release.send(()).unwrap();
+    finish_turn(&mut shell);
     assert!(shell.conversation.detailed());
     assert_eq!(record.provider.requests().len(), 1);
     shell.key(Key::CtrlO);
@@ -3687,6 +3886,40 @@ fn esc_keeps_only_received_text_and_marks_interruption() {
 }
 
 #[test]
+fn escape_before_request_failure_withdraws_only_that_turn() {
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic().scripted(vec![], Some(answered(400, "late failure")));
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    shell.enter("A");
+    shell.wait(|_| !record.provider.requests().is_empty());
+    let (first, _) = shell.conversation.turn_control();
+    shell.key(Key::Char('?'));
+    shell.key(Key::Esc);
+    assert!(!shell.composer.shortcuts);
+    assert!(!first.stopped());
+    shell.key(Key::Esc);
+    assert!(first.stopped());
+    assert_eq!(shell.composer.draft().text(), "A");
+    drop(release);
+    shell.wait(|s| s.conversation.can_resume());
+    assert!(shell.transcript.is_empty());
+
+    shell.key(Key::CtrlU);
+    shell.enter("B");
+    assert!(!shell.conversation.turn_control().0.stopped());
+    finish_turn(&mut shell);
+    assert_eq!(record.provider.requests()[1].messages, [user("B")]);
+}
+
+#[test]
 fn esc_before_the_first_event_withdraws_the_turn() {
     let mut boot = Boot::default();
     let (mut shell, release) = scripted(&mut boot, vec![Delta::Text("late".into())], None);
@@ -3763,6 +3996,17 @@ impl Effects for MemoryEffects {
     ) -> Result<crate::application::tools::ShellRun, String> {
         let command = shell.command;
         self.ran.lock().unwrap().push(command.to_owned());
+        if cancel.steps.is_some() {
+            if let Some((id, _)) = shell.interactive {
+                *cancel.foreground() = Some(crate::application::tools::bash::Foreground {
+                    call: id.into(),
+                    started: Instant::now() - Duration::from_secs(3),
+                    lines: 1,
+                    requested: None,
+                });
+            }
+            cancel.pause_step(ToolStep::Bash);
+        }
         if let Some((held, release)) = &self.held {
             if command == *held {
                 while !cancel.is_cancelled() && !release.load(std::sync::atomic::Ordering::SeqCst) {
@@ -7840,8 +8084,7 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
         let (mut shell, record) = journal_shell(&mut boot, turns, allow_bash(), held, &path);
         shell.enter("Ping the loopback address.");
         shell.wait(|_| !record.ran().is_empty());
-        // Esc interrupts the call only once the shell has read that it runs, which its title row
-        // shows; before that, Esc withdraws the Turn.
+        // Check the running title and target before interrupting the call.
         shell.wait(|shell| {
             shell.screen()[8].ends_with("Pinging the loopback address for thirty seconds")
         });
@@ -9528,12 +9771,26 @@ fn a_read_row_names_its_lines_and_breaks_at_the_width() {
 
 #[derive(Clone, Default)]
 struct WaitingJournal {
+    checkpoints: Vec<usize>,
     records: Arc<Mutex<Vec<Record>>>,
     changes: Arc<Mutex<Vec<crate::application::tools::Change>>>,
     refuse: Option<usize>,
 }
 
 impl crate::application::session::Journal for WaitingJournal {
+    fn checkpoints(&self) -> &[usize] {
+        &self.checkpoints
+    }
+
+    fn file_before(&self, _: usize, path: &Path) -> Option<(PathBuf, Option<Vec<u8>>)> {
+        self.changes
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|c| c.path == path)
+            .map(|c| (c.path.clone(), c.before.clone()))
+    }
+
     fn track(
         &mut self,
         change: &crate::application::tools::Change,
