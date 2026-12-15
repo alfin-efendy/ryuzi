@@ -216,7 +216,7 @@ fn main() -> ExitCode {
                     commands::contributions(&workspace, profile::data_dir().as_deref(), |_| true);
                 let catalog = domain::command::Catalog::new(user, project, false)
                     .with_plugins(plugins.commands());
-                actions = actions.with_skills(catalog, commands::expand_skill);
+                actions = actions.with_skills(catalog, commands::expand_skill, commands::beside);
             }
             let offered = actions.offered();
             let offers_bash = offered.iter().any(|tool| tool.name == "Bash");

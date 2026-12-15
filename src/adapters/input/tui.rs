@@ -351,7 +351,11 @@ fn shell_actions(
         .with_web_search(web_search)
         .with_timeouts(timeouts);
     if let Some(skills) = skills {
-        actions = actions.with_skills(skills.catalog.clone(), commands::expand_skill);
+        actions = actions.with_skills(
+            skills.catalog.clone(),
+            commands::expand_skill,
+            commands::beside,
+        );
     }
     Arc::new(Mutex::new(actions.interactive()))
 }
@@ -1754,6 +1758,7 @@ impl Shell<'_> {
                 self.conversation.reset_session();
             }
         }
+        self.clear_discovered_skills();
         self.session = opened.id;
         self.transcript = self
             .conversation
@@ -1787,6 +1792,7 @@ impl Shell<'_> {
                     .then(|| self.session.clone());
                 self.session = opened.id;
                 self.conversation.clear(opened.recorder);
+                self.clear_discovered_skills();
                 self.conversation.previous = previous;
                 self.conversation.command_point(line.clone(), 0);
                 self.transcript.clear();
@@ -1869,18 +1875,28 @@ impl Shell<'_> {
         }
     }
 
+    fn clear_discovered_skills(&mut self) {
+        if let Some(skills) = &mut self.skills {
+            if !skills.catalog.discovered().is_empty() {
+                skills.catalog.clear_discovered();
+                self.composer
+                    .set_catalog(skills.catalog.clone(), Instant::now());
+            }
+        }
+    }
+
     /// Replaces the catalog and reports the name changes since the previous load.
     fn refresh_skills(&mut self, fresh: Catalog, line: Option<String>, now: Instant) {
         let Some(skills) = &mut self.skills else {
             return;
         };
+        let fresh = self.conversation.refresh_skills(fresh);
         let result = line.map(|line| Entry::Submitted {
             line,
             result: vec![Self::reload_result(&skills.catalog, &fresh)],
         });
         if fresh != skills.catalog {
             self.composer.set_catalog(fresh.clone(), now);
-            self.conversation.refresh_skills(fresh.clone());
             skills.catalog = fresh;
         }
         self.transcript.extend(result);

@@ -32,7 +32,11 @@ impl Invocation {
 enum Request {
     Input,
     Reload(String),
-    Check(Invocation, bool),
+    Check {
+        invocation: Invocation,
+        transfer: bool,
+        discovered: bool,
+    },
 }
 
 pub(super) enum Refusal {
@@ -146,9 +150,18 @@ impl Skills {
     }
 
     pub fn check(&mut self, invocation: Invocation, transfer: bool) {
+        let discovered = self
+            .catalog
+            .discovered()
+            .iter()
+            .any(|skill| skill.same_entry(&invocation.command));
         self.pending = self
             .requests
-            .send(Request::Check(invocation, transfer))
+            .send(Request::Check {
+                invocation,
+                transfer,
+                discovered,
+            })
             .is_ok();
     }
 
@@ -196,8 +209,12 @@ impl Watcher {
                         .discover(&self.workspace, self.data_dir.as_deref(), now);
                     publish(Update::Catalog(self.catalog(), Some(line)));
                 }
-                Ok(Request::Check(invocation, transfer)) => {
-                    let expanded = self.expand(&invocation);
+                Ok(Request::Check {
+                    invocation,
+                    transfer,
+                    discovered,
+                }) => {
+                    let expanded = self.expand(&invocation, discovered);
                     if expanded.is_err() {
                         publish(Update::Catalog(self.catalog(), None));
                     }
@@ -225,8 +242,12 @@ impl Watcher {
         )
     }
 
-    fn expand(&self, invocation: &Invocation) -> Result<(String, String), Refusal> {
-        let fresh = if invocation.command.origin == Origin::Plugin {
+    fn expand(
+        &self,
+        invocation: &Invocation,
+        discovered: bool,
+    ) -> Result<(String, String), Refusal> {
+        let mut fresh = if invocation.command.origin == Origin::Plugin {
             // Plugin manifests can change the name, location or enablement of the selected file.
             self.catalog()
         } else {
@@ -238,6 +259,11 @@ impl Watcher {
             );
             Catalog::new(user, project, false)
         };
+        // Read discoveries are outside the watched roots. Recheck the selected file in
+        // expand, still giving any newly listed command precedence.
+        if discovered {
+            fresh.add_discovered(vec![invocation.command.clone()]);
+        }
         let current = fresh.find(invocation.typed()).ok_or(Refusal::Missing)?;
         if !invocation.command.same_entry(current) {
             return Err(Refusal::Replaced);

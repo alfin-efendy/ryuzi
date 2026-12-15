@@ -1137,9 +1137,12 @@ impl Judgement {
             || self.policy.disables(name)
     }
 
-    pub fn set_skills(&mut self, catalog: Catalog) {
+    pub fn set_skills(&mut self, mut catalog: Catalog) -> &Catalog {
         let listing = catalog.skill_listing();
-        self.skills = Some((Arc::new(catalog), listing));
+        if let Some((previous, _)) = &self.skills {
+            catalog.add_discovered(previous.discovered().to_vec());
+        }
+        &self.skills.insert((Arc::new(catalog), listing)).0
     }
 
     pub(super) fn skill_listing(&self) -> Option<&str> {
@@ -1274,6 +1277,7 @@ fn content_hash(bytes: &[u8]) -> u64 {
 }
 
 type ExpandSkill = fn(&Command, &str) -> Result<SkillPrompt, SkillError>;
+type FindSkills = fn(&Path, &Path) -> Vec<(PathBuf, Vec<Command>)>;
 
 /// The Actions of a Session: the judgement calls are judged against, the effects they may have,
 /// the files read or written so far, the change the last checked Write or Edit proposed, with
@@ -1285,6 +1289,7 @@ pub struct Actions<E: Effects> {
     pub steps: Option<std::sync::mpsc::Sender<(ToolStep, std::sync::mpsc::Sender<()>)>>,
     judgement: SharedJudgement,
     expand_skill: Option<ExpandSkill>,
+    find_skills: Option<FindSkills>,
     /// Instructions checked for this call only, held back until approval.
     skill_body: Option<String>,
     effects: E,
@@ -1419,6 +1424,7 @@ impl<E: Effects> Actions<E> {
             })),
             effects,
             expand_skill: None,
+            find_skills: None,
             skill_body: None,
             read: Reads::default(),
             proposed: None,
@@ -1431,9 +1437,10 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    pub fn with_skills(mut self, catalog: Catalog, expand: ExpandSkill) -> Self {
+    pub fn with_skills(mut self, catalog: Catalog, expand: ExpandSkill, find: FindSkills) -> Self {
         self.judged().set_skills(catalog);
         self.expand_skill = Some(expand);
+        self.find_skills = Some(find);
         self
     }
 
@@ -1664,6 +1671,9 @@ impl<E: Effects> Actions<E> {
         // Unmeasured: /clear starts a new Session with no loaded definitions.
         self.judged().discovery.clear();
         self.judged().plan.clear();
+        if let Some((catalog, _)) = &mut self.judged().skills {
+            Arc::make_mut(catalog).clear_discovered();
+        }
         self.read = Reads::default();
         if let Some(attachments) = &mut self.attachments {
             attachments.clear_session();
@@ -1691,6 +1701,41 @@ impl<E: Effects> Actions<E> {
         match &mut self.attachments {
             Some(attachments) => attachments.after_read(&path),
             None => Vec::new(),
+        }
+    }
+
+    fn discover_skills(&self, call: &ToolUse, announcements: &mut Vec<Message>) {
+        let (Some(find), Some(path)) = (self.find_skills, call.text("file_path")) else {
+            return;
+        };
+        let places = self.places();
+        let Some(root) = places.root() else {
+            return;
+        };
+        if self.judged().disabled("Skill") {
+            return;
+        }
+        for (folder, skills) in find(root, &places.resolve(Path::new(path))) {
+            let mut judged = self.judged();
+            let (catalog, _) = judged.skills.as_mut().expect("Skill offered");
+            let added = Arc::make_mut(catalog).add_discovered(skills);
+            let folder = folder.display().to_string();
+            let slash = folder.replace(std::path::MAIN_SEPARATOR, "/");
+            let mut lines = String::new();
+            for skill in added {
+                if skill.file.as_ref().is_some_and(|f| f.model_invocable) {
+                    lines.push_str(&format!(
+                        "\n- {}: {} ({slash}/)",
+                        skill.name, skill.description
+                    ));
+                }
+            }
+            if !lines.is_empty() {
+                announcements.push(Message::System(format!(
+                    "Skills were found in {folder} after a file beside it was read. They can be \
+                     loaded with the Skill tool like the ones listed before.\n{lines}"
+                )));
+            }
         }
     }
 
@@ -3541,6 +3586,7 @@ pub fn run_turn<E: Effects>(
         wire.extend(blocks);
         let mut results = Vec::new();
         let mut skills = Vec::new();
+        let mut announcements = Vec::new();
         let mut reminders = Vec::new();
         let mut directories = Vec::new();
         let mut exited_plan = None;
@@ -3812,6 +3858,7 @@ pub fn run_turn<E: Effects>(
             results.push(Content::ToolResult(answered));
             // Keep Read attachments in discovery order after the whole batch.
             if call.name == "Read" && matches!(report, Report::Ran { .. }) {
+                actions.discover_skills(call, &mut announcements);
                 let attached = actions.after_read(call);
                 if !attached.is_empty() {
                     let shown: Vec<String> = attached
@@ -3863,6 +3910,8 @@ pub fn run_turn<E: Effects>(
         // The shell can take Escape before it takes the prompt handoff.
         stopped |= cancel.stopped();
         let mut messages = vec![Message::UserBlocks(results)];
+        // Like the initial listing, these go to the Provider without a journal or screen event.
+        messages.extend(announcements);
         if let Some((plan_path, mode)) = exited_plan {
             let (exited, detail) = plan_exit(plan_path, mode);
             record(&exited, Some(detail))?;
@@ -3942,7 +3991,11 @@ mod tests {
                 actions = actions.interactive();
             }
             if deny {
-                actions = actions.with_skills(Catalog::default(), |_, _| panic!("expanded"));
+                actions = actions.with_skills(
+                    Catalog::default(),
+                    |_, _| panic!("expanded"),
+                    |_, _| panic!("searched"),
+                );
             }
             assert!(!actions.offered().iter().any(|t| t.name == "Skill"));
             let call = call("load", "Skill", r#"{"skill":"missing"}"#);

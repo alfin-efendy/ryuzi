@@ -291,6 +291,8 @@ pub struct Catalog {
     reloadable_prompts: HashMap<String, usize>,
     /// The commands the current renderer offers.
     commands: Vec<Command>,
+    /// Project skills appended by Reads during this Session.
+    discovered: usize,
 }
 
 impl Catalog {
@@ -322,6 +324,7 @@ impl Catalog {
             all,
             reloadable_prompts,
             commands: Vec::new(),
+            discovered: 0,
         };
         catalog.set_classic(classic);
         catalog
@@ -371,6 +374,36 @@ impl Catalog {
 
     pub fn reloadable_prompts(&self) -> &HashMap<String, usize> {
         &self.reloadable_prompts
+    }
+
+    /// Keep every existing resolution, including commands hidden from the slash menu.
+    pub fn add_discovered(&mut self, skills: Vec<Command>) -> &[Command] {
+        let start = self.all.len();
+        for skill in skills {
+            if self.all.iter().any(|c| c.name == skill.name) {
+                continue;
+            }
+            if skill.file.as_ref().is_some_and(|f| f.model_invocable) {
+                self.reloadable_prompts.insert(skill.name.clone(), 1);
+            }
+            self.commands.push(skill.clone());
+            self.all.push(skill);
+        }
+        self.discovered += self.all.len() - start;
+        &self.all[start..]
+    }
+
+    pub fn discovered(&self) -> &[Command] {
+        &self.all[self.all.len() - self.discovered..]
+    }
+
+    pub fn clear_discovered(&mut self) {
+        for skill in self.all.drain(self.all.len() - self.discovered..) {
+            self.reloadable_prompts.remove(&skill.name);
+        }
+        self.commands
+            .truncate(self.commands.len() - self.discovered);
+        self.discovered = 0;
     }
 
     /// Directory skills after name precedence, including those hidden from the menu.

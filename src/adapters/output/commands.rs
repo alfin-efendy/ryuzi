@@ -51,6 +51,31 @@ pub fn contributions(
     contributions_with(workspace, data_dir, active, None)
 }
 
+/// Start at the file's directory and stop before the roots already covered at launch.
+pub fn beside(workspace: &Path, path: &Path) -> Vec<(PathBuf, Vec<Command>)> {
+    let Some(parent) = path.parent() else {
+        return Vec::new();
+    };
+    if parent == workspace || !parent.starts_with(workspace) {
+        return Vec::new();
+    }
+    let (Ok(root), Ok(file)) = (workspace.canonicalize(), path.canonicalize()) else {
+        return Vec::new();
+    };
+    if !file.starts_with(root) {
+        return Vec::new();
+    }
+    let initial = workspace.join(".ryuzi").join("skills");
+    folders(parent, None, "skills")
+        .take_while(|(folder, _)| folder != &initial && folder.starts_with(workspace))
+        .filter_map(|(folder, origin)| {
+            let skills = read_skills(&folder, origin);
+            let relative = folder.strip_prefix(workspace).ok()?;
+            (!skills.is_empty()).then(|| (relative.to_owned(), skills))
+        })
+        .collect()
+}
+
 /// Resolves the same-name contributions without reading unrelated prompt bodies.
 pub fn named(
     workspace: &Path,

@@ -2686,8 +2686,8 @@ impl Conversation {
         tools::judged(&self.judgement).shell_mode()
     }
 
-    pub(super) fn refresh_skills(&self, catalog: super::Catalog) {
-        tools::judged(&self.judgement).set_skills(catalog);
+    pub(super) fn refresh_skills(&self, catalog: super::Catalog) -> super::Catalog {
+        tools::judged(&self.judgement).set_skills(catalog).clone()
     }
 
     /// Shift+Tab in the composer: the default mode, acceptEdits and plan mode in turn, with no

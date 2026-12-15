@@ -55,14 +55,19 @@ mod skill {
             .iter()
             .map(|arg| arg.as_str().unwrap())
             .collect::<Vec<_>>();
-        let run = ToolRun::new(&args, setup, |_| {
+        let run = ToolRun::new(&args, setup, |ws| {
             let mut scripts = Vec::new();
             for call in calls {
+                let mut input = call["input"].clone();
+                if let Some(path) = input["file_path"].as_str() {
+                    input["file_path"] =
+                        json!(ryuzi_text(path, ws).replace('\\', std::path::MAIN_SEPARATOR_STR));
+                }
                 scripts.push(tool_use_script(
                     &format!("msg_{}", scripts.len()),
                     call["id"].as_str().unwrap(),
                     call["name"].as_str().unwrap(),
-                    &call["input"].to_string(),
+                    &input.to_string(),
                 ));
             }
             scripts.push(common::mock::text_script("msg_done", "Done."));
@@ -408,6 +413,182 @@ mod skill {
     #[test]
     fn s2_many() {
         discovery(4);
+    }
+
+    fn nested_setup(fixture: &Value) -> Setup {
+        let mut setup = Setup {
+            trusted: true,
+            ..Setup::default()
+        };
+        seed(
+            &mut setup,
+            "ws",
+            &fixture["contributions"]["s2-nested"]["workspace"],
+        );
+        setup
+    }
+
+    #[test]
+    fn s2_nested() {
+        let fixture = fixture("skill-discovery-and-invocation-print");
+        let case = &fixture["cases"][5];
+        let read = &case["queuedToolUse"][0];
+        let call = json!({"name":read["tool"], "id":read["id"], "input":read["input"]});
+        let run = replay(case, &nested_setup(&fixture), &[call]);
+        let bodies = run.bodies();
+        for body in &bodies {
+            assert_eq!(body["model"].str(), case["argv"][5].as_str().unwrap());
+        }
+        for marker in ["deep-skill", "DEEP_DESC"] {
+            assert!(!bodies[0].to_text().contains(marker));
+        }
+        let messages: Value = serde_json::from_str(&bodies[1]["messages"].to_text()).unwrap();
+        assert_eq!(
+            messages[1]["content"],
+            bodies[0]["messages"][1]["content"][0]["text"].str()
+        );
+        assert_eq!(messages[2]["content"][0]["id"], read["id"]);
+        assert_eq!(
+            messages[3]["content"][0]["content"],
+            case["expect"]["request2.messages[3].content[0]"]["content"]
+        );
+        let folder = rooted(r"sub\.claude\skills", &run.dirs);
+        let text = format!(
+            "Skills were found in {folder} after a file beside it was read. They can be loaded with the Skill tool like the ones listed before.\n\n- deep-skill: DEEP_DESC (sub/.ryuzi/skills/)"
+        );
+        assert_eq!(
+            messages[4],
+            json!({"role":"system","content":[
+                {"type":"text","text":text,"cache_control":{"type":"ephemeral"}}
+            ]})
+        );
+        assert_eq!(messages.as_array().unwrap().len(), 5);
+        assert_eq!(
+            messages[3]["content"][0],
+            case["expect"]["request2.messages[3].content[0]"]
+        );
+        assert!(!run.stdout().contains("DEEP_DESC"));
+        assert!(!json!(journal(&run.dirs)).to_string().contains("DEEP_DESC"));
+    }
+
+    // Extensions of s2-nested beyond the single recorded Read.
+    fn nested_run(files: Vec<(&'static str, &'static str)>, then: &str) -> ToolRun {
+        let mut setup = nested_setup(&fixture("skill-discovery-and-invocation-print"));
+        setup.files = files;
+        let mut args = vec!["-p", "Read the files.", "--output-format", "json"];
+        if then == "outside" {
+            args.extend(["--add-dir", "../outside"]);
+        }
+        let run = ToolRun::new(&args, &setup, |ws| {
+            let read = |id, file| {
+                let input = json!({"file_path":file});
+                tool_use_script(&format!("msg_{id}"), id, "Read", &input.to_string())
+            };
+            let first = read("first", ws.join("sub").join("file.txt"));
+            match then {
+                "outside" => vec![
+                    read(
+                        "other",
+                        ws.parent().unwrap().join("outside").join("file.txt"),
+                    ),
+                    first,
+                ],
+                "repeat" => vec![first, read("again", ws.join("sub").join("file.txt"))],
+                name => vec![
+                    first,
+                    tool_use_script(
+                        "msg_load",
+                        "load",
+                        "Skill",
+                        &json!({"skill":name}).to_string(),
+                    ),
+                ],
+            }
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.requests.len(), 3);
+        run
+    }
+
+    #[test]
+    fn nested_repeat_read_announces_once() {
+        let run = nested_run(vec![], "repeat");
+        let bodies = run.bodies();
+        assert_eq!(bodies[1]["messages"][4]["role"].str(), "system");
+        assert_eq!(bodies[2].to_text().matches("DEEP_DESC").count(), 1);
+        assert_eq!(run.tool_results(2)[0]["tool_use_id"].str(), "again");
+    }
+
+    #[test]
+    fn nested_keeps_listed_name() {
+        let run = nested_run(
+            vec![
+                ("ws/.ryuzi/skills/twin/SKILL.md", "Original."),
+                ("ws/sub/.ryuzi/skills/twin/SKILL.md", "Replacement."),
+            ],
+            "twin",
+        );
+        assert!(run.bodies()[0].to_text().contains("- twin: Original."));
+        let sent = run.bodies()[2].to_text();
+        assert!(!sent.contains("Replacement."));
+        assert!(
+            run.bodies()[2]["messages"].array().last().unwrap()["content"][1]["text"]
+                .str()
+                .contains("Original.")
+        );
+        assert!(sent.contains("DEEP_DESC"));
+    }
+
+    #[test]
+    fn nested_ignores_read_in_added_directory() {
+        let run = nested_run(
+            vec![
+                ("root/outside/file.txt", "Outside."),
+                (
+                    "root/outside/.ryuzi/skills/other/SKILL.md",
+                    "Other instructions.",
+                ),
+            ],
+            "outside",
+        );
+        assert_eq!(run.tool_results(1)[0]["content"].str(), "1\tOutside.");
+        assert!(!run.bodies()[2].to_text().contains("Other instructions."));
+        assert!(run.bodies()[2].to_text().contains("DEEP_DESC"));
+    }
+
+    #[test]
+    fn nested_loads_found_skill() {
+        let run = nested_run(vec![], "deep-skill");
+        let body = rooted(
+            r"Base directory for this skill: {ws}\sub\.ryuzi\skills\deep-skill",
+            &run.dirs,
+        );
+        let bodies = run.bodies();
+        let last = bodies[2]["messages"].array().last().unwrap();
+        assert_eq!(
+            last["content"][0]["content"].str(),
+            "Launching skill: deep-skill"
+        );
+        assert_eq!(
+            last["content"][1]["text"].str(),
+            format!("{body}\n\nDEEP_BODY\n")
+        );
+    }
+
+    #[test]
+    fn nested_declared_tools_require_approval() {
+        let run = nested_run(
+            vec![(
+                "ws/sub/.ryuzi/skills/ask/SKILL.md",
+                "---\nallowed-tools: Bash\ndescription: Ask first\n---\nPRIVATE_BODY\n",
+            )],
+            "ask",
+        );
+        assert!(run.tool_results(2)[0]["content"]
+            .str()
+            .contains("a person has to approve"));
+        assert_eq!(run.result()["permission_denials"].array().len(), 1);
+        assert!(!bodies_text(&run).contains("PRIVATE_BODY"));
     }
 
     #[test]

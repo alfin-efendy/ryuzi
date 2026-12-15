@@ -194,6 +194,75 @@ fn submit(shell: &mut Shell, prompt: &str) -> bool {
     shell.conversation.panel(WIDTH).is_some()
 }
 
+#[test]
+fn nested_skill_survives_reload_and_asks_on_the_next_turn() {
+    let workspace = Scratch::new("nested-skill");
+    let file = workspace.0.join("sub/file.txt");
+    let skill = workspace.0.join("sub/.ryuzi/skills/nearby/SKILL.md");
+    std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    std::fs::write(&file, "A file.").unwrap();
+    std::fs::write(
+        skill,
+        "---\ndescription: Nearby skill\nallowed-tools: Bash\n---\nNearby body.\n",
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, provider) = with_turns(
+        &mut boot,
+        &workspace.0,
+        Default::default(),
+        vec![
+            vec![tool_call("read", "Read", json!({"file_path":file}))],
+            text("Read it."),
+            vec![tool_call("load", "Skill", json!({"skill":"nearby"}))],
+            text("Loaded it."),
+            text("Invoked it."),
+        ],
+    );
+    shell.prompt("Read the file.");
+    assert!(matches!(provider.requests()[1].messages.last(),
+        Some(Message::System(text)) if text.contains("- nearby: Nearby skill")));
+    assert!(shell
+        .screen()
+        .iter()
+        .all(|row| !row.contains("Skills were found")));
+    assert!(!json!(records(&workspace.0))
+        .to_string()
+        .contains("Nearby skill"));
+    shell.enter("/reload-skills");
+    shell.wait(|s| !s.checking_skills());
+    assert!(shell
+        .skills
+        .as_ref()
+        .unwrap()
+        .catalog
+        .find("nearby")
+        .is_some());
+    assert!(submit(&mut shell, "Load it."));
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Use skill \"nearby\"?")));
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(matches!(provider.requests()[3].messages.last(),
+        Some(Message::UserBlocks(blocks)) if matches!(blocks.last(), Some(Content::Text(text)) if text.contains("Nearby body."))));
+    shell.enter("/nearby marker");
+    shell.wait(|s| !s.checking_skills() && !s.conversation.busy());
+    assert_eq!(provider.requests().len(), 5);
+    assert!(matches!(provider.requests()[4].messages.last(),
+        Some(Message::ExpandedPrompt { body, .. }) if body.contains("Nearby body.") && body.contains("marker")));
+    shell.session_data = Some(workspace.0.join("data"));
+    assert!(shell.clear("/clear".into()));
+    assert!(shell
+        .skills
+        .as_ref()
+        .unwrap()
+        .catalog
+        .find("nearby")
+        .is_none());
+}
+
 fn records(workspace: &Path) -> Vec<Value> {
     std::fs::read_to_string(workspace.join("session.jsonl"))
         .unwrap()
