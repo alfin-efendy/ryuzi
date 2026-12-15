@@ -15,6 +15,7 @@ mod markdown;
 mod memory;
 mod mentions;
 mod menu;
+mod model_picker;
 mod permissions;
 mod plan;
 mod plugin_panel;
@@ -727,7 +728,9 @@ fn launched(
             Err(refused) => (None, Some(selection::refused(&refused))),
         },
     };
-    let conversation = Conversation::new(chat, pin, save).with_launch_error(error);
+    let conversation = Conversation::new(chat, pin, save)
+        .with_launch_error(error)
+        .with_model_sources(sources);
     match origin {
         Some(Origin::ProjectSettings) => conversation.with_origin(&project_file("settings.json")),
         _ => conversation,
@@ -1347,6 +1350,8 @@ impl Shell<'_> {
                     &mut self.queue,
                 ) =>
             {
+                self.conversation
+                    .finish_model_pick(&mut self.transcript, &mut self.composer);
                 if let Some(id) = self.conversation.resume.take() {
                     if self.checking_skills()
                         || !self.conversation.can_resume()

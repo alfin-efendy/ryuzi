@@ -1165,7 +1165,7 @@ impl Composer {
                 level: level.to_owned(),
                 line: line.clone(),
             },
-            ("model", selector) if !selector.is_empty() => Effect::Model {
+            ("model", selector) => Effect::Model {
                 selector: selector.to_owned(),
                 line: line.clone(),
             },
@@ -1328,7 +1328,7 @@ impl Composer {
         .min()
     }
 
-    /// Only the launch picker shows a timed effort notice. /resume clears it.
+    /// A picker can post a timed effort notice or clear the previous one.
     pub fn after_picker(&mut self, effort: Option<String>) {
         self.picker_effort = effort.map(|text| (Instant::now() + Duration::from_secs(10), text));
     }

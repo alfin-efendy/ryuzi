@@ -6,7 +6,7 @@
 //! only when that file supplied the Model, and Ctrl+O shows it in the detailed transcript. The
 //! comparator's auto-mode notice and effort row are other entries' (ADR 0018), so the
 //! origin notice is the only one and takes row 5, as on the comparator when it is the only one
-//! (evidence 9073b279-a8ab-44a8-8a15-b92411b8c6d4, a-project-haiku). No launch sends a request.
+//! (evidence 9073b279-a8ab-44a8-8a15-b92411b8c6d4, a-project-haiku).
 //!
 //! The pseudo-console tests build the harness with Cargo and need the inbox Windows console
 //! host, so they run only when asked for: `cargo test -- --ignored`.
@@ -32,6 +32,61 @@ const DETAILED_FOOTER: &str = "  Showing detailed transcript · ctrl+o to toggle
 
 fn rule() -> String {
     "─".repeat(COLUMNS)
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn model_picker_routes_only_the_two_submitted_prompts() {
+    use common::shell::{exit_by_ctrl_c_twice, raw};
+
+    for renderer in ["fullscreen", "default"] {
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        probe.write_settings(&format!(
+            r#"{{"theme":"auto","tui":"{renderer}","model":"anthropic::other"}}"#
+        ));
+        let mock = MockProvider::start_with(
+            &probe.dir("mock"),
+            &[
+                "--respond",
+                "reply:First reply.",
+                "--respond",
+                "reply:Second reply.",
+            ],
+        );
+        let mut steps = vec![
+            wait_for("ready", "original"),
+            raw("open", "/model\r"),
+            wait_for("picker", "Select model"),
+            keys("cancel", &["Down", "Esc"]),
+            wait_for("kept", "Kept model as original"),
+            raw("first", "First prompt.\r"),
+            wait_for("answered", "First reply."),
+            raw("again", "/model\r"),
+            wait_for("populated", "Select model"),
+            keys("choose", &["Down", "Enter"]),
+            wait_for("set", "Set model to other"),
+            raw("second", "Second prompt.\r"),
+            wait_for("done", "Second reply."),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let capture = probe.launch_with(
+            &["--model", "anthropic::original"],
+            &ws,
+            (COLUMNS, ROWS),
+            &steps,
+            &[("ANTHROPIC_BASE_URL", mock.base_url())],
+        );
+        assert_eq!(capture.exit_code(), 0);
+        let requests = mock.finish();
+        let models: Vec<_> = requests
+            .iter()
+            .map(|r| Json::parse(r["bodyUtf8"].str())["model"].str().to_owned())
+            .collect();
+        assert_eq!(models, ["original", "other"], "{renderer}");
+        assert!(!requests[1]["bodyUtf8"].str().contains("/model"));
+    }
 }
 
 /// Writes `.ryuzi/<name>` in `workspace`.

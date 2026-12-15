@@ -1004,6 +1004,11 @@ impl Chat {
         Ok(BareLogout::LoggedOut(name))
     }
 
+    /// The connected Providers' in-memory catalogs, without consulting the credential store.
+    pub fn catalogs(&self) -> &[(String, Catalog)] {
+        &self.access
+    }
+
     /// A completed listing changes which bare IDs the connected account offers.
     pub fn update_listing(&mut self, provider: &str, models: Vec<String>) {
         if let Some((_, catalog)) = self.access.iter_mut().find(|(id, _)| id == provider) {

@@ -5,6 +5,7 @@
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
 //! Ryuzi's own.
 
+mod picker;
 mod summarize;
 
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -101,6 +102,7 @@ pub struct Conversation {
     chat: Chat,
     pub(super) memory: super::memory::Memory,
     effort: Effort,
+    picker: picker::State,
     operation: Option<Operation>,
     warned_billing: Vec<&'static str>,
     usage: SessionUsage,
@@ -2068,6 +2070,7 @@ enum Panel {
     Memory(super::memory::Browser),
     Help(super::help::Panel),
     Plugins(plugin_panel::Panel),
+    ModelPicker(super::model_picker::Picker),
     Effort {
         choices: Vec<String>,
         focus: usize,
@@ -2395,6 +2398,7 @@ impl Conversation {
                     self.chat.update_listing(&provider, ids);
                 }
                 self.effort.refresh(&provider, effort);
+                self.picker.listed.insert(provider, options.clone());
                 self.effort.switch(self.chat.active());
                 if options.is_empty() {
                     "No eligible models listed.".into()
@@ -2613,6 +2617,7 @@ impl Conversation {
             chat,
             memory: Default::default(),
             effort: Effort::default(),
+            picker: Default::default(),
             operation: None,
             warned_billing: Vec::new(),
             usage: SessionUsage::new(),
@@ -3422,6 +3427,11 @@ impl Conversation {
                     _ => {}
                 }
             }
+            Some(Panel::ModelPicker(picker)) => {
+                if let Some(decision) = picker.key(key) {
+                    self.pick_model(decision, transcript);
+                }
+            }
             Some(Panel::Effort { choices, focus }) => match key {
                 Key::Left | Key::Up => *focus = focus.saturating_sub(1),
                 Key::Right | Key::Down => *focus = (*focus + 1).min(choices.len() - 1),
@@ -4128,6 +4138,10 @@ impl Conversation {
     /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the
     /// history would go to a new destination.
     pub fn model(&mut self, selector: &str, line: String, transcript: &mut Vec<Entry>) {
+        if selector.is_empty() {
+            self.open_model_picker();
+            return;
+        }
         if selector.starts_with("opencode-free::") || selector.starts_with("combo::") {
             self.chat
                 .register_public(Arc::new(crate::adapters::output::opencode::OpenCode));
@@ -5330,6 +5344,7 @@ impl Conversation {
                 }
                 Some(rows)
             }
+            Panel::ModelPicker(picker) => Some(picker.rows(width, height)),
             Panel::Effort { choices, focus } => Some(vec![
                 "─".repeat(width),
                 format!(" Effort · {}", choices[*focus]),
