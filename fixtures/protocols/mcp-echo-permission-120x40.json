@@ -1,0 +1,231 @@
+{
+  "case": "mcp-echo-permission-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "8cd57ca4-c24e-4da7-82e7-37e5a4ae42f9",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with a fresh home, profile, workspace, app data and temporary directories per run. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to an unused loopback port. Telemetry is off.",
+    "The profile's .claude.json starts with projects[\"{wsForward}\"].hasTrustDialogAccepted true, hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\" and the last 20 characters of the dummy key approved.",
+    "The user settings are in {profile}\\settings.json.",
+    "Win32 input records at 120 by 40. After the composer appears, wait 1500 ms. The initial footer is fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[39].",
+    "Each queue file in {root}\\out holds one six-event reply, in queue order, with output_tokens 5. The request field identifies the request answered, counting all requests from 1. Title requests receive ok without consuming a script."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse"],
+    "argsNote": "Replay arguments for the captured queue and the fixed title reply. The mock command line was not logged.",
+    "scripts": [
+      {
+        "messageId": "msg_toolu_m2_c2_1",
+        "tool": "mcp__probe__echo",
+        "id": "toolu_m2_c2_1",
+        "input": { "text": "first" },
+        "request": 2
+      },
+      { "messageId": "msg_m2_c2_2", "text": "ECHO1_DONE", "request": 3 },
+      {
+        "messageId": "msg_toolu_m2_c2_3",
+        "tool": "mcp__probe__echo",
+        "id": "toolu_m2_c2_3",
+        "input": { "text": "second" },
+        "request": 5
+      },
+      { "messageId": "msg_m2_c2_4", "text": "ECHO2_DONE", "request": 6 }
+    ]
+  },
+  "peer": {
+    "tool": "{root}\\mcp_probe2.py",
+    "clientDescriptionCharacters": {
+      "server/discover params._meta.io.modelcontextprotocol/clientInfo.description": 31,
+      "initialize params.clientInfo.description": 31
+    },
+    "config": {
+      "mcpServers": { "probe": { "command": "{python}", "args": ["-I", "{root}\\mcp_probe2.py", "{root}\\out\\mcp_probe.log"] } }
+    },
+    "configNote": "{ws}\\mcp-config.json.",
+    "initialize": "As in fixtures/protocols/mcp-stdio-list-changed-print.json peer.serverInfo, peer.instructions, peer.capabilities and peer.protocolVersion, with an empty tools capability.",
+    "tools": "As in fixtures/protocols/mcp-stdio-list-changed-print.json peer.tools.",
+    "descriptionCharacters": [19, 19],
+    "descriptionNote": "descriptionCharacters gives the lengths of result.tools[i].description in each initial tools/list reply."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "Choosing the second permission option saved mcp__probe__echo in the workspace allow list. The next prompt called echo without another question.",
+  "steps": [
+    { "input": { "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"], "then": "1500 ms" } },
+    {
+      "input": { "text": "Call echo.", "keys": ["Enter"], "waitFor": ["Do you want", "Allow", "probe"], "then": "1500 ms" },
+      "rows": {
+        "6": "❯ Call echo.",
+        "8": "  Calling probe…",
+        "26": " Tool use",
+        "27": " probe — Echo Tool: (MCP)",
+        "29": " text: \"first\"",
+        "31": " About the probe — Echo Tool:",
+        "32": " │ Echo the text back.",
+        "36": "   2. Yes, and don't ask again for probe — Echo commands in ~\\ws"
+      },
+      "note": "Rows 25, 28, 30, 34, 35, 37 and 39 match fixtures/authorization/grep-glob-default-mode-120x40.json cases[1].steps[0].rows 26, 29, 31, 33, 34, 37 and 39 respectively. Row 32 displays the description from the peer."
+    },
+    {
+      "input": { "keys": ["Down"], "then": "800 ms" },
+      "rows": {
+        "8": "● Calling probe…",
+        "35": "   1. Yes",
+        "36": " ❯ 2. Yes, and don't ask again for probe — Echo commands in ~\\ws",
+        "39": " Esc to cancel"
+      }
+    },
+    { "input": { "keys": ["Enter"], "then": "2500 ms" }, "rows": { "8": "  Called probe", "10": "● ECHO1_DONE" } },
+    { "input": { "waitFor": "ECHO1_DONE", "then": "1500 ms" } },
+    {
+      "input": { "text": "Call echo again.", "keys": ["Enter"], "waitFor": ["ECHO2_DONE", "Do you want", "Allow"], "then": "1500 ms" },
+      "rows": { "14": "❯ Call echo again.", "16": "  Called probe", "18": "● ECHO2_DONE" },
+      "note": "The second call completed without another question or approval key."
+    },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+  ],
+  "expected": {
+    "providerRequests": 6,
+    "titleRequests": {
+      "sameAs": "fixtures/terminal/esc-during-tool-call-120x40.json expected.providerRequests for the helper request per prompt",
+      "requests": [1, 4],
+      "systemCharacters": [70, 57, 3059],
+      "userText": [
+        { "request": 1, "place": "messages[0].content[0]", "characters": 211, "prompt": "Call echo." },
+        { "request": 4, "place": "messages[0].content[0]", "characters": 217, "prompt": "Call echo again." }
+      ]
+    },
+    "mainRequests": {
+      "requests": [2, 3, 5, 6],
+      "toolsOffered": "fixtures/protocols/permission-prompt-tool-print.json expected.toolsOffered",
+      "systemCharacters": [70, 57, 7374],
+      "reminder": { "place": "messages[0].content[0]", "characters": 580 },
+      "deferredTools": {
+        "request": 2,
+        "place": "messages[1] (system).content[0].text",
+        "replay": { "requests": [3, 5, 6], "place": "messages[1].content", "type": "string", "note": "The same text, without a block array." },
+        "characters": 10617,
+        "markers": ["mcp__probe__echo", "mcp__probe__fail", "PROBE_INSTRUCTIONS_KAPPA"]
+      },
+      "toolDescriptions": {
+        "descriptionCharacters": [3047, 2083, 2669, 360, 140, 477, 1433, 790, 574, 3396, 1417, 952, 3496, 83, 240],
+        "inputSchemaDescriptionCharacters": [
+          [42, 33, 50, 358, 341, 221],
+          [41, 247, 104, 228, 130, 131, 207, 122, 50, 108, 74, 50, 77, 122],
+          [22, 70, 926, 50, 90],
+          [39, 19, 63, 53],
+          [39, 268],
+          [61, 80, 76, 246, 102, 101, 18, 112, 106, 31, 187, 125, 303, 140, 118],
+          [41, 41, 96],
+          [37, 92, 83, 113, 281],
+          [30, 60, 48, 37, 23, 96, 42, 110, 166, 57, 78],
+          [98, 136, 355, 154, 307],
+          [71, 32],
+          [99, 48],
+          [207, 105, 68, 62, 280, 329, 568],
+          [],
+          [71, 32]
+        ],
+        "note": "In tools order, lengths of tools[i].description and of the description strings within tools[i].input_schema in JSON traversal order."
+      }
+    },
+    "calls": [
+      {
+        "method": "tools/call",
+        "params": {
+          "name": "echo",
+          "arguments": { "text": "first" },
+          "_meta": { "claudecode/toolUseId": "toolu_m2_c2_1", "progressToken": 4 }
+        },
+        "jsonrpc": "2.0",
+        "id": 4
+      },
+      {
+        "method": "tools/call",
+        "params": {
+          "name": "echo",
+          "arguments": { "text": "second" },
+          "_meta": { "claudecode/toolUseId": "toolu_m2_c2_3", "progressToken": 5 }
+        },
+        "jsonrpc": "2.0",
+        "id": 5
+      }
+    ],
+    "toolResults": [
+      {
+        "request": 3,
+        "place": "messages[3].content[0]",
+        "tool_result": {
+          "tool_use_id": "toolu_m2_c2_1",
+          "type": "tool_result",
+          "content": [
+            { "type": "text", "text": "ECHO:first" }
+          ]
+        }
+      },
+      {
+        "request": 6,
+        "place": "messages[7].content[0]",
+        "tool_result": {
+          "tool_use_id": "toolu_m2_c2_3",
+          "type": "tool_result",
+          "content": [
+            { "type": "text", "text": "ECHO:second" }
+          ]
+        }
+      }
+    ],
+    "replay": "Request 3 carries the first tool use at messages[2].content[0]. Request 5 retains that exchange and adds ECHO1_DONE at messages[4].content[0] and the second prompt at messages[5].content[0]. Request 6 carries the second call at messages[6].content[0].",
+    "workspaceAfterExit": { "{ws}\\.claude\\settings.local.json": { "permissions": { "allow": ["mcp__probe__echo"] } } },
+    "peer": "The initial client messages follow fixtures/protocols/mcp-client-lifecycle-print.json peerTranscript.lines[0,2,4,5], with the interactive server/discover capabilities of fixtures/protocols/mcp-panel-authenticate-120x40.json expected.startupExchange[0].body. The startup sequence includes prompts/list and resources/list as in fixtures/protocols/mcp-stdio-list-changed-print.json peerTranscript.received."
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.clientInfo and serverDiscover",
+      "metaKey": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.metaKey (claudecode/toolUseId)"
+    },
+    "undecided": {
+      "profile": "The profile name .claude.json and the CLAUDE_CONFIG_DIR variable name the comparator.",
+      "permission": "The permission rule names the MCP tool. The workspace file is .claude\\settings.local.json."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child. Paths use backslashes except {wsForward}, the workspace with forward slashes.",
+    "{python} is the Python executable. {sshGuard} is the command for the git SSH stub. {dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port. {wtSession} replaces the WT_SESSION value.",
+    "Rows are 0-based. Only the indicated rows are compared, without trailing ASCII spaces. \\u00a0 denotes a no-break space.",
+    "In steps[1], {ruleFullWidth} is 120 copies of ─ on row 25 and {dashedRuleFullWidth} is 120 copies of ╌ on rows 28 and 30.",
+    "Message and block indexes start at 0. systemCharacters lists the lengths of system[i].text in order. Character counts use Unicode code points before path substitutions. Tool results omit cache_control as in fixtures/protocols/mcp-client-faults-print.json normalizations[2].",
+    "The screen spells the workspace ~\\ws. Row 8 shows two observed phases of the activity indicator."
+  ],
+  "coverage": "One run (m2-choice2). Two prompts in the same session. No later session was measured."
+}

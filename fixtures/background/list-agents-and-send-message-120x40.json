@@ -1,0 +1,555 @@
+{
+  "case": "list-agents-and-send-message-120x40",
+  "family": "F12",
+  "status": "characterized",
+  "evidenceId": "d30904e5-fd27-4a82-88f8-d2516693582e",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "conditions": [
+    "The comparator is Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5.",
+    "Inside a command sandbox with a loopback mock Provider and a dead proxy.",
+    "Fresh home, profile, app data and temporary directories per run. The launch sets inheritEnv to []. PATH contains only Windows system directories. The working directory is {ws}.",
+    "In {profile} the .claude.json file sets hasCompletedOnboarding to true, lastOnboardingVersion to 2.1.337, the last 20 key characters approved and hasTrustDialogAccepted true for {ws}. User settings.json holds {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}.",
+    "The workspace starts empty.",
+    "Each launch has its own reply queue.",
+    "Wait up to 90000 ms for “for shortcuts”, “/effort” or “shift+tab to cycle”, sleep 1500 ms and take the start snapshot (fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].steps[0].rows, with the prompt spacing of fixtures/background/attach-120x40.json launches[0].steps[0].rows[37]).",
+    "Provider args describe the queue in fixture notation. Title requests get ok. Scripts are in numeric queue order. Each request number identifies the request assigned to the script. Null means unused."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "WT_SESSION": "{dummyGuid}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{temp}",
+    "TMP": "{temp}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "ToolSearch returns two references. ListAgents is already offered. SendMessage joins the main tool list. Neither static name reaches an agent and the @ form gives a tool-use error.",
+  "launches": [
+    {
+      "n": 1,
+      "label": "run-1",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_toolu_ag_tools_ts",
+            "toolUse": { "id": "toolu_ag_tools_ts", "name": "ToolSearch", "input": { "query": "select:ListAgents,SendMessage" } },
+            "request": 2
+          },
+          { "id": "msg_ag_tools_probe", "text": "TOOLS_PROBE_DONE", "request": 3 }
+        ]
+      },
+      "steps": [
+        {
+          "label": "turn1",
+          "input": [
+            { "text": "Search agent tools." },
+            { "keys": ["Enter"] },
+            { "waitFor": "TOOLS_PROBE_DONE", "timeoutMs": 20000, "required": false },
+            { "sleepMs": 1500 }
+          ],
+          "rows": { "6": "❯ Search agent tools.", "8": "● TOOLS_PROBE_DONE", "10": "✻ Crunched for 0s · done {clock}" }
+        },
+        {
+          "label": "exit",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "keys": ["Ctrl+C"] },
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": "Only requests 1–3. No agent files."
+    },
+    {
+      "n": 2,
+      "label": "run-2",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse",
+          "--queue-events",
+          "queue-5.sse",
+          "--queue-events",
+          "queue-6.sse",
+          "--queue-events",
+          "queue-7.sse",
+          "--queue-events",
+          "queue-8.sse",
+          "--queue-events",
+          "queue-9.sse",
+          "--queue-events",
+          "queue-10.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_toolu_ag_tools_ts",
+            "toolUse": { "id": "toolu_ag_tools_ts", "name": "ToolSearch", "input": { "query": "select:ListAgents,SendMessage" } },
+            "request": 2
+          },
+          {
+            "id": "msg_toolu_ag_tools_la1",
+            "toolUse": { "id": "toolu_ag_tools_la1", "name": "ListAgents", "input": {  } },
+            "request": 3
+          },
+          {
+            "id": "msg_toolu_ag_tools_ag",
+            "toolUse": {
+              "id": "toolu_ag_tools_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "Say WORKER_ONE_DONE.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            },
+            "request": 4
+          },
+          { "id": "msg_ag_tools_launched", "text": "TOOLS_LAUNCHED", "request": 5 },
+          { "id": "msg_ag_tools_sub1", "text": "WORKER_ONE_DONE", "request": 6 },
+          {
+            "id": "msg_toolu_ag_tools_la2",
+            "toolUse": { "id": "toolu_ag_tools_la2", "name": "ListAgents", "input": {  } },
+            "request": 7
+          },
+          {
+            "id": "msg_toolu_ag_tools_sm",
+            "toolUse": {
+              "id": "toolu_ag_tools_sm",
+              "name": "SendMessage",
+              "input": { "to": "Worker Alpha", "message": "Say AGAIN_DONE." }
+            },
+            "request": 8
+          },
+          { "id": "msg_ag_tools_after_sm1", "text": "SM_R1", "request": 9 },
+          { "id": "msg_ag_tools_after_sm2", "text": "SM_R2", "request": null },
+          { "id": "msg_ag_tools_after_sm3", "text": "SM_R3", "request": null }
+        ]
+      },
+      "steps": [
+        {
+          "label": "after-tools",
+          "input": [
+            { "text": "Search tools and run a sub-agent." },
+            { "keys": ["Enter"] },
+            { "sleepMs": 10000 }
+          ],
+          "rows": {
+            "6": "❯ Search tools and run a sub-agent.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● TOOLS_LAUNCHED",
+            "13": "✻ Worked for 0s · done {clock}",
+            "15": "● Agent \"Worker Alpha\" finished · 0s",
+            "16": "  ⎿  Not sent — no agent named 'Worker Alpha' is reachable.",
+            "18": "● SM_R1",
+            "20": "✻ Cooked for 0s · done {clock}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "exit",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "keys": ["Ctrl+C"] },
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": "Request 5 is main with the launch result and 6 is the sub-agent. The reply to 5 appears at request 7 message 8 block 0 as TOOLS_LAUNCHED. The notice carries WORKER_ONE_DONE.",
+      "toolResults": [
+        {
+          "request": 5,
+          "message": 7,
+          "block": 0,
+          "tool_use_id": "toolu_ag_tools_ag",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "length": 1099,
+              "reference": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.toolResult"
+            }
+          ]
+        },
+        {
+          "request": 9,
+          "message": 13,
+          "block": 0,
+          "tool_use_id": "toolu_ag_tools_sm",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "length": 122,
+              "textStart": "{\"success\":false,\"message\":\"No agent named 'Worker Alpha' is reachable.",
+              "guidanceLength": 47
+            }
+          ]
+        }
+      ],
+      "notification": {
+        "request": 7,
+        "message": 9,
+        "block": 0,
+        "type": "text",
+        "length": 1265,
+        "markers": [
+          "<system-reminder>",
+          "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+          "<task-notification>",
+          "toolu_ag_tools_ag",
+          "completed",
+          "Agent \"Worker Alpha\" finished",
+          "WORKER_ONE_DONE"
+        ],
+        "noteLength": 196
+      }
+    },
+    {
+      "n": 3,
+      "label": "run-3",
+      "provider": {
+        "tool": "pymock.py",
+        "args": [
+          "--reply",
+          "ok",
+          "--target-model",
+          "claude-opus-5-5",
+          "--queue-events",
+          "queue-1.sse",
+          "--queue-events",
+          "queue-2.sse",
+          "--queue-events",
+          "queue-3.sse",
+          "--queue-events",
+          "queue-4.sse",
+          "--queue-events",
+          "queue-5.sse",
+          "--queue-events",
+          "queue-6.sse",
+          "--queue-events",
+          "queue-7.sse",
+          "--queue-events",
+          "queue-8.sse",
+          "--queue-events",
+          "queue-9.sse",
+          "--queue-events",
+          "queue-10.sse",
+          "--queue-events",
+          "queue-11.sse"
+        ],
+        "scripts": [
+          {
+            "id": "msg_toolu_ag_tools_ts",
+            "toolUse": { "id": "toolu_ag_tools_ts", "name": "ToolSearch", "input": { "query": "select:ListAgents,SendMessage" } },
+            "request": 2
+          },
+          {
+            "id": "msg_toolu_ag_tools_la1",
+            "toolUse": { "id": "toolu_ag_tools_la1", "name": "ListAgents", "input": {  } },
+            "request": 3
+          },
+          {
+            "id": "msg_toolu_ag_tools_ag",
+            "toolUse": {
+              "id": "toolu_ag_tools_ag",
+              "name": "Agent",
+              "input": {
+                "description": "Worker Alpha",
+                "prompt": "Say WORKER_ONE_DONE.",
+                "subagent_type": "general-purpose",
+                "run_in_background": true
+              }
+            },
+            "request": 4
+          },
+          { "id": "msg_ag_tools_launched", "text": "TOOLS_LAUNCHED", "request": 5 },
+          { "id": "msg_ag_tools_sub1", "text": "WORKER_ONE_DONE", "request": 6 },
+          {
+            "id": "msg_toolu_ag_tools_la2",
+            "toolUse": { "id": "toolu_ag_tools_la2", "name": "ListAgents", "input": {  } },
+            "request": 7
+          },
+          {
+            "id": "msg_toolu_ag_tools_sm",
+            "toolUse": {
+              "id": "toolu_ag_tools_sm",
+              "name": "SendMessage",
+              "input": { "to": "general-purpose", "message": "Say AGAIN_DONE." }
+            },
+            "request": 8
+          },
+          {
+            "id": "msg_toolu_ag_tools_sm2",
+            "toolUse": {
+              "id": "toolu_ag_tools_sm2",
+              "name": "SendMessage",
+              "input": { "to": "@general-purpose", "message": "Say AGAIN_DONE." }
+            },
+            "request": 9
+          },
+          { "id": "msg_ag_tools_after_sm1", "text": "SM_R1", "request": 10 },
+          { "id": "msg_ag_tools_after_sm2", "text": "SM_R2", "request": null },
+          { "id": "msg_ag_tools_after_sm3", "text": "SM_R3", "request": null }
+        ]
+      },
+      "steps": [
+        {
+          "label": "after-tools",
+          "input": [
+            { "text": "Search tools and run a sub-agent." },
+            { "keys": ["Enter"] },
+            { "sleepMs": 10000 }
+          ],
+          "rows": {
+            "6": "❯ Search tools and run a sub-agent.",
+            "8": "● Agent(Worker Alpha)",
+            "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+            "11": "● WORKER_ONE_DONE",
+            "13": "✻ Worked for 0s · done {clock}",
+            "15": "● Agent \"Worker Alpha\" finished · 0s",
+            "16": "  ⎿  Not sent — no agent named 'general-purpose' is reachable.",
+            "17": "  ⎿  Error: to must be a bare teammate name — there is only one team per session",
+            "19": "● SM_R1",
+            "21": "✻ Baked for 0s · done {clock}",
+            "39": "  ⏸ manual mode on · /tasks to see subagents"
+          }
+        },
+        {
+          "label": "exit",
+          "input": [
+            { "keys": ["Ctrl+C"] },
+            { "keys": ["Ctrl+C"] },
+            { "waitExit": true, "timeoutMs": 20000 }
+          ],
+          "exitCode": 0
+        }
+      ],
+      "requests": "Request 5 is the sub-agent and 6 is main with the launch result. The reply to 6 appears at request 7 message 8 block 0 as WORKER_ONE_DONE. The notice carries TOOLS_LAUNCHED.",
+      "toolResults": [
+        {
+          "request": 6,
+          "message": 7,
+          "block": 0,
+          "tool_use_id": "toolu_ag_tools_ag",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "length": 1099,
+              "reference": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.toolResult"
+            }
+          ]
+        },
+        {
+          "request": 9,
+          "message": 13,
+          "block": 0,
+          "tool_use_id": "toolu_ag_tools_sm",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "length": 125,
+              "textStart": "{\"success\":false,\"message\":\"No agent named 'general-purpose' is reachable.",
+              "guidanceLength": 47
+            }
+          ]
+        },
+        {
+          "request": 10,
+          "message": 15,
+          "block": 0,
+          "type": "tool_result",
+          "content": "<tool_use_error>to must be a bare teammate name — there is only one team per session</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "toolu_ag_tools_sm2"
+        }
+      ],
+      "notification": {
+        "request": 7,
+        "message": 9,
+        "block": 0,
+        "type": "text",
+        "length": 1264,
+        "markers": [
+          "<system-reminder>",
+          "[SYSTEM NOTIFICATION - NOT USER INPUT]",
+          "<task-notification>",
+          "toolu_ag_tools_ag",
+          "completed",
+          "Agent \"Worker Alpha\" finished",
+          "TOOLS_LAUNCHED"
+        ],
+        "noteLength": 196
+      }
+    }
+  ],
+  "expected": {
+    "requests": {
+      "titles": "Request 1 (220 characters in run 1, 234 in runs 2 and 3) follows fixtures/background/bg-launch-piped.json expected.requests[1], with the corresponding submitted prompt in messages[0].content[0] and system[0..2] lengths 70, 57, 3059.",
+      "main": "Every non-title request streams claude-opus-5-5. The main tool order follows fixtures/authorization/plan-mode-questions-120x40.json provider.tools before the search.",
+      "subagentTools": "fixtures/background/nested-agents-120x40.json expected.requests.subagentTools",
+      "prose": {
+        "main": "The lengths of system[0..2] are 70, 57, 7376. messages[1] has 10362 characters.",
+        "subagent": "The lengths of system[0..2] are 91, 62, 3096. messages[1] has 7593 characters.",
+        "initial": "All non-title requests have a 580-character reminder at messages[0].content[0]. The system message at index 1 has one text block on first use and string content in later requests for that conversation.",
+        "descriptions": "fixtures/background/nested-agents-120x40.json expected.descriptionLengths for all but SendMessage, whose lengths are in expected.definitions.SendMessage."
+      },
+      "order": "In each run request 2 is main with the submitted text at message 0 block 1. Request 3 replays the search at message 2 block 0. In runs 2 and 3, request 4 replays ListAgents, then the next main request replays Agent. The sub-agent request has “Say WORKER_ONE_DONE.” at message 0 block 1. Request 7 resumes main. Request 8 replays ListAgents, 9 replays SendMessage and run 3 adds a second SendMessage result in 10. No later sub-agent request.",
+      "tools": "In request 2, ListAgents is at tools[6] and SendMessage is named in system message 1 block 0. From request 3 main adds SendMessage at tools[10] with defer_loading true. Neither tool is offered to the sub-agent.",
+      "history": "Main keeps the tool results at their listed indices. Request 7 message 9 block 0 recurs as string content at message 9 from request 8 on."
+    },
+    "definitions": {
+      "ListAgents": {
+        "input_schema": {
+          "type": "object",
+          "properties": { "channel": { "type": "string" }, "q": { "type": "string" }, "cursor": { "type": "string" } },
+          "additionalProperties": false
+        },
+        "note": "The required key is absent."
+      },
+      "SendMessage": {
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "to": { "type": "string" },
+            "summary": { "type": "string" },
+            "message": { "type": "string" },
+            "notify_when_idle": { "type": "boolean" }
+          },
+          "required": ["to", "message"],
+          "additionalProperties": false
+        },
+        "defer_loading": true,
+        "descriptionLengths": [4761, 155, 167, 247, 289]
+      },
+      "ToolSearch": "fixtures/context/tool-search-120x40.json cases[0].observed.definitions.ToolSearch.input_schema"
+    },
+    "searchResult": {
+      "request": 3,
+      "message": 3,
+      "block": 0,
+      "type": "tool_result",
+      "tool_use_id": "toolu_ag_tools_ts",
+      "content": [
+        { "type": "tool_reference", "tool_name": "ListAgents" },
+        { "type": "tool_reference", "tool_name": "SendMessage" }
+      ],
+      "nextBlock": "fixtures/context/tool-search-120x40.json cases[0].observed.launches[0].requests[1].newMessages[2].content[1]"
+    },
+    "listResults": [
+      {
+        "request": 4,
+        "message": 5,
+        "block": 0,
+        "tool_use_id": "toolu_ag_tools_la1",
+        "type": "tool_result",
+        "content": {
+          "length": 313,
+          "textStart": "This session is ws-{suffix} [{short}]",
+          "markers": ["No reachable agents — no other Claude session is running on this machine right now"],
+          "sessionExplanationLength": 118,
+          "peerExplanationLength": 81
+        },
+        "runs": [2, 3]
+      },
+      {
+        "request": 8,
+        "message": 11,
+        "block": 0,
+        "tool_use_id": "toolu_ag_tools_la2",
+        "type": "tool_result",
+        "content": {
+          "length": 237,
+          "textStart": "This session is ws-{suffix} [{short}]",
+          "sessionExplanationLength": 118,
+          "textEnd": "\n\nSubagents (1):\n  {agentId}  ·  general-purpose  ·  completed  ·  started 0s ago"
+        },
+        "runs": [2, 3]
+      }
+    ],
+    "resultShape": "Both list results have string content. The two unreachable-name results have a single text block containing JSON with a boolean success and a string message. Only the @ form sets is_error. The last two scripted text replies in runs 2 and 3 were unused.",
+    "files": {
+      "workspace": "no entries",
+      "profile": "fixtures/extensions/plugin-dir-agents-hooks-mcp-print.json cases[2].expect.files for each agent. The .meta.json values follow.",
+      "metadata": [
+        {
+          "agentType": "general-purpose",
+          "isBuiltIn": true,
+          "launchedWithDefaults": true,
+          "description": "Worker Alpha",
+          "toolUseId": "toolu_ag_tools_ag",
+          "spawnDepth": 1,
+          "requestShape": "background",
+          "requestNonInteractive": true,
+          "model": "claude-opus-5-5",
+          "modelNotNamed": true,
+          "pickedEffortModel": "claude-opus-5-5",
+          "finished": true
+        }
+      ],
+      "temp": "Each corresponding .output file is empty.",
+      "runs": [2, 3]
+    },
+    "agentInput": "fixtures/background/nested-agents-120x40.json expected.agentInput",
+    "identity": {
+      "undecided": {
+        "product": "Claude Code in the launch conditions and in the referenced header at row 1. Row 2 shows Opus 5.5. The Model IDs are recorded as sent.",
+        "assistant": "Claude in the empty ListAgents result at request 4 message 5 block 0."
+      }
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory, {ws} its ws subdirectory, {profile} its profile and {temp} its temp directory. {mockPort} and {proxyPort} are loopback ports, {dummyKey} the dummy credential, {dummyGuid} the WT_SESSION value and {sshStub} the Git SSH stub command.",
+    "Requests count from 1 including titles. Message, block and row numbers start at 0. Lengths count Unicode characters before substitutions. Tool results omit cache_control. Tool result locations give their first appearance. Later requests in the same conversation retain them at those indices.",
+    "Rows are selected from the snapshots with trailing ordinary spaces removed. U+00A0 is retained. {clock} replaces the displayed time. Durations, spinner glyphs and verbs are observations.",
+    "{suffix} is the two-character Session name suffix and {short} the six-character label in brackets. {agentId} is the same identifier as in the launch result and completion.",
+    "The lengths for SendMessage are for the tool description then the property descriptions in order. guidanceLength counts the omitted second line inside the decoded JSON message."
+  ],
+  "coverage": "Three runs of ag-tools agreed on both input schemas and the search references. Runs 2 and 3 agreed on both list results after substitution. The main and agent requests changed order. Each destination was tried once. Sending to a real agent ID was not measured because the queue could not interpolate the runtime ID."
+}

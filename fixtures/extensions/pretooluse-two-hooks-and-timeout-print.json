@@ -1,0 +1,179 @@
+{
+  "case": "pretooluse-two-hooks-and-timeout-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "343eb7fd-8e57-4a7f-b7a3-59b6de3ee10d",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The profile’s .claude.json starts with only the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback. Both proxies point to a dead loopback port.",
+    "Provider args describe replay of the captured six-event streams in queue order. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": {
+      "h2-two": "queue-1 (msg_toolu_h2_echo_1) Bash tool_use toolu_h2_echo_1 {\"command\": \"echo one\", \"description\": \"Echo one\"}. queue-2 (msg_h2_two_2) text 'Done.'",
+      "h2-timeout": "queue-1 (msg_toolu_h2_echo_1) Bash tool_use toolu_h2_echo_1 {\"command\": \"echo one\", \"description\": \"Echo one\"}. queue-2 (msg_h2_to_2) text 'Done.'"
+    }
+  },
+  "contributions": {
+    "{home}/hook.py": "The hook script of fixtures/extensions/pretooluse-allow-and-updated-input-print.json contributions[\"{home}/hook.py\"]. The sleep mode waits the given seconds before logging. The silent mode prints nothing and exits 0.",
+    "h2-two": {
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse:first-2s sleep 2\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      },\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse:second-0s silent\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}",
+      "workspace": {
+        ".claude/settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo *)\"\n    ]\n  }\n}"
+      }
+    },
+    "h2-timeout": {
+      "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse:timeout-2s sleep 10\",\n            \"timeout\": 2\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ]\n  }\n}",
+      "workspace": {
+        ".claude/settings.local.json": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(echo *)\"\n    ]\n  }\n}"
+      }
+    }
+  },
+  "argv": [
+    "-p",
+    "Run the echo command.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "h2-two",
+      "contributions": "h2-two",
+      "action": "sleep 2 and silent",
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "PreToolUse:second-0s",
+            "stdinJson": "fixtures/extensions/tool-use-hooks-print.json expected.hookRuns[0].stdinJson with tool_input and tool_use_id from queue-1",
+            "exitCode": 0
+          },
+          {
+            "event": "PreToolUse:first-2s",
+            "stdinJson": "fixtures/extensions/tool-use-hooks-print.json expected.hookRuns[0].stdinJson with tool_input and tool_use_id from queue-1",
+            "exitCode": 0
+          }
+        ],
+        "observedMs": {
+          "firstStart": 0,
+          "firstEnd": 2001,
+          "secondStart": 1,
+          "secondEnd": 1,
+          "request1": 541,
+          "request2": 3160,
+          "requestGap": 2619,
+          "launchToExit": 3200
+        },
+        "order": "The hooks start 1 ms apart and overlap. The silent hook logs first. The journal records the tool result 477 ms after the slower hook ends, before the next api-request. Request 2 carries the result.",
+        "request": {
+          "main": "Requests 1, 2. system[0..2].text lengths 74, 62, 7105. messages[0].content[0].text is the 580-character attribution reminder. Request 1 messages[1].content[0].text 9256, Request 2 messages[1].content (string) 9256."
+        },
+        "stdoutJson": {
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0
+      }
+    },
+    {
+      "name": "h2-timeout",
+      "contributions": "h2-timeout",
+      "action": "sleep 10",
+      "timeoutKey": 2,
+      "expect": {
+        "hookLog": "No line. The process trace shows the script interpreter from 0.52 to 2.77 seconds after launch. The script logs only after sleeping.",
+        "transcript": {
+          "type": "attachment",
+          "attachment": {
+            "type": "hook_cancelled",
+            "hookName": "PreToolUse:Bash",
+            "toolUseID": "toolu_h2_echo_1",
+            "hookEvent": "PreToolUse",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} PreToolUse:timeout-2s sleep 10",
+            "durationMs": 2314,
+            "timedOut": true,
+            "timeoutMs": 2000
+          }
+        },
+        "observedMs": {
+          "request1": 516,
+          "request2": 3486,
+          "requestGap": 2970,
+          "launchToExit": 3540
+        },
+        "order": "Journal lines 24–25 follow the cancellation and result order in fixtures/extensions/pretooluse-hook-bounds-and-json-print.json cases[1].expect.records.",
+        "request": {
+          "main": "Requests 1, 2. system[0..2].text lengths 74, 62, 7113. messages[0].content[0].text is the 580-character attribution reminder. Request 1 messages[1].content[0].text 9260, Request 2 messages[1].content (string) 9260."
+        },
+        "stdoutJson": {
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": []
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "transcriptKeys": "parentUuid, isSidechain, attachment, type, uuid, timestamp, userType, entrypoint, cwd, sessionId, version, gitBranch"
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": 2,
+    "requestModel": "claude-opus-5-5",
+    "requests": "Request 2 replays queue-1 at messages[2].content[0] with the original input. messages[3].content[0] is the tool_result.",
+    "request": "fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request for the tools in both requests.",
+    "secondRequestToolResult": {
+      "tool_use_id": "toolu_h2_echo_1",
+      "type": "tool_result",
+      "content": "one",
+      "is_error": false
+    },
+    "workspaceGains": "nothing"
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude settings path follows ADR 0005."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} the same with forward slashes, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {sshStub} replaces the git SSH stub command.",
+    "Requests count from 1 across launches. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution. Description lengths follow the referenced tool order. Input schema entries give property path, JSON type and description length where present.",
+    "Only the listed stdout values are compared. The key order is fixtures/print/json-result.json expected.stdoutJsonTemplate. Tool results omit cache_control.",
+    "Hook times are relative to the first configured hook’s start. Request times are the mock’s tMs values on a separate clock. Durations and offsets are observations only.",
+    "Referenced hook stdin uses the session, prompt, transcript and workspace substitutions of the cited fixture."
+  ],
+  "coverage": "Two runs per case. Run 1 inside a command sandbox and run 2 outside it agreed on argv, queued replies, exit status 0 and no processes left. Both runs had the same request count. Hook and shell observations are from run 2 alone. These runs do not cover conflicting answers from two hooks or a timeout on screen."
+}

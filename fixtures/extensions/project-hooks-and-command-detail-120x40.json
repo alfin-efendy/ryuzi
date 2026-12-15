@@ -1,0 +1,196 @@
+{
+  "case": "project-hooks-and-command-detail-120x40",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "343eb7fd-8e57-4a7f-b7a3-59b6de3ee10d",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The profile’s .claude.json starts with hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, the final 20 characters of the dummy key in customApiKeyResponses.approved and the workspace entry in projects with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback. Both proxies point to a dead loopback port.",
+    "The startup check and prompt snapshots follow 1500 ms of idle time. After submitting /hooks the wait is 2500 ms, then 2000 ms after each Enter and 1500 ms after each separate Esc.",
+    "Keys use win32-input-mode. Each launch ends with two Ctrl+C presses. Title requests get ok and leave the queue untouched.",
+    "Provider args describe replay of the captured six-event streams in queue order. The original mock command line is absent."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshStub}",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1"
+  },
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--reply",
+      "ok",
+      "--target-model",
+      "claude-opus-5-5",
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scripts": "queue-1 (msg_h2_proj_1) text 'PROJ_DONE'"
+  },
+  "argv": [
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": null,
+  "contributions": {
+    "{home}/hook.py": "The hook script of fixtures/extensions/pretooluse-allow-and-updated-input-print.json contributions[\"{home}/hook.py\"]. The stdout mode prints PROJECT_HOOK_SEEN and exits 0. The silent mode prints nothing and exits 0.",
+    "userSettings": "{\n  \"disableAutoMode\": \"disable\",\n  \"theme\": \"auto\"\n}",
+    "workspace": {
+      ".claude/settings.json": "{\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} Project:PreToolUse silent\"\n          }\n        ],\n        \"matcher\": \"Bash\"\n      }\n    ],\n    \"UserPromptSubmit\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} Project:UserPromptSubmit stdout PROJECT_HOOK_SEEN\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+    }
+  },
+  "launches": [
+    {
+      "name": "h2-project",
+      "steps": [
+        {
+          "input": [],
+          "rows": "Rows 1–3 and 35–38 as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows with the effort notice visible. Row 39 as in fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json cases[0].observed.launches[0].steps[0].rows[39]. All other rows blank.",
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "start-check shows the composer without any question about project hooks."
+        },
+        {
+          "input": {
+            "text": "Say hello.",
+            "then": [
+              "Enter"
+            ],
+            "waitFor": "PROJ_DONE"
+          },
+          "rows": {
+            "6": "❯ Say hello.",
+            "8": "● PROJ_DONE"
+          },
+          "cursorVisible": false,
+          "inverse": [
+            [
+              37,
+              2,
+              3
+            ]
+          ],
+          "note": "The prompt runs the project UserPromptSubmit hook."
+        },
+        {
+          "input": {
+            "text": "/hooks",
+            "then": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "27": "  2 hooks on 2 events"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "rowsFrom": "fixtures/extensions/hooks-panel-120x40.json launches[0].steps[1].rows maps 19, 20, 23, 25, 26, 31, 32, 37, 39 to 25, 26, 29, 31, 32, 34, 35, 37, 39. In rows 32 and 35 replace the command and its padding with '{pythonPrefix}…' and three spaces. Other unlisted rows in 25–39 are blank."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter"
+            ]
+          },
+          "rows": {
+            "26": "  PreToolUse · Bash",
+            "32": "   {python} -I",
+            "33": "   {homeFwd}/hook.py",
+            "34": "   {homeFwd} Project:PreToolUse silent"
+          },
+          "cursorVisible": false,
+          "inverse": [],
+          "rowsFrom": "fixtures/extensions/hooks-panel-120x40.json launches[0].steps[5].rows rows 26, 27, 30, 32, 33 at 24, 25, 28, 30, 31 respectively. Rows 35, 37 and 39 retain their indices. All other panel rows in 24–39 are blank except those listed."
+        },
+        {
+          "input": {
+            "keys": [
+              "Enter",
+              "Esc",
+              "Esc",
+              "Esc"
+            ]
+          },
+          "rows": "Navigation as in fixtures/extensions/hooks-panel-120x40.json launches[0].steps[6–9], with a separate snapshot after each key. The first two snapshots use steps[3] and steps[2] here, respectively. The last two use rows 36–38 of steps[0] here and row 39 of fixtures/settings/permission-ask-rules-prompt-120x40.json cases[3].expect.footerAfterEsc."
+        }
+      ],
+      "hookRuns": [
+        {
+          "event": "Project:UserPromptSubmit",
+          "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[1].stdinJson with prompt Say hello.",
+          "exitCode": 0
+        }
+      ],
+      "providerRequests": 2,
+      "requests": "Request 1 is for the title. Request 2 gets queue-1. Opening and closing the panel sends no request.",
+      "exit": "Ctrl+C, Ctrl+C, exit status 0"
+    }
+  ],
+  "expected": {
+    "request": {
+      "title": "Request 1 as in fixtures/context/compact-120x40.json steps[0].requests[0] with the submitted prompt. system[0..2].text lengths 70, 57, 3059. messages[0].content[0].text lengths in request order 211.",
+      "main": "Request 2. system[0..2].text lengths 70, 57, 7372. messages[0].content[0].text is the 580-character attribution reminder. Request 2 messages[1].content[0].text 10410.",
+      "toolsOffered": "fixtures/extensions/pretooluse-ask-with-allow-rule-120x40.json expected.request (toolsOffered, descriptionCharacters and inputSchema) for each main request.",
+      "hookContext": "Request 2 messages[1] (system), content[0].text, has the following line before the date paragraph.",
+      "line": "UserPromptSubmit hook success: PROJECT_HOOK_SEEN"
+    },
+    "entriesAfterExit": {
+      "workspace": [
+        ".claude/",
+        ".claude/settings.json"
+      ],
+      "home": [
+        "hook-log.jsonl with only Project:UserPromptSubmit"
+      ],
+      "note": "Only entries relevant to the hooks are listed."
+    }
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version and the header, as in fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json interactive.snapshots.afterYes.rows[1].",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude settings path follows ADR 0005.",
+      "panel": "The list notice at row 29 and the edit hint at row 37 name Claude. The source at row 28 uses .claude/settings.json and the hint uses .claude\\settings.json. See fixtures/extensions/hooks-panel-120x40.json identity.substitutions."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} the same with forward slashes, {ws} is {home}\\ws and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {sshStub} replaces the git SSH stub command. {wtSession} replaces WT_SESSION.",
+    "Requests count from 1 across launches. Message, block and tool indices start at 0. Lengths count Unicode characters before path substitution. Description lengths follow the referenced tool order. Input schema entries give property path, JSON type and description length where present.",
+    "Rows and columns count from 0. Trailing ASCII spaces are ignored and U+00A0 is kept. Only listed or referenced rows are compared. inverse gives [row, from, to] spans. Esc denotes the Escape key. The header and footer references use the visible effort notice and agents suffix only where indicated.",
+    "{effortNotice} is the visible row 35 notice (100 spaces followed by '◐ medium · /effort'). {boxRule} is 120 '─' characters.",
+    "{overlineFullWidth} is 120 '▔' characters.",
+    "{pythonPrefix} is the first 49 characters of {python} before the captured ellipsis. The detail preserves the original line breaks.",
+    "Referenced hook stdin uses the session, prompt, transcript and workspace substitutions of the cited fixture."
+  ],
+  "coverage": "Two runs of h2-project. Run 1 inside a command sandbox and run 2 outside it agreed on argv, queued replies, the input steps, exit status 0 and no processes left. Both runs had the same request count. Hook and shell observations are from run 2 alone. These runs do not cover project hooks before workspace trust or execution of the listed PreToolUse hook."
+}

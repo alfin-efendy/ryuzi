@@ -1,0 +1,986 @@
+{
+  "case": "resume-permission-mode-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "48e0377e-0f8c-493a-a8bd-db4dcf9b0f59",
+  "platform": "Windows",
+  "host": "conpty-capture on conhost (ConPTY) with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "conditions": [
+    "Measured inside a command sandbox. Each case has a fresh home with its own profile, app data, temporary folder and trusted workspace. Both interactive launches use the same workspace, profile and loopback mock Provider. Each launch label ends with -1 or -2 after the case name.",
+    "No inherited environment. The system PATH contains only Windows directories. Both proxies point at an unused loopback port. Telemetry, nonessential traffic, updates and marketplace autoinstall are disabled.",
+    "In {profile}/.claude.json the seed sets hasCompletedOnboarding true, lastOnboardingVersion 2.1.337, customApiKeyResponses.approved to the last 20 characters of the dummy key, customApiKeyResponses.rejected to an empty array and projects[{workspaceFwd}].hasTrustDialogAccepted true. Each case gives the entire {profile}/settings.json as userSettings for both launches.",
+    "Wait for the composer at startup (for shortcuts, /effort or shift+tab to cycle). The waits for queued text after each prompt (wait-p1, wait-p2 and wait-p3) are optional with a 30000 ms timeout. The wait for alpha one after /resume (res-wait) is also optional with a 15000 ms timeout. Allow 1500 ms before each snapshot, except 3000 ms after Enter selects the Session. Exit with Ctrl+C twice. Journal snapshots follow each exit.",
+    "provider.tool and provider.args describe how to replay the offline mock queue with the repository mock. The capture records the streams and requests. The case queue gives the text streams in file order starting at queue-1.sse. Each has one text block and ends with end_turn. The last stream in every queue was unused. The separate reply configured for title requests is ok. The picker case overrides provider.args for its fourth stream. A null request marks an unused stream."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "USERPROFILE": "{home}",
+    "HOME": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}",
+    "WT_SESSION": "{wtSession}"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"]
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+  "stdinUtf8": null,
+  "summary": "After Shift+Tab changed the mode following the last reply, the final permission-mode record and the next --resume footer agreed in all three cases. Both unforked --continue launches kept the saved mode over a different permissions.defaultMode. Both forks and the resume with a dontAsk settings default opened in accept edits. In the dontAsk launch, choosing the plan Session with /resume changed the footer to plan.",
+  "cases": {
+    "rk-accept-then-plan": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+      "queue": [
+        { "id": "msg_n20_ratp_1", "text": "ALPHA_WORD_ONE", "request": 2 },
+        { "id": "msg_n20_ratp_2", "text": "BRAVO_WORD_TWO", "request": 3 },
+        { "id": "msg_n20_ratp_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    },
+    "rk-default-then-accept": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+      "queue": [
+        { "id": "msg_n20_rdta_1", "text": "CHARLIE_WORD_ONE", "request": 2 },
+        { "id": "msg_n20_rdta_2", "text": "DELTA_WORD_TWO", "request": 3 },
+        { "id": "msg_n20_rdta_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    },
+    "rk-accept-then-default": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+      "queue": [
+        { "id": "msg_n20_ratd_1", "text": "ECHO_WORD_ONE", "request": 1 },
+        { "id": "msg_n20_ratd_2", "text": "FOXTROT_WORD_TWO", "request": 2 },
+        { "id": "msg_n20_ratd_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    },
+    "rc-set-plan-saved-accept": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable", "permissions": { "defaultMode": "plan" } },
+      "queue": [
+        { "id": "msg_n20_rcsp_1", "text": "GOLF_WORD_ONE", "request": 1 },
+        { "id": "msg_n20_rcsp_2", "text": "HOTEL_WORD_TWO", "request": 2 },
+        { "id": "msg_n20_rcsp_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    },
+    "rc-set-accept-saved-plan": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable", "permissions": { "defaultMode": "acceptEdits" } },
+      "queue": [
+        { "id": "msg_n20_rcsa_1", "text": "INDIA_WORD_ONE", "request": 2 },
+        { "id": "msg_n20_rcsa_2", "text": "JULIET_WORD_TWO", "request": 3 },
+        { "id": "msg_n20_rcsa_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    },
+    "rf-continue-fork-accept": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+      "queue": [
+        { "id": "msg_n20_rfcf_1", "text": "KILO_WORD_ONE", "request": 1 },
+        { "id": "msg_n20_rfcf_2", "text": "LIMA_WORD_TWO", "request": 2 },
+        { "id": "msg_n20_rfcf_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    },
+    "rf-set-plan-saved-accept": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable", "permissions": { "defaultMode": "plan" } },
+      "queue": [
+        { "id": "msg_n20_rfsp_1", "text": "MIKE_WORD_ONE", "request": 1 },
+        { "id": "msg_n20_rfsp_2", "text": "NOVEMBER_WORD_TWO", "request": 2 },
+        { "id": "msg_n20_rfsp_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    },
+    "rs-set-dontask-saved-accept": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable", "permissions": { "defaultMode": "dontAsk" } },
+      "queue": [
+        { "id": "msg_n20_rsda_1", "text": "OSCAR_WORD_ONE", "request": 2 },
+        { "id": "msg_n20_rsda_2", "text": "PAPA_WORD_TWO", "request": 3 },
+        { "id": "msg_n20_rsda_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    },
+    "rp-dontask-saved-plan": {
+      "userSettings": { "theme": "auto", "disableAutoMode": "disable" },
+      "provider": {
+        "tool": "tools/mock-provider",
+        "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse", "--queue-events", "queue-4.sse"]
+      },
+      "queue": [
+        { "id": "msg_n20_rpda_1", "text": "QUEBEC_WORD_ONE", "request": 1 },
+        { "id": "msg_n20_rpda_2", "text": "ROMEO_WORD_TWO", "request": 2 },
+        { "id": "msg_n20_rpda_3", "text": "SIERRA_WORD_THREE", "request": 3 },
+        { "id": "msg_n20_rpda_extra", "text": "EXTRA_FALLBACK", "request": null }
+      ]
+    }
+  },
+  "launches": [
+    {
+      "n": 1,
+      "label": "rk-accept-then-plan-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "{S1}"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{default}{agentsSuffix}" } },
+        { "input": { "keys": ["Shift+Tab"] }, "label": "mode-to-accept-1", "rows": { "39": "{acceptEdits}{agentsSuffix}" } },
+        {
+          "input": { "text": "Say alpha.", "keys": ["Enter"], "waitFor": "ALPHA_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ Say alpha.", "8": "● ALPHA_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "1. Title request. The JSON title instruction is in system[2].text. system[0..2].text lengths are 70, 57 and 3059. output_config.format.schema.required contains title. messages[0].content[0].text (211 characters) wraps “Say alpha.” in <session> tags.",
+            "2. {S1}. messages[0] is user with a 580-character <system-reminder> at content[0].text and the prompt at content[1].text. messages[1] is system with output_config.effort medium. system[0..2].text lengths are 70, 57 and 7390. messages[1].content[0].text has 10369 characters."
+          ],
+          "note": "Every main request has the same tools in the order of fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/launches/0/requests/0/tools. Definitions and input schemas match fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/definitions and the remaining entries match fixtures/authorization/ask-user-question-invalid-and-modes-120x40.json#/cases/0/observed/otherDefinitionsSha256. inputTypes gives only the properties of entries recorded there by hash alone. The lengths in descriptionCharacters follow tools array order. Paths are relative to each entry. The last message of each main request has cache_control.type ephemeral on its last block. In each main request, system[2].text and the environment text in messages[1] include the case name in a path.",
+          "descriptionCharacters": [
+            {
+              "description": 3047,
+              "input_schema.properties.description.description": 42,
+              "input_schema.properties.prompt.description": 33,
+              "input_schema.properties.subagent_type.description": 50,
+              "input_schema.properties.model.description": 358,
+              "input_schema.properties.effort.description": 341,
+              "input_schema.properties.isolation.description": 221
+            },
+            {
+              "description": 2083,
+              "input_schema.properties.questions.description": 41,
+              "input_schema.properties.questions.items.properties.question.description": 247,
+              "input_schema.properties.questions.items.properties.header.description": 104,
+              "input_schema.properties.questions.items.properties.options.description": 228,
+              "input_schema.properties.questions.items.properties.options.items.properties.label.description": 130,
+              "input_schema.properties.questions.items.properties.options.items.properties.description.description": 131,
+              "input_schema.properties.questions.items.properties.options.items.properties.preview.description": 207,
+              "input_schema.properties.questions.items.properties.multiSelect.description": 122,
+              "input_schema.properties.answers.description": 50,
+              "input_schema.properties.annotations.description": 108,
+              "input_schema.properties.annotations.additionalProperties.properties.preview.description": 74,
+              "input_schema.properties.annotations.additionalProperties.properties.notes.description": 50,
+              "input_schema.properties.metadata.description": 77,
+              "input_schema.properties.metadata.properties.source.description": 122
+            },
+            {
+              "description": 2669,
+              "input_schema.properties.command.description": 22,
+              "input_schema.properties.timeout.description": 70,
+              "input_schema.properties.description.description": 926,
+              "input_schema.properties.run_in_background.description": 50,
+              "input_schema.properties.dangerouslyDisableSandbox.description": 90
+            },
+            {
+              "description": 360,
+              "input_schema.properties.file_path.description": 39,
+              "input_schema.properties.old_string.description": 19,
+              "input_schema.properties.new_string.description": 63,
+              "input_schema.properties.replace_all.description": 53
+            },
+            {
+              "description": 140,
+              "input_schema.properties.pattern.description": 39,
+              "input_schema.properties.path.description": 268
+            },
+            {
+              "description": 477,
+              "input_schema.properties.pattern.description": 61,
+              "input_schema.properties.path.description": 80,
+              "input_schema.properties.glob.description": 76,
+              "input_schema.properties.output_mode.description": 246,
+              "input_schema.properties.-B.description": 102,
+              "input_schema.properties.-A.description": 101,
+              "input_schema.properties.-C.description": 18,
+              "input_schema.properties.context.description": 112,
+              "input_schema.properties.-n.description": 106,
+              "input_schema.properties.-i.description": 31,
+              "input_schema.properties.-o.description": 187,
+              "input_schema.properties.type.description": 125,
+              "input_schema.properties.head_limit.description": 303,
+              "input_schema.properties.offset.description": 140,
+              "input_schema.properties.multiline.description": 118
+            },
+            {
+              "description": 1433,
+              "input_schema.properties.channel.description": 41,
+              "input_schema.properties.q.description": 41,
+              "input_schema.properties.cursor.description": 96
+            },
+            {
+              "description": 790,
+              "input_schema.properties.file_path.description": 37,
+              "input_schema.properties.offset.description": 92,
+              "input_schema.properties.limit.description": 83,
+              "input_schema.properties.pages.description": 113,
+              "input_schema.properties.allow_large.description": 281
+            },
+            {
+              "description": 574,
+              "input_schema.properties.level.description": 30,
+              "input_schema.properties.findings.description": 60,
+              "input_schema.properties.findings.items.properties.file.description": 48,
+              "input_schema.properties.findings.items.properties.line.description": 37,
+              "input_schema.properties.findings.items.properties.summary.description": 23,
+              "input_schema.properties.findings.items.properties.short_summary.description": 96,
+              "input_schema.properties.findings.items.properties.failure_scenario.description": 42,
+              "input_schema.properties.findings.items.properties.category.description": 110,
+              "input_schema.properties.findings.items.properties.severity.description": 166,
+              "input_schema.properties.findings.items.properties.verdict.description": 57,
+              "input_schema.properties.findings.items.properties.outcome.description": 78
+            },
+            {
+              "description": 3396,
+              "input_schema.properties.delaySeconds.description": 98,
+              "input_schema.properties.reason.description": 136,
+              "input_schema.properties.prompt.description": 355,
+              "input_schema.properties.stop.description": 154,
+              "input_schema.properties.noop.description": 307
+            },
+            {
+              "description": 1417,
+              "input_schema.properties.skill.description": 71,
+              "input_schema.properties.args.description": 32
+            },
+            {
+              "description": 952,
+              "input_schema.properties.query.description": 99,
+              "input_schema.properties.max_results.description": 48
+            },
+            {
+              "description": 3496,
+              "input_schema.properties.script.description": 207,
+              "input_schema.properties.name.description": 105,
+              "input_schema.properties.description.description": 68,
+              "input_schema.properties.title.description": 62,
+              "input_schema.properties.args.description": 280,
+              "input_schema.properties.scriptPath.description": 329,
+              "input_schema.properties.resumeFromRunId.description": 568
+            },
+            { "description": 83 },
+            {
+              "description": 240,
+              "input_schema.properties.file_path.description": 71,
+              "input_schema.properties.content.description": 32
+            }
+          ],
+          "inputTypes": {
+            "Agent": {
+              "description": "string",
+              "prompt": "string",
+              "subagent_type": "string",
+              "model": "string",
+              "effort": "string",
+              "isolation": "string"
+            },
+            "Bash": {
+              "command": "string",
+              "timeout": "number",
+              "description": "string",
+              "run_in_background": "boolean",
+              "dangerouslyDisableSandbox": "boolean"
+            },
+            "Edit": { "file_path": "string", "old_string": "string", "new_string": "string", "replace_all": "boolean" },
+            "Glob": { "pattern": "string", "path": "string" },
+            "Grep": {
+              "pattern": "string",
+              "path": "string",
+              "glob": "string",
+              "output_mode": "string",
+              "-B": "number",
+              "-A": "number",
+              "-C": "number",
+              "context": "number",
+              "-n": "boolean",
+              "-i": "boolean",
+              "-o": "boolean",
+              "type": "string",
+              "head_limit": "number",
+              "offset": "number",
+              "multiline": "boolean"
+            },
+            "ListAgents": { "channel": "string", "q": "string", "cursor": "string" },
+            "Read": { "file_path": "string", "offset": "integer", "limit": "integer", "pages": "string", "allow_large": "boolean" },
+            "ReportFindings": {
+              "level": "string",
+              "findings": "array",
+              "findings.items": {
+                "file": "string",
+                "line": "integer",
+                "summary": "string",
+                "short_summary": "string",
+                "failure_scenario": "string",
+                "category": "string",
+                "severity": "string",
+                "verdict": "string",
+                "outcome": "string"
+              }
+            },
+            "ScheduleWakeup": { "delaySeconds": "number", "reason": "string", "prompt": "string", "stop": "boolean", "noop": "boolean" },
+            "Skill": { "skill": "string", "args": "string" },
+            "Workflow": {
+              "script": "string",
+              "name": "string",
+              "description": "string",
+              "title": "string",
+              "args": "no type specified",
+              "scriptPath": "string",
+              "resumeFromRunId": "string"
+            },
+            "Write": { "file_path": "string", "content": "string" }
+          }
+        },
+        { "input": { "keys": ["Shift+Tab"] }, "label": "mode-to-plan-1", "rows": { "39": "{plan}" } },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 31,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp1}" },
+                { "lineIndex": 24, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 28, "prevRecordType": "cost-state", "type": "permission-mode", "permissionMode": "plan" }
+              ]
+            }
+          },
+          "sessionFile": {
+            "path": "{profile}/projects/{projectKey}/{sessionId}.jsonl",
+            "records": "In all cases only permission-mode records and user records with permissionMode are listed, in file order. lineIndex is zero-based and prevRecordType names the immediately preceding record.",
+            "permissionModeKeys": ["type", "permissionMode", "sessionId"],
+            "userKeys": ["parentUuid", "isSidechain", "promptId", "type", "message", "uuid", "timestamp", "permissionMode", "origin", "promptSource", "turnOrigin", "turnPromptId", "turnPosition", "userType", "entrypoint", "cwd", "sessionId", "version", "gitBranch"],
+            "note": "Each record carries the sessionId of its file. User records have timestamps. Permission-mode records omit the timestamp key. Where slug is present it follows gitBranch. A copied prompt keeps its original timestamp."
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "rk-accept-then-plan-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "6": "❯ Say alpha.", "8": "● ALPHA_WORD_ONE", "39": "{plan}{agentsSuffix}" }
+        },
+        {
+          "input": { "text": "Say bravo.", "keys": ["Enter"], "waitFor": "BRAVO_WORD_TWO" },
+          "label": "p2",
+          "rows": { "12": "❯ Say bravo.", "14": "● BRAVO_WORD_TWO", "39": "{plan}{agentsSuffix}" },
+          "requests": [
+            "3. {S1}. On each reopen or fork, messages[0] repeats the Session’s first user message and messages[1].content repeats its system message as a string. messages[2] carries the assistant reply at content[0].text. Here it is the reply to request 2 (ALPHA_WORD_ONE). system[0..2].text lengths are 70, 57 and 7390. messages[3].content is the prompt string. messages[4] is system with 4950 characters at content[0].text, including Plan mode is active and the case name in a path."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 43,
+              "appended": [
+                { "lineIndex": 33, "prevRecordType": "api-request-route", "type": "user", "permissionMode": "plan", "timestamp": "{timestamp2}", "slug": "{slug}" }
+              ]
+            }
+          },
+          "sessionFile": "In every case the second launch retains the first launch’s {S1} journal in full. For {S1} only additions are listed."
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "rk-default-then-accept-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--session-id", "{S1}"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{default}{agentsSuffix}" } },
+        {
+          "input": { "text": "Say charlie.", "keys": ["Enter"], "waitFor": "CHARLIE_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ Say charlie.", "8": "● CHARLIE_WORD_ONE", "39": "{default}{agentsSuffix}" },
+          "requests": [
+            "1. Title request as in #/launches/0/steps/2/requests/0. messages[0].content[0].text (213 characters) wraps “Say charlie.” in <session> tags.",
+            "2. {S1}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7396. messages[1].content[0].text has 10372 characters."
+          ]
+        },
+        { "input": { "keys": ["Shift+Tab"] }, "label": "mode-to-accept-1", "rows": { "39": "{acceptEdits}{agentsSuffix}" } },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 31,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "default" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "default", "timestamp": "{timestamp1}" },
+                { "lineIndex": 24, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "default" },
+                { "lineIndex": 28, "prevRecordType": "cost-state", "type": "permission-mode", "permissionMode": "acceptEdits" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "label": "rk-default-then-accept-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "6": "❯ Say charlie.", "8": "● CHARLIE_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" }
+        },
+        {
+          "input": { "text": "Say delta.", "keys": ["Enter"], "waitFor": "DELTA_WORD_TWO" },
+          "label": "p2",
+          "rows": { "12": "❯ Say delta.", "14": "● DELTA_WORD_TWO", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "3. {S1}. Replays the reply to request 2 (CHARLIE_WORD_ONE). system[0..2].text lengths are 70, 57 and 7396. The new user prompt is at messages[3].content[0].text."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 41,
+              "appended": [
+                { "lineIndex": 33, "prevRecordType": "api-request-route", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp2}" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "label": "rk-accept-then-default-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "acceptEdits", "--session-id", "{S1}"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{acceptEdits}{agentsSuffix}" } },
+        {
+          "input": { "text": "Say echo.", "keys": ["Enter"], "waitFor": "ECHO_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ Say echo.", "8": "● ECHO_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "1. {S1}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7396. messages[1].content[0].text has 10372 characters."
+          ]
+        },
+        { "input": { "keys": ["Shift+Tab"] }, "label": "mode-to-default-1", "rows": { "39": "{plan}{agentsSuffix}" } },
+        { "input": { "keys": ["Shift+Tab"] }, "label": "mode-to-default-2", "rows": { "39": "{default}" } },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 31,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp1}" },
+                { "lineIndex": 24, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 28, "prevRecordType": "cost-state", "type": "permission-mode", "permissionMode": "default" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 6,
+      "label": "rk-accept-then-default-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "6": "❯ Say echo.", "8": "● ECHO_WORD_ONE", "39": "{default}{agentsSuffix}" }
+        },
+        {
+          "input": { "text": "Say foxtrot.", "keys": ["Enter"], "waitFor": "FOXTROT_WORD_TWO" },
+          "label": "p2",
+          "rows": { "12": "❯ Say foxtrot.", "14": "● FOXTROT_WORD_TWO", "39": "{default}{agentsSuffix}" },
+          "requests": [
+            "2. {S1}. Replays the reply to request 1 (ECHO_WORD_ONE). system[0..2].text lengths are 70, 57 and 7396. The new user prompt is at messages[3].content[0].text."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 41,
+              "appended": [
+                { "lineIndex": 33, "prevRecordType": "api-request-route", "type": "user", "permissionMode": "default", "timestamp": "{timestamp2}" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 7,
+      "label": "rc-set-plan-saved-accept-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "acceptEdits"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{acceptEdits}{agentsSuffix}" } },
+        {
+          "input": { "text": "Say golf.", "keys": ["Enter"], "waitFor": "GOLF_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ Say golf.", "8": "● GOLF_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "1. {S1}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7400. messages[1].content[0].text has 10374 characters."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 29,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp1}" },
+                { "lineIndex": 24, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "label": "rc-set-plan-saved-accept-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "6": "❯ Say golf.", "8": "● GOLF_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" }
+        },
+        {
+          "input": { "text": "Say hotel.", "keys": ["Enter"], "waitFor": "HOTEL_WORD_TWO" },
+          "label": "p2",
+          "rows": { "12": "❯ Say hotel.", "14": "● HOTEL_WORD_TWO", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "2. {S1}. Replays the reply to request 1 (GOLF_WORD_ONE). system[0..2].text lengths are 70, 57 and 7400. messages[3].content is the prompt string. messages[4] is system with 100 characters at content[0].text, the ## Exited Plan Mode notice without a plan file from fixtures/authorization/plan-mode-120x40.json#/cases/3/expect."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 41,
+              "appended": [
+                { "lineIndex": 31, "prevRecordType": "api-request-route", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp2}", "slug": "{slug}" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 9,
+      "label": "rc-set-accept-saved-plan-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "plan"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{plan}{agentsSuffix}" } },
+        {
+          "input": { "text": "Say india.", "keys": ["Enter"], "waitFor": "INDIA_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ Say india.", "8": "● INDIA_WORD_ONE", "39": "{plan}{agentsSuffix}" },
+          "requests": [
+            "1. Title request as in #/launches/0/steps/2/requests/0. messages[0].content[0].text (211 characters) wraps “Say india.” in <session> tags.",
+            "2. {S1}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7400. messages[1].content[0].text has 15336 characters, including Plan mode is active."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 30,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "plan" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "plan", "timestamp": "{timestamp1}", "slug": "{slug}" },
+                { "lineIndex": 25, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "plan" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 10,
+      "label": "rc-set-accept-saved-plan-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--continue"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "6": "❯ Say india.", "8": "● INDIA_WORD_ONE", "39": "{plan}{agentsSuffix}" }
+        },
+        {
+          "input": { "text": "Say juliet.", "keys": ["Enter"], "waitFor": "JULIET_WORD_TWO" },
+          "label": "p2",
+          "rows": { "12": "❯ Say juliet.", "14": "● JULIET_WORD_TWO", "39": "{plan}{agentsSuffix}" },
+          "requests": [
+            "3. {S1}. Replays the reply to request 2 (INDIA_WORD_ONE). system[0..2].text lengths are 70, 57 and 7400. The new user prompt is at messages[3].content[0].text."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 40,
+              "appended": [
+                { "lineIndex": 32, "prevRecordType": "api-request-route", "type": "user", "permissionMode": "plan", "timestamp": "{timestamp2}", "slug": "{slug}" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 11,
+      "label": "rf-continue-fork-accept-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "acceptEdits"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{acceptEdits}{agentsSuffix}" } },
+        {
+          "input": { "text": "Say kilo.", "keys": ["Enter"], "waitFor": "KILO_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ Say kilo.", "8": "● KILO_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "1. {S1}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7398. messages[1].content[0].text has 10373 characters."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 29,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp1}" },
+                { "lineIndex": 24, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "label": "rf-continue-fork-accept-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--continue", "--fork-session"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "6": "❯ Say kilo.", "8": "● KILO_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" }
+        },
+        {
+          "input": { "text": "Say lima.", "keys": ["Enter"], "waitFor": "LIMA_WORD_TWO" },
+          "label": "p2",
+          "rows": { "12": "❯ Say lima.", "14": "● LIMA_WORD_TWO", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "2. As in fixtures/sessions/interactive-forks-and-ids-120x40.json#/launches/1/steps/1/requests/0 with this case’s prompts and the reply to request 1. system[0..2].text lengths are 70, 57 and 7398."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": "unchanged",
+            "{F1}.jsonl": {
+              "records": 33,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 6, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp1}" },
+                { "lineIndex": 19, "prevRecordType": "system", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp2}" },
+                { "lineIndex": 28, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" }
+              ]
+            }
+          },
+          "sessionFile": "The unchanged parent follows fixtures/sessions/interactive-forks-and-ids-120x40.json#/launches/1/steps/2/files/parent and the separate child follows #/launches/1/steps/2/sessionFile of that file. The record counts and permission modes are specific to this run."
+        }
+      ]
+    },
+    {
+      "n": 13,
+      "label": "rf-set-plan-saved-accept-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "acceptEdits", "--session-id", "{S1}"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{acceptEdits}{agentsSuffix}" } },
+        {
+          "input": { "text": "Say mike.", "keys": ["Enter"], "waitFor": "MIKE_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ Say mike.", "8": "● MIKE_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "1. {S1}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7400. messages[1].content[0].text has 10374 characters."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 29,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp1}" },
+                { "lineIndex": 24, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 14,
+      "label": "rf-set-plan-saved-accept-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}", "--fork-session"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "6": "❯ Say mike.", "8": "● MIKE_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" }
+        },
+        {
+          "input": { "text": "Say november.", "keys": ["Enter"], "waitFor": "NOVEMBER_WORD_TWO" },
+          "label": "p2",
+          "rows": { "12": "❯ Say november.", "14": "● NOVEMBER_WORD_TWO", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "2. {F1}. Replays the reply to request 1 (MIKE_WORD_ONE). system[0..2].text lengths are 70, 57 and 7400. messages[3].content is the prompt string. messages[4] is system with 100 characters at content[0].text, the ## Exited Plan Mode notice without a plan file from fixtures/authorization/plan-mode-120x40.json#/cases/3/expect."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": "unchanged",
+            "{F1}.jsonl": {
+              "records": 35,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 6, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp1}", "slug": "{slug}" },
+                { "lineIndex": 19, "prevRecordType": "system", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp2}", "slug": "{slug}" },
+                { "lineIndex": 30, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" }
+              ]
+            }
+          },
+          "sessionFile": "The unchanged parent and separate child follow fixtures/sessions/interactive-forks-and-ids-120x40.json#/launches/2/expected. The record counts and permission modes are specific to this run."
+        }
+      ]
+    },
+    {
+      "n": 15,
+      "label": "rs-set-dontask-saved-accept-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "acceptEdits", "--session-id", "{S1}"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{acceptEdits}{agentsSuffix}" } },
+        {
+          "input": { "text": "Say oscar.", "keys": ["Enter"], "waitFor": "OSCAR_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ Say oscar.", "8": "● OSCAR_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "1. Title request as in #/launches/0/steps/2/requests/0. messages[0].content[0].text (211 characters) wraps “Say oscar.” in <session> tags.",
+            "2. {S1}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7406. messages[1].content[0].text has 10377 characters."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 29,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp1}" },
+                { "lineIndex": 24, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "acceptEdits" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 16,
+      "label": "rs-set-dontask-saved-accept-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--resume", "{S1}"],
+      "steps": [
+        {
+          "input": { "waitFor": "composer" },
+          "label": "start",
+          "rows": { "6": "❯ Say oscar.", "8": "● OSCAR_WORD_ONE", "39": "{acceptEdits}{agentsSuffix}" }
+        },
+        {
+          "input": { "text": "Say papa.", "keys": ["Enter"], "waitFor": "PAPA_WORD_TWO" },
+          "label": "p2",
+          "rows": { "12": "❯ Say papa.", "14": "● PAPA_WORD_TWO", "39": "{acceptEdits}{agentsSuffix}" },
+          "requests": [
+            "3. {S1}. Replays the reply to request 2 (OSCAR_WORD_ONE). system[0..2].text lengths are 70, 57 and 7406. The new user prompt is at messages[3].content[0].text."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 39,
+              "appended": [
+                { "lineIndex": 31, "prevRecordType": "api-request-route", "type": "user", "permissionMode": "acceptEdits", "timestamp": "{timestamp2}" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 17,
+      "label": "rp-dontask-saved-plan-1",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "plan"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{plan}{agentsSuffix}" } },
+        {
+          "input": { "text": "alpha one", "keys": ["Enter"], "waitFor": "QUEBEC_WORD_ONE" },
+          "label": "p1",
+          "rows": { "6": "❯ alpha one", "8": "● QUEBEC_WORD_ONE", "39": "{plan}{agentsSuffix}" },
+          "requests": [
+            "1. {S1}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7394. messages[1].content[0].text has 15326 characters, including Plan mode is active."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S1}.jsonl": {
+              "records": 30,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "plan" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "plan", "timestamp": "{timestamp1}", "slug": "{slug}" },
+                { "lineIndex": 25, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "plan" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "n": 18,
+      "label": "rp-dontask-saved-plan-2",
+      "workingDirectory": "{ws}",
+      "argv": ["--model", "claude-opus-5-5", "--permission-mode", "dontAsk"],
+      "steps": [
+        { "input": { "waitFor": "composer" }, "label": "start", "rows": { "39": "{dontAsk}{agentsSuffix}" } },
+        {
+          "input": { "text": "own one", "keys": ["Enter"], "waitFor": "ROMEO_WORD_TWO" },
+          "label": "p2",
+          "rows": { "6": "❯ own one", "8": "● ROMEO_WORD_TWO", "39": "{dontAsk}{agentsSuffix}" },
+          "requests": [
+            "2. {S2}. First prompt as in #/launches/0/steps/2/requests/1. system[0..2].text lengths are 70, 57 and 7394. messages[1].content[0].text has 10371 characters."
+          ]
+        },
+        {
+          "input": { "text": "/resume", "keys": ["Enter"], "waitFor": "alpha one" },
+          "label": "res-picker",
+          "rows": {
+            "1": "{logo} Claude Code v2.1.337",
+            "2": "{logo} Opus 5.5 · API Usage Billing",
+            "3": "{logo} ~\\ws",
+            "6": "❯ own one",
+            "8": "● ROMEO_WORD_TWO",
+            "33": "    ws",
+            "35": "  ❯ alpha one",
+            "36": "    {age} · HEAD · {size}"
+          },
+          "note": "One entry, already focused. The frame follows fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/5/steps/0/rows with rows 26, 27 and 29 now at 29, 30 and 32. Rows 38 and 39 stay in place. The transcript above the picker still shows the launch’s own prompt and reply. Row 10 follows fixtures/sessions/resume-picker-and-continue-120x40.json#/launches/5/steps/3/rows/10.",
+          "sizeObserved": "Row 36 showed 10 seconds ago and 177.6KB."
+        },
+        {
+          "input": { "keys": ["Down"] },
+          "label": "pick-down",
+          "rows": "unchanged from res-picker",
+          "note": "Down leaves alpha one focused."
+        },
+        {
+          "input": { "keys": ["Enter"] },
+          "label": "pick-enter",
+          "rows": { "6": "❯ alpha one", "8": "● QUEBEC_WORD_ONE", "39": "{plan}" }
+        },
+        {
+          "input": { "text": "after one", "keys": ["Enter"], "waitFor": "SIERRA_WORD_THREE" },
+          "label": "p3",
+          "rows": { "12": "❯ after one", "14": "● SIERRA_WORD_THREE", "39": "{plan}" },
+          "requests": [
+            "3. {S1}. Replays the reply to request 1 (QUEBEC_WORD_ONE). system[0..2].text lengths are 70, 57 and 7394. The new user prompt is at messages[3].content[0].text."
+          ]
+        },
+        {
+          "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true },
+          "exitCode": 0,
+          "files": {
+            "{S2}.jsonl": {
+              "records": 28,
+              "sessionRecords": [
+                { "lineIndex": 1, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "dontAsk" },
+                { "lineIndex": 5, "prevRecordType": "file-history-snapshot", "type": "user", "permissionMode": "dontAsk", "timestamp": "{timestamp2}" },
+                { "lineIndex": 24, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "dontAsk" }
+              ]
+            },
+            "{S1}.jsonl": {
+              "records": 45,
+              "appended": [
+                { "lineIndex": 34, "prevRecordType": "api-request-route", "type": "user", "permissionMode": "plan", "timestamp": "{timestamp3}", "slug": "{slug}" },
+                { "lineIndex": 40, "prevRecordType": "mode", "type": "permission-mode", "permissionMode": "plan" }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "identity": {
+    "undecided": {
+      "productName": "Claude Code in comparator and row 1 of the picker header.",
+      "model": "Opus 5.5 in row 2 of the picker header. The model IDs in argv and the mock arguments are the captured protocol values."
+    }
+  },
+  "normalizations": [
+    "{home} is the run directory. {ws} and {profile} are its ws and profile subdirectories. {workspaceFwd} is {ws} with forward slashes. {projectKey} is its project directory name.",
+    "{dummyKey}, {mockPort}, {proxyPort}, {sshGuard} and {wtSession} stand for the offline key, loopback ports, Git SSH stub command and WT_SESSION value.",
+    "{sessionId} is the journal filename stem. Within each case {S1} is the first Session, fixed by --session-id where present. {F1} is its fork. {S2} is the separate Session begun in dontAsk. {timestamp1}, {timestamp2} and {timestamp3} are the user timestamps of p1, p2 and p3. {slug} replaces the generated plan slug.",
+    "Rows are zero-based. Ignore trailing spaces. Row 39 uses fixtures/authorization/mode-cycle-no-auto-120x40.json#/steps with {default}, {acceptEdits} and {plan} standing for the text before {agentsSuffix} at /3/rows/39, /1/rows/39 and /2/rows/39 respectively. {dontAsk} uses fixtures/settings/permission-default-mode-first-prompt-120x40.json#/screens/userDontAskComposer/rows/39 the same way.",
+    "{agentsSuffix} marks the suffix present at that snapshot, as in fixtures/authorization/mode-cycle-no-auto-120x40.json#/normalizations/1. Its absence records a snapshot without the suffix. No expiry time is inferred.",
+    "The picker’s {age} and {size} follow fixtures/sessions/resume-picker-and-continue-120x40.json#/normalizations/1. Only the rows listed or referenced are compared. {logo} replaces the animated header cells. {verb} and {clock} in the referenced row stand for the completion verb and local time.",
+    "Request numbers start at 1 in each case and include title requests across both launches. Message and block indices start at 0. Lengths count Unicode characters before normalization.",
+    "Prose lengths, line indices and record counts describe this run. The case name in a path identifies the capture directory."
+  ],
+  "coverage": "One run per case, nine runs in total, with two launches each. There is no repeat comparison. In all nine, the first Session’s final recorded mode matched the footer on reopening or selecting it and the next user record in the resumed Session or fork. All three rk cases have a permission-mode record after the last user record and after cost-state. The journals were copied after exit. They do not establish the instant of each write or a record for every press. The default footer alone does not distinguish restoring default from starting in default. Not covered are reopening after plan approval or a mode switch at a permission question, starting in bypassPermissions, dontAsk with --continue or a fork, dontAsk with saved plan on --resume, a fork with an explicit child ID and a journal from another workspace."
+}

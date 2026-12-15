@@ -1,0 +1,169 @@
+{
+  "case": "mcp-slow-call-escape-120x40",
+  "family": "F11",
+  "status": "characterized",
+  "evidenceId": "8cd57ca4-c24e-4da7-82e7-37e5a4ae42f9",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "conditions": [
+    "Inside a command sandbox with a fresh home, profile, workspace, app data and temporary directories per run. The working directory is {ws}. The mock Provider uses loopback. Both proxies point to an unused loopback port. Telemetry is off.",
+    "The profile's .claude.json starts with projects[\"{wsForward}\"].hasTrustDialogAccepted true, hasCompletedOnboarding true, lastOnboardingVersion \"2.1.337\" and the last 20 characters of the dummy key approved.",
+    "The user settings are in {profile}\\settings.json.",
+    "Win32 input records at 120 by 40. After the composer appears, wait 1500 ms. The initial footer is fixtures/authorization/mode-cycle-no-auto-120x40.json steps[0].rows[39].",
+    "Each queue file in {root}\\out holds one six-event reply, in queue order, with output_tokens 5. The request field identifies the request answered, counting all requests from 1. Title requests receive ok without consuming a script.",
+    "localSettings is seeded in {ws}\\.claude\\settings.local.json. The server schedules the slow answer after 20 seconds."
+  ],
+  "settings": { "theme": "auto", "disableAutoMode": "disable" },
+  "localSettings": { "permissions": { "allow": ["mcp__probe__slow"] } },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": ["--reply", "ok", "--target-model", "claude-opus-5-5", "--queue-events", "queue-1.sse", "--queue-events", "queue-2.sse", "--queue-events", "queue-3.sse"],
+    "argsNote": "Replay arguments for the captured queue and the fixed title reply. The mock command line was not logged.",
+    "scripts": [
+      { "messageId": "msg_toolu_m2_sl_1", "tool": "mcp__probe__slow", "id": "toolu_m2_sl_1", "input": {}, "request": 2 },
+      { "messageId": "msg_m2_sl_2", "text": "SLOW_NEXT_DONE", "request": 4 },
+      { "messageId": "msg_m2_sl_3", "text": "SLOW_NEXT_DONE_3", "used": false }
+    ]
+  },
+  "peer": {
+    "tool": "{root}\\mcp_probe2.py",
+    "clientDescriptionCharacters": {
+      "server/discover params._meta.io.modelcontextprotocol/clientInfo.description": 31,
+      "initialize params.clientInfo.description": 31
+    },
+    "config": {
+      "mcpServers": {
+        "probe": {
+          "command": "{python}",
+          "args": ["-I", "{root}\\mcp_probe2.py", "{root}\\out\\mcp_probe.log"],
+          "env": { "MCP_PROBE_MODE": "slow" }
+        }
+      }
+    },
+    "configNote": "{ws}\\mcp-config.json.",
+    "initialize": "As in fixtures/protocols/mcp-stdio-list-changed-print.json peer.serverInfo, peer.instructions, peer.capabilities and peer.protocolVersion, with an empty tools capability.",
+    "tools": "As in fixtures/protocols/mcp-stdio-list-changed-print.json peer.tools, then slow (object with no properties).",
+    "descriptionCharacters": [19, 19, 28],
+    "descriptionNote": "descriptionCharacters gives the lengths of result.tools[i].description in each initial tools/list reply."
+  },
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+    "WT_SESSION": "{wtSession}",
+    "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    "HOME": "{root}",
+    "USERPROFILE": "{root}",
+    "CLAUDE_CONFIG_DIR": "{profile}",
+    "APPDATA": "{root}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{root}\\AppData\\Local",
+    "TEMP": "{root}\\temp",
+    "TMP": "{root}\\temp",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "{sshGuard}"
+  },
+  "size": { "columns": 120, "rows": 40 },
+  "argv": ["--permission-mode", "default", "--mcp-config", "mcp-config.json", "--model", "claude-opus-5-5"],
+  "stdinUtf8": null,
+  "summary": "Escape interrupted the slow call. The peer received notifications/cancelled and the next prompt carried an error result for that call.",
+  "steps": [
+    { "input": { "waitFor": ["for shortcuts", "/effort", "shift+tab to cycle"], "then": "1500 ms" } },
+    {
+      "input": { "text": "Call slow.", "keys": ["Enter"], "then": "5000 ms" },
+      "rows": { "6": "❯ Call slow.", "8": "  Calling probe · 12s…", "34": "✻ Meandering… (13s · ↓ 5 tokens)" },
+      "note": "The after-5s snapshot settled at the capture limit. Row 39 matches fixtures/authorization/bash-process-control-120x40.json steps[0].rows[39]."
+    },
+    { "input": { "sleepMs": 3000 } },
+    {
+      "input": { "keys": ["Escape"], "then": "2000 ms" },
+      "rows": { "9": "  ⎿ \u00a0probe - slow (MCP)" },
+      "note": "Rows 8 and 10 match fixtures/terminal/esc-during-tool-call-120x40.json steps[1].rows[8,10] with U+00A0 before Interrupted in row 10. Row 39 matches fixtures/authorization/mode-cycle-no-auto-120x40.json steps[7].rows[39]."
+    },
+    {
+      "input": { "text": "Next prompt.", "keys": ["Enter"], "waitFor": "SLOW_NEXT_DONE", "then": "1500 ms" },
+      "rows": { "12": "❯ Next prompt.", "14": "● SLOW_NEXT_DONE" }
+    },
+    { "input": { "keys": ["Ctrl+C", "Ctrl+C"], "waitExit": true }, "exitCode": 0 }
+  ],
+  "expected": {
+    "providerRequests": 4,
+    "titleRequests": {
+      "sameAs": "fixtures/terminal/esc-during-tool-call-120x40.json expected.providerRequests for the helper request per prompt",
+      "requests": [1, 3],
+      "systemCharacters": [70, 57, 3059],
+      "userText": [
+        { "request": 1, "place": "messages[0].content[0]", "characters": 211, "prompt": "Call slow." },
+        { "request": 3, "place": "messages[0].content[0]", "characters": 213, "prompt": "Next prompt." }
+      ]
+    },
+    "mainRequests": {
+      "requests": [2, 4],
+      "toolsOffered": "fixtures/protocols/permission-prompt-tool-print.json expected.toolsOffered",
+      "systemCharacters": [70, 57, 7368],
+      "reminder": { "place": "messages[0].content[0]", "characters": 580 },
+      "deferredTools": {
+        "request": 2,
+        "place": "messages[1] (system).content[0].text",
+        "replay": { "requests": [4], "place": "messages[1].content", "type": "string", "note": "The same text, without a block array." },
+        "characters": 10631,
+        "markers": ["mcp__probe__echo", "mcp__probe__fail", "mcp__probe__slow", "PROBE_INSTRUCTIONS_KAPPA"]
+      },
+      "toolDescriptions": "fixtures/protocols/mcp-echo-permission-120x40.json expected.mainRequests.toolDescriptions"
+    },
+    "call": {
+      "method": "tools/call",
+      "params": { "name": "slow", "arguments": {}, "_meta": { "claudecode/toolUseId": "toolu_m2_sl_1", "progressToken": 4 } },
+      "jsonrpc": "2.0",
+      "id": 4
+    },
+    "peerReceivedAfterCall": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":4,\"reason\":\"AbortError: user-cancel\"}}",
+    "timing": "The after-5s snapshot was recorded 13114 ms after the first Enter. The input log places Escape 16129 ms after that Enter. The server logged cancellation about 16 seconds after the call, then logged its SLOW_DONE_AFTER_20S reply at about 20 seconds.",
+    "nextPrompt": {
+      "request": 4,
+      "toolUse": "messages[2].content[0] replays the call from the reply to request 2",
+      "place": "messages[3].content[0]",
+      "tool_result": {
+        "type": "tool_result",
+        "content": "fixtures/terminal/esc-during-tool-call-120x40.json expected.secondRequest.messages[3], rejection text",
+        "is_error": true,
+        "tool_use_id": "toolu_m2_sl_1"
+      },
+      "followingBlocks": [
+        {
+          "type": "text",
+          "text": "fixtures/terminal/esc-during-tool-call-120x40.json expected.secondRequest.messages[3], interruption marker including LF"
+        },
+        { "type": "text", "text": "Next prompt." }
+      ]
+    },
+    "peer": "The initial client messages follow fixtures/protocols/mcp-client-lifecycle-print.json peerTranscript.lines[0,2,4,5], with the interactive server/discover capabilities of fixtures/protocols/mcp-panel-authenticate-120x40.json expected.startupExchange[0].body. The startup sequence includes prompts/list and resources/list as in fixtures/protocols/mcp-stdio-list-changed-print.json peerTranscript.received."
+  },
+  "identity": {
+    "settled": {
+      "clientInfo": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.clientInfo and serverDiscover",
+      "metaKey": "fixtures/protocols/mcp-http-client-lifecycle-print.json identity.settled.metaKey (claudecode/toolUseId)"
+    },
+    "undecided": {
+      "profile": "The profile name .claude.json and the CLAUDE_CONFIG_DIR variable name the comparator.",
+      "localSettings": "The local permission file is .claude\\settings.local.json.",
+      "interruptionText": "Row 10 names Claude as in fixtures/terminal/esc-during-tool-call-120x40.json identity.undecided.interruptionText. The rejection and marker follow its identity.undecided.rejectionText."
+    }
+  },
+  "normalizations": [
+    "{root} is the run directory, {ws} its ws child and {profile} its profile child. Paths use backslashes except {wsForward}, the workspace with forward slashes.",
+    "{python} is the Python executable. {sshGuard} is the command for the git SSH stub. {dummyKey} replaces the API key, {mockPort} the mock port and {proxyPort} the unused proxy port. {wtSession} replaces the WT_SESSION value.",
+    "Rows are 0-based. Only the indicated rows are compared, without trailing ASCII spaces. \\u00a0 denotes a no-break space.",
+    "Message and block indexes start at 0. systemCharacters lists the lengths of system[i].text in order. Character counts use Unicode code points before path substitutions. Tool results omit cache_control as in fixtures/protocols/mcp-client-faults-print.json normalizations[2].",
+    "The waits are scripted delays. Elapsed times, spinner glyph and verb are observations from this snapshot."
+  ],
+  "coverage": "One run (m2-slow). Not covered: timeout without Escape or the setting that controls it."
+}
