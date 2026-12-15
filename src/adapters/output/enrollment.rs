@@ -274,23 +274,21 @@ impl Registration<'_> {
         } else {
             ("application/x-www-form-urlencoded", loopback::form(fields))
         };
-        let agent = if self.provider == "antigravity" {
-            super::antigravity::cli_user_agent()
-        } else {
-            concat!("ryuzi/", env!("CARGO_PKG_VERSION"))
+        let agent = match self.provider {
+            "antigravity" => super::antigravity::cli_user_agent().to_owned(),
+            "openai" => super::openai::codex_user_agent(),
+            _ => concat!("ryuzi/", env!("CARGO_PKG_VERSION")).to_owned(),
         };
-        let resp = http::discovery(
-            &endpoint,
-            self.path,
-            &[
-                ("Accept", "application/json"),
-                ("Content-Type", kind),
-                ("User-Agent", agent),
-            ],
-            Some(body.as_bytes()),
-            stop,
-        )
-        .map_err(|_| "Could not reach the subscription sign-in service.")?;
+        let mut headers = vec![
+            ("Accept", "application/json"),
+            ("Content-Type", kind),
+            ("User-Agent", agent.as_str()),
+        ];
+        if self.provider == "openai" {
+            headers.push(("originator", "codex_cli_rs"));
+        }
+        let resp = http::discovery(&endpoint, self.path, &headers, Some(body.as_bytes()), stop)
+            .map_err(|_| "Could not reach the subscription sign-in service.")?;
         if resp.status != 200 {
             let status = resp.status;
             let mut text = String::new();

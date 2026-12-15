@@ -227,9 +227,22 @@ impl Response {
             .map(|(_, value)| value.as_str())
     }
 
-    /// The body, with any chunked transfer coding removed.
+    /// The body, with any chunked transfer coding and content coding removed.
     pub fn body(self) -> Box<dyn BufRead> {
-        self.read(false)
+        let encoding = self
+            .header("content-encoding")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let raw = self.read(false);
+        match encoding.as_str() {
+            "gzip" | "x-gzip" => Box::new(BufReader::new(flate2::read::MultiGzDecoder::new(raw))),
+            "deflate" => Box::new(BufReader::new(flate2::read::ZlibDecoder::new(raw))),
+            "br" => Box::new(BufReader::new(brotli_decompressor::Decompressor::new(
+                raw, 8192,
+            ))),
+            _ => raw,
+        }
     }
 
     /// The body of a response from [`page`]: its chunk lines keep the page head's limit.

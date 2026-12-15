@@ -2,6 +2,9 @@
 //! The adapter reads the Provider's own environment variables,
 //! `OPENAI_API_KEY` and `OPENAI_BASE_URL` (ADR 0004). Ryuzi identifies itself with its own
 //! User-Agent and sends only the headers the API defines (ADR 0017, ADR 0037).
+//! Registered Codex subscription requests use the Responses protocol in [`responses`].
+
+pub(super) mod responses;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
@@ -29,6 +32,47 @@ const BASE_URL: &str = "OPENAI_BASE_URL";
 /// The base URL of the OpenAI API, which requests go to when `OPENAI_BASE_URL` is unset. As in
 /// OpenAI's own clients, a base URL includes the API's `/v1`.
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
+
+pub(super) const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
+/// The Codex client identity the backend requires on subscription requests.
+pub(super) const CODEX_VERSION: &str = "0.177.4";
+
+fn valid_codex_version(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
+/// The latest installed Codex client version the backend gates models on can
+/// be overridden with a safe dotted triple in `CODEX_CLIENT_VERSION`, as the
+/// reference clients allow; otherwise the pinned version is advertised.
+pub(super) fn codex_version() -> String {
+    std::env::var("CODEX_CLIENT_VERSION")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| valid_codex_version(value))
+        .unwrap_or_else(|| CODEX_VERSION.to_owned())
+}
+
+/// The User-Agent a Codex client sends: originator and version, then the
+/// host platform and architecture in parentheses, as the real client does.
+pub(super) fn codex_user_agent() -> String {
+    let os = match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        other => other,
+    };
+    format!("codex_cli_rs/{} ({os}; {arch})", codex_version())
+}
 
 /// The Chat Completions endpoint of one OpenAI-compatible server, or why this build cannot reach
 /// its base URL, with the environment's key, if any.
@@ -338,8 +382,8 @@ impl Provider for OpenAi {
             let key = store
                 .plan_key(Self::PROVIDER, credential, interrupt)
                 .map_err(TurnError::Invalid)?;
-            return super::opencode::responses::send(
-                super::opencode::responses::Access::Codex(&key, effort.as_deref()),
+            return responses::send(
+                responses::Access::Codex(&key, effort.as_deref()),
                 request,
                 delta,
                 event,

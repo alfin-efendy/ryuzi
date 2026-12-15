@@ -413,7 +413,7 @@ fn dispatch(
     let mut client = if credential.is_plan() {
         let base = match provider {
             Provider::Anthropic => super::anthropic::DEFAULT_BASE_URL,
-            Provider::OpenAi => super::opencode::CODEX_BASE,
+            Provider::OpenAi => super::openai::CODEX_BASE,
             Provider::Zen => return Err("OpenCode Free uses public access.".into()),
             Provider::Antigravity => unreachable!("handled above"),
         };
@@ -488,7 +488,7 @@ fn responses_catalog(
     effort: &mut BTreeMap<String, Levels>,
 ) -> Result<String, String> {
     let endpoint = client.endpoint;
-    let owned = format!("/models?client_version={}", super::opencode::CODEX_VERSION);
+    let owned = format!("/models?client_version={}", super::openai::codex_version());
     let path = if client.plan {
         owned.as_str()
     } else {
@@ -648,6 +648,7 @@ struct Client<'a> {
     auth: String,
     plan: bool,
     account: Option<String>,
+    codex_version: String,
     codex_user_agent: String,
     interrupt: Interrupt,
 }
@@ -673,7 +674,8 @@ impl<'a> Client<'a> {
             auth,
             plan: false,
             account: None,
-            codex_user_agent: super::opencode::codex_user_agent(),
+            codex_version: super::openai::codex_version(),
+            codex_user_agent: super::openai::codex_user_agent(),
             interrupt: Interrupt::default(),
         })
     }
@@ -706,7 +708,7 @@ impl<'a> Client<'a> {
             if self.plan {
                 headers.push(("User-Agent", super::anthropic::PLAN_USER_AGENT));
                 headers.push(("Authorization", &self.auth));
-                headers.push(("anthropic-beta", super::anthropic::PLAN_BETA));
+                headers.push(("anthropic-beta", super::anthropic::plan_catalog_beta()));
                 headers.push(("anthropic-dangerous-direct-browser-access", "true"));
                 headers.push(("x-app", "cli"));
             } else {
@@ -719,7 +721,8 @@ impl<'a> Client<'a> {
             if self.plan && self.provider == Provider::OpenAi {
                 headers.push(("User-Agent", self.codex_user_agent.as_str()));
                 headers.push(("originator", "codex_cli_rs"));
-                headers.push(("version", super::opencode::CODEX_VERSION));
+                headers.push(("version", self.codex_version.as_str()));
+                headers.push(("OpenAI-Beta", "responses_websockets=2026-02-06"));
                 if let Some(account) = self.account.as_deref() {
                     headers.push(("chatgpt-account-id", account));
                 }
@@ -1514,12 +1517,12 @@ pub(super) mod tests {
             assert!(req
                 .head
                 .contains("Authorization: Bearer synthetic-plan\r\n"));
-            assert!(req.head.contains("User-Agent: codex_cli_rs/0.167.1 ("));
+            assert!(req.head.contains("User-Agent: codex_cli_rs/0.177.4 ("));
             assert!(req.head.contains("originator: codex_cli_rs\r\n"));
         }
         assert_eq!(
             requests[0].line,
-            "GET /api/models?client_version=0.167.1 HTTP/1.1\r\n"
+            "GET /api/models?client_version=0.177.4 HTTP/1.1\r\n"
         );
         assert_eq!(requests[2].line, "POST /api/responses HTTP/1.1\r\n");
         assert_eq!(

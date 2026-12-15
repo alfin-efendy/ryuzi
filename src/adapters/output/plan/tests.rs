@@ -20,7 +20,7 @@ fn fake(provider: &str, replies: Vec<Value>) -> (Client, thread::JoinHandle<Vec<
     client.endpoint =
         Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
     let user_agent = if provider == "openai" {
-        "codex_cli_rs/0.167.1"
+        "codex_cli_rs/0.177.4 (Windows; x64)"
     } else {
         "claude-cli/2.1.337 (external, cli)"
     };
@@ -106,13 +106,12 @@ fn missing_antigravity_summary_keeps_exhaustion_until_a_new_reading() {
 }
 
 #[test]
-fn claude_windows_are_scoped_and_failure_marks_cache_stale() {
+fn claude_windows_are_scoped_and_reused_from_cache() {
     let (client, server) = fake(
         "anthropic",
         vec![
             json!({"five_hour":{"utilization":20,"resets_at":"2100-01-01T00:00:00Z"},
         "seven_day":{"utilization":37.5},"seven_day_sonnet":{"utilization":100}}),
-            json!({"_status":403,"message":"private"}),
         ],
     );
     let report = client.quota().unwrap();
@@ -120,14 +119,70 @@ fn claude_windows_are_scoped_and_failure_marks_cache_stale() {
     let snapshot = read_snapshot(&client.path).unwrap();
     assert_eq!(snapshot.weekly.unwrap().remaining, Some(0.625));
     assert!(!snapshot.exhausted);
-    let failure = client.quota().unwrap_err();
-    assert!(failure.contains("stale") && !failure.contains("private"));
-    assert!(read_snapshot(&client.path).unwrap().stale);
-    assert!(server
-        .join()
-        .unwrap()
-        .iter()
-        .all(|r| r.starts_with("GET /api/oauth/usage ")));
+    assert_eq!(client.quota().unwrap(), report);
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].starts_with("GET /api/oauth/usage?cedar_ember=1 "));
+}
+
+#[test]
+fn claude_usage_parses_scoped_limits_and_reset_credits() {
+    let (client, server) = fake(
+        "anthropic",
+        vec![json!({
+            "five_hour": {"utilization": 10},
+            "seven_day": {"utilization": 20},
+            "limits": [
+                {"kind": "weekly_scoped", "percent": 33.5,
+                 "scope": {"model": {"display_name": "Fable"}},
+                 "resets_at": "2100-01-01T00:00:00Z"}
+            ],
+            "cedar_ember": {"eligible": true, "grants": [
+                {"id": "grant-a", "resets_left": 2, "paused": false},
+                {"id": "grant-b", "resets_left": 1, "paused": true}
+            ]}
+        })],
+    );
+    let report = client.quota().unwrap();
+    assert!(report.contains("Claude 7 day fable") && report.contains("66.5% remaining"));
+    assert!(report.contains("Reset credits available: 2"));
+    server.join().unwrap();
+}
+
+#[test]
+fn claude_429_cools_down_and_falls_back_to_legacy() {
+    let (client, server) = fake(
+        "anthropic",
+        vec![
+            json!({"_status": 429, "error": "rate limited"}),
+            json!({"_status": 403, "message": "private"}),
+            json!({"_status": 403, "message": "private"}),
+        ],
+    );
+    assert!(client.quota().is_err());
+    assert!(client.quota().is_err());
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0].starts_with("GET /api/oauth/usage?cedar_ember=1 "));
+    assert!(requests[1].starts_with("GET /v1/settings "));
+    assert!(requests[2].starts_with("GET /v1/settings "));
+    assert!(!requests[2].contains("/api/oauth/usage"));
+}
+
+#[test]
+fn claude_legacy_usage_reads_the_organization_endpoint() {
+    let (client, server) = fake(
+        "anthropic",
+        vec![
+            json!({"_status": 429, "error": "rate limited"}),
+            json!({"organization_id": "org-1", "plan": "max"}),
+            json!({"five_hour": {"utilization": 40}, "seven_day": {"utilization": 20}}),
+        ],
+    );
+    let report = client.quota().unwrap();
+    assert!(report.contains("plan max") && report.contains("60% remaining"));
+    let requests = server.join().unwrap();
+    assert!(requests[2].starts_with("GET /v1/organizations/org-1/usage "));
 }
 
 #[test]

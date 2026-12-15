@@ -1,28 +1,4 @@
 //! A keyless Zen request always uses Ryuzi's own identity and the public free catalog.
-pub(super) mod responses;
-
-pub(super) const CODEX_BASE: &str = "https://chatgpt.com/backend-api/codex";
-/// The Codex client identity the backend requires on subscription requests.
-pub(super) const CODEX_VERSION: &str = "0.167.1";
-
-/// The User-Agent a Codex client sends: originator and version, then the
-/// host platform and architecture in parentheses, as the real client does.
-pub(super) fn codex_user_agent() -> String {
-    let os = match std::env::consts::OS {
-        "windows" => "Windows",
-        "macos" => "macOS",
-        "linux" => "Linux",
-        other => other,
-    };
-    let arch = match std::env::consts::ARCH {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        "x86" => "x86",
-        other => other,
-    };
-    format!("codex_cli_rs/{CODEX_VERSION} ({os}; {arch})")
-}
-
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -255,7 +231,7 @@ pub(super) fn free_answer(
     response: super::http::Response,
     request_id: Option<String>,
 ) -> TurnError {
-    responses::answered(response, request_id, responses::Access::Zen)
+    super::openai::responses::answered(response, request_id, super::openai::responses::Access::Zen)
 }
 
 pub struct OpenCode;
@@ -325,8 +301,8 @@ impl Provider for OpenCode {
             })
             .opencode_free(session)
             .stream(&request, &public, &mut delta, &mut event, interrupt),
-            Some("responses") => responses::send(
-                responses::Access::Zen,
+            Some("responses") => super::openai::responses::send(
+                super::openai::responses::Access::Zen,
                 &request,
                 &mut delta,
                 &mut event,

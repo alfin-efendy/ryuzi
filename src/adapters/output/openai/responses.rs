@@ -4,11 +4,13 @@ mod input;
 mod stream;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::Read;
 use std::net::{Shutdown, TcpStream};
-use std::time::Instant;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::super::http::{self, Endpoint, Response};
 use super::super::sse::read_events;
@@ -18,27 +20,132 @@ use crate::application::{
 };
 use crate::domain::{
     action::Content,
+    session::Message,
     turn::{Answer, Event, Reply, TurnError},
 };
 
 use stream::Stream;
 
-/// One session identity per account seed for the process: Codex reuses its
-/// conversation ID across requests (as the `session_id` header and
-/// `prompt_cache_key`) instead of minting one per request, and separate
-/// accounts must not share one.
+fn stable_uuid(seed: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, seed.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest.as_ref()[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+/// One session identity per account seed, used when a request has no
+/// conversation anchor.
 pub(super) fn session_id_for(seed: &str) -> String {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static SESSIONS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(mut guard) = sessions.lock() {
-        return guard
-            .entry(seed.to_owned())
-            .or_insert_with(super::super::history::new_session_id)
-            .clone();
+    stable_uuid(&format!("ryuzi:codex-session:{seed}"))
+}
+
+/// The identity Codex 0.177.4 attaches to every carrier in one request:
+/// installation, conversation session/thread, per-turn ID and metadata.
+#[derive(Clone)]
+pub(super) struct CodexIdentity {
+    pub(super) installation_id: String,
+    pub(super) session_id: String,
+    pub(super) thread_id: String,
+    pub(super) turn_id: String,
+    pub(super) window_id: String,
+    pub(super) turn_started_at_ms: u64,
+    pub(super) lite: bool,
+}
+
+fn conversation_anchor(request: &Request) -> Option<String> {
+    for message in &request.messages {
+        match message {
+            Message::User(text) => return Some(text.clone()),
+            Message::ExpandedPrompt { metadata, body, .. } => {
+                return Some(if body.is_empty() {
+                    metadata.clone()
+                } else {
+                    format!("{metadata}\n{body}")
+                });
+            }
+            Message::Summary(text) => return Some(text.clone()),
+            _ => {}
+        }
     }
-    super::super::history::new_session_id()
+    None
+}
+
+fn is_responses_lite_model(model: &str) -> bool {
+    let lower = model.to_ascii_lowercase();
+    let base = lower.split('(').next().unwrap_or(&lower).trim();
+    let base = base.strip_suffix("[1m]").unwrap_or(base);
+    matches!(
+        base,
+        "gpt-6.2-sol" | "gpt-6.1-sol" | "gpt-6.1-terra" | "gpt-6-sol" | "gpt-6-luna"
+    )
+}
+
+impl CodexIdentity {
+    pub(super) fn for_request(credential: &Credential, request: &Request) -> Self {
+        let account = credential.account_id.as_deref().unwrap_or("default");
+        let session_id = conversation_anchor(request)
+            .map(|anchor| stable_uuid(&format!("ryuzi:codex-session:{account}:{anchor}")))
+            .unwrap_or_else(|| session_id_for(account));
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or(0);
+        Self {
+            installation_id: stable_uuid(&format!("ryuzi:codex-installation:{account}")),
+            thread_id: session_id.clone(),
+            session_id,
+            turn_id: super::super::history::new_session_id(),
+            window_id: String::new(),
+            turn_started_at_ms: now_ms,
+            lite: is_responses_lite_model(&request.model),
+        }
+        .with_window()
+    }
+
+    fn with_window(mut self) -> Self {
+        self.window_id = format!("{}:0", self.thread_id);
+        self
+    }
+
+    pub(super) fn turn_metadata(&self) -> String {
+        json!({
+            "installation_id": self.installation_id,
+            "session_id": self.session_id,
+            "thread_id": self.thread_id,
+            "turn_id": self.turn_id,
+            "window_id": self.window_id,
+            "turn_started_at_unix_ms": self.turn_started_at_ms,
+        })
+        .to_string()
+    }
+}
+
+fn turn_states() -> &'static Mutex<HashMap<String, String>> {
+    static STATES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    STATES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cached_turn_state(session: &str) -> Option<String> {
+    turn_states()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.get(session).cloned())
+}
+
+fn remember_turn_state(session: &str, state: &str) {
+    if let Ok(mut guard) = turn_states().lock() {
+        guard.insert(session.to_owned(), state.to_owned());
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -177,7 +284,17 @@ fn exchange(
     // The free lane refuses `stream: false`; even the unstreamed last resort
     // goes out streamed and is reassembled from the stream.
     let streaming = streaming == Streaming::On || matches!(target.access, Access::Zen);
-    let body = input::body(request, follow_up, streaming, target.access)?;
+    let identity = match target.access {
+        Access::Codex(credential, _) => Some(CodexIdentity::for_request(credential, request)),
+        Access::Zen => None,
+    };
+    let body = input::body(
+        request,
+        follow_up,
+        streaming,
+        target.access,
+        identity.as_ref(),
+    )?;
     let authorization = match target.access {
         Access::Zen => "Bearer public".to_owned(),
         Access::Codex(credential, _) => {
@@ -189,11 +306,9 @@ fn exchange(
     } else {
         "application/json"
     };
-    let session_id = match target.access {
-        Access::Codex(credential, _) => {
-            session_id_for(credential.account_id.as_deref().unwrap_or("default"))
-        }
-        Access::Zen => super::free_session(),
+    let session_id = match (&target.access, &identity) {
+        (Access::Codex(..), Some(identity)) => identity.session_id.clone(),
+        _ => super::super::opencode::free_session(),
     };
     let account_id = match target.access {
         Access::Codex(credential, _) => credential
@@ -204,21 +319,42 @@ fn exchange(
         _ => None,
     };
     let user_agent = super::codex_user_agent();
+    let codex_version = super::codex_version();
+    let turn_state = identity
+        .as_ref()
+        .and_then(|identity| cached_turn_state(&identity.thread_id));
+    let turn_metadata = identity.as_ref().map(CodexIdentity::turn_metadata);
     let mut headers = vec![
         ("Accept", accept),
         ("Content-Type", "application/json"),
         ("Authorization", authorization.as_str()),
     ];
-    if matches!(target.access, Access::Codex(..)) {
+    if let Some(identity) = &identity {
         headers.push(("User-Agent", user_agent.as_str()));
         headers.push(("originator", "codex_cli_rs"));
-        headers.push(("version", super::CODEX_VERSION));
-        headers.push(("session_id", session_id.as_str()));
+        headers.push(("version", codex_version.as_str()));
+        headers.push(("OpenAI-Beta", "responses_websockets=2026-02-06"));
+        headers.push(("session_id", identity.session_id.as_str()));
+        headers.push(("session-id", identity.session_id.as_str()));
+        headers.push(("thread-id", identity.thread_id.as_str()));
+        headers.push(("x-client-request-id", identity.thread_id.as_str()));
+        headers.push(("x-codex-installation-id", identity.installation_id.as_str()));
+        headers.push(("x-codex-window-id", identity.window_id.as_str()));
+        headers.push((
+            "x-codex-turn-metadata",
+            turn_metadata.as_deref().unwrap_or(""),
+        ));
+        if identity.lite {
+            headers.push(("x-openai-internal-codex-responses-lite", "true"));
+        }
+        if let Some(state) = turn_state.as_deref() {
+            headers.push(("x-codex-turn-state", state));
+        }
         if let Some(account_id) = account_id.as_deref() {
             headers.push(("chatgpt-account-id", account_id));
         }
     } else {
-        headers.push(("User-Agent", super::FREE_USER_AGENT));
+        headers.push(("User-Agent", super::super::opencode::FREE_USER_AGENT));
         headers.push(("x-opencode-client", "cli"));
         headers.push(("x-opencode-session", session_id.as_str()));
         headers.push(("x-opencode-session-id", session_id.as_str()));
@@ -251,6 +387,14 @@ fn exchange(
         if response.status != 200 {
             return Err(answered(response, request_id, target.access));
         }
+        if let Some(identity) = &identity {
+            if let Some(state) = response
+                .header("x-codex-turn-state")
+                .filter(|state| !state.is_empty())
+            {
+                remember_turn_state(&identity.thread_id, state);
+            }
+        }
         let json = response.header("content-type").is_some_and(|content_type| {
             content_type
                 .split(';')
@@ -262,6 +406,10 @@ fn exchange(
             read_events(response.body(), |data| {
                 if interrupt.is_set() {
                     return Err(TurnError::Interrupted);
+                }
+                if let Some(error) = transient_codex_error(data, target.access, state.has_output())
+                {
+                    return Err(error);
                 }
                 state.apply(data, sinks)
             })?;
@@ -278,6 +426,62 @@ fn exchange(
         Err(TurnError::Failed(reason)) => Err(failed(target.access.redact(&reason))),
         result => result,
     }
+}
+
+/// A transient overload or rate-limit rejection inside a 200-OK Codex stream,
+/// before any output was emitted. Returning a retryable answer lets the shared
+/// retry engine send the request again, as 9router's SSE bootstrap peek does.
+fn transient_codex_error(data: &str, access: Access<'_>, emitted: bool) -> Option<TurnError> {
+    if emitted {
+        return None;
+    }
+    let json: Value = serde_json::from_str(data).ok()?;
+    let kind = json["type"].as_str()?;
+    if !matches!(kind, "error" | "response.failed") {
+        return None;
+    }
+    let error = if kind == "response.failed" {
+        json["response"]["error"]
+            .as_object()
+            .map(|_| &json["response"]["error"])
+            .or_else(|| json["error"].as_object().map(|_| &json["error"]))
+            .unwrap_or(&json)
+    } else {
+        json.get("error")
+            .filter(|error| error.is_object())
+            .unwrap_or(&json)
+    };
+    let code = error["code"]
+        .as_str()
+        .or_else(|| error["type"].as_str())
+        .unwrap_or("");
+    let message = error["message"].as_str().unwrap_or("Codex upstream error");
+    let lowered = format!("{code} {message}").to_ascii_lowercase();
+    let overloaded = lowered.contains("server_is_overloaded")
+        || lowered.contains("service_unavailable_error")
+        || lowered.contains("service_unavailable")
+        || lowered.contains("model_at_capacity")
+        || lowered.contains("selected model is at capacity")
+        || lowered.contains("overloaded");
+    let rate_limited = lowered.contains("rate_limit_error")
+        || lowered.contains("rate_limit_exceeded")
+        || lowered.contains("rate limit");
+    if !overloaded && !rate_limited {
+        return None;
+    }
+    let status = if rate_limited && !overloaded {
+        429
+    } else {
+        503
+    };
+    Some(TurnError::Answered(Box::new(Answer {
+        status,
+        message: access.redact(message),
+        kind: (!code.is_empty()).then(|| access.redact(code)),
+        should_retry: Some("true".into()),
+        gateway: Some(access.gateway().to_owned()),
+        ..Answer::default()
+    })))
 }
 
 /// The retry engine and Combo cooldowns both use seconds. Prefer the server's
@@ -300,7 +504,7 @@ fn zen_retry_after(response: &Response) -> Option<String> {
     Some(value.to_owned())
 }
 
-pub(super) fn answered(
+pub(in crate::adapters::output) fn answered(
     response: Response,
     request_id: Option<String>,
     access: Access<'_>,
@@ -349,7 +553,7 @@ fn error_details(json: &Value) -> (Option<String>, String) {
         error["name"].as_str(),
         error["type"].as_str(),
     ];
-    let kind = super::catalog::zen_refusal(json).or_else(|| {
+    let kind = super::super::catalog::zen_refusal(json).or_else(|| {
         tags.into_iter().flatten().find(|tag| {
             !tag.is_empty()
                 && tag

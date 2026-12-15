@@ -55,11 +55,121 @@ const OWN_HEADERS: [&str; 9] = [
 const INVALID_CUSTOM_HEADERS: &str =
     "Invalid ANTHROPIC_CUSTOM_HEADERS · Fix the environment variable";
 
-/// The beta set a Claude subscription request carries, as legacy Ryuzi sends it.
-pub(super) const PLAN_BETA: &str = "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28,advisor-tool-2026-03-01,extended-cache-ttl-2025-04-11,cache-diagnosis-2026-04-07,code-execution-2025-08-25,fine-grained-tool-streaming-2025-05-14";
 /// The client identity a Claude subscription request presents (ADR 0017 amendment).
 pub(super) const PLAN_USER_AGENT: &str = "claude-cli/2.1.337 (external, cli)";
 const PLAN_VERSION: &str = "2.1.337";
+/// Claude Code's build-fingerprint salt for the `cc_version` suffix.
+const PLAN_FINGERPRINT_SALT: &str = "59cf53e54c78";
+
+fn canonical_claude_model(model: &str) -> String {
+    let lower = model.to_ascii_lowercase();
+    let without_bracket = match lower.rfind('[') {
+        Some(at) if lower.ends_with(']') => &lower[..at],
+        _ => lower.as_str(),
+    };
+    without_bracket
+        .rsplit('/')
+        .next()
+        .unwrap_or(without_bracket)
+        .to_owned()
+}
+
+fn body_has_mid_conversation_system(body: &Value) -> bool {
+    let Some(messages) = body.get("messages").and_then(Value::as_array) else {
+        return false;
+    };
+    let mut saw_user = false;
+    for message in messages {
+        match message["role"].as_str() {
+            Some("user") => saw_user = true,
+            Some("system") if saw_user => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The shape-matched `anthropic-beta` set Claude Code 2.1.337 sends. The full
+/// static superset includes flags this build does not carry and omits newer
+/// ones; the set is selected from the request shape instead.
+pub(super) fn select_plan_beta(model: &str, body: &Value) -> String {
+    let canonical = canonical_claude_model(model);
+    let heavy = canonical.starts_with("claude-opus") || canonical.starts_with("claude-sonnet");
+    let sonnet5 = canonical == "claude-sonnet-5" || canonical.starts_with("claude-sonnet-5-");
+    let has_tools = body
+        .get("tools")
+        .and_then(Value::as_array)
+        .is_some_and(|tools| !tools.is_empty());
+    let has_system = match body.get("system") {
+        Some(Value::String(text)) => !text.trim().is_empty(),
+        Some(Value::Array(blocks)) => !blocks.is_empty(),
+        _ => false,
+    };
+    let full_agent = has_tools && has_system;
+    let mid_conversation = body_has_mid_conversation_system(body);
+    let structured = body["output_config"]["format"]["type"].as_str() == Some("json_schema")
+        || body.get("response_format").is_some_and(Value::is_object);
+    let fast = body["speed"].as_str() == Some("fast");
+    let visible_thinking = !matches!(
+        body["thinking"]["display"].as_str(),
+        Some("summarized" | "updates")
+    );
+
+    let mut flags: Vec<&'static str> = Vec::new();
+    let mut add = |flag: &'static str| {
+        if !flags.contains(&flag) {
+            flags.push(flag);
+        }
+    };
+    add("claude-code-20250219");
+    add("oauth-2025-04-20");
+    if model.to_ascii_lowercase().contains("[1m]") {
+        add("context-1m-2025-08-07");
+    }
+    add("interleaved-thinking-2025-05-14");
+    if visible_thinking {
+        add("redact-thinking-2026-02-12");
+    }
+    add("thinking-token-count-2026-05-13");
+    add("context-management-2025-06-27");
+    if mid_conversation {
+        add("mid-conversation-system-2026-04-07");
+    }
+    if !sonnet5 && (heavy || mid_conversation) {
+        add("mid-conversation-tool-changes-2026-07-01");
+    }
+    if canonical == "claude-opus-5-5" || canonical.contains("fable-5-1") {
+        add("per-turn-control-2026-07-01");
+    }
+    if heavy {
+        add("inline-tools-2026-09-15");
+    }
+    if heavy || full_agent {
+        add("advisor-tool-2026-03-01");
+    }
+    if heavy {
+        add("advanced-tool-use-2025-11-20");
+        add("effort-2025-11-24");
+    }
+    if structured {
+        add("structured-outputs-2025-12-15");
+    }
+    if fast {
+        add("fast-mode-2026-02-01");
+    }
+    add("extended-cache-ttl-2025-04-11");
+    if full_agent {
+        add("cache-diagnosis-2026-04-07");
+    }
+    add("prompt-caching-scope-2026-01-05");
+    flags.join(",")
+}
+
+/// The minimal beta set for subscription catalog requests (no model/tools/
+/// system shape). Matches `select_plan_beta("", &json!({}))`.
+pub(super) fn plan_catalog_beta() -> &'static str {
+    "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,thinking-token-count-2026-05-13,context-management-2025-06-27,extended-cache-ttl-2025-04-11,prompt-caching-scope-2026-01-05"
+}
 pub(super) const PLAN_MESSAGES: &str = "/v1/messages?beta=true";
 /// The base URL of the Anthropic API, which requests go to when `ANTHROPIC_BASE_URL` is unset.
 pub(super) const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
@@ -183,7 +293,11 @@ impl Anthropic {
             follow_up: None,
             credential,
             streaming: Streaming::On,
-            thinking: thinking_for(request.model),
+            thinking: if self.subscription {
+                plan_thinking_for(request.model)
+            } else {
+                thinking_for(request.model)
+            },
         };
         let reply = match self.attempts(&exchange, delta, event, interrupt) {
             Ok(reply) => reply,
@@ -294,10 +408,16 @@ impl Anthropic {
         if effort.is_some()
             || settings.max_output_tokens.is_some()
             || thinking != Thinking::Disabled
+            || self.subscription
         {
             let mut json: Value = serde_json::from_str(&body).map_err(|e| failed(e.to_string()))?;
             if let Some(effort) = effort {
                 json["output_config"] = json!({"effort":effort});
+            } else if self.subscription
+                && thinking == Thinking::Adaptive
+                && json.get("output_config").is_none()
+            {
+                json["output_config"] = json!({"effort": "high"});
             }
             if let Some(max) = settings.max_output_tokens {
                 json["max_tokens"] = json!(max);
@@ -305,6 +425,11 @@ impl Anthropic {
             // The search body has no thinking member to rewrite.
             if thinking != Thinking::Disabled && request.search.is_none() {
                 json["thinking"] = json!({"type": thinking.name()});
+                if self.subscription && thinking == Thinking::Adaptive {
+                    json["context_management"] = json!({
+                        "edits": [{"type": "clear_thinking_20251015", "keep": "all"}]
+                    });
+                }
             }
             body = json.to_string();
         }
@@ -342,11 +467,14 @@ impl Anthropic {
             )
             .map_err(failed)?;
         }
-        let beta = if self.subscription && keeps_system_turns {
-            format!("{PLAN_BETA},mid-conversation-system-2026-04-07")
+        let beta = if self.subscription {
+            serde_json::from_str::<Value>(&body)
+                .map(|value| select_plan_beta(model, &value))
+                .unwrap_or_else(|_| plan_catalog_beta().to_owned())
         } else {
-            PLAN_BETA.to_owned()
+            String::new()
         };
+        let client_request_id = super::history::new_session_id();
         let mut headers = vec![
             ("Accept", "application/json"),
             ("Content-Type", "application/json"),
@@ -373,6 +501,9 @@ impl Anthropic {
             headers.push(("x-stainless-timeout", "600"));
             headers.push(("x-stainless-retry-count", "0"));
             headers.push(("x-claude-code-session-id", session_id.as_str()));
+            headers.push(("x-client-request-id", client_request_id.as_str()));
+            headers.push(("accept-encoding", "gzip, deflate, br"));
+            headers.push(("connection", "keep-alive"));
         } else if let Some(session) = self.free_session.as_deref() {
             authorization = format!("Bearer {}", credential.secret());
             headers.push(("Authorization", authorization.as_str()));
@@ -603,6 +734,32 @@ fn thinking_for(model: &str) -> Thinking {
         .get(model)
         .copied()
         .unwrap_or(Thinking::Disabled)
+}
+
+/// The default thinking mode for a Claude subscription request: the modern
+/// models require adaptive thinking (sonnet-5-5 names `between_tools`), so the
+/// first request does not spend a 400 learning it.
+fn plan_thinking_for(model: &str) -> Thinking {
+    if let Some(remembered) = THINKING_REQUIRED
+        .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get(model)
+        .copied()
+    {
+        return remembered;
+    }
+    if model.starts_with("claude-sonnet-5-5") {
+        Thinking::BetweenTools
+    } else if model.starts_with("claude-opus-5")
+        || model.starts_with("claude-fable")
+        || model.starts_with("claude-sonnet-5")
+        || model.starts_with("claude-haiku-5")
+    {
+        Thinking::Adaptive
+    } else {
+        Thinking::Disabled
+    }
 }
 
 /// Records that `model` requires `thinking`, for the rest of this process.
@@ -1381,9 +1538,11 @@ fn plan_fallback_uuid(device_id: &str) -> String {
     )
 }
 
-/// The account UUID the server knows for this grant, fetched once per device
-/// identity per process from the bootstrap endpoint the real client uses,
-/// with the deterministic derivation as fallback.
+/// The account UUID the server knows for this grant, fetched from the
+/// bootstrap endpoint the real client uses and cached per device identity:
+/// 12 hours after a real UUID, 5 minutes after a failure, keeping a previous
+/// real UUID when a refresh fails. The deterministic derivation is the
+/// fallback while no real UUID is known.
 fn plan_account_uuid(
     device_id: &str,
     token: &str,
@@ -1394,20 +1553,39 @@ fn plan_account_uuid(
         return uuid.to_owned();
     }
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    const REAL_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
+    const RETRY_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+    struct Cached {
+        uuid: Option<String>,
+        fetched_at: Instant,
+    }
+    static CACHE: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guard) = cache.lock() {
+    let previous = if let Ok(guard) = cache.lock() {
         if let Some(cached) = guard.get(device_id) {
-            return cached
-                .clone()
-                .unwrap_or_else(|| plan_fallback_uuid(device_id));
+            if cached.uuid.is_some() && cached.fetched_at.elapsed() < REAL_TTL {
+                return cached.uuid.clone().unwrap();
+            }
+            if cached.uuid.is_none() && cached.fetched_at.elapsed() < RETRY_TTL {
+                return plan_fallback_uuid(device_id);
+            }
         }
-    }
+        guard.get(device_id).and_then(|cached| cached.uuid.clone())
+    } else {
+        None
+    };
     let fetched = fetch_plan_account_uuid(token, interrupt);
+    let uuid = fetched.or(previous);
     if let Ok(mut guard) = cache.lock() {
-        guard.insert(device_id.to_owned(), fetched.clone());
+        guard.insert(
+            device_id.to_owned(),
+            Cached {
+                uuid: uuid.clone(),
+                fetched_at: Instant::now(),
+            },
+        );
     }
-    fetched.unwrap_or_else(|| plan_fallback_uuid(device_id))
+    uuid.unwrap_or_else(|| plan_fallback_uuid(device_id))
 }
 
 fn fetch_plan_account_uuid(token: &str, interrupt: Option<&Interrupt>) -> Option<String> {
@@ -1503,7 +1681,24 @@ fn fold_plan_system_messages(body: &mut Value) {
     *messages = folded;
 }
 
+fn system_has_claude_identity(system: &Value) -> bool {
+    let has_identity = |text: &str| {
+        !text.starts_with("x-anthropic-billing-header:")
+            && (text.contains("You are Claude Code") || text.contains("Claude Agent SDK"))
+    };
+    match system {
+        Value::String(text) => has_identity(text),
+        Value::Array(blocks) => blocks
+            .iter()
+            .any(|block| block["text"].as_str().is_some_and(has_identity)),
+        _ => false,
+    }
+}
+
 fn inject_plan_prompt(body: &mut Value) {
+    if body.get("system").is_some_and(system_has_claude_identity) {
+        return;
+    }
     let prefix = json!({"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."});
     body["system"] = match body.get("system").cloned().unwrap_or(Value::Null) {
         Value::String(text) => json!([prefix, {"type": "text", "text": text}]),
@@ -1619,8 +1814,45 @@ fn plan_tool_cloaked(name: &str) -> Option<String> {
         "grep" | "search_files" | "grep_search" => "Grep",
         "webfetch" | "web_fetch" => "WebFetch",
         "websearch" | "web_search" => "WebSearch",
+        "task" => "Task",
+        "agent" => "Agent",
+        "question" => "Question",
+        "skill" => "Skill",
+        "lsp" => "Lsp",
         "todo" | "todo_write" | "todowrite" => "TodoWrite",
-        "apply_patch" => "ApplyPatch",
+        "todoread" | "todo_read" => "TodoRead",
+        "multiedit" | "multi_edit" => "MultiEdit",
+        "notebook" => "Notebook",
+        "notebookread" | "notebook_read" => "NotebookRead",
+        "notebookedit" | "notebook_edit" => "NotebookEdit",
+        "bashoutput" | "bash_output" => "BashOutput",
+        "killshell" | "kill_shell" => "KillShell",
+        "killbash" | "kill_bash" => "KillBash",
+        "askuserquestion" | "ask_user_question" => "AskUserQuestion",
+        "slashcommand" | "slash_command" => "SlashCommand",
+        "enterworktree" | "enter_worktree" => "EnterWorktree",
+        "exitworktree" | "exit_worktree" => "ExitWorktree",
+        "schedulewakeup" | "schedule_wakeup" => "ScheduleWakeup",
+        "croncreate" | "cron_create" => "CronCreate",
+        "crondelete" | "cron_delete" => "CronDelete",
+        "cronlist" | "cron_list" => "CronList",
+        "sendmessage" | "send_message" => "SendMessage",
+        "listagents" | "list_agents" => "ListAgents",
+        "apply_patch" | "applypatch" => "ApplyPatch",
+        "artifact" => "Artifact",
+        "designsync" => "DesignSync",
+        "monitor" => "Monitor",
+        "pushnotification" | "push_notification" => "PushNotification",
+        "reportfindings" | "report_findings" => "ReportFindings",
+        "taskoutput" | "task_output" => "TaskOutput",
+        "taskstop" | "task_stop" => "TaskStop",
+        "taskcreate" | "task_create" => "TaskCreate",
+        "taskupdate" | "task_update" => "TaskUpdate",
+        "tasklist" | "task_list" => "TaskList",
+        "taskget" | "task_get" => "TaskGet",
+        "workflow" => "Workflow",
+        "subagents" => "SubDispatch",
+        "session_status" => "CheckStatus",
         "enterplanmode" | "enter_plan_mode" => "EnterPlanMode",
         "exitplanmode" | "exit_plan_mode" => "ExitPlanMode",
         _ => "",
@@ -1696,12 +1928,66 @@ fn cloak_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
     }
 }
 
-fn inject_plan_billing(body: &mut Value) {
-    let content = body.to_string();
-    let build: String = hex_sha256(&format!("build:{content}"))
-        .chars()
-        .take(3)
+/// The text Claude Code samples for its `cc_version` build fingerprint: the
+/// first user message's string content, or its first text block that is not a
+/// system-reminder (falling back to the first text block).
+fn extract_first_user_text(body: &Value) -> String {
+    let Some(messages) = body.get("messages").and_then(Value::as_array) else {
+        return String::new();
+    };
+    for message in messages {
+        if message["role"].as_str() != Some("user") {
+            continue;
+        }
+        match message.get("content") {
+            Some(Value::String(text)) => return text.clone(),
+            Some(Value::Array(blocks)) => {
+                let mut fallback = String::new();
+                for block in blocks {
+                    if block["type"].as_str() != Some("text") {
+                        continue;
+                    }
+                    let Some(text) = block["text"].as_str() else {
+                        continue;
+                    };
+                    if fallback.is_empty() {
+                        fallback = text.to_owned();
+                    }
+                    if !text
+                        .trim_start()
+                        .to_ascii_lowercase()
+                        .starts_with("<system-reminder>")
+                    {
+                        return text.to_owned();
+                    }
+                }
+                if !fallback.is_empty() {
+                    return fallback;
+                }
+            }
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+/// Claude Code's `cc_version` suffix:
+/// `SHA256(salt + firstUserText[4] + [7] + [20] + version)[:3]`. The indices
+/// are UTF-16 code units, as the JavaScript client reads them; an index past
+/// the text is `0` (0x30).
+fn plan_build_hash(first_user_text: &str) -> String {
+    let units: Vec<u16> = first_user_text.encode_utf16().collect();
+    let sampled: Vec<u16> = [4usize, 7, 20]
+        .iter()
+        .map(|&at| units.get(at).copied().unwrap_or(b'0' as u16))
         .collect();
+    let sampled = String::from_utf16_lossy(&sampled);
+    let input = format!("{PLAN_FINGERPRINT_SALT}{sampled}{PLAN_VERSION}");
+    hex_sha256(&input).chars().take(3).collect()
+}
+
+fn inject_plan_billing(body: &mut Value) {
+    let build = plan_build_hash(&extract_first_user_text(body));
     // `cch=00000` is a placeholder: `sign_plan_body` replaces it with the
     // xxHash64 signature of the finished body, as Claude Code signs it.
     let billing = json!({"type": "text", "text": format!(
@@ -2342,7 +2628,7 @@ mod tests {
             .contains("Authorization: Bearer synthetic-plan\r\n"));
         assert!(req
             .head
-            .contains(&format!("anthropic-beta: {PLAN_BETA}\r\n")));
+            .contains(&format!("anthropic-beta: {}\r\n", plan_catalog_beta())));
         assert!(req
             .head
             .contains(&format!("User-Agent: {PLAN_USER_AGENT}\r\n")));
@@ -2351,6 +2637,9 @@ mod tests {
             .head
             .contains("anthropic-dangerous-direct-browser-access: true\r\n"));
         assert!(req.head.contains("x-claude-code-session-id: "));
+        assert!(req.head.contains("x-client-request-id: "));
+        assert!(req.head.contains("accept-encoding: gzip, deflate, br\r\n"));
+        assert!(req.head.contains("connection: keep-alive\r\n"));
         assert!(!req.head.contains("X-Extra") && !req.head.contains("x-api-key"));
         let system = req.body["system"].as_array().unwrap();
         assert!(system[0]["text"]
@@ -3949,6 +4238,117 @@ mod tests {
         }
         emit(json!({"type":"message_stop"}));
         assert_eq!(stream.finish("m").unwrap().text, expected);
+    }
+
+    #[test]
+    fn plan_billing_hash_matches_cli_vectors() {
+        assert_eq!(plan_build_hash("hello"), "946");
+        assert_eq!(plan_build_hash("hello world"), "576");
+        assert_eq!(plan_build_hash("abcdefghijklmnopqrstuv"), "53e");
+        let body = json!({"messages": [{"role": "user", "content": [
+            {"type": "text", "text": "<system-reminder>skip</system-reminder>"},
+            {"type": "text", "text": "hello world"}
+        ]}]});
+        assert_eq!(extract_first_user_text(&body), "hello world");
+        assert_eq!(
+            extract_first_user_text(&json!({"messages": [{"role": "user", "content": "hello"}]})),
+            "hello"
+        );
+    }
+
+    #[test]
+    fn plan_beta_is_shape_matched_and_uses_installed_flags() {
+        let base = select_plan_beta("claude-opus-5-5", &json!({}));
+        assert!(base.contains("claude-code-20250219"));
+        assert!(base.contains("oauth-2025-04-20"));
+        assert!(base.contains("effort-2025-11-24"));
+        assert!(base.contains("inline-tools-2026-09-15"));
+        assert!(base.contains("per-turn-control-2026-07-01"));
+        assert!(!base.contains("token-efficient-tools-2026-03-28"));
+        assert!(!base.contains("code-execution-2025-08-25"));
+        assert!(!base.contains("fine-grained-tool-streaming-2025-05-14"));
+        assert_eq!(select_plan_beta("", &json!({})), plan_catalog_beta());
+
+        let simple = select_plan_beta(
+            "claude-haiku-4-5",
+            &json!({"system": "s", "tools": [{"name": "Read"}],
+                "messages": [{"role": "user", "content": "hi"}]}),
+        );
+        assert!(simple.contains("advisor-tool-2026-03-01"));
+        assert!(simple.contains("cache-diagnosis-2026-04-07"));
+        assert!(!simple.contains("advanced-tool-use-2025-11-20"));
+        assert!(!simple.contains("effort-2025-11-24"));
+
+        let mid = select_plan_beta(
+            "claude-haiku-4-5",
+            &json!({"messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "system", "content": "x"}
+            ]}),
+        );
+        assert!(mid.contains("mid-conversation-system-2026-04-07"));
+    }
+
+    #[test]
+    fn plan_sentinel_is_not_duplicated_when_already_present() {
+        let mut body = json!({"system": [
+            {"type": "text", "text": "prefix"},
+            {"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."}
+        ]});
+        inject_plan_prompt(&mut body);
+        assert_eq!(body["system"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn plan_tool_names_use_first_party_casing() {
+        assert_eq!(plan_tool_cloaked("multiedit").as_deref(), Some("MultiEdit"));
+        assert_eq!(
+            plan_tool_cloaked("cron_create").as_deref(),
+            Some("CronCreate")
+        );
+        assert_eq!(
+            plan_tool_cloaked("task_output").as_deref(),
+            Some("TaskOutput")
+        );
+        assert_eq!(plan_tool_cloaked("Read"), None);
+    }
+
+    #[test]
+    fn subscription_modern_model_defaults_to_adaptive_thinking() {
+        let (endpoint, worker) = super::super::catalog::tests::serve(vec![(
+            "200 OK",
+            "text/event-stream",
+            concat!(
+                "data: {\"type\":\"message_start\",\"message\":{}}\n\n",
+                "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+                "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\n",
+                "data: {\"type\":\"message_stop\"}\n\n"
+            )
+            .into(),
+        )]);
+        let mut client = Anthropic::new(|_| None).subscription();
+        client.bootstrap_account_uuid = Some("00000000-0000-4000-8000-000000000001".into());
+        client.endpoint = Ok(endpoint);
+        client
+            .send(
+                &outbound("claude-opus-5-5", &[Message::User("hello".into())]),
+                &Credential::api_key("synthetic-plan"),
+                &mut |_| {},
+                &mut |_| {},
+                &Interrupt::default(),
+            )
+            .unwrap();
+        let req = worker.join().unwrap().pop().unwrap();
+        assert_eq!(req.body["thinking"]["type"], "adaptive");
+        assert_eq!(
+            req.body["context_management"]["edits"][0]["type"],
+            "clear_thinking_20251015"
+        );
+        assert_eq!(req.body["output_config"]["effort"], "high");
+        assert!(req
+            .head
+            .contains("mid-conversation-tool-changes-2026-07-01"));
+        assert!(req.head.contains("advanced-tool-use-2025-11-20"));
     }
 
     /// A request sent without streaming gets one JSON message: its text blocks are reported as

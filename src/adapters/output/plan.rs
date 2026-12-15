@@ -155,17 +155,18 @@ impl Client {
         })
     }
 
-    fn request(&self, path: &str, body: Option<Value>) -> Option<Value> {
+    fn request_status(&self, path: &str, body: Option<Value>, beta: bool) -> Option<(u16, Value)> {
         let mut headers = vec![
             ("Authorization", self.bearer.as_str()),
             ("Accept", "application/json"),
         ];
-        let codex_user_agent = super::opencode::codex_user_agent();
+        let codex_user_agent = super::openai::codex_user_agent();
+        let codex_version = super::openai::codex_version();
         if self.codex {
             headers.push(("User-Agent", codex_user_agent.as_str()));
             headers.extend([
                 ("originator", "codex_cli_rs"),
-                ("version", super::opencode::CODEX_VERSION),
+                ("version", codex_version.as_str()),
                 ("OpenAI-Beta", "codex-1"),
             ]);
             if let Some(account) = self.account.as_deref() {
@@ -173,10 +174,10 @@ impl Client {
             }
         } else {
             headers.push(("User-Agent", super::anthropic::PLAN_USER_AGENT));
-            headers.extend([
-                ("anthropic-beta", "oauth-2025-04-20"),
-                ("anthropic-version", "2023-06-01"),
-            ]);
+            if beta {
+                headers.push(("anthropic-beta", "oauth-2025-04-20"));
+            }
+            headers.push(("anthropic-version", "2023-06-01"));
         }
         let response = if let Some(body) = body {
             headers.push(("Content-Type", "application/json"));
@@ -205,6 +206,11 @@ impl Client {
         if !data.is_object() {
             return None;
         }
+        Some((status, data))
+    }
+
+    fn request(&self, path: &str, body: Option<Value>) -> Option<Value> {
+        let (status, data) = self.request_status(path, body, true)?;
         match status {
             200..=299 => Some(data),
             400 | 402 | 403 | 409 | 422
@@ -218,6 +224,87 @@ impl Client {
             }
             _ => None,
         }
+    }
+
+    fn claude_usage(&self) -> Option<Value> {
+        const TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+        const COOLDOWN: std::time::Duration = std::time::Duration::from_secs(3 * 60);
+        use std::collections::HashMap;
+        use std::sync::{Mutex, OnceLock};
+        type Cache = HashMap<String, (std::time::Instant, Value)>;
+        type Cooldowns = HashMap<String, std::time::Instant>;
+        static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+        static COOLDOWNS: OnceLock<Mutex<Cooldowns>> = OnceLock::new();
+        let key = self.path.to_string_lossy().into_owned();
+        if let Ok(guard) = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+            if let Some((at, data)) = guard.get(&key) {
+                if at.elapsed() < TTL {
+                    return Some(data.clone());
+                }
+            }
+        }
+        let now = std::time::Instant::now();
+        let cooling = COOLDOWNS
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(&key).copied())
+            .is_some_and(|until| now < until);
+        if !cooling {
+            if let Some((status, data)) =
+                self.request_status("/api/oauth/usage?cedar_ember=1", None, true)
+            {
+                if status == 200 && data.get("error").is_none() {
+                    if let Ok(mut guard) = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+                        guard.insert(key.clone(), (std::time::Instant::now(), data.clone()));
+                    }
+                    if let Ok(mut guard) =
+                        COOLDOWNS.get_or_init(|| Mutex::new(HashMap::new())).lock()
+                    {
+                        guard.remove(&key);
+                    }
+                    return Some(data);
+                }
+                if status == 429 {
+                    if let Ok(mut guard) =
+                        COOLDOWNS.get_or_init(|| Mutex::new(HashMap::new())).lock()
+                    {
+                        guard.insert(key.clone(), std::time::Instant::now() + COOLDOWN);
+                    }
+                }
+            }
+        }
+        let data = self.claude_legacy_usage()?;
+        if let Ok(mut guard) = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+            guard.insert(key, (std::time::Instant::now(), data.clone()));
+        }
+        Some(data)
+    }
+
+    fn claude_legacy_usage(&self) -> Option<Value> {
+        let (status, settings) = self.request_status("/v1/settings", None, false)?;
+        if !(200..=299).contains(&status) {
+            return None;
+        }
+        let organization = settings["organization_id"].as_str()?.trim();
+        if organization.is_empty()
+            || !organization
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        {
+            return None;
+        }
+        let path = format!("/v1/organizations/{organization}/usage");
+        let (status, mut usage) = self.request_status(&path, None, false)?;
+        if !(200..=299).contains(&status) || !usage.is_object() {
+            return None;
+        }
+        if usage.get("plan").is_none() {
+            if let Some(plan) = settings.get("plan") {
+                usage["plan"] = plan.clone();
+            }
+        }
+        Some(usage)
     }
 
     // A separate OS lock spans the network operation, including the follow-up read.
@@ -261,16 +348,19 @@ impl Client {
     }
 
     fn refresh(&self, offer: bool) -> Result<String, String> {
-        let path = if self.codex {
-            "/backend-api/wham/usage"
+        let data = if self.codex {
+            let Some(data) = self
+                .request("/backend-api/wham/usage", None)
+                .filter(|value| value.get("error").is_none())
+            else {
+                return Err(self.stale(UNAVAILABLE.to_owned())?);
+            };
+            data
         } else {
-            "/api/oauth/usage"
-        };
-        let Some(data) = self
-            .request(path, None)
-            .filter(|v| v.get("error").is_none())
-        else {
-            return Err(self.stale(UNAVAILABLE.to_owned())?);
+            let Some(data) = self.claude_usage() else {
+                return Err(self.stale(UNAVAILABLE.to_owned())?);
+            };
+            data
         };
         let (mut row, mut report) = usage::parse(&data, self.codex);
         if self.codex {
