@@ -35,11 +35,16 @@ impl Panel {
     pub fn key(&mut self, key: Key) -> Action {
         match key {
             Key::Esc => return Action::Close,
+            Key::Up if !self.detail => self.selected = self.selected.saturating_sub(1),
             Key::Down if !self.detail && self.selected + 1 < self.shells.len() => {
                 self.selected += 1;
             }
             Key::Enter if !self.detail => self.detail = true,
-            Key::Left if self.detail && self.shells.len() > 1 => {
+            Key::Enter | Key::Char(' ') if self.detail => return Action::Close,
+            Key::Left if self.detail => {
+                if self.shells.len() == 1 {
+                    return Action::Close;
+                }
                 self.detail = false;
                 self.lines.clear();
                 self.runtime = None;
@@ -83,7 +88,7 @@ impl Panel {
             rows.push(String::new());
             rows.push("      Earlier in this session (0)".into());
             rows.push(String::new());
-            rows.push("  ↑/↓ to navigate · x to stop · Enter to view · Esc to close".into());
+            rows.push("  ↑/↓ to navigate · Enter to view · Esc to close".into());
             return rows;
         }
         let shell = &self.shells[self.selected];

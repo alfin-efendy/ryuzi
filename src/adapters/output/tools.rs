@@ -9,7 +9,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::io::{self, PipeReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -75,6 +75,7 @@ type Ended = (String, i32);
 struct Running {
     id: String,
     job: Arc<job::Job>,
+    stopped_by_user: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
 
@@ -148,19 +149,27 @@ impl Local {
         background::keep_job(job.handle());
         let ended = self.ends.clone();
         let (id, waiting) = (task.id.clone(), job.clone());
+        let stopped_by_user = Arc::new(AtomicBool::new(false));
+        let stopped = stopped_by_user.clone();
         let thread = thread::spawn(move || {
             let copy = thread::spawn(copy);
             let code = child.wait().ok().and_then(exit_code);
+            let killed = stopped.load(Ordering::Relaxed);
             waiting.end();
             let code = code.unwrap_or(1);
             if let Ok(mut out) = copy.join() {
-                let _ = write!(out, "\n[exited with code {code}]\n");
+                if killed {
+                    let _ = out.write_all(b"\n[killed]\n");
+                } else {
+                    let _ = write!(out, "\n[exited with code {code}]\n");
+                }
             }
             let _ = ended.send((id, code));
         });
         self.tasks.push(Running {
             id: task.id.clone(),
             job,
+            stopped_by_user,
             thread,
         });
     }
@@ -747,9 +756,8 @@ impl Effects for Local {
 
     /// Starts `command` through `bash -c` (see [`spawn`]) in a job of its own, its output written
     /// to `ryuzi/{folder key}/{session}/tasks/{id}.output` in the temporary directory and
-    /// followed, once it ends, by its exit code's line
-    /// (fixtures/authorization/bash-failures-print.json). Its end also ends what it started, as a
-    /// command's end does.
+    /// followed by its exit code (fixtures/authorization/bash-failures-print.json) or
+    /// `[killed]` when stopped from the panel. Its end also ends what it started.
     fn start_task(&mut self, shell: &ShellCommand<'_>, session: &str) -> Result<Task, String> {
         let bash = self.bash.clone().ok_or("Git Bash was not found")?;
         let (task, mut out) = self.task_output(shell, session)?;
@@ -782,6 +790,7 @@ impl Effects for Local {
         if task.job.handle() == 0 || task.thread.is_finished() {
             return false;
         }
+        task.stopped_by_user.store(true, Ordering::Relaxed);
         task.job.end();
         self.join_task(at);
         true
@@ -1256,6 +1265,34 @@ mod interrupt {
 mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+
+    #[cfg(windows)]
+    #[test]
+    fn task_stop_marker() {
+        let scratch = Scratch::new("task-stop");
+        let (mut local, _) = Local::for_task_test(&scratch.0);
+        let mut shell = ShellCommand {
+            command: "exit 1",
+            cwd: &scratch.0,
+            timeout: Duration::from_secs(10),
+            interactive: None,
+        };
+        let finished = local.start_task(&shell, "session").unwrap();
+        assert_eq!(
+            local.ended_task(Some(shell.timeout)),
+            Some((finished.id, 1))
+        );
+        assert_eq!(
+            fs::read(finished.file).unwrap(),
+            b"\n[exited with code 1]\n"
+        );
+
+        shell.command = "sleep 10";
+        let stopped = local.start_task(&shell, "session").unwrap();
+        assert!(local.stop_task(&stopped.id));
+        // fixtures/background/shell-no-output-and-stop-120x40.json, pn-tasks expected.files
+        assert_eq!(fs::read(stopped.file).unwrap(), b"\n[killed]\n");
+    }
 
     #[test]
     fn task_workspace_keeps_a_preexisting_empty_folder() {

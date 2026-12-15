@@ -265,11 +265,70 @@ fn two_at<'a>(boot: &'a mut Boot, step: usize) -> (Shell<'a>, ToolRecord, Value)
     (shell, record, steps)
 }
 
+fn list_rows(steps: &Value) -> Value {
+    let mut rows = steps[2]["rows"].clone();
+    // Omit the x cell from two-shells-120x40.json because x does nothing in the list.
+    rows["39"] = rows["39"]
+        .as_str()
+        .unwrap()
+        .replace(" · x to stop", "")
+        .into();
+    rows
+}
+
 #[test]
 fn open_list() {
     let mut boot = Boot::default();
     let (shell, _, steps) = two_at(&mut boot, 2);
-    check(&shell.screen(), &steps[2]["rows"]);
+    check(&shell.screen(), &list_rows(&steps));
+}
+
+#[test]
+fn list_up() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = two_at(&mut boot, 2);
+    let first = shell.screen();
+    shell.key(Key::Down);
+    for _ in 0..2 {
+        shell.key(Key::Up);
+        assert_eq!(shell.screen(), first);
+    }
+}
+
+#[test]
+fn detail_enter_and_space() {
+    for key in [Key::Enter, Key::Char(' ')] {
+        assert_eq!(
+            after_keys(1, &[Key::Down, Key::Enter, key]),
+            footer(CONTROL, 4)
+        );
+        assert_eq!(
+            after_keys(2, &[Key::Down, Key::Enter, Key::Enter, key]),
+            footer(TWO, 6)
+        );
+    }
+}
+
+#[test]
+fn detail_left_one_shell() {
+    assert_eq!(
+        after_keys(1, &[Key::Down, Key::Enter, Key::Left]),
+        footer(CONTROL, 4)
+    );
+}
+
+#[test]
+fn list_x() {
+    let mut boot = Boot::default();
+    let (mut shell, record, _) = two_at(&mut boot, 2);
+    let before = shell.screen();
+    shell.key(Key::Char('x'));
+    assert!(record.ended.lock().unwrap().is_empty());
+    assert_eq!(shell.screen(), before);
+    assert_eq!(
+        before[39],
+        "  ↑/↓ to navigate · Enter to view · Esc to close"
+    );
 }
 
 #[test]
@@ -296,7 +355,7 @@ fn open_second() {
 fn go_back() {
     let mut boot = Boot::default();
     let (mut shell, _, steps) = two_at(&mut boot, 5);
-    let mut list = steps[2]["rows"].clone();
+    let mut list = list_rows(&steps);
     for row in ["34", "35"] {
         list[row] = steps[3]["rows"][row].clone();
     }
