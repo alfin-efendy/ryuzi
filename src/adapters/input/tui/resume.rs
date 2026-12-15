@@ -38,7 +38,7 @@ pub(super) fn pick(
         store,
         None,
         |saved| preview_model(chat, Some(&sources), saved),
-        |rows| {
+        |rows, _| {
             terminal.draw(|frame| {
                 let lines: Vec<Line> = rows.into_iter().map(Line::raw).collect();
                 frame.render_widget(Paragraph::new(lines), frame.area());
@@ -51,6 +51,25 @@ pub(super) fn pick(
     Ok(selected)
 }
 
+pub(super) fn draw(
+    shell: &super::Shell,
+    drawing: &mut super::Drawing,
+    rows: Vec<String>,
+    cursor: Option<(usize, usize)>,
+) -> io::Result<()> {
+    let (Some(cursor), super::Screen::Fullscreen(terminal)) = (cursor, &mut drawing.screen) else {
+        return shell.resume_panel(drawing, rows);
+    };
+    terminal.draw(|area| {
+        let rect = area.area();
+        let (_, mut frame) = shell.frame(drawing.message, rect.width.into(), rect.height.into());
+        frame.panel = Some(rows);
+        frame.panel_cursor = Some(cursor);
+        area.render_widget(&frame, rect);
+    })?;
+    Ok(())
+}
+
 pub(super) fn choose(
     console: &mut Console,
     boot: &super::Boot,
@@ -58,7 +77,7 @@ pub(super) fn choose(
     store: Option<&Projects>,
     current: Option<&str>,
     model: impl Fn(&Reopened) -> Option<String>,
-    mut draw: impl FnMut(Vec<String>) -> io::Result<()>,
+    mut draw: impl FnMut(Vec<String>, Option<(usize, usize)>) -> io::Result<()>,
 ) -> io::Result<Option<Saved>> {
     let pages = store.into_iter().flat_map(Projects::picker_pages);
     let mut pages = session::picker_pages(pages, current);
@@ -91,11 +110,15 @@ pub(super) fn choose(
                 view::classic_header(width, &shown, None, Option::as_deref(model), None, None);
             preview_rows(header, saved, items[focus], width, height, &mut scroll)
         } else {
-            let mut rows = list_rows(&items, focus, &search, &project, width, height);
-            if current.is_some() {
-                rows[1] = "▔".repeat(width);
-            }
-            rows
+            list_rows(
+                &items,
+                focus,
+                &search,
+                &project,
+                width,
+                height,
+                current.is_some(),
+            )
         };
         if let Some((_, hint)) = pending {
             if let Some(last) = rows.last_mut() {
@@ -103,7 +126,13 @@ pub(super) fn choose(
                 *last = format!("  Press {hint} again to {action}");
             }
         }
-        draw(rows)?;
+        let cursor = search.editing.then(|| {
+            let before: String = search.draft.chars()[..search.draft.cursor()]
+                .iter()
+                .collect();
+            (4, 4 + wrap::cells(&before))
+        });
+        draw(rows, cursor)?;
         if first {
             console.first_frame()?;
             first = false;
@@ -220,10 +249,11 @@ fn list_rows(
     project: &str,
     width: usize,
     height: usize,
+    in_shell: bool,
 ) -> Vec<String> {
     let mut rows = vec![
         String::new(),
-        "─".repeat(width),
+        if in_shell { "▔" } else { "─" }.repeat(width),
         "  Resume session".into(),
         String::new(),
         if search.draft.is_empty() {
@@ -240,7 +270,9 @@ fn list_rows(
     }
     rows.push(String::new());
     let shortcuts = "ctrl+a to show all projects · ctrl+b to only show current branch";
-    let hint = if search.editing {
+    let hint = if in_shell && search.editing && items.is_empty() && !search.draft.is_empty() {
+        "Esc to clear".to_owned()
+    } else if search.editing {
         "↓ to navigate · Esc to go back".to_owned()
     } else if items.is_empty() {
         format!("{shortcuts} · Esc to close")
@@ -424,6 +456,136 @@ mod tests {
     use crate::application::chat::Credential;
     use crate::application::session::Store;
     use crate::domain::journal::reopen;
+
+    // fixtures/terminal/esc-in-pickers-120x40.json, expected.resume. The two
+    // search snapshots are given in prose. "zz" arrives in one write.
+    #[derive(Clone, Copy, Debug)]
+    enum Snapshot {
+        List,
+        Search,
+        Miss,
+    }
+
+    fn replay(case: &str, keys: &str, expected: &[Snapshot]) {
+        use super::super::Boot;
+        use crate::adapters::output::journal::Entrypoint;
+        use crate::adapters::output::profile::tests::Scratch;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/terminal/esc-in-pickers-120x40.json"
+        ))
+        .unwrap();
+        let picker = &fixture["expected"]["resume"]["picker"]["rows"];
+        let scratch = Scratch::new(&format!("resume-esc-{case}"));
+        let store = Projects {
+            data: scratch.0.clone(),
+            workspace: "local".into(),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        };
+        store
+            .create("saved")
+            .append(&Record::Message(Message::User("hello there".into())))
+            .unwrap();
+        let choice = store.picker_pages().next().unwrap().pop().unwrap();
+        let mut frames = Vec::new();
+        let selected = choose(
+            &mut terminal::scripted(keys),
+            &Boot::default(),
+            &store.workspace,
+            Some(&store),
+            Some("current"),
+            |_| None,
+            |rows, cursor| {
+                let frame = view::Frame {
+                    panel: Some(rows),
+                    panel_cursor: cursor,
+                    ..Default::default()
+                };
+                frames.push(view::tests::drawn(&frame, 120, 40));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(selected.is_none(), "closing Esc must cancel");
+        // The intermediate 'z' has no snapshot in the recording.
+        if keys.contains("zz") {
+            frames.remove(2);
+        }
+        assert_eq!(frames.len(), expected.len());
+        let mut differences = Vec::new();
+        for ((rows, inverse), snapshot) in frames.iter().zip(expected) {
+            let mut want = vec![String::new(); 40];
+            let cursor = match snapshot {
+                Snapshot::List => {
+                    for (n, text) in picker.as_object().unwrap() {
+                        want[n.parse::<usize>().unwrap()] = text.as_str().unwrap().to_owned();
+                    }
+                    vec![]
+                }
+                Snapshot::Search => {
+                    want[31] = "{upperRuleFullWidth}".into();
+                    want[32] = "  Resume session".into();
+                    want[34] = "  ⌕ type to search".into();
+                    want[36] = "  ❯ hello there".into();
+                    want[37] = "    {age} · HEAD · {size}".into();
+                    want[39] = "  ↓ to navigate · Esc to go back".into();
+                    vec![(34, 4)]
+                }
+                Snapshot::Miss => {
+                    want[32] = "{upperRuleFullWidth}".into();
+                    want[33] = "  Resume session".into();
+                    want[35] = "  ⌕ zz".into();
+                    want[37] = "  No sessions match \"zz\".".into();
+                    want[39] = "  Esc to clear".into();
+                    vec![(35, 6)]
+                }
+            };
+            for n in 28..40 {
+                let text = want[n]
+                    .replace("{upperRuleFullWidth}", &"▔".repeat(120))
+                    .replace("{workspaceName}", "local")
+                    .replace("{age}", &age(&choice, false))
+                    .replace("{size}", &size(choice.saved.bytes));
+                if rows[n] != text {
+                    differences.push(format!("{snapshot:?} row {n}: {:?} != {text:?}", rows[n]));
+                }
+            }
+            if *inverse != cursor {
+                differences.push(format!("{snapshot:?} inverse: {inverse:?} != {cursor:?}"));
+            }
+        }
+        assert!(differences.is_empty(), "{}", differences.join("\n"));
+    }
+
+    #[test]
+    fn esc_picker() {
+        replay("picker", "\x1b", &[Snapshot::List]);
+    }
+
+    #[test]
+    fn esc_list_focused() {
+        replay(
+            "listFocused",
+            "\x1b[B\x1b",
+            &[Snapshot::List, Snapshot::List],
+        );
+    }
+
+    #[test]
+    fn esc_search_focused() {
+        use Snapshot::*;
+        replay("searchFocused", "\x1b[A\x1b\x1b", &[List, Search, List]);
+    }
+
+    #[test]
+    fn esc_with_search_text() {
+        use Snapshot::*;
+        replay(
+            "withSearchText",
+            "\x1b[Azz\x1b\x1b\x1b",
+            &[List, Search, Miss, Search, List],
+        );
+    }
 
     fn saved() -> Reopened {
         reopen(vec![

@@ -1594,7 +1594,7 @@ impl Shell<'_> {
             store.as_ref(),
             Some(&self.session),
             |saved| self.conversation.preview_model(saved),
-            |rows| self.resume_panel(drawing, rows),
+            |rows, cursor| resume::draw(self, drawing, rows, cursor),
         )?;
         let selected = choice
             .zip(store)

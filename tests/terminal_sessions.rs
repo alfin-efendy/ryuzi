@@ -2387,6 +2387,111 @@ fn slash_resume_clears_launch_effort() {
     }
 }
 
+/// terminal/esc-in-pickers-120x40.json, expected.resume.withSearchText and files.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_search_esc_keeps_the_launch_session() {
+    use common::shell::{assert_drawn_cursor, inverse_cells, post};
+
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Mock reply for resume.");
+    let env = environment(&mock);
+    let seed = probe.launch_with(
+        &[],
+        &ws,
+        SIZE,
+        &prompt_steps("hello there", "Mock reply for resume."),
+        &env,
+    );
+    assert_eq!(seed.exit_code(), 0);
+    let saved = probe.profile.join("projects").join(&journals(&probe)[0]);
+    let before = fs::read(&saved).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/check", listener.local_addr().unwrap());
+    let mut steps = vec![
+        wait_for("composer", MODEL),
+        text("command", "/resume"),
+        keys("list", &["Enter"]),
+        keys("search", &["Up"]),
+        text("miss", "zz"),
+        keys("clear", &["Esc"]),
+        keys("back", &["Esc"]),
+        keys("cancel", &["Esc"]),
+        post("journal", &url),
+        text("next", "Follow up."),
+        keys("send", &["Enter"]),
+        wait_for("reply", "● Mock reply for resume."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let (capture, journal) = std::thread::scope(|scope| {
+        let check = scope.spawn(|| {
+            let socket = next_post(&listener);
+            let journal = fs::read_to_string(saved.with_file_name(format!("{U}.jsonl")));
+            respond(socket);
+            journal.unwrap()
+        });
+        let capture = probe.launch_with(&["--session-id", U], &ws, SIZE, &steps, &env);
+        (capture, check.join().unwrap())
+    });
+    assert_eq!(capture.exit_code(), 0);
+    assert_eq!(fs::read(&saved).unwrap(), before);
+    let commands: Vec<_> = journal
+        .lines()
+        .map(checked_journal_record)
+        .filter(|record| record["subtype"] == "local_command")
+        .collect();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0]["line"], "/resume");
+    assert_eq!(
+        commands[0]["result"],
+        serde_json::json!(["Resume cancelled"])
+    );
+    assert_screen(capture.screen("after-exit"), &hint_rows(U), "cancel");
+    assert_eq!(probe.history().last().unwrap()["sessionId"].str(), U);
+    let requests = rewind_requests(&mock);
+    assert_eq!(requests.len(), 2);
+    let messages = &requests[1]["messages"];
+    assert!(!messages.to_string().contains("hello there"));
+    assert!(!messages.to_string().contains("/resume"));
+    let user = messages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "user")
+        .unwrap();
+    let content = user["content"].as_array().unwrap();
+    assert_eq!(content.last().unwrap()["text"], "Follow up.");
+
+    for label in ["list", "back"] {
+        assert_eq!(row(capture.screen(label), 35), "  ❯ hello there");
+        assert!(inverse_cells(capture.screen(label)).is_empty());
+    }
+    for label in ["search", "clear"] {
+        assert_eq!(row(capture.screen(label), 34), "  ⌕ type to search");
+        assert_drawn_cursor(capture.screen(label), 34, 4, label);
+    }
+    let miss = capture.screen("miss");
+    assert_eq!(row(miss, 37), "  No sessions match \"zz\".");
+    assert_eq!(row(miss, 39), "  Esc to clear");
+    assert_drawn_cursor(miss, 35, 6, "miss");
+    let fixture = common::fixture("terminal/esc-in-pickers-120x40.json");
+    let rows = &fixture["expected"]["resume"]["listFocused"]["rowsAfter"];
+    let cancelled = capture.screen("cancel");
+    for (n, expected) in fixture_rows(rows, SIZE.0, "") {
+        // ADR 0025 leaves only the timed agents hint in the footer.
+        let expected = expected.replace("⏵⏵ auto mode on (shift+tab to cycle) · ", "");
+        assert_eq!(
+            row(cancelled, n).replace('\u{a0}', " ").trim_end(),
+            expected.trim_end(),
+            "cancel row {n}"
+        );
+    }
+    assert_drawn_cursor(cancelled, 37, 2, "cancel");
+}
+
 /// sessions/resume-picker-and-continue-120x40.json, launches 6 and 7.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
