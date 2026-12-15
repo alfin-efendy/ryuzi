@@ -32,15 +32,16 @@ pub const OFFERED: [&str; 8] = [
     "ToolSearch",
     "Write",
 ];
-/// The shell's initial definitions omit Skill and include AskUserQuestion, which only the shell
-/// offers (fixtures/authorization/ask-user-question-single-and-other-120x40.json).
-pub const SHELL_OFFERED: [&str; 8] = [
+/// The shell offers both AskUserQuestion and Skill from the first request
+/// (fixtures/authorization/ask-user-question-single-and-other-120x40.json).
+pub const SHELL_OFFERED: [&str; 9] = [
     "AskUserQuestion",
     "Bash",
     "Edit",
     "Glob",
     "Grep",
     "Read",
+    "Skill",
     "ToolSearch",
     "Write",
 ];

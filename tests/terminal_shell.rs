@@ -147,15 +147,16 @@ fn grep_glob_default_mode() {
     }
 }
 
-// fixtures/authorization/ask-user-question-single-and-other-120x40.json
-// includes AskUserQuestion from the first interactive request.
-const SHELL_TOOLS: [&str; 8] = [
+// fixtures/context/tool-search-120x40.json includes AskUserQuestion and Skill
+// from the first interactive request.
+const SHELL_TOOLS: [&str; 9] = [
     "AskUserQuestion",
     "Bash",
     "Edit",
     "Glob",
     "Grep",
     "Read",
+    "Skill",
     "ToolSearch",
     "Write",
 ];
