@@ -26,6 +26,7 @@ mod plugin_panel;
 mod question;
 mod resume;
 mod rewind;
+mod skill_panel;
 mod skills;
 mod terminal;
 mod view;
@@ -1512,6 +1513,7 @@ impl Shell<'_> {
                 | Effect::Help(..)
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
+                | Effect::SkillPanel(_)
                 | Effect::Rewind
                 | Effect::AccountCommand(_)
                 | Effect::Login { .. }
@@ -1599,6 +1601,9 @@ impl Shell<'_> {
                     hooks.extend_from_slice(&self.plugin_hooks);
                     self.conversation.show_hooks(hooks_panel::Panel::new(hooks));
                 }
+                Effect::SkillPanel(entries) => self
+                    .conversation
+                    .show_skills(skill_panel::Panel::new(entries)),
                 Effect::Rewind => self.conversation.show_rewind(),
                 Effect::AccountCommand(line) => self
                     .conversation
@@ -2289,6 +2294,7 @@ impl Shell<'_> {
                         | Effect::Usage
                         | Effect::PluginPanel(_)
                         | Effect::Hooks
+                        | Effect::SkillPanel(_)
                         | Effect::Rewind
                         | Effect::AccountCommand(_)
                         | Effect::Export { .. }

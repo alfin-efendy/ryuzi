@@ -2079,6 +2079,7 @@ enum Panel {
     Memory(super::memory::Browser),
     Help(super::help::Panel),
     Plugins(plugin_panel::Panel),
+    Skills(super::skill_panel::Panel),
     ModelPicker(super::model_picker::Picker),
     Effort(effort_panel::Panel),
     Hooks(hooks_panel::Panel),
@@ -3337,6 +3338,11 @@ impl Conversation {
                 }
             }
             Some(Panel::Hooks(panel)) => {
+                if panel.key(key) {
+                    self.panel = None;
+                }
+            }
+            Some(Panel::Skills(panel)) => {
                 if panel.key(key) {
                     self.panel = None;
                 }
@@ -5369,6 +5375,7 @@ impl Conversation {
             Panel::Help(panel) => Some(panel.rows(width, height)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Hooks(panel) => Some(panel.rows(width, height)),
+            Panel::Skills(panel) => Some(panel.rows(width, height)),
             Panel::Setup {
                 focus,
                 label,
@@ -5475,6 +5482,10 @@ impl Conversation {
 
     pub fn show_plugins(&mut self, panel: plugin_panel::Panel) {
         self.panel = Some(Panel::Plugins(panel));
+    }
+
+    pub fn show_skills(&mut self, panel: super::skill_panel::Panel) {
+        self.panel = Some(Panel::Skills(panel));
     }
 
     pub fn show_usage(&mut self, now: Instant) {

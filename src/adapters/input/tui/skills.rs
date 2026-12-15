@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
+use super::skill_panel::Skill;
 use crate::adapters::output::{commands, plugins};
 use crate::domain::command::{Catalog, Command, Origin};
 
@@ -54,6 +55,47 @@ pub(super) struct Skills {
     updates: Receiver<Update>,
     input: Arc<Mutex<Option<Instant>>>,
     pub pending: bool,
+}
+
+pub(super) fn panel_entries(catalog: &Catalog) -> Vec<Skill> {
+    let mut skills: Vec<_> = catalog.skills().collect();
+    skills.sort_by_key(|command| {
+        let group = match command.origin {
+            Origin::Project => 0,
+            Origin::User => 1,
+            _ => 2,
+        };
+        (group, &command.name)
+    });
+    skills
+        .into_iter()
+        .map(|command| {
+            let mut description = command.description.as_str();
+            let source = match command.origin {
+                Origin::Project => "project",
+                Origin::User => "user",
+                Origin::Plugin => {
+                    // plugin::command prefixes the menu description with the plugin name.
+                    let plugin = command.name.split(':').next().unwrap();
+                    description = description
+                        .strip_prefix(&format!("({plugin}) "))
+                        .unwrap_or(description);
+                    plugin
+                }
+                Origin::Local | Origin::Prompt => unreachable!("built-ins have no skill file"),
+            };
+            let mut text = command.name.clone();
+            if !description.is_empty() {
+                text.push(' ');
+                text.push_str(description);
+            }
+            Skill {
+                name: command.name.replace(char::is_control, ""),
+                source: source.replace(char::is_control, ""),
+                text,
+            }
+        })
+        .collect()
 }
 
 impl Skills {

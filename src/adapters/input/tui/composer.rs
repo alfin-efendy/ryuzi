@@ -92,6 +92,7 @@ pub enum Effect {
     Usage,
     PluginPanel(String),
     Hooks,
+    SkillPanel(Vec<super::skill_panel::Skill>),
     Rewind,
     Resume(Resume),
     Redraw,
@@ -1137,6 +1138,10 @@ impl Composer {
                 effects.clear(); // Browsing hooks leaves no history file.
                 self.picker_effort = None;
                 Effect::Hooks
+            }
+            ("skills", "") => {
+                effects.clear(); // Read-only, including the on-disk command history.
+                Effect::SkillPanel(super::skills::panel_entries(&self.catalog))
             }
             ("rewind", _) => Effect::Rewind,
             ("resume", "") => Effect::Resume(Resume::Picker(line.clone())),

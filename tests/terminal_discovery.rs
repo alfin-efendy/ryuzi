@@ -422,6 +422,65 @@ fn the_command_menu_in_the_fullscreen_renderer() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn skill_panel_is_read_only() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    let state = probe.seed_profile(&[&workspace]);
+    let skills = workspace.join(".ryuzi/skills");
+    for name in ["alpha", "beta"] {
+        let dir = skills.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), name).unwrap();
+    }
+    let before = tree(&workspace);
+    let steps = [
+        composer(),
+        text("skills", "/skills"),
+        keys("open", &["Enter"]),
+        keys("down", &["Down"]),
+        keys("close", &["Esc"]),
+        text("draft", "still here"),
+        keys("clear", &["Ctrl+U"]),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch(&workspace, (120, 40), &steps);
+    let mut rows = from(
+        32,
+        &[
+            "▔".repeat(120),
+            "  Skills".into(),
+            "  2 skills".into(),
+            String::new(),
+            "  ❯ ✔ alpha   project · < 20 tokens".into(),
+            "    ✔ beta    project · < 20 tokens".into(),
+            String::new(),
+            "  ↑/↓ to navigate · Esc to close".into(),
+        ],
+    );
+    assert_rows(capture.screen("open"), &rows, "skills");
+    rows[4].1 = "    ✔ alpha   project · < 20 tokens".into();
+    rows[5].1 = "  ❯ ✔ beta    project · < 20 tokens".into();
+    assert_rows(capture.screen("down"), &rows, "skills down");
+    for (label, draft) in [("close", ""), ("draft", "still here")] {
+        assert_rows(
+            capture.screen(label),
+            &composer_rows((120, 40), draft),
+            label,
+        );
+    }
+    probe.assert_no_provider_request();
+    assert_profile(&probe, &[], "skills");
+    assert_eq!(fs::read(probe.global_state_path()).unwrap(), state);
+    assert_eq!(tree(&workspace), before);
+    for name in ["alpha", "beta"] {
+        let path = skills.join(name).join("SKILL.md");
+        assert_eq!(fs::read_to_string(path).unwrap(), name);
+    }
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn help_then_a_prompt() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");

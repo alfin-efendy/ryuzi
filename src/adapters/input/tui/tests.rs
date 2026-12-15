@@ -34,6 +34,7 @@ mod hooks;
 mod model_picker;
 mod panel;
 mod shortcuts;
+mod skill_panel;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;

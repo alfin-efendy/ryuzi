@@ -361,6 +361,13 @@ impl Catalog {
         &self.reloadable_prompts
     }
 
+    /// Directory skills after name precedence, including those hidden from the menu.
+    pub fn skills(&self) -> impl Iterator<Item = &Command> {
+        self.all
+            .iter()
+            .filter(|command| command.file.as_ref().is_some_and(|file| file.skill))
+    }
+
     pub fn get(&self, index: usize) -> &Command {
         &self.commands[index]
     }
