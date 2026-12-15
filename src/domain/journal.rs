@@ -76,8 +76,7 @@ pub type Starts = std::collections::BTreeMap<usize, usize>;
 
 impl RewindSummary {
     pub fn apply(&self, history: &mut Vec<Message>, starts: &mut Starts) {
-        // Failed and withdrawn Turns were recorded but never entered live
-        // history. Drop each as a unit before resolving the selected record.
+        // Older summaries can omit failed or withdrawn Turns as a unit.
         for id in self.omitted.iter().rev() {
             if let Some(start) = starts.remove(id) {
                 let end = starts
@@ -134,12 +133,15 @@ impl RewindSummary {
                 }
             }
         }
-        // Plain live replies have the same representation as journal replies
-        // once they are retained across a boundary.
-        for message in history {
-            if let Message::Assistant(text) = message {
-                *message = Message::AssistantBlocks(vec![Content::Text(std::mem::take(text))]);
-            }
+        expand_replies(history);
+    }
+}
+
+/// Retained plain replies use the same representation as journal replies.
+pub fn expand_replies(history: &mut [Message]) {
+    for message in history {
+        if let Message::Assistant(text) = message {
+            *message = Message::AssistantBlocks(vec![Content::Text(std::mem::take(text))]);
         }
     }
 }
@@ -189,6 +191,12 @@ pub enum Record {
     },
     /// The reply a reopened Session gives a Turn the journal left unanswered.
     NoResponse,
+    /// A sent request failed. Its diagnostic closes the Turn without adding a message.
+    TurnError {
+        text: String,
+        status: Option<u16>,
+        kind: Option<String>,
+    },
     /// A Turn finished after `elapsed_ms` at the local time `clock`, as its completion row says.
     TurnEnded {
         elapsed_ms: u64,
@@ -236,15 +244,17 @@ pub fn restore_prefixes(mut records: Vec<Record>, prefixes: Vec<RewindSummary>) 
 /// Reads a Session back from the valid `records` of its journal.
 pub fn reopen(records: Vec<Record>) -> Reopened {
     let (kept, starts, summarized_prefix) = project(&records);
-    // A summary waiting for the next prompt is not an unanswered Turn.
+    // A prefix summary with a retained suffix leaves that suffix's ending intact.
     let last = records.iter().rev().find(|r| {
         !matches!(
             r,
             Record::Command { .. } | Record::Title(_) | Record::TurnEnded { .. }
-        )
+        ) && !matches!(r, Record::RewindSummary(b) if b.before && b.cut.is_some())
     });
-    let repairs = if matches!(last, Some(Record::RewindSummary(boundary)) if !boundary.before || boundary.cut.is_none())
-    {
+    let repairs = if matches!(
+        last,
+        Some(Record::TurnError { .. } | Record::RewindSummary(_))
+    ) {
         Vec::new()
     } else {
         repairs(&kept)
@@ -320,7 +330,7 @@ fn project(records: &[Record]) -> (Vec<Message>, Starts, bool) {
                 }
                 message.clone()
             }
-            Record::PermissionMode(_) => continue,
+            Record::PermissionMode(_) | Record::TurnError { .. } => continue,
             Record::PlanWrite(message, _)
             | Record::PlanInterruption(message)
             | Record::PlanExit { message, .. }
@@ -523,6 +533,44 @@ mod tests {
                 Message::User("First".into()),
                 Message::AssistantBlocks(vec![text("Kept")]),
                 Message::UserBlocks(vec![text("Summary")]),
+            ]
+        );
+    }
+
+    #[test]
+    fn summarize_from_c_then_up_to_b_keeps_the_suffix_summary_on_reopen() {
+        let boundary = |cut, before, summary: &str| {
+            Record::RewindSummary(RewindSummary {
+                cut: Some(cut),
+                omitted: Vec::new(),
+                before,
+                count: None,
+                context: String::new(),
+                summary: summary.into(),
+            })
+        };
+        let records = vec![
+            prompt("A"),
+            reply(vec![text("One")]),
+            prompt("B"),
+            reply(vec![text("Two")]),
+            prompt("C"),
+            reply(vec![text("Three")]),
+            boundary(4, false, "From C"),
+            boundary(2, true, "Up to B"),
+        ];
+        // The old last-record check treated the retained summary as a user
+        // prompt and added "No response requested." after it.
+        let reopened = reopen(records);
+        assert!(reopened.repairs.is_empty());
+        assert_eq!(
+            reopened.history,
+            [
+                Message::UserBlocks(vec![text("Up to B")]),
+                Message::UserBlocks(vec![text("B")]),
+                Message::System(String::new()),
+                Message::AssistantBlocks(vec![text("Two")]),
+                Message::UserBlocks(vec![text("From C")]),
             ]
         );
     }

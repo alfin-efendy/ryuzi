@@ -480,6 +480,12 @@ impl Recorder {
         Ok(())
     }
 
+    /// The prompt write flushed any debts. Move only the writer, without
+    /// scheduling reopen repairs for the still-live preceding Turn.
+    pub fn withdraw(&mut self, index: usize) -> bool {
+        self.journal.rewind(index).is_some()
+    }
+
     pub fn rewind(&mut self, index: usize) -> Option<Reopened> {
         let checkpoint = self.journal.checkpoints().get(index).copied();
         let mut restored = self.journal.rewind(index)?;
@@ -628,6 +634,13 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
     let redact = |s: &mut String| *s = mask.redact(s);
     let message = match record {
         Record::PermissionMode(_) => return,
+        Record::TurnError { text, kind, .. } => {
+            redact(text);
+            if let Some(kind) = kind {
+                redact(kind);
+            }
+            return;
+        }
         Record::PlanResult { message, review } => {
             if let Some(plan) = &mut review.plan {
                 redact(plan);

@@ -5388,6 +5388,96 @@ fn plan_reminder_early_escape() {
 }
 
 #[test]
+fn plan_reminder_join_withdrawn_prompt() {
+    use crate::application::tools::plan::is_reminder;
+
+    let scratch = Scratch::new("plan-withdraw");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = gated_plan_turn(&mut boot, Mode::Plan, vec![]);
+    let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter("A");
+    shell.wait(|_| !provider.requests().is_empty());
+    let first = &provider.requests()[0].messages;
+    assert_eq!(first[0], user("A"));
+    assert!(is_reminder(&first[1]));
+    let before = std::fs::read(&path).unwrap();
+    shell.key(Key::Esc);
+    drop(release);
+    assert_eq!(shell.composer.draft().text(), "A");
+    assert!(shell.transcript.is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    shell.key(Key::CtrlU);
+    shell.prompt("B");
+    let next = &provider.requests()[1].messages;
+    assert_eq!(*next, [user("B"), first[1].clone()]);
+    drop(shell);
+    let reopened = journal::reopen(kept(&path));
+    assert!(reopened.history.starts_with(next));
+    assert_eq!(
+        reopened.history.iter().filter(|m| is_reminder(m)).count(),
+        1
+    );
+}
+
+// Before the first plan Write, reopening chooses a new path. As required by
+// plan_reminder_reopen_before_write, it needs instructions for that path too.
+#[test]
+#[ignore = "one reminder on reopen conflicts with the new plan path before Write"]
+fn plan_reminder_join_failed_turn() {
+    use crate::application::tools::plan::is_reminder;
+
+    let scratch = Scratch::new("plan-failed");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.mode = interactive_start(Mode::Plan);
+    let (provider, release) = anthropic().scripted(vec![], Some(answered(400, "failed")));
+    drop(release);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        policy.clone(),
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.prompt("A");
+    let failed = std::fs::read(&path).unwrap();
+    shell.prompt("B");
+    let requests = record.provider.requests();
+    let first = &requests[0].messages;
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0], user("A"));
+    assert!(is_reminder(&first[1]));
+    let live = &requests[1].messages;
+    assert_eq!(*live, [user("A"), first[1].clone(), user("B")]);
+    drop(shell);
+
+    std::fs::write(&path, failed).unwrap();
+    let saved = journal::reopen(kept(&path));
+    assert!(matches!(
+        saved.records.last(),
+        Some(Record::TurnError { .. })
+    ));
+    assert_eq!(saved.history, *first);
+    let (mut resumed, record) = journal_shell(&mut boot, vec![text("Done.")], policy, None, &path);
+    resumed.prompt("B");
+    let next = &record.provider.requests()[0].messages;
+    assert!(next.starts_with(live));
+    assert_eq!(next.iter().filter(|m| is_reminder(m)).count(), 1);
+}
+
+#[test]
 fn plan_reminder_early_escape_on_exit() {
     let mut boot = Boot::default();
     let (mut shell, provider, release) =
@@ -9532,7 +9622,8 @@ fn waiting_failed_continuation_keeps_history() {
         let mut history = journal::history(&records);
         assert_eq!(history, provider.requests()[1].messages);
         let reopened = journal::reopen(records);
-        assert_eq!(reopened.repairs, [Record::NoResponse]);
+        // MEASURED-failed.md, t-resume. The failed continuation ends the Turn.
+        assert!(reopened.repairs.is_empty());
         assert_eq!(reopened.history[..history.len()], history);
         shell.prompt("next");
         history.push(user("next"));
@@ -9630,22 +9721,23 @@ fn waiting_retried_continuation_reopens() {
     assert_eq!(attempts[3].messages, expected);
     let reopened = journal::reopen(journal.records.lock().unwrap().clone());
     assert_eq!(journal::history(&reopened.records), expected);
+    let rows = live.transcript.clone();
     live.prompt("next");
     expected.push(user("next"));
     assert_eq!(provider.requests()[4].messages, expected);
 
-    // A reopen of the failed Turn adds exactly the usual unanswered-Turn repair.
+    // MEASURED-failed.md, t-resume. Replay keeps the failed Turn's rows and request.
     let mut boot = Boot::default();
     let (mut resumed, record) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
     let recorder = Recorder::reopened(Box::new(WaitingJournal::default()), &reopened);
     resumed.transcript = resumed.conversation.open_journal(recorder, &reopened);
     assert_eq!(resumed.screen().iter().filter(|r| *r == "❯ B").count(), 1);
+    assert_eq!(resumed.transcript, rows);
     resumed.prompt("next");
-    expected.insert(
-        expected.len() - 1,
-        Message::AssistantBlocks(text(NO_RESPONSE)),
+    assert_eq!(
+        record.provider.requests()[0].messages,
+        provider.requests()[4].messages
     );
-    assert_eq!(record.provider.requests()[0].messages, expected);
 }
 
 #[test]

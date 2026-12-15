@@ -749,6 +749,14 @@ impl Writer {
                 ],
             ),
             Record::Title(title) => ("title", vec![("title", json!(title))]),
+            Record::TurnError { text, status, kind } => (
+                "turn-error",
+                vec![
+                    ("text", json!(text)),
+                    ("status", json!(status)),
+                    ("errorType", json!(kind)),
+                ],
+            ),
             Record::PermissionMode(mode) => (
                 "permission-mode",
                 vec![("permissionMode", json!(mode.name()))],
@@ -1551,6 +1559,17 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
             _ => return None,
         },
         "title" => Record::Title(record.get("title")?.as_str()?.to_owned()),
+        "turn-error" => Record::TurnError {
+            text: record.get("text")?.as_str()?.to_owned(),
+            status: record
+                .get("status")
+                .and_then(Value::as_u64)
+                .and_then(|n| n.try_into().ok()),
+            kind: record
+                .get("errorType")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        },
         "permission-mode" => {
             Record::PermissionMode(match record.get("permissionMode")?.as_str()? {
                 "default" => Mode::Default,
@@ -2211,6 +2230,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn failed_turn_record_closes_only_the_marked_tail() {
+        let first = prompt("A");
+        assert_eq!(
+            journal::reopen(vec![first.clone()]).repairs,
+            [Record::NoResponse]
+        );
+        let error = json!({"type":"turn-error","text":"API Error: 400 bad",
+                           "status":400,"errorType":"invalid_request_error"});
+        let failure = record_from(error.as_object().unwrap()).expect("a failed Turn");
+        assert_eq!(
+            failure,
+            Record::TurnError {
+                text: "API Error: 400 bad".into(),
+                status: Some(400),
+                kind: Some("invalid_request_error".into()),
+            }
+        );
+        let scratch = Scratch::new("failed-turn");
+        let mut writer = writer(&scratch);
+        writer.append(&first).unwrap();
+        writer.append(&failure).unwrap();
+        drop(writer);
+        let reopened = journal::reopen(records(&scratch));
+        assert_eq!(reopened.records, [first, failure]);
+        assert_eq!(reopened.history, [Message::User("A".into())]);
+        assert!(reopened.repairs.is_empty());
+    }
+
     /// Every kind of record is read back as written, each line ending with the checksum of the
     /// record before it, and each record's parent the record before it.
     #[test]
@@ -2269,6 +2317,11 @@ mod tests {
                 model: "anthropic::claude-opus-5-5".into(),
             },
             Record::NoResponse,
+            Record::TurnError {
+                text: "Connection error".into(),
+                status: None,
+                kind: None,
+            },
             Record::TurnEnded {
                 elapsed_ms: 1234,
                 clock: "1:02 PM".into(),

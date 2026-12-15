@@ -167,6 +167,84 @@ fn exit_steps() -> [Step; 3] {
     ]
 }
 
+/// MEASURED-failed.md, f-live and t-live. Check the adapter's actual block boundaries.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn failed_turn_wire_blocks() {
+    for read in [false, true] {
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        probe.seed_profile(&[&workspace]);
+        let dir = probe.dir("mock");
+        let queue = dir.join("base.sse");
+        fs::write(&queue, common::mock::text_script("msg_base", "BASE_REPLY")).unwrap();
+        let mut args = vec![
+            "--target-model",
+            MODEL,
+            "--queue-events",
+            queue.to_str().unwrap(),
+            "--respond",
+            "reply",
+        ];
+        let call = dir.join("read.sse");
+        if read {
+            let file = workspace.join("notes.txt");
+            fs::write(&file, "SEEDED_NOTE").unwrap();
+            let input = serde_json::json!({"file_path":file});
+            fs::write(
+                &call,
+                common::mock::tool_use_script("msg_read", "toolu_read", "Read", &input.to_string()),
+            )
+            .unwrap();
+            args.extend([
+                "--queue-events",
+                call.to_str().unwrap(),
+                "--respond",
+                "reply",
+            ]);
+        }
+        args.extend([
+            "--respond",
+            "status:400;x-should-retry=false",
+            "--respond",
+            "reply:DONE_REPLY",
+        ]);
+        let mock = MockProvider::start_with(&dir, &args);
+        let mut steps = send("BASE_PROMPT");
+        steps.extend([
+            wait_for("base", "BASE_REPLY"),
+            text("first", "FAIL_A"),
+            keys("submit-a", &["Enter"]),
+            wait_for("failed", "API Error: 400"),
+            text("next", "NEXT_B"),
+            keys("submit-b", &["Enter"]),
+            wait_for("answered", "DONE_REPLY"),
+        ]);
+        steps.extend(exit_steps());
+        let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &provider(&mock));
+        assert_eq!(capture.exit_code(), 0);
+        let bodies = bodies(&mock.finish());
+        assert_eq!(bodies.len(), 3 + usize::from(read));
+        let body = bodies.last().unwrap();
+        let request: serde_json::Value = serde_json::from_str(body).unwrap();
+        let messages = request["messages"].as_array().unwrap();
+        let last = messages.last().unwrap();
+        assert_eq!(last["role"], "user");
+        let blocks = last["content"].as_array().unwrap();
+        assert_eq!(blocks.len(), 2, "{body}");
+        if read {
+            assert_eq!(blocks[0]["type"], "tool_result");
+            assert_eq!(blocks[0]["tool_use_id"], "toolu_read");
+            assert!(blocks[0].to_string().contains("SEEDED_NOTE"));
+        } else {
+            assert_eq!(blocks[0]["text"], "FAIL_A");
+        }
+        assert_eq!(blocks[1]["text"], "NEXT_B");
+        assert_eq!(body.matches("FAIL_A").count(), 1);
+        assert!(!body.contains("API Error") && !body.contains("No response requested."));
+    }
+}
+
 /// fixtures/terminal/x-should-retry-120x40.json (evidence
 /// e1aafdea-1234-40a7-b0db-df8d9cd13af2): a 429 or a 500 marked `x-should-retry: false` ends the
 /// Turn after one request with the comparator's notice under the prompt; after the 500 the

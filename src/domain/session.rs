@@ -208,7 +208,7 @@ impl Session {
         self.pending.as_ref().map(|(model, _)| model)
     }
 
-    /// Whether the Session holds content: an exchange, or a submitted prompt being answered.
+    /// Retained prompts count as content even when the Provider gave no reply.
     fn has_content(&self) -> bool {
         !self.history.is_empty() || self.running.is_some()
     }
@@ -465,8 +465,13 @@ impl Session {
         }
     }
 
-    /// The running Turn ended without a reply: its prompt and its attachments are dropped (a
-    /// failed Turn's record is M3's).
+    /// Keep the prompt and any completed tool exchanges after a failed request.
+    pub fn retain_failed_turn(&mut self, saved: Vec<Message>) {
+        super::journal::expand_replies(&mut self.history);
+        self.complete_with(saved);
+    }
+
+    /// Drop an unsent or withdrawn prompt and its attachments.
     pub fn fail(&mut self) {
         if self.running.take().is_some() {
             // Its notes go with the next prompt instead.

@@ -1412,14 +1412,30 @@ fn transcript(
             } else {
                 record
             };
-            if let Record::Prompt {
-                message: Message::User(line) | Message::ExpandedPrompt { line, .. },
-                ..
-            }
-            | Record::Command { line, .. } = source
-            {
+            let line = match source {
+                Record::Prompt {
+                    message: Message::User(line) | Message::ExpandedPrompt { line, .. },
+                    ..
+                }
+                | Record::Command { line, .. } => Some(line.clone()),
+                Record::Prompt {
+                    message: Message::UserBlocks(blocks),
+                    ..
+                } => {
+                    let line: String = blocks
+                        .iter()
+                        .filter_map(|block| match block {
+                            Content::Text(text) if text != USER_INTERRUPT => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    (!line.is_empty()).then_some(line)
+                }
+                _ => None,
+            };
+            if let Some(line) = line {
                 points.push(Point {
-                    line: line.clone(),
+                    line,
                     sent: Instant::now(),
                     history: None,
                     transcript: entries.len(),
@@ -1600,10 +1616,31 @@ fn transcript(
             | Record::InvalidResultFlags { .. }
             | Record::Prompt { .. }
             | Record::Title(_) => {}
+            Record::TurnError { text, status, .. } => {
+                show_error(&mut entries, *status, text.clone())
+            }
         }
     }
     unrecorded(&mut calls, &mut entries);
     entries
+}
+
+/// A refused key belongs under the prompt (fixtures/terminal/error-401-120x40.json).
+/// Stream errors keep their detail row. Other failures are API notices.
+fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
+    if status == Some(401) {
+        if let Some(Entry::Submitted { result, .. }) = entries
+            .iter_mut()
+            .rev()
+            .find(|entry| matches!(entry, Entry::Submitted { .. }))
+        {
+            result.push(text);
+        }
+    } else if text.starts_with("  ⎿ ") {
+        entries.push(Entry::Row(text));
+    } else {
+        entries.push(Entry::Notice(text));
+    }
 }
 
 /// Render saved records without installing a journal or restoring history into a live chat.
@@ -1673,7 +1710,10 @@ enum Event {
     /// The journal could not record the prompt, which was not sent; why.
     Unrecorded(String),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
-    End(Result<Option<tools::Turn>, TurnError>),
+    End {
+        result: Result<Option<tools::Turn>, TurnError>,
+        request_failed: bool,
+    },
 }
 
 /// A file change prompt's choice that switches the Session to acceptEdits.
@@ -4623,9 +4663,20 @@ impl Conversation {
             return None;
         }
         self.chat.fail();
-        // A withdrawn prompt is back in the composer and is nothing to go back to; the journal
-        // keeps its record, and with it its number.
-        self.drop_failed_point();
+        // stop_turn acknowledged the prompt and fenced further worker writes.
+        // Leave its row on disk, but reuse its parent and checkpoint index.
+        let index = self.prompts - 1;
+        if self.journal.as_ref().is_none_or(|journal| {
+            journal
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .withdraw(index)
+        }) {
+            self.prompts = index;
+            self.points.pop();
+        } else {
+            self.drop_failed_point();
+        }
         if let Some(at) = transcript
             .iter()
             .rposition(|entry| matches!(entry, Entry::Submitted { .. }))
@@ -4664,7 +4715,7 @@ impl Conversation {
         #[cfg(test)]
         let now = running.fixed_now.unwrap_or(now);
         let mut took = false;
-        let ended = loop {
+        let (ended, request_failed) = loop {
             let event = match running.events.try_recv() {
                 Ok(event) => {
                     took = true;
@@ -4672,7 +4723,10 @@ impl Conversation {
                 }
                 Err(TryRecvError::Empty) => return took,
                 Err(TryRecvError::Disconnected) => {
-                    break Err(TurnError::Failed("the request ended unexpectedly".into()))
+                    break (
+                        Err(TurnError::Failed("the request ended unexpectedly".into())),
+                        false,
+                    )
                 }
             };
             match event {
@@ -4819,7 +4873,10 @@ impl Conversation {
                     self.unrecorded(&why, transcript);
                     return true;
                 }
-                Event::End(result) => break result,
+                Event::End {
+                    result,
+                    request_failed,
+                } => break (result, request_failed),
                 event => running.tool_event(
                     event,
                     now,
@@ -4861,6 +4918,10 @@ impl Conversation {
             if !saved.is_empty() {
                 running.collapse_call(transcript);
                 journal::discard_unanswered(&mut saved);
+            }
+            if request_failed {
+                self.chat.retain_failed_turn(saved);
+            } else if !saved.is_empty() {
                 self.chat.finish_with(saved);
             } else {
                 self.chat.fail();
@@ -4955,40 +5016,40 @@ impl Conversation {
                 self.chat.finish(&reply);
                 transcript.push(worked(self));
             }
-            // After its retries, a key the Provider refused is a result row under the prompt,
-            // and the composer says to fix it (fixtures/terminal/error-401-120x40.json).
-            Err(TurnError::Answered(answer)) if answer.status == 401 => {
-                let prompt = transcript
-                    .iter_mut()
-                    .rev()
-                    .find(|entry| matches!(entry, Entry::Submitted { .. }));
-                if let Some(Entry::Submitted { result, .. }) = prompt {
-                    result.push(failure::INVALID_KEY.to_owned());
-                }
-                self.placeholder = Some(FIX_KEY);
-            }
-            // Any other failure before response content is shown as the comparator's API error
-            // notice; after a server error, a rate limit or a connection that failed, the
-            // composer says to send the prompt again (fixtures/terminal/error-400-120x40.json,
-            // rate-limit-unified-429-120x40.json, x-should-retry-120x40.json and
-            // connection-error-120x40.json).
-            Err(
-                error @ (TurnError::Answered(_)
-                | TurnError::Overloaded(_)
-                | TurnError::Unreachable(_)
-                | TurnError::Cut),
-            ) => {
-                transcript.push(Entry::Notice(failure::reason(&error).into_owned()));
-                self.placeholder = match &error {
-                    TurnError::Answered(answer) if !resend_may_cure(answer) => None,
-                    _ => Some(RESEND),
-                };
-            }
             Err(error) => {
-                // The comparator's display of a dropped connection is a later entry's
-                // (P08-dropped-stream.json).
+                let (status, kind) = match &error {
+                    TurnError::Answered(a) | TurnError::Overloaded(a) => {
+                        (Some(a.status), a.kind.clone())
+                    }
+                    _ => (None, None),
+                };
                 let reason = failure::reason(&error);
-                transcript.push(Entry::Row(format!("  ⎿ \u{a0}{reason}")));
+                let text = match error {
+                    TurnError::Answered(_)
+                    | TurnError::Overloaded(_)
+                    | TurnError::Unreachable(_)
+                    | TurnError::Cut => reason.into_owned(),
+                    _ => format!("  ⎿ \u{a0}{reason}"),
+                };
+                if request_failed {
+                    self.record(|journal| {
+                        journal.append(Record::TurnError {
+                            text: text.clone(),
+                            status,
+                            kind,
+                        })
+                    });
+                }
+                show_error(transcript, status, text);
+                self.placeholder = match &error {
+                    TurnError::Answered(answer) if answer.status == 401 => Some(FIX_KEY),
+                    TurnError::Answered(answer) if !resend_may_cure(answer) => None,
+                    TurnError::Answered(_)
+                    | TurnError::Overloaded(_)
+                    | TurnError::Unreachable(_)
+                    | TurnError::Cut => Some(RESEND),
+                    _ => None,
+                };
             }
         }
         took
@@ -6490,17 +6551,28 @@ fn start(
             }
             log.append(journal.as_ref(), message, detail)
         };
+        // Local journal and queue failures can also return TurnError::Failed.
+        // Classify only errors from the conversation request itself.
+        let mut request_failed = false;
+        let mut sent_error = |error: &TurnError| {
+            request_failed = !matches!(error, TurnError::Invalid(_) | TurnError::Interrupted);
+        };
         let outcome = match actions {
-            None => outgoing.run(&mut delta, &ended).and_then(|reply| {
-                if !reply.content.is_empty() {
-                    record(&Message::AssistantBlocks(reply.content.clone()), None).map_err(
-                        |why| {
-                            TurnError::Failed(format!("the Session could not be recorded: {why}"))
-                        },
-                    )?;
-                }
-                Ok(None)
-            }),
+            None => outgoing
+                .run(&mut delta, &ended)
+                .inspect_err(&mut sent_error)
+                .and_then(|reply| {
+                    if !reply.content.is_empty() {
+                        record(&Message::AssistantBlocks(reply.content.clone()), None).map_err(
+                            |why| {
+                                TurnError::Failed(format!(
+                                    "the Session could not be recorded: {why}"
+                                ))
+                            },
+                        )?;
+                    }
+                    Ok(None)
+                }),
             Some(actions) => {
                 let mut actions = actions
                     .lock()
@@ -6511,9 +6583,9 @@ fn start(
                     &mut actions,
                     &messages,
                     &mut |request| match request {
-                        TurnRequest::Conversation(wire) => {
-                            outgoing.continue_with(wire, &mut delta, &mut |_| {}, &ended)
-                        }
+                        TurnRequest::Conversation(wire) => outgoing
+                            .continue_with(wire, &mut delta, &mut |_| {}, &ended)
+                            .inspect_err(&mut sent_error),
                         TurnRequest::WebFetch(prompt) => outgoing
                             .helper(prompt)
                             .ok_or_else(|| {
@@ -6581,7 +6653,10 @@ fn start(
         };
         *active.lock().unwrap_or_else(|p| p.into_inner()) = None;
         drop(journal);
-        let _ = send.send(Event::End(outcome));
+        let _ = send.send(Event::End {
+            result: outcome,
+            request_failed,
+        });
     });
     Running {
         worker: Some(worker),

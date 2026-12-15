@@ -4040,6 +4040,490 @@ fn rewind_summary_two_restores_before_sending() {
     assert_eq!(*live, record.provider.requests()[0].messages[..live.len()]);
 }
 
+fn transfer_shell<'a>(
+    boot: &'a mut Boot,
+    source: &Arc<Recording>,
+    target: &Arc<Recording>,
+) -> Shell<'a> {
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: Default::default(),
+        ended: Default::default(),
+    });
+    let actions = Actions::new(Policy::default(), read_places(), effects);
+    let conversation = talk(chat(&[source.clone(), target.clone()]))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut shell = shell(boot, conversation);
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell
+}
+
+fn failing_source(turns: Vec<Vec<Content>>) -> Arc<Recording> {
+    let (provider, release) = anthropic()
+        .turns(turns)
+        .scripted(vec![], Some(answered(400, "failed")));
+    drop(release);
+    provider.shared()
+}
+
+fn fail_first(shell: &mut Shell, source: &Recording) {
+    shell.prompt("A");
+    assert_eq!(source.requests()[0].messages, [user("A")]);
+    assert!(
+        matches!(shell.transcript.last(), Some(Entry::Notice(s)) if s.contains("API Error: 400"))
+    );
+}
+
+// /model asks at selection. If the question is missing, still submit so the
+// mock measures what crossed the Provider boundary without an answer.
+fn switch_and_submit(shell: &mut Shell, target: &Recording, accept: bool, line: &str) {
+    shell.enter("/model openai::openai-default");
+    let asked = shell.screen().iter().any(|r| r == "  Switch model?");
+    assert_eq!(target.requests().len(), 0);
+    if asked {
+        if !accept {
+            shell.key(Key::Down);
+        }
+        shell.key(Key::Enter);
+        assert_eq!(target.requests().len(), 0);
+    }
+    shell.prompt(line);
+    if !asked {
+        assert_eq!(target.requests().len(), 0, "sent without consent");
+    }
+    assert!(asked);
+}
+
+#[test]
+fn failed_turn_same_destination() {
+    let mut boot = Boot::default();
+    let source = failing_source(vec![]);
+    let target = openai().shared();
+    let mut shell = transfer_shell(&mut boot, &source, &target);
+    fail_first(&mut shell, &source);
+    shell.prompt("B");
+    assert_eq!(source.requests()[1].messages, [user("A"), user("B")]);
+    assert!(target.requests().is_empty());
+}
+
+#[test]
+fn failed_turn_switch_yes() {
+    let mut boot = Boot::default();
+    let source = failing_source(vec![]);
+    let target = openai().shared();
+    let mut shell = transfer_shell(&mut boot, &source, &target);
+    fail_first(&mut shell, &source);
+    switch_and_submit(&mut shell, &target, true, "B");
+    assert_eq!(source.requests().len(), 1);
+    assert_eq!(target.requests().len(), 1);
+    assert_eq!(target.requests()[0].messages, [user("A"), user("B")]);
+}
+
+#[test]
+fn failed_turn_switch_no() {
+    for rewind in [false, true] {
+        let mut boot = Boot::default();
+        let source = failing_source(vec![]);
+        let target = openai().shared();
+        let mut shell = transfer_shell(&mut boot, &source, &target);
+        fail_first(&mut shell, &source);
+        if rewind {
+            shell.prompt("later");
+            shell.enter("/rewind");
+            for key in [Key::Up, Key::Enter, Key::Enter] {
+                shell.key(key);
+            }
+            assert_eq!(shell.composer.draft().text(), "later");
+            shell.key(Key::CtrlU);
+        }
+        switch_and_submit(&mut shell, &target, false, "B");
+        assert!(target.requests().is_empty());
+        assert_eq!(
+            source.requests().last().unwrap().messages,
+            [user("A"), user("B")]
+        );
+    }
+}
+
+#[test]
+fn failed_turn_switch_compact() {
+    let mut boot = Boot::default();
+    let source = failing_source(vec![]);
+    let target = openai().shared();
+    let mut shell = transfer_shell(&mut boot, &source, &target);
+    fail_first(&mut shell, &source);
+    switch_and_submit(&mut shell, &target, true, "/compact");
+    assert!(target.requests().is_empty());
+    assert_eq!(
+        shell.transcript.last(),
+        Some(&result(
+            "/compact",
+            "Submit a prompt before compacting this Session."
+        ))
+    );
+    shell.prompt("B");
+    assert_eq!(target.requests()[0].messages, [user("A"), user("B")]);
+}
+
+#[test]
+fn failed_turn_switch_after_tool() {
+    for accept in [true, false] {
+        let mut boot = Boot::default();
+        let source = failing_source(vec![select_tool("one", "WebFetch")]);
+        let target = openai().shared();
+        let mut shell = transfer_shell(&mut boot, &source, &target);
+        fail_first(&mut shell, &source);
+        let mut expected = source.requests()[1].messages.clone();
+        assert!(matches!(&expected[2], Message::UserBlocks(b)
+            if matches!(&b[..], [Content::ToolResult(r)] if r.tool_use_id == "one")));
+        expected.push(user("B"));
+        if accept {
+            switch_and_submit(&mut shell, &target, true, "/compact");
+            assert!(target.requests().is_empty());
+            shell.prompt("B");
+            assert_eq!(target.requests()[0].messages, expected);
+        } else {
+            switch_and_submit(&mut shell, &target, false, "B");
+            assert!(target.requests().is_empty());
+            assert_eq!(source.requests()[2].messages, expected);
+        }
+    }
+}
+
+#[test]
+fn failed_turn_unsent_switch() {
+    let mut boot = Boot::default();
+    let source = anthropic().shared();
+    let target = openai().shared();
+    let mut shell = shell(&mut boot, talk(chat(&[source.clone(), target.clone()])).0);
+    shell.prompt("A");
+    assert!(source.requests().is_empty());
+    shell.enter("/login anthropic");
+    shell.enter("/login openai");
+    shell.enter("/model openai::openai-default");
+    assert!(!shell.screen().iter().any(|r| r == "  Switch model?"));
+    assert!(target.requests().is_empty());
+    shell.prompt("B");
+    assert_eq!(target.requests()[0].messages, [user("B")]);
+}
+
+#[test]
+fn failed_turn_switch_reopened() {
+    let scratch = Scratch::new("failed-transfer");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let source = failing_source(vec![]);
+    let target = openai().shared();
+    let mut shell = transfer_shell(&mut boot, &source, &target);
+    let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    fail_first(&mut shell, &source);
+    drop(shell);
+    let mut shell = transfer_shell(&mut boot, &source, &target);
+    let (writer, kept) = Writer::open(path, &scratch.0, Entrypoint::Shell).unwrap();
+    let reopened = journal::reopen(kept);
+    let recorder = Recorder::reopened(Box::new(writer), &reopened);
+    shell.transcript = shell.conversation.open_journal(recorder, &reopened);
+    switch_and_submit(&mut shell, &target, true, "B");
+    assert_eq!(target.requests().len(), 1);
+    assert_eq!(target.requests()[0].messages, [user("A"), user("B")]);
+}
+
+#[test]
+fn failed_turn_transport_and_status_rows() {
+    for error in [
+        TurnError::Cut,
+        TurnError::Unreachable(Connection::Refused),
+        TurnError::Failed("bad stream".into()),
+        answered(401, "refused"),
+        TurnError::Invalid("local".into()),
+    ] {
+        let sent = !matches!(error, TurnError::Invalid(_));
+        let scratch = Scratch::new("failure-reasons");
+        let path = rewind_path(&scratch.0);
+        let (provider, release) = anthropic().scripted(vec![], Some(error));
+        drop(release);
+        let provider = provider.shared();
+        let mut boot = Boot::default();
+        let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&provider))).0);
+        shell.enter("/login anthropic");
+        shell.transcript.clear();
+        let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+        shell.prompt("A");
+        let rows = shell.transcript.clone();
+        let tail = std::fs::read(&path).unwrap();
+        shell.prompt("B");
+        let live = &provider.requests()[1].messages;
+        drop(shell);
+        if sent {
+            assert_eq!(live, &[user("A"), user("B")]);
+            check_replay(&scratch, tail, &rows, live);
+        } else {
+            assert_eq!(live, &[user("B")]);
+            assert!(!journal_lines(&path)
+                .iter()
+                .any(|r| r["type"] == "turn-error"));
+        }
+    }
+}
+
+#[test]
+fn failed_turn_masks_both_error_fields() {
+    let error = TurnError::Answered(Box::new(Answer {
+        status: 400,
+        message: format!("failed {ANTHROPIC_KEY}"),
+        kind: Some(ANTHROPIC_KEY.into()),
+        ..Default::default()
+    }));
+    let mut boot = Boot::default();
+    let (mut shell, gate) = scripted(&mut boot, vec![], Some(error));
+    drop(gate);
+    let journal = WaitingJournal::default();
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    shell.prompt("A");
+    let records = journal.records.lock().unwrap();
+    assert!(
+        matches!(records.last(), Some(Record::TurnError {text, status: Some(400), kind: Some(kind)})
+        if text == "API Error: 400 failed <token>" && kind == "<token>")
+    );
+}
+
+#[test]
+fn failed_turn_keeps_prompt_and_completed_rounds() {
+    for (base, rounds) in [(false, 0), (true, 0), (true, 1), (true, 2)] {
+        let scratch = Scratch::new("failed-rounds");
+        let path = rewind_path(&scratch.0);
+        let file = r"D:\p\ws\notes.txt";
+        let mut turns = vec![];
+        if base {
+            turns.push(text("ok"));
+        }
+        for id in ["one", "two"].into_iter().take(rounds) {
+            turns.push(vec![read_call(id, file)]);
+        }
+        let (provider, release) = anthropic()
+            .turns(turns)
+            .scripted(vec![], Some(answered(400, "failed")));
+        drop(release);
+        let mut boot = Boot::default();
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            provider.shared(),
+            allow_bash(),
+            None,
+            read_places(),
+            vec![(file.into(), b"notes".to_vec())],
+            true,
+        );
+        let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+        if base {
+            shell.prompt("base");
+        }
+        shell.prompt("A");
+        let rows = shell.transcript.clone();
+        assert!(matches!(rows.last(), Some(Entry::Notice(s)) if s.contains("API Error: 400")));
+        let tail = std::fs::read(&path).unwrap();
+        shell.prompt("B");
+        let requests = record.provider.requests();
+        let live = &requests.last().unwrap().messages;
+        let at = usize::from(base) * 2;
+        assert_eq!(live[at], user("A"));
+        assert_eq!(live.len(), at + rounds * 2 + 2);
+        for (i, id) in ["one", "two"].into_iter().take(rounds).enumerate() {
+            let start = at + 1 + 2 * i;
+            assert_eq!(
+                live[start],
+                Message::AssistantBlocks(vec![read_call(id, file)])
+            );
+            assert!(matches!(&live[start + 1], Message::UserBlocks(b)
+                if matches!(&b[..], [Content::ToolResult(r)] if r.tool_use_id == id)));
+        }
+        assert_eq!(live.last(), Some(&user("B")));
+        shell.enter("/rewind");
+        shell.key(Key::Up);
+        shell.key(Key::Up);
+        assert!(shell.screen().iter().any(|r| r == "  ❯ A"));
+        drop(shell);
+        check_replay(&scratch, tail, &rows, live);
+    }
+}
+
+// Replay the exact bytes saved before the live submission, at the same path
+// (summaries display it). The live writer must have been dropped.
+fn check_replay(scratch: &Scratch, tail: Vec<u8>, rows: &[Entry], live: &[Message]) {
+    let path = rewind_path(&scratch.0);
+    std::fs::write(&path, tail).unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, record) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("Done")]);
+    assert!(record.provider.requests().is_empty());
+    assert_eq!(shell.transcript, rows);
+    let Some(Message::User(next)) = live.last() else {
+        panic!()
+    };
+    shell.prompt(next);
+    assert_eq!(record.provider.requests()[0].messages, live);
+}
+
+#[test]
+fn queued_replacement_is_a_rewind_point_live_and_reopened() {
+    // A completed replacement uses the older journal shape, without a Turn error.
+    let scratch = Scratch::new("replacement-rewind");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![
+            vec![bash_call("held", "echo held", "Print held")],
+            text("Done"),
+        ],
+        allow_bash(),
+        Some(("echo held", Arc::default())),
+        &path,
+    );
+    shell.enter("A");
+    shell.enter("B");
+    shell.wait(|_| record.ran().len() == 1);
+    shell.key(Key::SendNow);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(
+        record.provider.requests()[1].messages[3],
+        Message::UserBlocks(text("B"))
+    );
+    let check = |shell: &mut Shell| {
+        shell.enter("/rewind");
+        shell.key(Key::Up);
+        assert!(shell.screen().iter().any(|row| row == "  ❯ B"));
+    };
+    check(&mut shell);
+    drop(shell);
+    let (mut resumed, _) = journal_shell(&mut boot, vec![], allow_bash(), None, &path);
+    check(&mut resumed);
+}
+
+#[test]
+fn failed_turn_queued_replacement_has_a_reopened_checkpoint() {
+    let scratch = Scratch::new("failed-queue");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let (provider, release) = anthropic()
+        .turns(vec![
+            vec![bash_call("held", "echo held", "Print held")],
+            select_tool("one", "WebFetch"),
+        ])
+        .scripted(
+            vec![Delta::Text(SUMMARY.into())],
+            Some(answered(400, "failed")),
+        );
+    drop(release);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        allow_bash(),
+        Some(("echo held", Arc::default())),
+        read_places(),
+        vec![],
+        true,
+    );
+    let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter("start");
+    shell.enter("queued");
+    shell.wait(|_| record.ran().len() == 1);
+    shell.key(Key::SendNow);
+    shell.wait(|s| !s.conversation.busy());
+    let rows = shell.transcript.clone();
+    let tail = std::fs::read(&path).unwrap();
+    shell.prompt("next");
+    let requests = record.provider.requests();
+    let mut expected = requests[2].messages.clone();
+    assert_eq!(expected[3], Message::UserBlocks(text("queued")));
+    assert_eq!(
+        expected[4],
+        Message::AssistantBlocks(select_tool("one", "WebFetch"))
+    );
+    expected.push(user("next"));
+    assert_eq!(requests[3].messages, expected);
+    drop(shell);
+    std::fs::write(&path, tail).unwrap();
+    let (mut shell, record) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("Done")]);
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    assert!(shell.screen().iter().any(|r| r == "  ❯ queued"));
+    shell.key(Key::Esc);
+    assert_eq!(shell.transcript, rows);
+    assert!(record.provider.requests().is_empty());
+    shell.prompt("next");
+    assert_eq!(record.provider.requests()[0].messages, requests[3].messages);
+}
+
+#[test]
+fn failed_turn_compact_and_summary_boundaries() {
+    for before in [None, Some(false), Some(true)] {
+        let scratch = Scratch::new("failed-boundary");
+        let path = rewind_path(&scratch.0);
+        let mut boot = Boot::default();
+        let (provider, release) = anthropic().scripted(
+            vec![Delta::Text(SUMMARY.into())],
+            Some(answered(400, "failed")),
+        );
+        drop(release);
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            provider.shared(),
+            allow_bash(),
+            None,
+            read_places(),
+            vec![],
+            true,
+        );
+        let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+        shell
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+        shell.prompt("A");
+        if let Some(up_to) = before {
+            shell.prompt("B");
+            summary_at(&mut shell, 1, up_to);
+            assert!(!shell.conversation.rewind_open());
+            shell.key(Key::CtrlU);
+        } else {
+            shell.prompt("/compact");
+        }
+        let rows = shell.transcript.clone();
+        let tail = std::fs::read(&path).unwrap();
+        shell.prompt("next");
+        let requests = record.provider.requests();
+        let summary = &requests[requests.len() - 2].messages;
+        assert_eq!(summary[0], user("A"));
+        let live = &requests.last().unwrap().messages;
+        match before {
+            None => assert!(matches!(&live[..], [Message::Summary(_), Message::User(_)])),
+            Some(false) => assert_eq!(live[0], user("A")),
+            Some(true) => assert!(
+                matches!(&live[..], [Message::UserBlocks(_), Message::UserBlocks(b), ..] if *b == text("B"))
+            ),
+        }
+        drop(shell);
+        check_replay(&scratch, tail, &rows, live);
+    }
+}
+
 fn failed_follow_up_shell<'a>(
     boot: &'a mut Boot,
     path: &Path,
@@ -4116,16 +4600,20 @@ fn reopen_shell<'a>(
 }
 
 #[test]
-#[ignore = "a Turn whose request failed is in the journal but not in the live history"]
 fn rewind_restore_after_failed_follow_up_without_summary() {
     let scratch = Scratch::new("restore-failed-no-summary");
     let path = rewind_path(&scratch.0);
     let mut boot = Boot::default();
     let (mut shell, provider) = failed_follow_up_shell(&mut boot, &path, &scratch.0);
+    shell.transcript.clear();
     for line in ["A", "B", "C"] {
         shell.prompt(line);
     }
-    assert_eq!(provider.requests()[2].messages, [user("B")]);
+    // MEASURED-failed.md, t-live and t-rewind retain A and its tool exchange.
+    let mut expected = provider.requests()[1].messages.clone();
+    expected.push(user("B"));
+    assert_eq!(provider.requests()[2].messages, expected);
+    let before_restore = std::fs::read(&path).unwrap();
     shell.enter("/rewind");
     shell.key(Key::Up);
     shell.key(Key::Up);
@@ -4134,18 +4622,132 @@ fn rewind_restore_after_failed_follow_up_without_summary() {
     shell.key(Key::Enter);
     assert_eq!(shell.composer.draft().text(), "B");
     shell.key(Key::CtrlU);
+    let rows = shell.transcript.clone();
     shell.prompt("D");
     let live = provider.requests().last().unwrap().messages.clone();
-    assert_eq!(live, [user("D")]);
+    *expected.last_mut().unwrap() = user("D");
+    assert_eq!(live, expected);
     drop(shell);
+    std::fs::write(&path, before_restore).unwrap();
     let (mut shell, record) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("E reply")]);
-    shell.prompt("E");
-    let replay = &record.provider.requests()[0].messages;
-    assert_eq!(replay[..live.len()], live);
+    shell.enter("/rewind");
+    for key in [Key::Up, Key::Up, Key::Enter, Key::Enter] {
+        shell.key(key);
+    }
+    assert_eq!(shell.composer.draft().text(), "B");
+    shell.key(Key::CtrlU);
+    assert_eq!(shell.transcript, rows);
+    shell.prompt("D");
+    assert_eq!(record.provider.requests()[0].messages, live);
+    let lines = journal_lines(&path);
+    let error = lines.iter().find(|r| r["type"] == "turn-error").unwrap();
+    let last = lines.iter().rev().find(|r| r["type"] == "user").unwrap();
+    assert_eq!(last["parentUuid"], error["uuid"]);
+}
+
+fn journal_lines(path: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// MEASURED-withdrawn.md, w-live, w-resume and w-first.
+#[test]
+fn withdrawn_prompt_branches_only_after_another_write() {
+    for base in [false, true] {
+        let scratch = Scratch::new("withdrawn-parent");
+        let path = rewind_path(&scratch.0);
+        let mut boot = Boot::default();
+        if base {
+            let (shell, _) = rewind_shell(&mut boot, &scratch, 1);
+            assert!(!shell.transcript.is_empty());
+        }
+        let (provider, release) = anthropic().gated(&["Done"]);
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            provider.shared(),
+            allow_bash(),
+            None,
+            read_places(),
+            vec![],
+            true,
+        );
+        let (writer, reopened) = if base {
+            let (writer, records) =
+                Writer::open(path.clone(), &scratch.0, Entrypoint::Shell).unwrap();
+            (writer, journal::reopen(records))
+        } else {
+            (
+                Writer::create(path.clone(), &scratch.0, Entrypoint::Shell),
+                Reopened::default(),
+            )
+        };
+        let recorder = Recorder::reopened(Box::new(writer), &reopened);
+        shell.transcript = shell.conversation.open_journal(recorder, &reopened);
+        let original = shell.transcript.clone();
+        shell.enter("A");
+        shell.wait(|_| record.provider.requests().len() == 1);
+        let exit = std::fs::read(&path).unwrap();
+        shell.key(Key::Esc);
+        drop(release);
+        assert_eq!(shell.composer.draft().text(), "A");
+        assert_eq!(shell.transcript, original);
+        assert_eq!(std::fs::read(&path).unwrap(), exit);
+        shell.key(Key::CtrlU);
+        shell.prompt("B");
+        let live = &record.provider.requests()[1].messages;
+        let mut expected = reopened.history.clone();
+        expected.push(user("B"));
+        assert_eq!(*live, expected);
+        let rows = shell.transcript.clone();
+        shell.enter("/rewind");
+        assert!(!shell.screen().iter().any(|r| r.trim_end().ends_with(" A")));
+        drop(shell);
+        let lines = journal_lines(&path);
+        let prompts: Vec<_> = lines.iter().filter(|r| r["type"] == "user").rev().collect();
+        assert_eq!(prompts[0]["parentUuid"], prompts[1]["parentUuid"]);
+        let (mut shell, replay) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("Done")]);
+        assert_eq!(shell.transcript, rows);
+        assert!(replay.provider.requests().is_empty());
+        shell.enter("/rewind");
+        shell.key(Key::Up);
+        assert!(shell.screen().iter().any(|r| r == "  ❯ B"));
+        shell.key(Key::Enter);
+        shell.key(Key::Enter);
+        assert_eq!(shell.transcript, original);
+        assert_eq!(shell.composer.draft().text(), "B");
+        shell.key(Key::Enter);
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(replay.provider.requests()[0].messages, *live);
+        drop(shell);
+
+        // Quitting at Escape instead leaves A as the last physical record.
+        std::fs::write(&path, exit).unwrap();
+        let (mut shell, replay) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("Done")]);
+        assert!(replay.provider.requests().is_empty());
+        assert!(shell.composer.draft().is_empty());
+        assert_eq!(shell.transcript[..original.len()], original);
+        assert!(
+            matches!(shell.transcript.last(), Some(Entry::Submitted { line, .. }) if line == "A")
+        );
+        shell.enter("/rewind");
+        shell.key(Key::Up);
+        assert!(shell.screen().iter().any(|r| r == "  ❯ A"));
+        shell.key(Key::Esc);
+        shell.prompt("B");
+        let mut expected = reopened.history;
+        expected.extend([
+            user("A"),
+            Message::AssistantBlocks(text(NO_RESPONSE)),
+            user("B"),
+        ]);
+        assert_eq!(replay.provider.requests()[0].messages, expected);
+    }
 }
 
 #[test]
-#[ignore = "a Turn whose request failed is in the journal but not in the live history"]
 fn rewind_restore_after_withdrawn_prompt_without_summary() {
     let scratch = Scratch::new("restore-withdrawn-no-summary");
     let path = rewind_path(&scratch.0);
@@ -4256,14 +4858,8 @@ fn rewind_summary_restore_after_failed_follow_up() {
     shell.key(Key::Esc);
     shell.prompt("G");
     let replay = &record.provider.requests()[0].messages;
-    // Rewinding to the end of A queues the branch's usual unanswered-Turn
-    // repair for the journal. The live request above has no such message.
-    let mut saved = live;
-    saved.insert(
-        expected.len() - 1,
-        Message::AssistantBlocks(text(NO_RESPONSE)),
-    );
-    assert_eq!(replay[..saved.len()], saved);
+    // MEASURED-failed.md, t-rewind. The error closes A without a synthetic reply.
+    assert_eq!(replay[..live.len()], live);
 }
 
 #[test]

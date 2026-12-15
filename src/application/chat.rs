@@ -1325,6 +1325,14 @@ impl Chat {
         self.sync_combo();
     }
 
+    pub fn retain_failed_turn(&mut self, saved: Vec<Message>) {
+        let responded = !saved.is_empty();
+        self.session.retain_failed_turn(saved);
+        if responded {
+            self.sync_combo();
+        }
+    }
+
     /// The running Turn ended without a reply.
     pub fn fail(&mut self) {
         self.session.fail();
