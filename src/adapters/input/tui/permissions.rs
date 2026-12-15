@@ -261,6 +261,9 @@ impl Permissions {
                     let saved = host.add_rule(kind, &rule, source);
                     self.changes
                         .push(format!("Added {} rule {}", kind.name(), rule.text()));
+                    if let Some(rows) = rule_warning(host, kind, &rule, source) {
+                        self.changes.extend(rows);
+                    }
                     let home = host.home();
                     let warning = |error: NotSaved| not_saved(&error, home.as_deref());
                     self.changes.extend(saved.err().map(warning));
@@ -774,8 +777,49 @@ fn error_rows(error: &str, width: usize) -> Vec<String> {
     rows
 }
 
-/// The settings source a change that was not saved was to be saved in, as the comparator names
-/// it.
+/// The warning for a specific allow rule (permissions-panel-flows-120x40.json, warningBlocked
+/// and warningShadowed). A deny rule for the whole tool is looked for before an ask rule for the
+/// whole tool (chunk-tghfrfc6.js, static reading). Only the three settings files have source
+/// wording in the fixture, so a conflicting rule from another source gives no warning.
+fn rule_warning(
+    host: &dyn View,
+    kind: Kind,
+    rule: &Rule,
+    destination: Source,
+) -> Option<[String; 3]> {
+    if kind != Kind::Allow || rule.content.is_none() {
+        return None;
+    }
+    for (kind, effect, reason) in [
+        (Kind::Deny, "blocked", "Blocked"),
+        (Kind::Ask, "shadowed", "Shadowed"),
+    ] {
+        let Some((_, source)) = host
+            .rules(kind)
+            .into_iter()
+            .find(|(other, _)| other.tool == rule.tool && other.content.is_none())
+        else {
+            continue;
+        };
+        let from = match source {
+            Source::User | Source::Project | Source::Local => source_name(source),
+            Source::CliArg | Source::Session => return None,
+        };
+        let conflict = format!("\"{}\" {} rule", rule.tool, kind.name());
+        let to = source_name(destination);
+        return Some([
+            format!("⚠ Warning: {} is {effect}", rule.text()),
+            format!("  {reason} by {conflict} (from {from})"),
+            format!(
+                "  Fix: Remove the {conflict} from {from}, or remove the specific allow rule \
+                 from {to}"
+            ),
+        ]);
+    }
+    None
+}
+
+/// The source of a rule or an unsaved change, as the comparator names it.
 fn source_name(source: Source) -> &'static str {
     match source {
         Source::CliArg => "CLI argument",

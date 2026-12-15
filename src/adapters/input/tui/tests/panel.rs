@@ -2351,6 +2351,72 @@ fn a_rule_added_in_the_panel_is_saved_where_chosen_and_applies_at_once() {
     assert_eq!(record.ran(), ["echo added"], "the new rule allows it");
 }
 
+/// Both warning cases add the same allow rule to project local settings.
+fn assert_allow_receipt(user: SourceSettings, warning: Option<&str>) {
+    let mut boot = Boot::default();
+    let rules = (Launch::default(), vec![(Source::User, user)]);
+    let (mut shell, _, log) = panel_shell(&mut boot, Vec::new(), rules, Vec::new(), None);
+    shell.enter("/permissions");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    typed(&mut shell, "Bash(echo c09)");
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    shell.key(Key::Esc);
+    assert_eq!(*log.lock().unwrap(), ["add Local allow Bash(echo c09)"]);
+
+    let Some(name) = warning else {
+        assert_eq!(
+            shell.transcript,
+            [result("/permissions", "Added allow rule Bash(echo c09)")]
+        );
+        return;
+    };
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/settings/permissions-panel-flows-120x40.json"
+    ))
+    .unwrap();
+    let screen = shell.screen();
+    let rows = &fixture["screens"][name]["rows"];
+    // Without the auto mode notice, the command is on row 6 instead of row 10.
+    assert_eq!(screen[6], rows["10"]);
+    assert_eq!(screen[7], rows["11"]);
+    assert_eq!(screen[8], rows["12"]);
+    assert_eq!(screen[9], rows["13"]);
+    assert_eq!(screen[10], rows["14"]);
+    if let Some(last) = rows.get("15") {
+        assert_eq!(screen[11], *last);
+    }
+}
+
+#[test]
+fn allow_receipt_blocked_by_bare_deny() {
+    let user = SourceSettings {
+        deny: vec![rule("Bash")],
+        ..SourceSettings::default()
+    };
+    assert_allow_receipt(user, Some("warningBlocked"));
+}
+
+#[test]
+fn allow_receipt_shadowed_by_bare_ask() {
+    let user = SourceSettings {
+        ask: vec![rule("Bash")],
+        ..SourceSettings::default()
+    };
+    assert_allow_receipt(user, Some("warningShadowed"));
+}
+
+#[test]
+fn allow_receipt_without_a_bare_rule_has_no_warning() {
+    let user = SourceSettings {
+        deny: vec![rule("Bash(echo c09)")],
+        ask: vec![rule("Bash(echo *)")],
+        ..SourceSettings::default()
+    };
+    assert_allow_receipt(user, None);
+}
+
 /// add-invalid: an unclosed parenthesis is refused under the field and nothing is saved; Esc
 /// returns to the list with the list focused.
 #[test]
