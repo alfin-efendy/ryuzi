@@ -2543,7 +2543,7 @@ impl Conversation {
             Mode::AcceptEdits => Mode::Plan,
             Mode::Plan | Mode::DontAsk | Mode::BypassPermissions => Mode::Default,
         };
-        judged.cycle_to(mode);
+        judged.cycle_by_key(mode);
     }
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
@@ -2613,7 +2613,7 @@ impl Conversation {
             if self.journal.is_some() {
                 actions.leave_session();
             }
-            actions.restore_tools(&reopened.records);
+            actions.reopen_tools(reopened);
         }
         if !reopened.history.is_empty() {
             if self.transfer_target(reopened).is_some() {
@@ -4473,8 +4473,11 @@ impl Conversation {
             return None;
         }
         let (running, saved) = self.stop_turn(transcript)?;
+        // Plan instructions and exits travel with the prompt, before any reply.
         if running.delivered
-            || !saved.is_empty()
+            || saved
+                .iter()
+                .any(|m| !tools::plan::is_reminder(m) && !tools::plan::is_exit(m))
             || running.received > 0
             || !running.block.is_empty()
             || !running.reply.is_empty()
@@ -4796,11 +4799,12 @@ impl Conversation {
                 }
                 self.chat.finish_with(messages);
             }
+            // Text-only turns can also carry a plan reminder or an exit.
             Ok(Some(turn))
                 if turn
                     .messages
                     .iter()
-                    .any(|m| matches!(m, Message::UserBlocks(_))) =>
+                    .any(|m| matches!(m, Message::UserBlocks(_) | Message::System(_))) =>
             {
                 self.chat.finish_with(turn.messages);
                 transcript.push(worked(self));

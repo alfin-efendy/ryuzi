@@ -194,42 +194,42 @@ fn plan_questions() {
         }
         let requests = mock.finish();
         assert_eq!(requests.len() as i64, case["requests"].integer(), "{name}");
-        assert!(requests[0]["bodyUtf8"]
-            .str()
-            .contains("Plan mode is active"));
+        // plan-mode-questions-120x40.json, firstRequest, and
+        // ask-user-question-invalid-and-modes-120x40.json, s6-plan:
+        // the initial instructions stay at index 1 across tool results.
+        let requests: Vec<Value> = requests
+            .iter()
+            .map(|r| serde_json::from_str(r["bodyUtf8"].str()).unwrap())
+            .collect();
+        assert_reminder(&requests);
+        assert_eq!(requests[0]["messages"].as_array().unwrap().len(), 2);
         for (i, (id, request)) in case["results"]
             .strings()
             .iter()
             .zip(&requests[1..])
             .enumerate()
         {
-            let body = Json::parse(request["bodyUtf8"].str());
-            // turn-keys-120x40.json, s-write-plan: the live plan reminder
-            // follows the result until choice 2 switches to acceptEdits.
-            let messages = body["messages"].array();
-            let last = messages.last().unwrap();
-            let planning = !shortcut || i + 2 < requests.len();
-            assert_eq!(
-                request["bodyUtf8"]
-                    .str()
-                    .matches("Plan mode is active")
-                    .count(),
-                usize::from(planning),
-                "{name} {id}"
-            );
-            let result_message = if planning {
-                assert_eq!(last["role"].str(), "system");
-                assert!(last["content"][0]["text"]
-                    .str()
-                    .contains("Plan mode is active"));
-                &messages[messages.len() - 2]
+            let messages = request["messages"].as_array().unwrap();
+            let tail = &messages.last().unwrap()["content"][0];
+            assert_eq!(tail["cache_control"]["type"], "ephemeral");
+            // Only the shortcut leaves Plan on the last result. The fixture's
+            // Enter cases in plan-mode-questions-120x40.json stay in Plan.
+            let messages = if shortcut && i + 1 == case["results"].array().len() {
+                let (exit, before) = messages.split_last().unwrap();
+                assert_eq!(exit["role"], "system");
+                assert_eq!(tail["text"], exited_plan_mode_text(None));
+                before
             } else {
-                last
+                messages.as_slice()
             };
-            let result = &result_message["content"][0];
-            assert_eq!(result["tool_use_id"].str(), id);
+            assert_eq!(messages.len(), 4 + 2 * i, "{name} {id}");
+            let last = messages.last().unwrap();
+            assert_eq!(last["role"], "user");
+            let result = &last["content"][0];
+            assert_eq!(result["type"], "tool_result");
+            assert_eq!(result["tool_use_id"], id.as_str());
             assert_eq!(
-                result["content"].str(),
+                result["content"],
                 fixture["toolResults"][id.as_str()]
                     .str()
                     .replace("{ws}", &folder)

@@ -19,12 +19,12 @@ use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::process;
 use crate::application::chat::Outgoing;
 use crate::application::retry::Retrying;
+use crate::application::session::Recorder;
 use crate::application::tools::{self, Actions, Effects, Report, Step};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{Grant, Mode, Source};
 use crate::domain::plugin::Inventory;
-use crate::domain::session::Message;
 use crate::domain::turn::{is_blank, is_whitespace, Block, Event, Part, TurnError, Usage};
 
 /// One run's records: its session, the Model ID as sent and its Provider, the permission mode,
@@ -129,14 +129,14 @@ impl Records {
         spending: &mut Spending,
         actions: &mut Actions<E>,
         started: Instant,
-        record: &mut dyn FnMut(&Message) -> Result<(), String>,
+        recorder: &mut Recorder,
     ) -> Result<(), ExitCode> {
         let mut thinking = 0.0;
         let outcome = run.send(
             outgoing,
             spending,
             actions,
-            record,
+            recorder,
             &mut |event| match event {
                 Event::Block(part) => self.part(&part, false),
                 Event::Aborted(part) => self.part(&part, true),

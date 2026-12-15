@@ -3,6 +3,8 @@
 use super::{Actions, Change, Effects, Grant, Judgement, ToolSpec};
 use crate::domain::action::{ToolResult, ToolUse};
 use crate::domain::journal::{PlanDecision, PlanFileId, PlanReview};
+use crate::domain::permission::Mode;
+use crate::domain::session::Message;
 use ring::rand::{SecureRandom, SystemRandom};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -79,8 +81,44 @@ pub(super) fn approved_result(id: &str, approval: &Approval) -> ToolResult {
     ToolResult::ran(id, text, None)
 }
 
-pub(crate) fn is_reminder(message: &crate::domain::session::Message) -> bool {
-    matches!(message, crate::domain::session::Message::System(text) if text.starts_with("Plan mode is active."))
+pub(crate) fn is_reminder(message: &Message) -> bool {
+    matches!(message, Message::System(text) if text.starts_with("Plan mode is active.")
+        || text.starts_with("Plan mode is active again.")
+        || text.starts_with("Plan mode is still active ("))
+}
+
+pub(crate) fn is_exit(message: &Message) -> bool {
+    matches!(message, Message::System(text) if text.starts_with("## Exited Plan Mode\n"))
+}
+
+#[derive(Default)]
+pub(super) struct Reminders<'a> {
+    pub count: usize,
+    latest: Option<&'a str>,
+    prompts_since_last: usize,
+    exited: bool,
+}
+
+/// chunk-apeq4vjx.js, zXo. Only prompts after the latest reminder count.
+pub(super) fn reminders(history: &[Message]) -> Reminders<'_> {
+    let mut seen = Reminders::default();
+    for message in history.iter().rev() {
+        match message {
+            Message::User(_) | Message::ExpandedPrompt { .. } if seen.count == 0 => {
+                seen.prompts_since_last += 1;
+            }
+            _ if is_exit(message) => {
+                seen.exited = true;
+                break;
+            }
+            Message::System(text) if is_reminder(message) => {
+                seen.latest.get_or_insert(text);
+                seen.count += 1;
+            }
+            _ => {}
+        }
+    }
+    seen
 }
 
 pub(super) fn exited_plan_mode(path: Option<&Path>) -> String {
@@ -105,6 +143,7 @@ pub enum PlanEntry {
 pub(crate) struct Plan {
     pub active: bool,
     pub cycled: bool,
+    pub(super) exit_pending: bool,
     path: Option<PathBuf>,
     excluded: Option<PathBuf>,
     exists: bool,
@@ -113,6 +152,7 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub fn clear(&mut self) {
+        self.exit_pending = false;
         self.path = None;
         self.excluded = None;
         self.exists = false;
@@ -127,10 +167,43 @@ impl Plan {
     pub fn owns(&self, path: &Path) -> bool {
         self.owned.is_some() && self.file() == Some(path)
     }
+}
 
-    pub fn instructions(&self) -> Option<String> {
-        let path = self.file()?.display();
-        let action = if self.exists {
+impl Judgement {
+    // Print mode keeps its plan policy without the shell's plan-file grant.
+    pub(super) fn plan_instructions(&self, history: &[Message]) -> Option<String> {
+        if self.shell_mode() != Mode::Plan {
+            return None;
+        }
+        let path = self.plan.path.as_ref()?.display().to_string();
+        let seen = reminders(history);
+        // A reopen before the first Write can give the Session a new path.
+        // Only the current path can suppress the full instructions.
+        if seen.latest.is_some_and(|text| text.contains(&path)) {
+            if seen.prompts_since_last < 5 {
+                return None;
+            }
+            // Reference only (chunk-apeq4vjx.js, eVi and tVi), not measured:
+            // every fifth repeat is full again (blocks 6, 11, ... since entry).
+            if !seen.count.is_multiple_of(5) {
+                return Some(format!(
+                    "Plan mode is still active (the instructions are earlier in the conversation). \
+                     The plan file {path} is the only file you may change. Wait for approval before \
+                     implementing the plan."
+                ));
+            }
+        }
+        if self.plan.exists && seen.exited && seen.count == 0 {
+            return Some(format!(
+                "Plan mode is active again. An earlier plan of this Session is at {path}. \
+                 Read it before planning. If the current request is a different task, replace \
+                 the plan. If it continues the same task, revise the plan with Edit and remove \
+                 what no longer applies. This is the only file you may change. Include the \
+                 relevant files, steps and verification. Wait for approval before implementing \
+                 the plan."
+            ));
+        }
+        let action = if self.plan.exists {
             format!("Read the existing plan at {path} and revise it with Edit.")
         } else {
             format!("Create the plan at {path} with Write.")
@@ -153,7 +226,6 @@ impl<E: Effects> Actions<E> {
     pub(super) fn restore_plan(&self, profile: &Path, records: &[crate::domain::journal::Record]) {
         use crate::domain::action::{Content, Outcome};
         use crate::domain::journal::Record;
-        use crate::domain::session::Message;
 
         let mut prior = records.iter().rev();
         let Some(Record::PlanWrite(Message::UserBlocks(results), owner)) =
@@ -230,14 +302,26 @@ impl<E: Effects> Actions<E> {
         }
     }
 
-    /// Name the file on the first planning request. Only a write creates the folder.
-    pub fn prepare_plan(&self, profile: &Path, prompt: &str) -> Option<String> {
+    // Use the grant's file check even for an exit, when the live grant has ended.
+    fn has_plan_file(&self, mut plan: Plan) -> bool {
+        plan.active = true;
+        plan.file()
+            .is_some_and(|path| self.plan_file(&plan, path, false))
+    }
+
+    pub(super) fn plan_exit_path(&self) -> Option<PathBuf> {
         let plan = self.judged().plan.clone();
-        if !plan.active {
-            return None;
+        let path = plan.path.clone()?;
+        self.has_plan_file(plan).then_some(path)
+    }
+
+    /// Name the file on the first planning request. Only a write creates the folder.
+    pub fn prepare_plan(&self, profile: &Path, prompt: &str) {
+        if self.mode() != Mode::Plan {
+            return;
         }
-        let path = plan.path;
-        let path = path.or_else(|| {
+        let mut plan = self.judged().plan.clone();
+        plan.path = plan.path.or_else(|| {
             let folder = self.places().resolve(&profile.join("plans"));
             let excluded = plan.excluded.as_deref();
             choose(&folder, prompt, |p| {
@@ -245,11 +329,11 @@ impl<E: Effects> Actions<E> {
             })
             .filter(|p| Some(p.as_path()) != excluded)
         });
-        let exists = path.as_deref().is_some_and(|p| self.effects.exists(p));
+        let path = plan.path.clone();
+        let exists = self.has_plan_file(plan);
         let mut judged = self.judged();
         judged.plan.path = path;
         judged.plan.exists = exists;
-        judged.plan.instructions()
     }
 
     // chunk-jr8btpsj.js ll, rgt and iNe. Only the main Session's own file, never
@@ -456,8 +540,7 @@ mod exit_plan_tests {
         judged, run_turn, Answer, Cancel, Check, Inquiry, Report, TurnRequest,
     };
     use crate::domain::action::{Content, Outcome};
-    use crate::domain::permission::{Mode, Places, Policy};
-    use crate::domain::session::Message;
+    use crate::domain::permission::{Places, Policy};
     use crate::domain::turn::{Reply, Timeline, Usage};
     use serde_json::{json, Map, Value};
     use std::collections::HashMap;
@@ -563,6 +646,76 @@ mod exit_plan_tests {
             },
             requests: 1,
             content,
+        }
+    }
+
+    #[test]
+    fn plan_reminder_ignores_unused_prefixes() {
+        for text in ["Plan mode still active (", "## Re-entering Plan Mode\n"] {
+            assert!(!is_reminder(&Message::System(text.into())));
+        }
+    }
+
+    #[test]
+    fn plan_reminder_full_every_fifth_repeat_until_exit() {
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan.");
+        let judged = actions.judged();
+        let mut history = Vec::new();
+        let full = judged.plan_instructions(&history).unwrap();
+        for block in 1..=12 {
+            let text = judged.plan_instructions(&history).unwrap();
+            if matches!(block, 1 | 6 | 11) {
+                assert_eq!(text, full);
+            } else {
+                assert!(text.starts_with("Plan mode is still active"));
+            }
+            history.push(Message::System(text));
+            assert!(judged.plan_instructions(&history).is_none());
+            history.extend(vec![Message::User("Continue.".into()); 5]);
+        }
+        history.push(Message::System(exited_plan_mode(None)));
+        assert_eq!(judged.plan_instructions(&history), Some(full));
+    }
+
+    #[test]
+    fn plan_reminders_count_submitted_prompts_between_attachments() {
+        let mut actions = Actions::new(Policy::default(), places(), Disk::default()).interactive();
+        actions.set_shell_mode(Mode::Plan);
+        actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
+        let mut history = Vec::new();
+        for turn in 0..=6 {
+            history.push(Message::User(format!("Prompt {turn}")));
+            let mut sent = Vec::new();
+            let outcome = run_turn(
+                &mut actions,
+                &history,
+                &mut |request| {
+                    let TurnRequest::Conversation(messages) = request else {
+                        panic!()
+                    };
+                    sent.push(messages.iter().filter(|m| is_reminder(m)).count());
+                    if turn == 5 && sent.len() == 1 {
+                        let read = call("r", "Read", json!({"file_path": "missing"}));
+                        return Ok(make_reply(vec![Content::ToolUse(read)], "tool_use"));
+                    }
+                    Ok(make_reply(vec![Content::Text("Done.".into())], "end_turn"))
+                },
+                &mut |_, _| Answer::Yes,
+                &mut |_| {},
+                &Cancel::default(),
+                &mut |_, _| Ok(()),
+            )
+            .unwrap();
+            // The prompt scan sees prior history. The post-tool scan also
+            // sees the fifth prompt since the first reminder.
+            match turn {
+                5 => assert_eq!(sent, [1, 2]),
+                6 => assert_eq!(sent, [2]),
+                _ => assert_eq!(sent, [1]),
+            }
+            history.extend(outcome.messages);
         }
     }
 
@@ -681,10 +834,11 @@ mod exit_plan_tests {
         use crate::domain::journal::{reopen, Record};
         let scratch = Scratch::new("plan-resume");
         let start = || {
+            let mut policy = Policy::default();
+            policy.mode = Mode::Plan;
             let mut actions =
-                Actions::new(Policy::default(), places(), Local::new(|_| None, false))
-                    .interactive();
-            actions.set_shell_mode(Mode::Plan);
+                Actions::new(policy, places(), Local::new(|_| None, false)).interactive();
+            actions.set_shell_mode(actions.mode());
             actions.set_plan_profile(Some(scratch.0.clone()));
             actions
         };
@@ -737,13 +891,10 @@ mod exit_plan_tests {
                     panic!()
                 };
                 assert_eq!(messages.iter().filter(|m| is_reminder(m)).count(), 1);
-                let instruction = format!(
-                    "Read the existing plan at {} and revise it with Edit.",
-                    path.display()
-                );
-                assert!(messages.iter().any(|message| matches!(message,
-                    Message::System(text) if is_reminder(message) && text.contains(&instruction)
-                )));
+                // MEASURED-plan-mode.md, pm-file and pm-reopen: replay the original.
+                assert_eq!(messages[1], history[1]);
+                assert!(matches!(&messages[1], Message::System(text)
+                    if text.contains(&format!("Create the plan at {} with Write.", path.display()))));
                 Ok(make_reply(vec![exit()], "tool_use"))
             },
             &mut |_, inquiry| {
@@ -769,6 +920,13 @@ mod exit_plan_tests {
         let plan = other.judged().plan.clone();
         assert_eq!(plan.file(), Some(path.as_path()));
         assert!(other.read_plan(&plan, &path).is_none());
+        assert!(!other.plan_file(&plan, &path, false));
+        assert!(other.plan_exit_path().is_none());
+        assert!(other
+            .judged()
+            .plan_instructions(&[])
+            .unwrap()
+            .contains("Create the plan at"));
     }
 
     #[test]

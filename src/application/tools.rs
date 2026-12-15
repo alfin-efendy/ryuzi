@@ -934,12 +934,21 @@ impl Judgement {
         }
     }
 
+    /// A mode change outside plan approval needs an exit on the next request.
+    pub fn cycle_by_key(&mut self, mode: Mode) {
+        if self.plan.active {
+            self.plan.exit_pending = true;
+        }
+        self.cycle_to(mode);
+    }
+
     pub fn cycle_to(&mut self, mode: Mode) {
         self.mode_revision += 1;
         // The launch policy still holds Plan on first entry. Subsequent entries
         // come from the composer, even if the Session initially launched in plan.
         if mode == Mode::Plan && !self.plan.active {
             self.plan.cycled = self.policy.mode != Mode::Plan;
+            self.plan.exit_pending = false;
         }
         self.plan.active = mode == Mode::Plan;
         self.policy.mode = if self.plan.active {
@@ -977,11 +986,12 @@ impl Judgement {
                 (Grant::Rule(Source::Session), added.then(|| dir.clone()))
             }
             Offer::AcceptEdits | Offer::AcceptEditsFromPlan => {
-                self.cycle_to(Mode::AcceptEdits);
+                // Unmeasured order. Follow the measured mode-key and resumed-launch exits.
+                self.cycle_by_key(Mode::AcceptEdits);
                 (Grant::Mode, None)
             }
             Offer::AcceptEditsIn(dir) => {
-                self.cycle_to(Mode::AcceptEdits);
+                self.cycle_by_key(Mode::AcceptEdits);
                 (
                     Grant::Mode,
                     self.places.add(dir.clone()).then(|| dir.clone()),
@@ -1252,6 +1262,14 @@ impl<E: Effects> Actions<E> {
     pub fn with_tool_search(self, var: impl Fn(&str) -> Option<String>) -> Self {
         self.judged().discovery.disabled = var("ENABLE_TOOL_SEARCH").as_deref() == Some("false");
         self
+    }
+
+    /// A non-planning launch closes any planning instructions still in history.
+    pub fn reopen_tools(&self, reopened: &crate::domain::journal::Reopened) {
+        self.restore_tools(&reopened.records);
+        let mut judged = self.judged();
+        judged.plan.exit_pending =
+            judged.shell_mode() != Mode::Plan && plan::reminders(&reopened.history).count > 0;
     }
 
     pub fn restore_tools(&self, records: &[crate::domain::journal::Record]) {
@@ -3094,6 +3112,22 @@ pub fn run_turn<E: Effects>(
     };
     let result =
         |result: &ToolResult| Message::UserBlocks(vec![Content::ToolResult(result.clone())]);
+    let plan_exit = |path: Option<PathBuf>, mode| {
+        let message = Message::System(plan::exited_plan_mode(path.as_deref()));
+        let detail = RecordDetail::Exit(path.map(|p| p.display().to_string()), mode);
+        (message, detail)
+    };
+    // A replacement is the current submission for reminder scans, but the
+    // original prompt still names the plan file.
+    let submitted = messages
+        .iter()
+        .rposition(|message| {
+            matches!(
+                message,
+                Message::User(_) | Message::ExpandedPrompt { .. } | Message::UserBlocks(_)
+            )
+        })
+        .unwrap_or(messages.len());
     let prompt = messages
         .iter()
         .rev()
@@ -3107,17 +3141,32 @@ pub fn run_turn<E: Effects>(
     let mut denials = Vec::new();
     let mut total: Option<Reply> = None;
     loop {
-        // Keep a single reminder in its original position. While planning,
-        // refresh its file instruction after Write and on resume.
-        let prior = wire.len();
-        if let Some(text) = actions
-            .plan_profile
-            .as_deref()
-            .and_then(|profile| actions.prepare_plan(profile, prompt))
-        {
-            match wire.iter().position(plan::is_reminder) {
-                Some(at) => wire[at] = Message::System(text),
-                None => wire.push(Message::System(text)),
+        // tVi scans before the submitted prompt, even when a files-only
+        // rewind put a disk-change note after it. After tools it sees both.
+        let history = if total.is_none() {
+            &messages[..submitted]
+        } else {
+            &wire[..]
+        };
+        let reminder = actions.plan_profile.as_deref().and_then(|profile| {
+            actions.prepare_plan(profile, prompt);
+            actions.judged().plan_instructions(history)
+        });
+        if let Some(text) = reminder {
+            let reminder = Message::System(text);
+            record(&reminder, None)?;
+            added.push(reminder.clone());
+            wire.push(reminder);
+        } else if actions.judged().plan.exit_pending && plan::reminders(history).count > 0 {
+            // nVi: a prior exit (including approval) closes this reminder.
+            let path = actions.plan_exit_path();
+            let judged = actions.judged();
+            let mode = judged.shell_mode();
+            if judged.plan.exit_pending && mode != Mode::Plan {
+                let (exit, detail) = plan_exit(path, mode);
+                record(&exit, Some(detail))?;
+                added.push(exit.clone());
+                wire.push(exit);
             }
         }
         let reply = send(TurnRequest::Conversation(&wire))?;
@@ -3129,21 +3178,6 @@ pub fn run_turn<E: Effects>(
                 _ => None,
             })
             .collect();
-        if wire.len() > prior {
-            let judged = actions.judged();
-            if calls.iter().any(|call| {
-                call.name == plan::SPEC.name
-                    || (matches!(call.name.as_str(), "Write" | "Edit")
-                        && call
-                            .file_path()
-                            .is_some_and(|p| judged.plan.file() == Some(Path::new(p))))
-            }) {
-                record(&wire[prior], None)?;
-                added.push(wire[prior].clone());
-            } else {
-                wire.truncate(prior);
-            }
-        }
         let tool_use = reply.stop_reason.as_deref() == Some("tool_use");
         let blocks =
             (!reply.content.is_empty()).then(|| Message::AssistantBlocks(reply.content.clone()));
@@ -3419,14 +3453,8 @@ pub fn run_turn<E: Effects>(
         }
         let mut messages = vec![Message::UserBlocks(results)];
         if let Some((plan_path, mode)) = exited_plan {
-            let exited = Message::System(plan::exited_plan_mode(plan_path.as_deref()));
-            record(
-                &exited,
-                Some(RecordDetail::Exit(
-                    plan_path.map(|p| p.display().to_string()),
-                    mode,
-                )),
-            )?;
+            let (exited, detail) = plan_exit(plan_path, mode);
+            record(&exited, Some(detail))?;
             messages.push(exited);
         }
         if !directories.is_empty() {
@@ -4554,6 +4582,7 @@ mod tests {
         unreadable: Option<PathBuf>,
         during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
+        enter_on_plan_probe: std::cell::Cell<Option<SharedJudgement>>,
         files: HashMap<PathBuf, Vec<u8>>,
         folders: Vec<PathBuf>,
         commands: Vec<String>,
@@ -4633,6 +4662,9 @@ mod tests {
         }
 
         fn plan_entry(&self, path: &Path) -> Option<PlanEntry> {
+            if let Some(shared) = self.enter_on_plan_probe.take() {
+                judged(&shared).cycle_by_key(Mode::Plan);
+            }
             if !self.missing_or_regular_file(path)
                 || path.ancestors().skip(1).any(|p| self.files.contains_key(p))
             {
@@ -4900,10 +4932,10 @@ mod tests {
         assert!(matches!(actions.check(&write(path)), Check::Ask(_)));
         actions.effects.links.clear();
         actions.prepare_plan(profile, "Next.");
-        let instructions = actions.judged().plan.instructions().unwrap();
+        let instructions = actions.judged().plan_instructions(&[]).unwrap();
         assert!(instructions.contains("existing plan"));
         actions.set_shell_mode(Mode::Default);
-        assert!(actions.judged().plan.instructions().is_none());
+        assert!(actions.judged().plan_instructions(&[]).is_none());
         assert!(matches!(actions.check(&write(path)), Check::Ask(_)));
         actions.set_shell_mode(Mode::Plan);
         actions
@@ -5202,6 +5234,41 @@ mod tests {
         assert_eq!(started, ["a"]);
         assert_eq!(asked, ["b"]);
         assert_eq!(memory.files.len(), 1);
+    }
+
+    #[test]
+    fn plan_reminder_reentry_during_exit_probe() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).interactive();
+        let profile = PathBuf::from(r"D:\p\profile");
+        actions.set_shell_mode(Mode::Plan);
+        actions.prepare_plan(&profile, "Plan.");
+        actions.set_plan_profile(Some(profile));
+        let reminder = actions.judged().plan_instructions(&[]).unwrap();
+        actions.judged().cycle_by_key(Mode::Default);
+        actions.judged().cycle_by_key(Mode::AcceptEdits);
+        actions
+            .effects
+            .enter_on_plan_probe
+            .set(Some(actions.judgement()));
+        let messages = [Message::System(reminder), Message::User("Next.".into())];
+        run_turn(
+            &mut actions,
+            &messages,
+            &mut |wire| {
+                assert_eq!(wire, messages);
+                Ok(reply(vec![Content::Text("Done.".into())], "end_turn"))
+            },
+            &mut |_, _| unreachable!(),
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |message| {
+                assert!(!plan::is_exit(message));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(actions.mode(), Mode::Plan);
     }
 
     #[test]

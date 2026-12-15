@@ -27,9 +27,10 @@ use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
 use crate::application::retry::{Interrupt, Retrying};
+use crate::application::session::Recorder;
 use crate::application::tools::Notification;
 use crate::application::tools::{
-    run_turn, Actions, Answer, Cancel, Effects, Report, Step, TurnRequest,
+    run_turn, Actions, Answer, Cancel, Effects, RecordDetail, Report, Step, TurnRequest,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
@@ -128,7 +129,7 @@ impl<P: FnOnce()> Configured<P> {
         mut outgoing: Outgoing,
         spending: &mut Spending,
         actions: &mut Actions<E>,
-        record: &mut dyn FnMut(&Message) -> Result<(), String>,
+        recorder: &mut Recorder,
         event: &mut dyn FnMut(Event),
         observe: &mut dyn FnMut(Step<'_>),
     ) -> Result<Printed, TurnError> {
@@ -268,7 +269,10 @@ impl<P: FnOnce()> Configured<P> {
                 observe(step);
             },
             &Cancel::with_interrupt(self.interrupt.clone()),
-            &mut |message, _| record(message),
+            &mut |message, detail| match detail {
+                Some(RecordDetail::Exit(path, mode)) => recorder.exited_plan(message, path, mode),
+                _ => recorder.message(message),
+            },
         );
         if let Some(model) = self.chat.combo_model() {
             self.model = model;
@@ -295,7 +299,7 @@ impl<P: FnOnce()> Configured<P> {
                 };
                 if matches!(end, End::Budget(_)) && !reply.content.is_empty() {
                     let blocks = Message::AssistantBlocks(reply.content.clone());
-                    if let Err(why) = record(&blocks) {
+                    if let Err(why) = recorder.message(&blocks) {
                         self.chat.fail();
                         return Err(TurnError::Failed(format!(
                             "the Session could not be recorded: {why}"
@@ -502,7 +506,8 @@ pub fn run<P: FnOnce(), E: Effects>(
         return ExitCode::FAILURE;
     };
     let reopened = &session.reopened;
-    actions.restore_tools(&reopened.records);
+    actions.set_plan_profile(profile::data_dir());
+    actions.reopen_tools(reopened);
     let route = reopened.route.as_deref();
     if let Err(refusal) = run.chat.reopen_headless(reopened.history.clone(), route) {
         cli::report(format_args!("Error: {}", selection::refused(&refusal)));
@@ -549,8 +554,6 @@ pub fn run<P: FnOnce(), E: Effects>(
         return code;
     }
     if options.output == OutputFormat::StreamJson {
-        let recorder = &mut session.recorder;
-        let record = &mut |message: &Message| recorder.message(message);
         let mut records = Records::new(
             run.model.clone(),
             actions.mode(),
@@ -564,7 +567,7 @@ pub fn run<P: FnOnce(), E: Effects>(
             &mut spending,
             &mut actions,
             started,
-            record,
+            &mut session.recorder,
         ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(code) => code,
@@ -576,13 +579,11 @@ pub fn run<P: FnOnce(), E: Effects>(
         io::stdout().is_terminal(),
     );
     let mut notices = Notices::new(started);
-    let recorder = &mut session.recorder;
-    let record = &mut |message: &Message| recorder.message(message);
     let outcome = run.send(
         outgoing,
         &mut spending,
         &mut actions,
-        record,
+        &mut session.recorder,
         &mut |event| {
             if let (true, Event::Retry(retrying)) = (console, event) {
                 if let Some(notice) = notices.notice(&retrying, Instant::now()) {
@@ -708,13 +709,11 @@ fn print_turn<P: FnOnce(), E: Effects>(
     (notices, console): (&mut Notices, bool),
     session: &mut Opened,
 ) -> Result<Printed, TurnError> {
-    let recorder = &mut session.recorder;
-    let record = &mut |message: &Message| recorder.message(message);
     run.send(
         outgoing,
         spending,
         actions,
-        record,
+        &mut session.recorder,
         &mut |event| {
             if let (true, Event::Retry(retrying)) = (console, event) {
                 if let Some(notice) = notices.notice(&retrying, Instant::now()) {
@@ -931,15 +930,13 @@ fn answer_records<P: FnOnce(), E: Effects>(
             return code;
         }
         records.init(&actions, run.key_source);
-        let recorder = &mut session.recorder;
-        let record = &mut |message: &Message| recorder.message(message);
         if let Err(code) = records.turn(
             &mut run,
             outgoing,
             &mut spending,
             &mut actions,
             started,
-            record,
+            &mut session.recorder,
         ) {
             return code;
         }

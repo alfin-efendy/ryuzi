@@ -575,6 +575,67 @@ const PICKER: &str =
     include_str!("../../../../../fixtures/sessions/rewind-picker-open-cancel-120x40.json");
 const EDGES: &str = include_str!("../../../../../fixtures/sessions/rewind-edges-120x40.json");
 
+/// Replay the files-only restore with four follow-ups since entering plan mode.
+/// chunk-apeq4vjx.js, zXo counts the fifth prompt on the next pass.
+#[test]
+fn plan_reminder_after_files_only_rewind() {
+    use crate::application::tools::plan::is_reminder;
+
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/sessions/rewind-files-120x40.json"
+    ))
+    .unwrap();
+    let steps = &fixture["launches"][0]["steps"];
+    let scratch = Scratch::new("plan-rewind");
+    let mut boot = Boot::default();
+    let notes = scratch.0.join("notes.txt");
+    let mut replies = vec![vec![read_call("read", notes.to_str().unwrap())]];
+    replies.extend(vec![text("Done."); 7]);
+    let (mut shell, record) = rewind_turns(&mut boot, &scratch, 2, replies);
+    shell.key(Key::BackTab);
+    shell.key(Key::BackTab);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    shell.prompt("Plan the marker.");
+    for i in 1..=4 {
+        shell.prompt(&format!("Follow-up {i}"));
+    }
+    let before = record.provider.requests();
+    assert!(before[3].messages.last().is_some_and(is_reminder));
+    shell.enter(steps[2]["input"]["text"].as_str().unwrap());
+    // Select "Edit the notes." despite the extra planning turns.
+    for key in [
+        Key::Home,
+        Key::Down,
+        Key::Enter,
+        Key::Down,
+        Key::Down,
+        Key::Enter,
+    ] {
+        shell.key(key);
+    }
+    assert_eq!(
+        std::fs::read_to_string(&notes).unwrap(),
+        "line one\nline two\nline three\n"
+    );
+    let prompt = steps[5]["input"]["text"].as_str().unwrap();
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    shell.prompt(prompt);
+    shell.prompt("Continue.");
+    let requests = record.provider.requests();
+    let fifth = &requests[requests.len() - 2].messages;
+    let sixth = &requests.last().unwrap().messages;
+    assert!(fifth.starts_with(&before.last().unwrap().messages));
+    assert_eq!(fifth.iter().filter(|m| is_reminder(m)).count(), 1);
+    let request = steps[5]["requests"][1].as_str().unwrap();
+    let (_, note) = request.split_once("starts '").unwrap();
+    let (prefix, _) = note.split_once("'. Nothing").unwrap();
+    let prefix = prefix.replace("{workspace}", &scratch.0.display().to_string());
+    assert!(matches!(&fifth[fifth.len() - 2..],
+        [Message::User(line), Message::System(note)] if line == prompt && note.starts_with(&prefix)));
+    assert!(sixth.last().is_some_and(is_reminder));
+    assert_eq!(sixth.iter().filter(|m| is_reminder(m)).count(), 2);
+}
+
 /// rewind-files-120x40.json, files and filesbash. Mirror the shell's append on disk.
 #[test]
 fn rewind_files_keeps_the_transcript_and_reports_only_the_rewritten_file() {

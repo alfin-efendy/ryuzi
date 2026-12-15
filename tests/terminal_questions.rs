@@ -637,7 +637,7 @@ fn replay(case: &Value) {
         }
         prev_tools = Some(body["tools"].clone());
 
-        let all_messages = body["messages"].as_array().unwrap().as_slice();
+        let messages = body["messages"].as_array().unwrap().as_slice();
         let count = recorded["messageCount"].as_u64().unwrap() as usize;
         let check_plan_file = |text: &str| {
             let path = banner.as_deref().unwrap();
@@ -646,31 +646,7 @@ fn replay(case: &Value) {
                 "{case_name} req {i} plan file"
             );
         };
-        // Open difference: in ask-user-question-invalid-and-modes-120x40.json
-        // (s6-plan, request 1), the comparator sends no plan-mode reminder
-        // after the tool result. Ryuzi sends the plan instructions there
-        // and puts the tool result's cache marker on that reminder.
-        let (messages, reminder) =
-            if case_name == "s6-plan" && i > 0 && all_messages.len() == count + 1 {
-                let (last, prior) = all_messages.split_last().unwrap();
-                assert_eq!(last["role"], "system", "{case_name} req {i} reminder role");
-                let content = &last["content"];
-                check_plan_file(
-                    content
-                        .as_str()
-                        .or_else(|| content[0]["text"].as_str())
-                        .unwrap(),
-                );
-                (prior, Some(last))
-            } else {
-                (all_messages, None)
-            };
         assert_eq!(messages.len(), count, "{case_name} req {i} messageCount");
-        assert_eq!(
-            reminder.is_some(),
-            all_messages.len() > count,
-            "{case_name} req {i} extra plan reminder"
-        );
         let kept = recorded["messagesKeptFromTheRequestBefore"]
             .as_u64()
             .unwrap() as usize;
@@ -712,7 +688,7 @@ fn replay(case: &Value) {
                     );
                     // ask-user-question-invalid-and-modes-120x40.json records the plan
                     // instructions in the second message of both s6-plan requests.
-                    if case_name == "s6-plan" && reminder.is_none() {
+                    if case_name == "s6-plan" {
                         assert_eq!(idx, 1);
                         check_plan_file(text);
                     }
@@ -732,19 +708,6 @@ fn replay(case: &Value) {
                     if is_tool_result {
                         let mut want = entry["content"].clone();
                         let mut got = actual["content"].clone();
-                        if let Some(marker) =
-                            reminder.and_then(|r| r["content"][0].get("cache_control"))
-                        {
-                            let expected_marker = want[0]
-                                .as_object_mut()
-                                .unwrap()
-                                .remove("cache_control")
-                                .unwrap();
-                            assert_eq!(
-                                marker, &expected_marker,
-                                "{case_name} req {i} reminder cache_control"
-                            );
-                        }
                         // ADR 0025 keeps the denial sentence and gives Ryuzi its own guidance.
                         if case_name == "s6-dontask" {
                             for blocks in [&mut want, &mut got] {

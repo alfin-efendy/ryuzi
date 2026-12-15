@@ -146,6 +146,58 @@ fn tool_search_reopens_in_print() {
     }
 }
 
+#[test]
+fn print_resume_records_plan_exit_once() {
+    for mode in ["default", "acceptEdits"] {
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start(dirs.harness(), "Done.");
+        let config = dirs.dir("config");
+        let id = "52bec15a-53b3-4d2c-826c-b8afdb931640";
+        let send = |flag: &str, mode: &str| {
+            let mut command = dirs.command(&["-p", "Next.", flag, id, "--permission-mode", mode]);
+            command
+                .env("RYUZI_CONFIG_DIR", config)
+                .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+                .env("ANTHROPIC_MODEL", MODEL)
+                .env("ANTHROPIC_BASE_URL", mock.base_url())
+                .envs(dirs.git_guard());
+            let output = feed(&mut command);
+            assert!(output.status.success(), "{output:?}");
+        };
+        send("--session-id", "plan");
+        send("--resume", mode);
+        let path = common::entries_of(config)
+            .into_iter()
+            .find(|p| p.ends_with(&format!("{id}.jsonl")))
+            .unwrap();
+        let journal = fs::read_to_string(config.join(path)).unwrap();
+        let records: Vec<serde_json::Value> = journal
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let exit = records
+            .iter()
+            .position(|r| r["attachment"]["type"] == "plan_mode_exit")
+            .expect("missing PlanExit after resume");
+        assert_eq!(records[exit + 1]["type"], "permission-mode");
+        assert_eq!(records[exit + 1]["permissionMode"], mode);
+
+        send("--resume", mode);
+        let requests = mock.finish();
+        assert_eq!(requests.len(), 3);
+        for request in &requests[1..] {
+            let body = Json::parse(request["bodyUtf8"].str());
+            assert_eq!(
+                body["messages"]
+                    .to_text()
+                    .matches("## Exited Plan Mode")
+                    .count(),
+                1
+            );
+        }
+    }
+}
+
 /// The dummy key the adapter is given.
 const DUMMY_KEY: &str = "sk-ant-mock-not-a-real-key";
 /// The Model the fixtures' requests name, given through `ANTHROPIC_MODEL` (ADR 0020).
@@ -1127,8 +1179,21 @@ fn print_disallowed_tools_remove_bash_and_plan_mode_asks_as_the_default_mode() {
         assert_eq!(run.stderr(), "", "{name}");
         assert_eq!(run.code(), Some(0), "{name}");
         assert_eq!(run.requests.len(), 2, "{name}");
-        for body in run.bodies() {
+        for (i, body) in run.bodies().iter().enumerate() {
             assert!(body.get("safeguards").is_none(), "{name}: ADR 0025");
+            // disallowed-tools-and-plan-print.json, requestShape. The
+            // instructions stay with the environment after the Bash result.
+            if argv.contains(&"plan") {
+                let messages = body["messages"].array();
+                assert_eq!(messages.len(), 2 + 2 * i, "{name}");
+                assert_eq!(messages[1]["role"].str(), "system");
+                assert!(messages[1].to_text().contains("Plan mode is active"));
+                let last = messages.last().unwrap();
+                assert_eq!(
+                    last["content"][0]["cache_control"]["type"].str(),
+                    "ephemeral"
+                );
+            }
         }
         let result = run.result();
         assert_success(&result, 2, name);

@@ -4900,6 +4900,43 @@ fn plan_switch_during_bash(entering: bool) {
         matches!(requests[1].messages.last(), Some(Message::System(text)) if text.contains("Create the plan at")),
         entering
     );
+    if !entering {
+        assert!(matches!(requests[1].messages.last(),
+            Some(Message::System(text)) if text.starts_with("## Exited Plan Mode\n")));
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn plan_reminder_write_accept_edits_exits_once() {
+    use crate::application::tools::plan::{is_exit, is_reminder};
+
+    let mut boot = Boot::default();
+    let path = r"D:\p\ws\note.txt";
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    let turns = vec![
+        vec![write_call("w", path, "note")],
+        text("Done."),
+        text("OK."),
+    ];
+    let (mut shell, record) = tool_shell(&mut boot, turns, policy, None);
+    shell.enter("Write the note.");
+    shell.wait(|s| s.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Char('2'));
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+    assert_eq!(record.file(path).as_deref(), Some("note"));
+    shell.prompt("Next.");
+    let requests = record.provider.requests();
+    assert!(requests[1].messages.last().is_some_and(is_exit));
+    for request in &requests[1..] {
+        assert_eq!(
+            request.messages.iter().filter(|m| is_reminder(m)).count(),
+            1
+        );
+        assert_eq!(request.messages.iter().filter(|m| is_exit(m)).count(), 1);
+    }
 }
 
 /// fixtures/authorization/prompt-digits-and-mode-cycle-120x40.json, editPrompt,
@@ -4930,6 +4967,11 @@ fn plan_shift_tab_selects_accept_edits() {
         shell.wait(|s| !s.conversation.busy());
         assert_eq!(record.file(path).as_deref(), Some("two"));
         assert_eq!(shell.screen()[39], ACCEPT_EDITS_FOOTER);
+        // Choice 2 still sends the tool result before the mode exit.
+        let requests = record.provider.requests();
+        let (exit, before) = requests[1].messages.split_last().unwrap();
+        assert!(matches!(before.last(), Some(Message::UserBlocks(_))));
+        assert!(crate::application::tools::plan::is_exit(exit));
     }
 }
 
@@ -5012,7 +5054,7 @@ fn plan_disk_replay_across_two_turns() {
         assert_eq!(requests.len(), 5);
         for (i, request) in requests.iter().enumerate() {
             // plan-dialog-no-auto-outcomes-120x40.json fixes the position.
-            // After a Write, the file exists even for a fresh name.
+            // MEASURED-plan-mode.md, pm-file: Write leaves this block intact.
             let Some(Message::System(text)) = request.messages.get(1) else {
                 panic!("missing reminder on request {i}");
             };
@@ -5020,13 +5062,12 @@ fn plan_disk_replay_across_two_turns() {
                 request
                     .messages
                     .iter()
-                    .filter(
-                        |m| matches!(m, Message::System(s) if s.contains("Plan mode is active"))
-                    )
+                    .filter(|m| crate::application::tools::plan::is_reminder(m))
                     .count(),
                 1
             );
-            let instruction = if !taken && i == 0 {
+            assert_eq!(request.messages[1], requests[0].messages[1], "request {i}");
+            let instruction = if !taken {
                 format!("Create the plan at {path} with Write.")
             } else {
                 format!("Read the existing plan at {path} and revise it with Edit.")
@@ -5049,6 +5090,509 @@ fn plan_disk_replay_across_two_turns() {
             );
         }
     }
+}
+
+/// MEASURED-plan-mode.md, pm-file: keep prompt one's instructions after Write.
+#[test]
+fn plan_reminder_after_write_matches_reopened_history() {
+    use crate::application::tools::plan::is_reminder;
+
+    let scratch = Scratch::new("plan-reminder");
+    let journal = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let launch = || {
+        let mut policy = Policy::default();
+        policy.mode = interactive_start(Mode::Plan);
+        let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(|_| None, false));
+        Actions::new(policy, read_places(), effects).interactive()
+    };
+    let actions = launch();
+    let path = actions.plan_for_replay(&scratch.0, false);
+    let provider = anthropic()
+        .turns(vec![
+            text("Ready."),
+            vec![write_call("w", path.to_str().unwrap(), "draft")],
+            text("Written."),
+            text("Ready."),
+            text("Done."),
+        ])
+        .shared();
+    let conversation = |actions| {
+        let mut chat = chat(std::slice::from_ref(&provider));
+        chat.set_context(crate::domain::context::Context {
+            environment: Some("Workspace".into()),
+            ..Default::default()
+        });
+        let shared = Arc::new(Mutex::new(actions));
+        let conversation = talk(chat).0.with_actions(shared.clone(), Box::new(|_| {}));
+        shared
+            .lock()
+            .unwrap()
+            .set_plan_profile(Some(scratch.0.clone()));
+        conversation
+    };
+    let mut first = shell(&mut boot, conversation(actions));
+    first.enter("/login anthropic");
+    let writer = Writer::create(journal.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    first
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    first.prompt("Plan the marker.");
+    first.prompt("Write it.");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "draft");
+    drop(first);
+
+    let (writer, records) =
+        Writer::open(journal.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell).unwrap();
+    let saved = journal::reopen(records);
+    let actions = launch();
+    let judgement = actions.judgement();
+    let mut shell = shell(&mut boot, conversation(actions));
+    shell.enter("/login anthropic");
+    let recorder = Recorder::reopened(Box::new(writer), &saved);
+    shell.transcript = shell.conversation.open_journal(recorder, &saved);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    assert_eq!(judgement.lock().unwrap().plan_path(), Some(path.as_path()));
+    shell.prompt("Continue.");
+    shell.key(Key::BackTab);
+    shell.prompt("Status?");
+    drop(shell);
+    let requests = provider.requests();
+    let saved = journal::reopen(kept(&journal));
+    let reminders = |messages: &[Message]| {
+        messages
+            .iter()
+            .filter(|m| is_reminder(m))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        requests[3].messages.last(),
+        Some(&Message::User("Continue.".into()))
+    );
+    assert_eq!(
+        reminders(&requests[4].messages),
+        reminders(&requests[0].messages)
+    );
+    assert_eq!(reminders(&saved.history), [saved.history[1].clone()]);
+    let Message::System(initial) = &saved.history[1] else {
+        panic!("missing saved reminder");
+    };
+    assert!(matches!(&requests[0].messages[1], Message::System(s)
+        if s.starts_with(&format!("{initial}\n\nWorkspace"))));
+    assert!(saved.history.contains(requests[4].messages.last().unwrap()));
+    assert!(
+        matches!(&requests[0].messages[1], Message::System(s) if s.contains("Create the plan at"))
+    );
+    for request in &requests[1..] {
+        assert_eq!(request.messages[1], requests[0].messages[1]);
+    }
+    assert!(
+        matches!(requests[4].messages.last(), Some(Message::System(s))
+        if s.ends_with(&format!("The plan file is located at {} if you need to reference it.", path.display())))
+    );
+}
+
+#[test]
+fn plan_reminder_reopen_before_write() {
+    use crate::application::tools::plan::is_reminder;
+
+    let scratch = Scratch::new("plan-before-write");
+    let journal = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.mode = interactive_start(Mode::Plan);
+    let (mut first, record) = journal_shell(
+        &mut boot,
+        vec![text("Ready.")],
+        policy.clone(),
+        None,
+        &journal,
+    );
+    first.prompt("Plan the marker.");
+    let old = record
+        .judgement
+        .lock()
+        .unwrap()
+        .plan_path()
+        .unwrap()
+        .to_owned();
+    drop(first);
+
+    let (mut resumed, record) =
+        journal_shell(&mut boot, vec![text("Done."); 2], policy, None, &journal);
+    resumed.prompt("Continue planning.");
+    resumed.prompt("Anything else?");
+    let requests = record.provider.requests();
+    let judged = record.judgement.lock().unwrap();
+    let path = judged.plan_path().unwrap();
+    assert_ne!(path, old);
+    let messages = &requests[0].messages;
+    assert!(matches!(&messages[1], Message::System(s) if s.contains(old.to_str().unwrap())));
+    assert!(
+        matches!(messages.last(), Some(Message::System(s))
+        if s.starts_with("Plan mode is active.") && s.contains(&format!("Create the plan at {} with Write.", path.display()))),
+        "{messages:?}"
+    );
+    assert!(requests[1].messages.starts_with(messages));
+    assert_eq!(
+        requests[1]
+            .messages
+            .iter()
+            .filter(|m| is_reminder(m))
+            .count(),
+        2
+    );
+}
+
+/// MEASURED-resume-mode.md, rm-option-wins. Ryuzi uses the launch mode.
+#[test]
+fn plan_reminder_reopen_outside_plan() {
+    let scratch = Scratch::new("plan-resume-exit");
+    let journal = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    let (mut first, _) = journal_shell(&mut boot, vec![text("Ready.")], policy, None, &journal);
+    first.prompt("Plan this.");
+    drop(first);
+
+    let (mut resumed, record) = journal_shell(
+        &mut boot,
+        vec![text("Done."); 2],
+        Policy::default(),
+        None,
+        &journal,
+    );
+    assert_eq!(resumed.conversation.mode(), Mode::Default);
+    resumed.prompt("Status?");
+    resumed.prompt("Next.");
+    drop(resumed);
+    let exit = Message::System(
+        "## Exited Plan Mode\n\nYou have exited plan mode. You can now make edits, run tools, \
+         and take actions."
+            .into(),
+    );
+    let requests = record.provider.requests();
+    assert!(requests[0]
+        .messages
+        .ends_with(&[Message::User("Status?".into()), exit.clone()]));
+    assert_eq!(
+        requests[1].messages.iter().filter(|m| **m == exit).count(),
+        1
+    );
+    let saved = kept(&journal);
+    assert!(saved.iter().any(|r| matches!(r,
+        Record::PlanExit { message, path: None } if message == &exit)));
+    assert!(saved.contains(&Record::PermissionMode(Mode::Default)));
+}
+
+#[test]
+fn plan_reminder_reopen_after_key_exit_or_approval() {
+    for approved in [false, true] {
+        let scratch = Scratch::new("plan-ended");
+        let journal = scratch.0.join("session.jsonl");
+        let mut boot = Boot::default();
+        let mut first = planning(&mut boot, PLAN);
+        let writer = Writer::create(journal.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+        first
+            .conversation
+            .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+        first.enter("Plan this.");
+        first.wait(|s| s.conversation.modal());
+        first.key(if approved { Key::Enter } else { Key::Esc });
+        first.wait(|s| !s.conversation.busy());
+        if !approved {
+            first.key(Key::BackTab);
+            first.prompt("Status?");
+        }
+        drop(first);
+        let (mut resumed, record) = journal_shell(
+            &mut boot,
+            vec![text("Done.")],
+            Policy::default(),
+            None,
+            &journal,
+        );
+        resumed.prompt("Next.");
+        let messages = &record.provider.requests()[0].messages;
+        assert_eq!(messages.last(), Some(&Message::User("Next.".into())));
+        assert_eq!(
+            messages
+                .iter()
+                .filter(|m| matches!(m, Message::System(s)
+                if s.starts_with("## Exited Plan Mode\n")))
+                .count(),
+            1
+        );
+    }
+}
+
+fn gated_plan_turn(
+    boot: &mut Boot,
+    mode: Mode,
+    replies: Vec<Vec<Content>>,
+) -> (Shell<'_>, Arc<Recording>, Sender<()>) {
+    let mut policy = Policy::default();
+    policy.mode = mode;
+    let (provider, release) = anthropic().turns(replies).gated(&["Done."]);
+    let (shell, record) = tool_shell_with(
+        boot,
+        provider.shared(),
+        policy,
+        None,
+        read_places(),
+        vec![],
+        true,
+    );
+    (shell, record.provider, release)
+}
+
+/// Esc before any reply event returns the same draft in both launch modes.
+/// The next request shows exactly what survived in live history.
+#[test]
+fn plan_reminder_early_escape() {
+    use crate::application::tools::plan::is_reminder;
+
+    for mode in [Mode::Default, Mode::Plan] {
+        let mut boot = Boot::default();
+        let (mut shell, provider, release) = gated_plan_turn(&mut boot, mode, vec![]);
+        let journal = WaitingJournal::default();
+        shell.conversation.open_journal(
+            Recorder::new(Box::new(journal.clone())),
+            &Reopened::default(),
+        );
+        shell.enter("Plan this.");
+        shell.wait(|_| !provider.requests().is_empty());
+        shell.key(Key::Esc);
+        drop(release);
+        assert!(!shell.conversation.busy());
+        assert!(shell.transcript.is_empty(), "{:?}", shell.transcript);
+        assert_eq!(composer_row(&shell), "❯\u{a0}Plan this.");
+        let first = &provider.requests()[0].messages;
+        assert_eq!(first.len(), 1 + usize::from(mode == Mode::Plan));
+        assert_eq!(first.last().is_some_and(is_reminder), mode == Mode::Plan);
+        let reopened = journal::reopen(journal.records.lock().unwrap().clone());
+        assert_eq!(
+            reopened.history.split_last(),
+            Some((
+                &Message::AssistantBlocks(text(NO_RESPONSE)),
+                first.as_slice()
+            ))
+        );
+        shell.key(Key::Enter);
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(provider.requests()[1].messages, *first);
+    }
+}
+
+#[test]
+fn plan_reminder_early_escape_on_exit() {
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) =
+        gated_plan_turn(&mut boot, Mode::Plan, vec![text("Ready.")]);
+    shell.prompt("Plan this.");
+    shell.key(Key::BackTab);
+    let before = shell.transcript.clone();
+    shell.enter("Status?");
+    shell.wait(|_| provider.requests().len() == 2);
+    shell.key(Key::Esc);
+    drop(release);
+    assert_eq!(shell.transcript, before);
+    assert_eq!(composer_row(&shell), "❯\u{a0}Status?");
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    let requests = provider.requests();
+    assert!(
+        matches!(requests[1].messages.last(), Some(Message::System(s))
+        if s.starts_with("## Exited Plan Mode\n"))
+    );
+    assert_eq!(requests[2].messages, requests[1].messages);
+}
+
+#[test]
+fn plan_reminder_replacement_keeps_first_prompt_slug() {
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = gated_plan_turn(&mut boot, Mode::Default, vec![]);
+    shell.enter("Plan the marker.");
+    shell.wait(|_| !provider.requests().is_empty());
+    shell.key(Key::BackTab);
+    shell.key(Key::BackTab);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    shell.enter("Instead.");
+    shell.key(Key::SendNow);
+    drop(release);
+    shell.wait(|s| !s.conversation.busy());
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let messages = &requests[1].messages;
+    assert_eq!(messages[1], Message::UserBlocks(text("Instead.")));
+    assert!(
+        matches!(&messages[2], Message::System(text) if text.contains("plan-the-marker-")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn plan_reminder_replacement_during_first_turn() {
+    use crate::application::tools::plan::is_reminder;
+
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = gated_plan_turn(&mut boot, Mode::Plan, vec![]);
+    shell.enter("Plan this.");
+    shell.wait(|_| !provider.requests().is_empty());
+    shell.enter("Instead.");
+    shell.key(Key::SendNow);
+    drop(release);
+    shell.wait(|s| !s.conversation.busy());
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(is_reminder(&requests[0].messages[1]));
+    let mut expected = requests[0].messages.clone();
+    expected.push(Message::UserBlocks(text("Instead.")));
+    assert_eq!(requests[1].messages, expected);
+}
+
+/// MEASURED-plan-mode.md, pm-six: only prompts one and seven add a reminder.
+#[test]
+fn plan_reminder_after_five_text_prompts() {
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done."); 7], policy, None);
+    for i in 1..=7 {
+        shell.prompt(&format!("Prompt {i}"));
+    }
+    let requests = record.provider.requests();
+    assert_eq!(requests.len(), 7);
+    let judged = record.judgement.lock().unwrap();
+    let path = judged.plan_path().unwrap().display();
+    let first = &requests[0].messages[1];
+    assert!(matches!(first, Message::System(text)
+        if text.contains(&format!("Create the plan at {path} with Write."))));
+    for (i, request) in requests.iter().enumerate() {
+        assert_eq!(request.messages.len(), 2 * i + 2 + usize::from(i == 6));
+        assert_eq!(&request.messages[1], first);
+        let at = if i == 0 { 0 } else { 2 * i + 1 };
+        assert_eq!(
+            request.messages[at],
+            Message::User(format!("Prompt {}", i + 1))
+        );
+    }
+    assert_eq!(
+        requests[6].messages[14],
+        Message::System(format!(
+            "Plan mode is still active (the instructions are earlier in the conversation). \
+             The plan file {path} is the only file you may change. Wait for approval before \
+             implementing the plan."
+        ))
+    );
+}
+
+/// MEASURED-plan-mode.md, pm-cycle: plain full reminder without a file.
+#[test]
+fn plan_reminder_after_mode_key_exit_and_reentry() {
+    plan_cycle_without_file(|_, _| {});
+}
+
+#[test]
+fn plan_reminder_after_directory_at_plan_path() {
+    // MemoryEffects treats the parent of a file as a directory.
+    plan_cycle_without_file(|files, path| put_file(files, &path.join("child"), b""));
+}
+
+#[test]
+fn plan_reminder_after_foreign_file_at_plan_path() {
+    plan_cycle_without_file(|files, path| put_file(files, path, b"another Session's draft"));
+}
+
+fn plan_cycle_without_file(prepare: impl FnOnce(&Files, &Path)) {
+    use crate::application::tools::plan::is_reminder;
+
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done."); 4], policy, None);
+    shell.prompt("Plan the marker.");
+    prepare(
+        &record.files,
+        record.judgement.lock().unwrap().plan_path().unwrap(),
+    );
+    shell.key(Key::BackTab);
+    shell.prompt("Status?");
+    shell.prompt("Anything else?");
+    shell.key(Key::BackTab);
+    shell.key(Key::BackTab);
+    shell.prompt("Revise it.");
+
+    let requests = record.provider.requests();
+    let exit = Message::System(
+        "## Exited Plan Mode\n\nYou have exited plan mode. You can now make edits, run tools, \
+         and take actions."
+            .into(),
+    );
+    assert!(requests[1]
+        .messages
+        .ends_with(&[Message::User("Status?".into()), exit.clone()]));
+    for request in &requests[1..] {
+        assert_eq!(request.messages.iter().filter(|m| **m == exit).count(), 1);
+    }
+    let reentry = &requests[3].messages;
+    assert_eq!(reentry.len(), 10);
+    assert_eq!(reentry[8], Message::User("Revise it.".into()));
+    assert!(reentry.last().is_some_and(is_reminder));
+    assert_eq!(reentry.iter().filter(|m| is_reminder(m)).count(), 2);
+    assert_eq!(reentry.last(), requests[0].messages.last());
+}
+
+/// MEASURED-plan-mode.md, pm-file: one combined system block on re-entry.
+#[test]
+fn plan_reminder_after_reentry_with_file() {
+    use crate::application::tools::plan::is_reminder;
+
+    let mut boot = Boot::default();
+    let mut policy = Policy::default();
+    policy.mode = Mode::Plan;
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done."); 4], policy, None);
+    shell.prompt("Plan the marker.");
+    let path = record
+        .judgement
+        .lock()
+        .unwrap()
+        .plan_path()
+        .unwrap()
+        .to_owned();
+    // An empty file at the chosen path qualifies for the plan-file grant.
+    put_file(&record.files, &path, b"");
+    shell.key(Key::BackTab);
+    shell.prompt("Status?");
+    shell.key(Key::BackTab);
+    shell.key(Key::BackTab);
+    shell.prompt("Revise it.");
+    shell.prompt("Continue.");
+
+    let requests = record.provider.requests();
+    let messages = &requests[2].messages;
+    assert_eq!(messages.len(), 8);
+    assert_eq!(messages[6], Message::User("Revise it.".into()));
+    let Message::System(text) = &messages[7] else {
+        panic!("missing re-entry block");
+    };
+    let path = path.display();
+    assert_eq!(
+        text,
+        &format!(
+            "Plan mode is active again. An earlier plan of this Session is at {path}. \
+             Read it before planning. If the current request is a different task, replace \
+             the plan. If it continues the same task, revise the plan with Edit and remove \
+             what no longer applies. This is the only file you may change. Include the \
+             relevant files, steps and verification. Wait for approval before implementing \
+             the plan."
+        )
+    );
+    assert!(is_reminder(&messages[7]));
+    assert_eq!(requests[3].messages[7], messages[7]);
+    assert_eq!(requests[3].messages.len(), 10);
 }
 
 /// fixtures/authorization/mode-cycle-no-auto-120x40.json: without auto mode, Shift+Tab in the
@@ -6413,6 +6957,17 @@ fn plan_dialog_journal() {
         assert!(rows.contains("● Updated plan"), "{rows}");
         drop(shell);
         let reopened = journal::reopen(kept(&path));
+        // Approval already supplied the boundary before the next request.
+        assert_eq!(
+            reopened
+                .history
+                .iter()
+                .filter(|message| matches!(message,
+                    Message::System(text) if text.starts_with("## Exited Plan Mode\n")
+                ))
+                .count(),
+            usize::from(i < 3)
+        );
         let exit = reopened
             .history
             .iter()
