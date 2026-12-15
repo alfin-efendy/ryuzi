@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::hooks::{self, Meta, Verdict};
 use serde_json::{Map, Value};
 
 use crate::domain::action::{Content, ToolResult, ToolUse};
@@ -2217,6 +2218,10 @@ impl<E: Effects> Actions<E> {
     /// bypassPermissions, evidence 1fc9bdc6-16e6-4afd-8bdd-a50e6742b6a4; the no-change check
     /// before the deny rules by static reading of the comparator's bundle, chunk-apeq4vjx.js).
     pub fn check(&mut self, call: &ToolUse) -> Check {
+        self.check_with_rule(call, false)
+    }
+
+    fn check_with_rule(&mut self, call: &ToolUse, one_call: bool) -> Check {
         self.skill_body = None;
         let name = call.name.as_str();
         let absent =
@@ -2304,7 +2309,16 @@ impl<E: Effects> Actions<E> {
             });
             let (error, disabled) = match loaded {
                 Ok((command, prompt)) => {
-                    let judged = self.judged();
+                    let mut judged = self.judged().clone();
+                    if one_call {
+                        judged.policy.allow(
+                            Rule {
+                                tool: name.into(),
+                                content: Some(command.name.clone()),
+                            },
+                            Source::Session,
+                        );
+                    }
                     let decision = judged.policy.decide(
                         Call::Skill {
                             name: &command.name,
@@ -2397,7 +2411,35 @@ impl<E: Effects> Actions<E> {
         // A mode change can arrive while a Turn runs. Use one snapshot for
         // this decision, its path checks and the offer, then drop it before
         // waiting for an answer (turn-keys-120x40.json).
-        let judged = self.judged().clone();
+        let mut judged = self.judged().clone();
+        if one_call {
+            // A content wildcard keeps Bash's hidden syntax and path checks.
+            // A whole-tool Bash rule or an exact command would skip some of them.
+            let safe = |path: &Path| {
+                judged.places.hook_target(path)
+                    && self
+                        .effects
+                        .bash_path(path, false)
+                        .is_some_and(|resolved| judged.places.hook_target(&resolved))
+            };
+            let eligible = match (name, path.as_deref()) {
+                ("Write" | "Edit" | "NotebookEdit", Some(path)) => safe(path),
+                ("Bash", _) => call.text("command").is_some_and(|command| {
+                    permission::shell_targets_allowed(command, &judged.places, safe)
+                }),
+                ("WebFetch" | "WebSearch", _) => true,
+                _ => name.starts_with("mcp__"),
+            };
+            if eligible {
+                judged.policy.allow(
+                    Rule {
+                        tool: name.into(),
+                        content: (name == "Bash").then(|| "*".into()),
+                    },
+                    Source::Session,
+                );
+            }
+        }
         let decide = |call: Call| judged.policy.decide(call, &judged.places);
         let decision = match (name, call.text("command"), path.as_deref()) {
             ("Agent", ..) if agent::valid(call) => Decision::Allow(Grant::Mode),
@@ -3310,6 +3352,23 @@ fn denial_text(tool: &str, denial: &Denial) -> String {
 pub const UNCLEAR_ARITHMETIC: &str = "Ryuzi can't be sure it read this command the way the shell \
     will, so it can't rule out a dangerous removal.";
 
+fn listed(working: &[PathBuf]) -> String {
+    working
+        .iter()
+        .map(|dir| format!("'{}'", dir.display()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn inside_approval(subject: &str, working: &[PathBuf]) -> String {
+    format!(
+        "{subject} needs approval. The path is inside the working directories \
+             for this session ({}), and Ryuzi asks before a shell command creates, changes or \
+             removes files there.",
+        listed(working)
+    )
+}
+
 /// The text a call that needs approval gets where nobody can be asked: print mode denies it
 /// (fixtures/authorization/bash-default-deny-print.json, write-default-and-accept-edits-print.json
 /// and settings/permission-ask-rules-print.json).
@@ -3317,13 +3376,6 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
     // Each working directory quoted, comma-separated (P20 probe evidence
     // e55720c8-0424-42ce-83e0-e30a2cce3910 with one; fixtures/settings/
     // add-dir-120x40-and-print.json, print-default-mode, with two).
-    let listed = |working: &[PathBuf]| {
-        let working: Vec<String> = working
-            .iter()
-            .map(|dir| format!("'{}'", dir.display()))
-            .collect();
-        working.join(", ")
-    };
     match ask {
         Ask::UnclearArithmetic => format!(
             "{UNCLEAR_ARITHMETIC} This requires explicit approval. A command that deletes \
@@ -3341,12 +3393,7 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             shown,
             working,
             ..
-        } => format!(
-            "{command} in '{shown}' needs approval. The path is inside the working directories \
-             for this session ({}), and Ryuzi asks before a shell command creates, changes or \
-             removes files there.",
-            listed(working)
-        ),
+        } => inside_approval(&format!("{command} in '{shown}'"),working),
         Ask::ShellOutside {
             command,
             shown,
@@ -3518,6 +3565,31 @@ pub fn run_turn<E: Effects>(
     cancel: &Cancel,
     record: &mut RecordMessage<'_>,
 ) -> Result<Turn, TurnError> {
+    run_with_hooks(
+        actions,
+        messages,
+        send,
+        ask,
+        &mut |step, _| observe(step),
+        cancel,
+        record,
+        &mut |_, _| None,
+    )
+}
+
+type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode) -> Option<Verdict> + 'a;
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_hooks<E: Effects>(
+    actions: &mut Actions<E>,
+    messages: &[Message],
+    send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
+    ask: &mut dyn FnMut(&ToolUse, Inquiry<'_>) -> Answer,
+    observe: &mut dyn FnMut(Step<'_>, Meta),
+    cancel: &Cancel,
+    record: &mut RecordMessage<'_>,
+    before: &mut BeforeTool<'_>,
+) -> Result<Turn, TurnError> {
     use super::session::{SkillDecision, ToolRecord};
     use crate::domain::journal::PlanDecision;
     let mut record = |message: &Message, change: Option<RecordDetail<'_>>| {
@@ -3593,7 +3665,7 @@ pub fn run_turn<E: Effects>(
             });
         }
         let reply = send(TurnRequest::Conversation(&wire, &denials))?;
-        let calls: Vec<ToolUse> = reply
+        let mut calls: Vec<ToolUse> = reply
             .content
             .iter()
             .filter_map(|block| match block {
@@ -3646,7 +3718,7 @@ pub fn run_turn<E: Effects>(
         let mut plan_rejected = false;
         #[cfg(test)]
         cancel.pause_step(ToolStep::Ready);
-        for call in &calls {
+        for call in &mut calls {
             if stopped {
                 let cancelled = ToolResult::not_run(&call.id, CANCELLED);
                 record(&result(&cancelled), None)?;
@@ -3657,6 +3729,22 @@ pub fn run_turn<E: Effects>(
             let mut tool_record = None;
             let mut discovered = None;
             let mut committing = None;
+            let verdict = if cancel.stopped() {
+                None
+            } else {
+                before(call, actions.mode())
+            };
+            let child = matches!(actions.judged().agents, agent::Scope::Child(_));
+            let mut meta = Meta::Ordinary;
+            let mut initial = verdict.as_ref().map(|verdict| {
+                let (decision, details) =
+                    hooks::decide(call, Some(verdict), child, |call, allow| {
+                        actions.check_with_rule(call, allow)
+                    });
+                meta = details;
+                decision
+            });
+            let call = &*call;
             let (answered, report) = loop {
                 if cancel.stopped() {
                     break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
@@ -3664,7 +3752,7 @@ pub fn run_turn<E: Effects>(
                 // An answer grants this call even if the user has already cycled
                 // again. An automatic decision lasts only until dispatch.
                 let revision = actions.judged().mode_revision;
-                let decision = actions.check(call);
+                let decision = initial.take().unwrap_or_else(|| actions.check(call));
                 let skill_body = actions.skill_body.take();
                 if revision != actions.judged().mode_revision {
                     continue;
@@ -3818,7 +3906,7 @@ pub fn run_turn<E: Effects>(
                 if !cancel.start(worker) {
                     break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                 }
-                observe(Step::Running(&call.id));
+                observe(Step::Running(&call.id), meta);
                 #[cfg(test)]
                 cancel.pause_step(ToolStep::Running);
                 if matches!(call.name.as_str(), "Write" | "Edit" | "NotebookEdit") {
@@ -3847,7 +3935,7 @@ pub fn run_turn<E: Effects>(
                         },
                     )
                 } else if call.name == agent::SPEC.name {
-                    agent::run(actions, call, grant, send, cancel, &mut denials)?
+                    agent::run(actions, call, grant, send, cancel, &mut denials, before)?
                 } else if call.name.starts_with("mcp__") {
                     actions.run_mcp(call, grant)
                 } else if call.name == "WebSearch" {
@@ -3918,7 +4006,7 @@ pub fn run_turn<E: Effects>(
             }
             #[cfg(test)]
             cancel.pause_step(ToolStep::Recorded);
-            observe(Step::Answered(call, &answered, &report));
+            observe(Step::Answered(call, &answered, &report), meta);
             drop(committing);
             results.push(Content::ToolResult(answered));
             // Keep Read attachments in discovery order after the whole batch.
@@ -3940,7 +4028,7 @@ pub fn run_turn<E: Effects>(
                         record(&Message::UserBlocks(loaded.clone()), None)?;
                     }
                     reminders.extend(loaded);
-                    observe(Step::Loaded(&call.id, &shown));
+                    observe(Step::Loaded(&call.id, &shown), meta);
                 }
             }
             stopped = report == Report::Rejected;
@@ -3969,7 +4057,7 @@ pub fn run_turn<E: Effects>(
         if !stopped && !cancel.stopped() && actions.judged().interactive {
             // The shell journals the batch while handing it to this request.
             let mut prompts = Ok(Vec::new());
-            observe(Step::TakePrompts(&mut prompts));
+            observe(Step::TakePrompts(&mut prompts), Meta::Ordinary);
             results.extend(prompts.map_err(TurnError::Failed)?);
         }
         // The shell can take Escape before it takes the prompt handoff.
@@ -4081,6 +4169,7 @@ mod tests {
             },
             &Cancel::default(),
             &mut Vec::new(),
+            &mut |_, _| None,
         )
         .unwrap();
         assert_eq!(

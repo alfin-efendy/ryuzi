@@ -18,7 +18,7 @@ use super::{
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
 use crate::application::chat::Outgoing;
-use crate::application::hooks::{Hook, Outcome, Progress};
+use crate::application::hooks::{Hook, Meta, Outcome, Progress};
 use crate::application::retry::Retrying;
 use crate::application::session::Recorder;
 use crate::application::tools::{self, Actions, Effects, Report, Step};
@@ -175,9 +175,9 @@ impl Records {
                     }
                 }
             },
-            &mut |step| {
+            &mut |step, meta| {
                 if let Step::Answered(call, result, report) = step {
-                    self.tool_result(call, result, report)
+                    self.tool_result(call, result, report, meta)
                 }
             },
         );
@@ -270,7 +270,7 @@ impl Records {
     /// it ran or did not. Keep MCP text blocks intact even on a text-only Provider path
     /// (fixtures/print/stream-json-thinking-and-tool.json, variant tool-then-text;
     /// interrupt-during-tool-call.json).
-    fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report) {
+    fn tool_result(&self, call: &ToolUse, result: &ToolResult, report: &Report, hook: Meta) {
         let mcp = call.name.starts_with("mcp__");
         let mut block = tool_result_json(result);
         if let Report::Mcp {
@@ -297,7 +297,7 @@ impl Records {
                     mcp::decision(Some(*grant)).to_string(),
                 )),
             ),
-            Report::Denied if mcp => {
+            Report::Denied if mcp && matches!(hook, Meta::Ordinary) => {
                 let denial = json!({
                     "type":"system", "subtype":"permission_denied", "tool_name":call.name,
                     "tool_use_id":call.id, "message":result.content,
@@ -330,7 +330,12 @@ impl Records {
                         ("stderr", string("")),
                         ("interrupted", run.interrupted.to_string()),
                         ("isImage", "false".to_owned()),
-                        ("noOutputExpected", "false".to_owned()),
+                        (
+                            "noOutputExpected",
+                            (!matches!(hook, Meta::Ordinary)
+                                && result.content == "(Bash completed with no output)")
+                                .to_string(),
+                        ),
                     ]),
                     None => string(&result.content),
                 };
@@ -353,6 +358,18 @@ impl Records {
                 string(&format!("Error: {}", result.content)),
                 entry(("non_execution_kind", string("tool-error"))),
             ),
+        };
+        let meta=match (hook,report) {
+            (Meta::Allowed{changed},Report::Ran{..}|Report::Fetched{..}|Report::Searched{..}|Report::Mcp{..})=>{
+                let mut entry=json!({"id":call.id});
+                if changed {entry["input_changed"]=json!(true);}
+                entry["permission_decision"]=json!({"decision":"accept","source":"hook","reason_type":"hook"});
+                json!([entry]).to_string()
+            }
+            (Meta::Checked,Report::Ran{grant:Grant::Rule(_),..})=>json!([{"id":call.id,
+                "permission_decision":{"decision":"accept","source":"config","reason_type":"rule"}}]).to_string(),
+            (kind,Report::Denied | Report::RedirectionDenied(_)) if !matches!(kind,Meta::Ordinary)=>denial_meta(&self.session,call,result,kind),
+            _=>meta,
         };
         let mut members = vec![
             ("type", string("user")),
@@ -754,70 +771,133 @@ pub(super) fn missing_resume(id: &str, message: &str) {
     ]));
 }
 
-/// Startup records are always visible in stream-json. Each command has its
-/// own ID, shared only by its start and response before the Turn's init.
+fn system(mut record: Value, session: &str) {
+    record["uuid"] = json!(uuid_v4());
+    record["session_id"] = json!(session);
+    record["written_at"] = json!(now());
+    write(&record.to_string());
+}
+
+/// Startup records are always visible in stream-json. Each command has its own ID.
 pub(super) fn hook<'a>(
-    options: &super::PrintOptions,
+    output: cli::OutputFormat,
+    include: bool,
     session: &'a str,
-    hook: Hook<'_>,
+    hook: Hook<'a>,
 ) -> impl FnMut(Progress<'_>) + 'a {
-    let (name, event, include) = match hook {
-        Hook::SessionStart => ("SessionStart:startup", "SessionStart", true),
-        Hook::UserPromptSubmit { .. } => (
-            "UserPromptSubmit",
-            "UserPromptSubmit",
-            options.include_hook_events,
+    let (name, event, include, tool_id) = match hook {
+        Hook::SessionStart => ("SessionStart:startup".into(), "SessionStart", true, ""),
+        Hook::UserPromptSubmit { .. } => {
+            ("UserPromptSubmit".into(), "UserPromptSubmit", include, "")
+        }
+        Hook::PreToolUse { call, .. } => (
+            format!("PreToolUse:{}", call.name),
+            "PreToolUse",
+            include,
+            call.id.as_str(),
         ),
     };
-    let visible = include && options.output == cli::OutputFormat::StreamJson;
     let mut id = String::new();
     move |progress| {
-        if matches!(progress, Progress::NoShell) {
-            cli::report("Hooks were not run: Git Bash was not found.");
-            return;
-        }
-        if !visible {
-            return;
-        }
-        let subtype = if matches!(progress, Progress::Started) {
-            id = uuid_v4();
-            "hook_started"
-        } else {
-            "hook_response"
+        let subtype = match progress {
+            Progress::InvalidMatcher(matcher) => {
+                return cli::report(format_args!(
+                    "A PreToolUse hook was not run: its matcher \"{matcher}\" is not a tool name or a list of tool names."
+                ));
+            }
+            Progress::NoShell => return cli::report("Hooks were not run: Git Bash was not found."),
+            _ if output != cli::OutputFormat::StreamJson => return,
+            Progress::Notice(message) => {
+                return system(
+                    json!({
+                        "type":"system", "subtype":"informational",
+                        "content":format!("{name} says: {message}"), "level":"notice"
+                    }),
+                    session,
+                );
+            }
+            Progress::TimedOut => {
+                return system(
+                    json!({
+                        "type":"system", "subtype":"informational",
+                        "content":"A hook didn't answer in time, so it didn't check this action.",
+                        "level":"warning", "tag":"hook_no_verdict",
+                        "hook_no_verdict":{"hook_event":event,"tool_use_id":tool_id,"timed_out":true}
+                    }),
+                    session,
+                );
+            }
+            _ if !include => return,
+            Progress::Heartbeat(seconds) => {
+                return system(
+                    json!({
+                        "type":"tool_progress", "tool_use_id":format!("hook-{event}-{tool_id}-heartbeat-0"),
+                        "tool_name":event, "parent_tool_use_id":tool_id,
+                        "elapsed_time_seconds":seconds, "heartbeat":true
+                    }),
+                    session,
+                );
+            }
+            Progress::Started => {
+                id = uuid_v4();
+                "hook_started"
+            }
+            Progress::Output { .. } => "hook_progress",
+            Progress::Finished { .. } => "hook_response",
         };
-        let mut members = vec![
-            ("type", string("system")),
-            ("subtype", string(subtype)),
-            ("hook_id", string(&id)),
-            ("hook_name", string(name)),
-            ("hook_event", string(event)),
-        ];
+        let mut record = json!({"type":"system","subtype":subtype,"hook_id":id,"hook_name":name,"hook_event":event});
+        if let Progress::Finished { stdout, stderr, .. } | Progress::Output { stdout, stderr } =
+            progress
+        {
+            record["output"] = json!(format!("{stdout}{stderr}"));
+            record["stdout"] = json!(stdout);
+            record["stderr"] = json!(stderr);
+        }
         if let Progress::Finished {
-            stdout,
-            stderr,
-            exit_code,
-            outcome,
+            exit_code, outcome, ..
         } = progress
         {
-            let outcome = match outcome {
+            record["exit_code"] = json!(exit_code);
+            record["outcome"] = json!(match outcome {
                 Outcome::Success => "success",
                 Outcome::Error => "error",
                 Outcome::Cancelled => "cancelled",
-            };
-            members.extend([
-                ("output", string(&format!("{stdout}{stderr}"))),
-                ("stdout", string(stdout)),
-                ("stderr", string(stderr)),
-                ("exit_code", exit_code.to_string()),
-                ("outcome", string(outcome)),
-            ]);
+            });
         }
-        members.extend([
-            ("uuid", string(&uuid_v4())),
-            ("session_id", string(session)),
-            ("written_at", string(&now())),
-        ]);
-        write(&object(&members));
+        system(record, session);
+    }
+}
+
+fn denial_meta(session: &str, call: &ToolUse, result: &ToolResult, kind: Meta) -> String {
+    if !matches!(kind, Meta::Blocked | Meta::DeniedByRule { notify: false }) {
+        let mut notice = json!({"type":"system","subtype":"permission_denied","tool_name":call.name,"tool_use_id":call.id});
+        match kind {
+            Meta::Asked => {
+                notice["decision_reason_type"] = json!("hook");
+                notice["decision_reason"] = json!(result.content);
+            }
+            Meta::AskedByRule | Meta::DeniedByRule { .. } => {
+                notice["decision_reason_type"] = json!("rule")
+            }
+            _ => {}
+        }
+        notice["message"] = json!(result.content);
+        system(notice, session);
+    }
+    match kind {
+        Meta::Blocked | Meta::DeniedByRule { .. } => {
+            let (who, source) = if matches!(kind, Meta::Blocked) {
+                ("hook", "hook")
+            } else {
+                ("rule", "config")
+            };
+            json!([{"id":call.id,"non_execution_kind":"permission-rule","refused_by":who,
+                "permission_decision":{"decision":"reject","source":source,"reason_type":who}}])
+            .to_string()
+        }
+        _ => json!([{"id":call.id,"non_execution_kind":"user-rejected",
+            "permission_decision":{"decision":"reject","source":"config"}}])
+        .to_string(),
     }
 }
 

@@ -31,7 +31,7 @@ use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{Recorder, ToolRecord};
 use crate::application::tools::Notification;
 use crate::application::tools::{
-    agent, run_turn, Actions, Answer, Cancel, Effects, RecordDetail, Step, TurnRequest,
+    agent, run_with_hooks, Actions, Answer, Cancel, Effects, RecordDetail, Step, TurnRequest,
 };
 use crate::domain::action::ToolUse;
 use crate::domain::context::{Attachment, Context, Mentioned};
@@ -97,6 +97,7 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, S
 /// once, before the run's first request, and what interrupts the running Turn.
 pub struct Configured<P> {
     pub hooks: Box<dyn PromptHooks>,
+    pub tool_context: Option<ToolContext>,
     pub key_source: &'static str,
     pub recipient: Option<String>,
     pub max_turns: Option<usize>,
@@ -107,9 +108,19 @@ pub struct Configured<P> {
     pub interrupt: Interrupt,
 }
 
+pub struct ToolContext {
+    session: String,
+    prompt_id: String,
+    transcript: std::path::PathBuf,
+    cwd: std::path::PathBuf,
+    profile: std::path::PathBuf,
+    effort: String,
+    output: OutputFormat,
+    include: bool,
+}
+
 impl<P: FnOnce()> Configured<P> {
-    /// Only user submissions run hooks. Background notifications, retries and
-    /// tool results keep their existing dispatch path.
+    /// Only a user submission starts a new prompt for the hooks.
     fn user_prompt<E: Effects>(
         &mut self,
         session: &mut Opened,
@@ -139,7 +150,8 @@ impl<P: FnOnce()> Configured<P> {
                     profile: &data,
                     hook,
                 };
-                let mut report = records::hook(options, &session.id, hook);
+                let mut report =
+                    records::hook(output, options.include_hook_events, &session.id, hook);
                 hooks::check(self.hooks.as_mut(), &input, &self.interrupt, &mut report)
                     .map_err(|reason| blocked(reason, prompt, output, &session.id, started))
             };
@@ -147,11 +159,26 @@ impl<P: FnOnce()> Configured<P> {
             if first && session.reopened.id.is_none() {
                 notes.extend(run(Hook::SessionStart)?);
             }
+            let prompt_id = uuid_v4();
             notes.extend(run(Hook::UserPromptSubmit {
-                prompt_id: &uuid_v4(),
+                prompt_id: &prompt_id,
                 mode: actions.mode(),
                 prompt,
             })?);
+            self.tool_context = Some(ToolContext {
+                session: session.id.clone(),
+                prompt_id,
+                transcript,
+                cwd: cwd.to_owned(),
+                profile: data,
+                effort: options
+                    .limits
+                    .effort
+                    .clone()
+                    .unwrap_or_else(|| "medium".into()),
+                output,
+                include: options.include_hook_events,
+            });
         }
         if self.interrupt.is_set() {
             return Err(cli::answer(EXECUTION_ERROR));
@@ -191,7 +218,7 @@ impl<P: FnOnce()> Configured<P> {
         actions: &mut Actions<E>,
         recorder: &mut Recorder,
         event: &mut dyn FnMut(Event),
-        observe: &mut dyn FnMut(Step<'_>),
+        observe: &mut dyn FnMut(Step<'_>, hooks::Meta),
     ) -> Result<Printed, TurnError> {
         let messages = std::mem::take(&mut outgoing.request.messages);
         let mut fallback = self.fallback.as_deref();
@@ -203,7 +230,7 @@ impl<P: FnOnce()> Configured<P> {
         let reminders = outgoing.request.context.reminders.len();
         let mut helper_error: Option<String> = None;
         let mut isolated_usage = Usage::default();
-        let outcome = run_turn(
+        let outcome = run_with_hooks(
             actions,
             &messages,
             &mut |request| {
@@ -375,6 +402,27 @@ impl<P: FnOnce()> Configured<P> {
                 }
                 Some(RecordDetail::Exit(path, mode)) => recorder.exited_plan(message, path, mode),
                 _ => recorder.message(message),
+            },
+            &mut |call, mode| {
+                let ctx = self.tool_context.as_ref()?;
+                let hook = Hook::PreToolUse {
+                    call,
+                    mode,
+                    prompt_id: &ctx.prompt_id,
+                    effort: &ctx.effort,
+                };
+                let input = Input {
+                    session_id: &ctx.session,
+                    transcript_path: &ctx.transcript,
+                    cwd: &ctx.cwd,
+                    profile: &ctx.profile,
+                    hook,
+                };
+                let mut report = records::hook(ctx.output, ctx.include, &ctx.session, hook);
+                self.hooks
+                    .run(&input, &self.interrupt, &mut report)
+                    .ok()?
+                    .verdict
             },
         );
         if let Some(model) = self.chat.combo_model() {
@@ -706,7 +754,7 @@ pub fn run<P: FnOnce(), E: Effects>(
                 }
             }
         },
-        &mut |_| {},
+        &mut |_, _| {},
     );
     // A background command that ended while its Turn ran was announced within that Turn
     // (evidence 59e84004-62b1-43e6-8509-a3f22015d2aa, o19). Print mode then waits for those still
@@ -836,7 +884,7 @@ fn print_turn<P: FnOnce(), E: Effects>(
                 }
             }
         },
-        &mut |_| {},
+        &mut |_, _| {},
     )
 }
 

@@ -402,6 +402,7 @@ fn main() -> ExitCode {
                                 };
                                 Ok(print::Configured {
                                     hooks: Box::new(adapters::output::hooks::Commands::user()),
+                                    tool_context: None,
                                     recipient: session::recipient(&chat, &provider, var, false),
                                     key_source,
                                     max_turns: options.limits.max_turns.filter(|&n| n > 0),

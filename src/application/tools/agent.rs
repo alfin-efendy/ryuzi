@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::{
-    judged, run_turn, Actions, Answer, Cancel, Effects, Grant, Message, Reply, Report, Step,
+    judged, run_with_hooks, Actions, Answer, Cancel, Effects, Grant, Message, Reply, Report, Step,
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
 use crate::application::chat::Request;
@@ -97,6 +97,7 @@ pub(super) fn run<E: Effects>(
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
     cancel: &Cancel,
     denials: &mut Vec<ToolUse>,
+    before: &mut super::BeforeTool<'_>,
 ) -> Result<(ToolResult, Report), TurnError> {
     let refused = |text: String| Ok((ToolResult::not_run(&call.id, text), Report::Refused));
     if let Some(name) = call
@@ -140,7 +141,7 @@ pub(super) fn run<E: Effects>(
     let mut rounds = 0;
     let mut calls = 0;
     let mut last = Usage::default();
-    let result = run_turn(
+    let result = run_with_hooks(
         actions,
         &[Message::User(prompt.to_owned())],
         &mut |request| {
@@ -174,7 +175,7 @@ pub(super) fn run<E: Effects>(
             Ok(reply)
         },
         &mut |_, _| Answer::Unanswerable,
-        &mut |step| {
+        &mut |step, _| {
             if let Step::Answered(tool, _, report) = step {
                 calls += 1;
                 if matches!(report, Report::Denied | Report::RedirectionDenied(_)) {
@@ -184,6 +185,7 @@ pub(super) fn run<E: Effects>(
         },
         cancel,
         &mut |_, _| Ok(()),
+        before,
     );
     actions.judgement = parent;
     actions.read = reads;

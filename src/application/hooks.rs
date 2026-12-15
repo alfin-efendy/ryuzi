@@ -1,9 +1,116 @@
-//! What the user's startup and prompt hooks contribute to a Turn.
+//! The user's print hooks and their part in a Turn's permission decisions.
 use std::path::Path;
 
 use super::retry::Interrupt;
-use crate::domain::permission::Mode;
+use super::tools::{conform, Check, Report, TOOLS};
+use crate::domain::action::{ToolResult, ToolUse};
+use crate::domain::permission::{Ask, Mode};
 use crate::domain::session::Message;
+use serde_json::Value;
+
+pub enum Verdict {
+    Pass,
+    Block(String),
+    Ask(String),
+    Allow(Option<Value>),
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum Meta {
+    #[default]
+    Ordinary,
+    Checked,
+    Blocked,
+    Asked,
+    Allowed {
+        changed: bool,
+    },
+    DeniedByRule {
+        notify: bool,
+    },
+    AskedByRule,
+    Unanswered,
+}
+
+/// Evaluate permission lazily, on the effective call. The bool requests a
+/// single-call allow rule in the usual evaluator, never a dispatch grant.
+pub fn decide(
+    call: &mut ToolUse,
+    verdict: Option<&Verdict>,
+    child: bool,
+    check: impl FnOnce(&ToolUse, bool) -> Check,
+) -> (Check, Meta) {
+    let Some(verdict) = verdict else {
+        return (check(call, false), Meta::Ordinary);
+    };
+    let refuse = |text| Check::Refuse(ToolResult::not_run(&call.id, text), Report::Denied);
+    if let Verdict::Block(reason) = verdict {
+        return (
+            refuse(format!("PreToolUse:{} hook error: {reason}", call.name)),
+            Meta::Blocked,
+        );
+    }
+    let allow = !child && matches!(verdict, Verdict::Allow(_));
+    let mut changed = false;
+    if let (true, Verdict::Allow(Some(input))) = (allow, verdict) {
+        let Some(input) = input.as_object() else {
+            let text = format!("<tool_use_error>InputValidationError: {} failed due to missing or invalid input</tool_use_error>",call.name);
+            return (
+                Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused),
+                Meta::Checked,
+            );
+        };
+        let replacement = conform(
+            &ToolUse {
+                id: call.id.clone(),
+                name: call.name.clone(),
+                input: input.clone(),
+            },
+            &TOOLS,
+        );
+        changed = replacement.input != call.input;
+        call.input = replacement.input;
+    }
+    let result = check(call, allow);
+    let meta = match &result {
+        Check::Refuse(_, Report::Denied | Report::RedirectionDenied(_)) => Meta::DeniedByRule {
+            notify: !allow && !matches!(verdict, Verdict::Ask(_)),
+        },
+        Check::Ask(q)
+            if matches!(
+                q.ask,
+                Ask::Rule | Ask::ToolSearch { .. } | Ask::WebFetch { rule: Some(_), .. }
+            ) =>
+        {
+            Meta::AskedByRule
+        }
+        Check::Run(_) if allow => Meta::Allowed { changed },
+        Check::Ask(q)
+            if !matches!(
+                q.ask,
+                Ask::Command(_)
+                    | Ask::ShellPath { .. }
+                    | Ask::Edit(_)
+                    | Ask::WebFetch { .. }
+                    | Ask::WebSearch(_)
+            ) =>
+        {
+            Meta::Unanswered
+        }
+        Check::Run(_) | Check::Ask(_) => {
+            if let Verdict::Ask(reason) = verdict {
+                return (refuse(reason.clone()), Meta::Asked);
+            }
+            if matches!(result, Check::Ask(_)) {
+                Meta::Unanswered
+            } else {
+                Meta::Checked
+            }
+        }
+        _ => Meta::Checked,
+    };
+    (result, meta)
+}
 
 #[derive(Clone, Copy)]
 pub enum Hook<'a> {
@@ -12,6 +119,12 @@ pub enum Hook<'a> {
         prompt_id: &'a str,
         mode: Mode,
         prompt: &'a str,
+    },
+    PreToolUse {
+        prompt_id: &'a str,
+        mode: Mode,
+        effort: &'a str,
+        call: &'a ToolUse,
     },
 }
 
@@ -31,6 +144,14 @@ pub enum Outcome {
 
 pub enum Progress<'a> {
     NoShell,
+    InvalidMatcher(&'a str),
+    Notice(&'a str),
+    TimedOut,
+    Output {
+        stdout: &'a str,
+        stderr: &'a str,
+    },
+    Heartbeat(u64),
     Started,
     Finished {
         stdout: &'a str,
@@ -51,13 +172,19 @@ pub struct Blocked {
     pub stderr: String,
 }
 
+#[derive(Default)]
+pub struct Responses {
+    pub contexts: Vec<Context>,
+    pub verdict: Option<Verdict>,
+}
+
 pub trait PromptHooks {
     fn run(
         &mut self,
         input: &Input<'_>,
         interrupt: &Interrupt,
         report: &mut dyn FnMut(Progress<'_>),
-    ) -> Result<Vec<Context>, Blocked>;
+    ) -> Result<Responses, Blocked>;
 }
 
 pub fn check(
@@ -68,6 +195,7 @@ pub fn check(
 ) -> Result<Option<Message>, Blocked> {
     let paragraphs = hooks
         .run(input, interrupt, report)?
+        .contexts
         .into_iter()
         .map(|context| match context {
             Context::Success(text) if matches!(input.hook, Hook::SessionStart) => {
@@ -114,13 +242,105 @@ mod tests {
 
     struct Fake;
 
+    #[test]
+    fn pre_tool_decision_table() {
+        use crate::application::tools::{Check, Offer, Question, Report};
+        use crate::domain::action::{ToolResult, ToolUse};
+        use crate::domain::permission::{Ask, Grant, Source};
+        use Verdict::{Allow, Block, Pass};
+        let call = ToolUse {
+            id: "id".into(),
+            name: "Bash".into(),
+            input: Default::default(),
+        };
+        let refusal = |text: &str| Check::Refuse(ToolResult::not_run("id", text), Report::Denied);
+        let ask = |ask| {
+            Check::Ask(Question {
+                mode_revision: 0,
+                ask,
+                offer: Offer::Nothing,
+                change: None,
+            })
+        };
+        let run = Check::Run(Grant::Rule(Source::User));
+        let missing = ask(Ask::Command("mkdir marker".into()));
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../fixtures/extensions/pretooluse-decision-vs-deny-and-ask-rules-print.json"
+        ))
+        .unwrap();
+        let mut recorded = Vec::new();
+        let rows = [
+            ("no decision", None),
+            ("exit 2", Some(Block("[cmd]: stderr".into()))),
+            ("legacy", Some(Block("legacy".into()))),
+            ("deny", Some(Block("deny".into()))),
+            ("ask", Some(Verdict::Ask("ask".into()))),
+            ("allow", Some(Allow(None))),
+            (
+                "update",
+                Some(Allow(Some(serde_json::json!({"command":"mkdir marker2"})))),
+            ),
+            ("no verdict", Some(Pass)),
+        ];
+        let mut failures = Vec::new();
+        for (state, normal) in [
+            ("allow rule", run.clone()),
+            ("baseline: no hooks, no allow rule", missing.clone()),
+            ("deny rule", refusal("rule")),
+            ("--disallowedTools deny rule", refusal("flag")),
+            ("ask rule", ask(Ask::Rule)),
+            ("other check", ask(Ask::ShellTraversal)),
+        ] {
+            for (name, verdict) in &rows {
+                let article = if state == "ask rule" { "an" } else { "a" };
+                let case = match (*name, state) {
+                    ("no verdict", "deny rule" | "ask rule") => {
+                        format!("no decision against {article} {state} (baseline)")
+                    }
+                    _ => format!("{name} against {article} {state}"),
+                };
+                if fixture["cases"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["name"] == case)
+                {
+                    recorded.push(case.clone());
+                }
+                let mut effective = call.clone();
+                let (actual, _) = decide(&mut effective, verdict.as_ref(), false, |_, grant| {
+                    if grant && normal == missing {
+                        run.clone()
+                    } else {
+                        normal.clone()
+                    }
+                });
+                let expected = match *name {
+                    "exit 2" => refusal("PreToolUse:Bash hook error: [cmd]: stderr"),
+                    "legacy" => refusal("PreToolUse:Bash hook error: legacy"),
+                    "deny" => refusal("PreToolUse:Bash hook error: deny"),
+                    "ask" if normal == run || normal == missing => refusal("ask"),
+                    "allow" | "update" if normal == missing => run.clone(),
+                    _ => normal.clone(),
+                };
+                if actual != expected
+                    || (effective.text("command") == Some("mkdir marker2")) != (*name == "update")
+                {
+                    failures.push(format!("{case}: {actual:?}"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+        assert_eq!(recorded.len(), 9);
+    }
+
     impl PromptHooks for Fake {
         fn run(
             &mut self,
             input: &Input<'_>,
             _: &Interrupt,
             _: &mut dyn FnMut(Progress<'_>),
-        ) -> Result<Vec<Context>, Blocked> {
+        ) -> Result<Responses, Blocked> {
             if matches!(
                 input.hook,
                 Hook::UserPromptSubmit {
@@ -133,10 +353,13 @@ mod tests {
                     stderr: "reason\n".into(),
                 });
             }
-            Ok(vec![
-                Context::Success("first".into()),
-                Context::Additional("second".into()),
-            ])
+            Ok(Responses {
+                contexts: vec![
+                    Context::Success("first".into()),
+                    Context::Additional("second".into()),
+                ],
+                verdict: None,
+            })
         }
     }
 

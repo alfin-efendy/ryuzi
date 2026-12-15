@@ -239,6 +239,24 @@ impl Places {
             .find(|dir| inside(path, dir))
     }
 
+    /// A hook alone cannot authorize changing project configuration or
+    /// private files. Check both the named and resolved path.
+    pub fn hook_target(&self, path: &Path) -> bool {
+        let Some(relative) = self
+            .holding(path)
+            .and_then(|root| path.strip_prefix(root).ok())
+        else {
+            return false;
+        };
+        !relative.components().any(|part| {
+            let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
+            matches!(
+                name.trim_end_matches(['.', ' ']),
+                ".ryuzi" | ".git" | ".claude" | ".vscode" | ".idea" | ".ssh" | ".env" | ".mcp.json"
+            )
+        })
+    }
+
     /// `path` resolved against the project root, `.` and `..` removed.
     pub fn resolve(&self, path: &Path) -> PathBuf {
         let path = match (path.is_absolute(), self.root()) {
@@ -2283,6 +2301,19 @@ fn file_command(
         paths.push((path, format!("{}{rest}", home.display())));
     }
     (!paths.is_empty()).then(|| (name.clone(), paths))
+}
+
+/// Check each file command's targets before supplying a one-call grant.
+/// Normal Bash checks still decide hidden syntax and outside paths.
+pub fn shell_targets_allowed(
+    command: &str,
+    places: &Places,
+    allowed: impl Fn(&Path) -> bool,
+) -> bool {
+    split_command(command).iter().all(|part| {
+        file_command(part, &lex(part).0, places)
+            .is_none_or(|(_, paths)| paths.iter().all(|(path, _)| allowed(path)))
+    })
 }
 
 /// The path a shell word names: Git Bash's drive form, `/d/…` or `/d`, names that drive's folder,

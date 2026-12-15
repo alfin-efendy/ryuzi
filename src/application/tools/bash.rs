@@ -370,12 +370,12 @@ pub fn summary_of(prompt: &str) -> Option<&str> {
 }
 
 /// The length of `text` in UTF-16 code units, as the comparator's strings count it.
-fn utf16_len(text: &str) -> usize {
+pub(crate) fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
 /// The longest start of `text` of at most `units` UTF-16 code units, no character split.
-fn utf16_prefix(text: &str, units: usize) -> &str {
+pub(crate) fn utf16_prefix(text: &str, units: usize) -> &str {
     let mut counted = 0;
     for (at, c) in text.char_indices() {
         counted += c.len_utf16();
@@ -387,7 +387,7 @@ fn utf16_prefix(text: &str, units: usize) -> &str {
 }
 
 /// The longest end of `text` of at most `units` UTF-16 code units, no character split.
-fn utf16_suffix(text: &str, units: usize) -> &str {
+pub(crate) fn utf16_suffix(text: &str, units: usize) -> &str {
     let mut counted = 0;
     for (at, c) in text.char_indices().rev() {
         counted += c.len_utf16();

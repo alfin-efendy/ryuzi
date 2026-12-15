@@ -2,17 +2,25 @@
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::process::{Child, Output, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::{journal::Entrypoint, settings, tools};
-use crate::application::hooks::{Blocked, Context, Hook, Input, Outcome, Progress, PromptHooks};
+use super::{
+    journal::{self, Entrypoint},
+    settings, tools,
+};
+use crate::application::hooks::{
+    Blocked, Context, Hook, Input, Outcome, Progress, PromptHooks, Responses, Verdict,
+};
 use crate::application::retry::Interrupt;
+use crate::application::tools::bash;
 
 struct Handler {
+    matcher: String,
     command: String,
     timeout: Duration,
 }
@@ -21,6 +29,8 @@ struct Handler {
 pub struct Commands {
     startup: Vec<Handler>,
     prompt: Vec<Handler>,
+    pre: Vec<Handler>,
+    invalid: Vec<String>,
     bash: Option<std::path::PathBuf>,
 }
 
@@ -39,7 +49,35 @@ impl Commands {
         }
         let startup = handlers(&settings["hooks"]["SessionStart"], true);
         let prompt = handlers(&settings["hooks"]["UserPromptSubmit"], false);
-        let bash = if startup.is_empty() && prompt.is_empty() {
+        let mut pre = Vec::new();
+        let mut invalid = Vec::new();
+        for group in settings["hooks"]["PreToolUse"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let matcher = match group.get("matcher") {
+                None => "",
+                Some(Value::String(text)) => text,
+                Some(other) => {
+                    invalid.push(other.to_string());
+                    continue;
+                }
+            };
+            if !matches!(matcher, "" | "*")
+                && !matcher.split('|').all(|name| {
+                    !name.is_empty()
+                        && name
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                })
+            {
+                invalid.push(matcher.to_owned());
+                continue;
+            }
+            add_handlers(&mut pre, group, matcher);
+        }
+        let bash = if startup.is_empty() && prompt.is_empty() && pre.is_empty() {
             None
         } else {
             tools::find_bash(|key| env::var(key).ok())
@@ -47,6 +85,8 @@ impl Commands {
         Self {
             startup,
             prompt,
+            pre,
+            invalid,
             bash,
         }
     }
@@ -62,23 +102,28 @@ fn handlers(groups: &Value, startup: bool) -> Vec<Handler> {
         {
             continue;
         }
-        for handler in group["hooks"].as_array().into_iter().flatten() {
-            if handler["type"] != "command" {
-                continue;
-            }
-            if let Some(command) = handler["command"].as_str() {
-                let timeout = handler["timeout"]
-                    .as_f64()
-                    .and_then(|s| Duration::try_from_secs_f64(s).ok())
-                    .unwrap_or(Duration::from_secs(600));
-                commands.push(Handler {
-                    command: command.to_owned(),
-                    timeout,
-                });
-            }
-        }
+        add_handlers(&mut commands, group, "");
     }
     commands
+}
+
+fn add_handlers(commands: &mut Vec<Handler>, group: &Value, matcher: &str) {
+    for handler in group["hooks"].as_array().into_iter().flatten() {
+        if handler["type"] != "command" {
+            continue;
+        }
+        if let Some(command) = handler["command"].as_str() {
+            let timeout = handler["timeout"]
+                .as_f64()
+                .and_then(|s| Duration::try_from_secs_f64(s).ok())
+                .unwrap_or(Duration::from_secs(600));
+            commands.push(Handler {
+                matcher: matcher.to_owned(),
+                command: command.to_owned(),
+                timeout,
+            });
+        }
+    }
 }
 
 impl PromptHooks for Commands {
@@ -87,19 +132,27 @@ impl PromptHooks for Commands {
         input: &Input<'_>,
         interrupt: &Interrupt,
         report: &mut dyn FnMut(Progress<'_>),
-    ) -> Result<Vec<Context>, Blocked> {
-        let mut contexts = Vec::new();
+    ) -> Result<Responses, Blocked> {
+        for matcher in self.invalid.drain(..) {
+            report(Progress::InvalidMatcher(&matcher));
+        }
+        let mut responses = Responses::default();
         let startup = matches!(input.hook, Hook::SessionStart);
-        let handlers = if startup { &self.startup } else { &self.prompt };
+        let (handlers, tool) = match input.hook {
+            Hook::SessionStart => (&self.startup, None),
+            Hook::UserPromptSubmit { .. } => (&self.prompt, None),
+            Hook::PreToolUse { call, .. } => (&self.pre, Some(call)),
+        };
         if handlers.is_empty() || interrupt.is_set() {
-            return Ok(contexts);
+            return Ok(responses);
         }
         let Some(bash) = &self.bash else {
-            // Shell discovery is shared by both events and every Turn of this run.
+            // Shell discovery is shared by every event and Turn of this run.
             self.startup.clear();
             self.prompt.clear();
+            self.pre.clear();
             report(Progress::NoShell);
-            return Ok(contexts);
+            return Ok(responses);
         };
         let mut stdin = json!({
             "session_id":input.session_id,
@@ -125,9 +178,32 @@ impl PromptHooks for Commands {
                 stdin["prompt"] = json!(prompt);
                 None
             }
+            Hook::PreToolUse {
+                prompt_id,
+                mode,
+                effort,
+                call,
+            } => {
+                stdin["prompt_id"] = json!(prompt_id);
+                stdin["permission_mode"] = json!(mode.name());
+                stdin["effort"] = json!({"level":effort});
+                stdin["hook_event_name"] = json!("PreToolUse");
+                stdin["tool_name"] = json!(call.name);
+                stdin["tool_input"] = json!(call.input);
+                stdin["tool_use_id"] = json!(call.id);
+                None
+            }
         };
         let stdin = format!("{stdin}\n");
         for (index, handler) in handlers.iter().enumerate() {
+            if let Some(call) = tool {
+                if !matches!(handler.matcher.as_str(), "" | "*")
+                    && !handler.matcher.split('|').any(|name| name == call.name)
+                {
+                    continue;
+                }
+                responses.verdict.get_or_insert(Verdict::Pass);
+            }
             if interrupt.is_set() {
                 break;
             }
@@ -151,10 +227,17 @@ impl PromptHooks for Commands {
                 );
             }
             report(Progress::Started);
-            let output = match invoke(command, stdin.as_bytes(), handler.timeout, interrupt) {
+            let output = match invoke(
+                command,
+                stdin.as_bytes(),
+                handler.timeout,
+                interrupt,
+                tool.map(|_| &mut *report as &mut dyn FnMut(Progress<'_>)),
+            ) {
                 Ok(output) => output,
                 Err(error) => {
-                    let outcome = if error.kind() == io::ErrorKind::Interrupted {
+                    let timed_out = error.kind() == io::ErrorKind::TimedOut;
+                    let outcome = if timed_out || error.kind() == io::ErrorKind::Interrupted {
                         Outcome::Cancelled
                     } else {
                         Outcome::Error
@@ -165,6 +248,9 @@ impl PromptHooks for Commands {
                         exit_code: 1,
                         outcome,
                     });
+                    if timed_out && tool.is_some() {
+                        report(Progress::TimedOut);
+                    }
                     continue;
                 }
             };
@@ -180,8 +266,29 @@ impl PromptHooks for Commands {
                     Outcome::Error
                 },
             });
+            if let Some(call) = tool {
+                let verdict = match exit_code {
+                    2 => Verdict::Block(blocking_error(
+                        input,
+                        &call.id,
+                        &handler.command,
+                        &stderr,
+                        output.discarded,
+                    )),
+                    0 if !output.stdout_cut => tool_answer(&output.stdout, report),
+                    _ => Verdict::Pass,
+                };
+                let stop = matches!(verdict, Verdict::Block(_) | Verdict::Ask(_));
+                if !matches!(verdict, Verdict::Pass) {
+                    responses.verdict = Some(verdict);
+                }
+                if stop {
+                    break;
+                }
+                continue;
+            }
             match exit_code {
-                0 => contexts.extend(
+                0 => responses.contexts.extend(
                     std::str::from_utf8(&output.stdout)
                         .ok()
                         .and_then(|text| context(text, startup)),
@@ -195,8 +302,82 @@ impl PromptHooks for Commands {
                 _ => {}
             }
         }
-        Ok(contexts)
+        Ok(responses)
     }
+}
+
+fn tool_answer(bytes: &[u8], report: &mut dyn FnMut(Progress<'_>)) -> Verdict {
+    let Ok(json) = serde_json::from_slice::<Value>(bytes) else {
+        return Verdict::Pass;
+    };
+    if let Some(message) = json["systemMessage"].as_str() {
+        report(Progress::Notice(message));
+    }
+    if json["decision"] == "block" {
+        return Verdict::Block(json["reason"].as_str().unwrap_or_default().into());
+    }
+    let specific = &json["hookSpecificOutput"];
+    if specific["hookEventName"] != "PreToolUse" {
+        return Verdict::Pass;
+    }
+    let reason = || {
+        specific["permissionDecisionReason"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    match specific["permissionDecision"].as_str() {
+        Some("deny") => Verdict::Block(reason()),
+        Some("ask") => Verdict::Ask(reason()),
+        Some("allow") => Verdict::Allow(specific.get("updatedInput").cloned()),
+        _ => Verdict::Pass,
+    }
+}
+
+fn blocking_error(
+    input: &Input<'_>,
+    id: &str,
+    command: &str,
+    stderr: &str,
+    discarded: usize,
+) -> String {
+    let stderr = if stderr.is_empty() {
+        "No stderr output"
+    } else {
+        stderr
+    };
+    let text = format!("[{command}]: {stderr}");
+    // The 50,000-byte stderr case passes whole, including its command prefix.
+    if bash::utf16_len(stderr) <= 50_000 && discarded == 0 {
+        return text;
+    }
+    let head = bash::utf16_prefix(&text, 25_000);
+    let tail = bash::utf16_suffix(&text, 25_000);
+    let omitted = bash::utf16_len(&text) + discarded - 50_000;
+    let mut result = format!("{head}\n\n... [{omitted} characters truncated] ...\n\n{tail}");
+    // Never name a partial file as the full output. A tool ID is provider input.
+    if discarded == 0
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        let folder = journal::tool_results(input.profile, input.cwd, input.session_id);
+        let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+        let hash: String = digest.as_ref()[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let path = folder.join(format!("hook-{id}-PreToolUse-{hash}-blockingError.txt"));
+        if fs::create_dir_all(folder).is_ok()
+            && fs::File::create_new(&path)
+                .and_then(|mut file| file.write_all(text.as_bytes()))
+                .is_ok()
+        {
+            result.push_str("\n\n");
+            result.push_str(&bash::persisted(&path, &text, &text));
+        }
+    }
+    result
 }
 
 fn context(output: &str, startup: bool) -> Option<Context> {
@@ -272,10 +453,42 @@ impl Drop for Tree {
     }
 }
 
-fn read(mut pipe: impl Read) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    pipe.read_to_end(&mut bytes)?;
-    Ok(bytes)
+const CAP: usize = 1 << 20;
+
+struct Output {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    stdout_cut: bool,
+    discarded: usize,
+}
+
+fn read(mut pipe: impl Read, buffer: &Mutex<Vec<u8>>) -> io::Result<usize> {
+    let mut chunk = [0; 8192];
+    let mut discarded = 0;
+    loop {
+        let n = match pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let mut bytes = buffer.lock().unwrap();
+        let take = n.min(CAP - bytes.len());
+        bytes.extend_from_slice(&chunk[..take]);
+        discarded += n - take;
+    }
+    if discarded > 0 {
+        let mut bytes = buffer.lock().unwrap();
+        // Only the final code point can straddle the cap. Invalid bytes
+        // earlier in the stream still get the usual lossy display.
+        if let Some(start) = bytes.iter().rposition(|b| b & 0xc0 != 0x80) {
+            if std::str::from_utf8(&bytes[start..]).is_err_and(|e| e.error_len().is_none()) {
+                bytes.truncate(start);
+            }
+        }
+    }
+    Ok(discarded)
 }
 
 fn invoke(
@@ -283,6 +496,7 @@ fn invoke(
     input: &[u8],
     timeout: Duration,
     interrupt: &Interrupt,
+    mut progress: Option<&mut dyn FnMut(Progress<'_>)>,
 ) -> io::Result<Output> {
     #[cfg(unix)]
     let signals = signals::during_hook()?;
@@ -290,7 +504,9 @@ fn invoke(
     let tree = Tree::start(command)?;
     // All three pipes must progress independently. Drop the tree *inside* the
     // scope, before joining even a writer stuck on a hook that never reads.
-    thread::scope(move |scope| {
+    let out = Mutex::new(Vec::new());
+    let err = Mutex::new(Vec::new());
+    let (status, stdout_cut, discarded) = thread::scope(|scope| {
         let mut tree = tree;
         let mut stdin = tree.child.stdin.take().unwrap();
         let stdout = tree.child.stdout.take().unwrap();
@@ -298,28 +514,54 @@ fn invoke(
         thread::Builder::new().spawn_scoped(scope, move || {
             let _ = stdin.write_all(input);
         })?;
-        let out = thread::Builder::new().spawn_scoped(scope, move || read(stdout))?;
-        let err = thread::Builder::new().spawn_scoped(scope, move || read(stderr))?;
+        let stdout = thread::Builder::new().spawn_scoped(scope, || read(stdout, &out))?;
+        let stderr = thread::Builder::new().spawn_scoped(scope, || read(stderr, &err))?;
+        let mut last = (0, 0);
+        let mut poll = 1;
         let status = loop {
             #[cfg(unix)]
             if signals.interrupted() {
                 interrupt.set();
             }
             let remaining = timeout.saturating_sub(start.elapsed());
-            if interrupt.is_set() || remaining.is_zero() {
+            if interrupt.is_set() {
                 return Err(io::ErrorKind::Interrupted.into());
+            }
+            if remaining.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
             }
             if let Some(status) = tree.child.try_wait()? {
                 break status;
             }
+            if let Some(report) = progress
+                .as_mut()
+                .filter(|_| start.elapsed().as_secs() >= poll)
+            {
+                let stdout = out.lock().unwrap();
+                let stderr = err.lock().unwrap();
+                if last != (stdout.len(), stderr.len()) {
+                    last = (stdout.len(), stderr.len());
+                    report(Progress::Output {
+                        stdout: &String::from_utf8_lossy(&stdout),
+                        stderr: &String::from_utf8_lossy(&stderr),
+                    });
+                }
+                if poll % 30 == 0 {
+                    report(Progress::Heartbeat(poll));
+                }
+                poll += 1;
+            }
             thread::sleep(remaining.min(Duration::from_millis(10)));
         };
         drop(tree);
-        Ok(Output {
-            status,
-            stdout: out.join().unwrap()?,
-            stderr: err.join().unwrap()?,
-        })
+        Ok::<_, io::Error>((status, stdout.join().unwrap()? > 0, stderr.join().unwrap()?))
+    })?;
+    Ok(Output {
+        status,
+        stdout: out.into_inner().unwrap(),
+        stderr: err.into_inner().unwrap(),
+        stdout_cut,
+        discarded,
     })
 }
 
@@ -383,6 +625,51 @@ mod tests {
     use crate::domain::permission::Mode;
     use serde_json::json;
     use std::{fs, thread, time::Instant};
+
+    #[test]
+    fn pre_tool_utf8_cut_after_an_invalid_byte() {
+        let mut source = vec![b'x'; CAP - 1];
+        source[0] = 0xff;
+        source.extend_from_slice("🌙".as_bytes());
+        let target = Mutex::new(Vec::new());
+        read(source.as_slice(), &target).unwrap();
+        assert_eq!(target.into_inner().unwrap().len(), CAP - 1);
+    }
+
+    #[test]
+    fn pre_tool_drains_both_streams_and_keeps_one_mib_each() {
+        let scratch = Scratch::new("hook-streams");
+        fs::write(
+            scratch.0.join("large.sh"),
+            r#"
+printf '%3145728s' ''
+printf '%3145728s' '' >&2
+exit 2
+"#,
+        )
+        .unwrap();
+        let bash = tools::find_bash(|key| env::var(key).ok()).unwrap();
+        let mut command = tools::child_command(&bash, None);
+        command
+            .args(["-c", "bash large.sh"])
+            .current_dir(&scratch.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let output = invoke(
+            command,
+            b"",
+            Duration::from_secs(15),
+            &Interrupt::default(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(
+            (output.stdout.len(), output.stderr.len()),
+            (1 << 20, 1 << 20)
+        );
+    }
 
     #[test]
     fn prompt_hook_bounds_in_seconds() {
@@ -467,7 +754,7 @@ mod tests {
                 thread::sleep(Duration::from_millis(10));
             }
             interrupt.set();
-            assert!(hook.join().unwrap().unwrap().is_empty());
+            assert!(hook.join().unwrap().unwrap().contexts.is_empty());
         });
         assert!(cwd.join("child").exists());
         assert!(start.elapsed() < Duration::from_secs(5));
