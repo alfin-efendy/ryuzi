@@ -964,6 +964,21 @@ impl Widget for &Frame<'_> {
         for (index, text) in footer.iter().enumerate() {
             put(lower + 1 + index, text);
         }
+        if let Some(count) = footer
+            .first()
+            .and_then(|row| row.strip_prefix(MANUAL_MODE))
+            .and_then(|row| row.strip_prefix(" · "))
+            .and_then(|row| row.strip_suffix(super::background_panel::FOCUSED))
+            .and_then(|row| row.split(" · ").next())
+        {
+            let start = wrap::cells(MANUAL_MODE) + 3;
+            for x in start..start + wrap::cells(count) {
+                if let Some(cell) = buf.cell_mut((area.x + x as u16, area.y + lower as u16 + 1)) {
+                    cell.set_style(Style::default().add_modifier(Modifier::REVERSED));
+                }
+            }
+            return;
+        }
         let row = top + cursor_row - skipped_rows;
         let at = (u16::try_from(cursor_column), u16::try_from(row));
         if let (Ok(x), Ok(y)) = at {

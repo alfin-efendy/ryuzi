@@ -23,8 +23,7 @@ fn started(boot: &mut Boot, count: usize) -> (Shell<'_>, ToolRecord, Sender<()>)
     (shell, record, release)
 }
 
-// Down cannot focus tasks and Enter cannot open them. Omit just those hints and
-// the timed agents cell, keeping the rest of the recorded composer row intact.
+// Omit only the timed agents cell.
 fn footer(fixture: &str, step: usize) -> String {
     let case: Value = serde_json::from_str(fixture).unwrap();
     let steps = case.get("steps").unwrap_or(&case["launches"][0]["steps"]);
@@ -32,9 +31,6 @@ fn footer(fixture: &str, step: usize) -> String {
         .as_str()
         .unwrap()
         .replace(" · ← for agents", "")
-        .trim_end_matches(" · ↓ to manage")
-        .trim_end_matches(" · enter to view tasks")
-        .to_owned()
 }
 
 #[test]
@@ -124,17 +120,6 @@ fn two_down() {
     assert_eq!(after_keys(2, &[Key::Down]), footer(TWO, 1));
 }
 
-// CONTROL step 3 and TWO's open-list are unreachable. The composer stays visible.
-#[test]
-fn one_enter() {
-    assert_eq!(after_keys(1, &[Key::Down, Key::Enter]), footer(ONE, 0));
-}
-
-#[test]
-fn two_enter() {
-    assert_eq!(after_keys(2, &[Key::Down, Key::Enter]), footer(TWO, 0));
-}
-
 #[test]
 fn one_escape() {
     assert_eq!(
@@ -156,10 +141,298 @@ fn completed() {
     // background/shell-completion and shell-output both point to this step.
     let cycle =
         include_str!("../../../../../fixtures/authorization/mode-cycle-no-auto-120x40.json");
+    let completion =
+        include_str!("../../../../../fixtures/background/shell-completion-120x40.json");
     let mut boot = Boot::default();
-    let (mut shell, record, _) = started(&mut boot, 1);
+    let (mut shell, record, steps) = replay(&mut boot, completion);
     record.end_task(TASK, 0);
     shell.tick(Instant::now());
     shell.wait(|s| !s.conversation.busy());
-    assert_eq!(shell.screen()[39], footer(cycle, 7));
+    let screen = shell.screen();
+    assert_eq!(screen[39], footer(cycle, 7));
+    assert_eq!(screen[14], steps[1]["rows"]["14"]);
+    assert_eq!(screen[16], steps[1]["rows"]["16"]);
+    assert!(!screen[12].contains("still running"));
+}
+
+const EMPTY: &str =
+    include_str!("../../../../../fixtures/background/shell-no-output-and-stop-120x40.json");
+const OUTPUT: &str = include_str!("../../../../../fixtures/background/shell-output-120x40.json");
+
+fn expand(text: &str) -> String {
+    let python = format!("D:/{}python.exe", "p".repeat(38));
+    text.replace("{pythonPrefix}", &python[..48])
+        .replace("{pythonFwd}", &python)
+        .replace("{python}", &python)
+        .replace("{homeFwd}", &"h".repeat(62))
+        .replace("{boxRule}", &"─".repeat(120))
+        .replace("{ruleFullWidth}", &"─".repeat(120))
+        .replace("{boxRule114}", &"─".repeat(114))
+        .replace("{padTo117}", &" ".repeat(104))
+        .replace("{spaces114}", &" ".repeat(114))
+        .replace("{seconds}", "0")
+        .replace("{rule120}", &"─".repeat(120))
+        .replace("{pad12}", &" ".repeat(12))
+        .replace("{pad103}", &" ".repeat(103))
+}
+
+fn replay<'a>(boot: &'a mut Boot, fixture: &str) -> (Shell<'a>, ToolRecord, Value) {
+    let case: Value = serde_json::from_str(fixture).unwrap();
+    let launch = case.get("launches").map_or(&case, |runs| &runs[0]);
+    let first = &launch["provider"]["scripts"][0];
+    let calls = match fixture {
+        EMPTY => vec![&launch["provider"]["replies"][0]],
+        TWO => first["toolUses"].as_array().unwrap().iter().collect(),
+        _ => vec![&first["toolUse"]],
+    };
+    let calls = calls
+        .into_iter()
+        .map(|call| {
+            let mut input = call["input"].as_object().unwrap().clone();
+            input["command"] = expand(input["command"].as_str().unwrap()).into();
+            Content::ToolUse(ToolUse {
+                id: call["id"].as_str().unwrap().into(),
+                name: "Bash".into(),
+                input,
+            })
+        })
+        .collect();
+    let steps = &launch["steps"];
+    let reply = steps[0]["rows"]["10"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("● ");
+    let mut turns = vec![calls, text(reply)];
+    if let Some(next) = launch["provider"]["scripts"][2]["text"].as_str() {
+        turns.push(text(next));
+    }
+    let (mut shell, record) = tool_shell(boot, turns, allow_bash(), None);
+    shell.prompt(
+        steps[0]["rows"]["6"]
+            .as_str()
+            .unwrap()
+            .trim_start_matches("❯ "),
+    );
+    (shell, record, steps.clone())
+}
+
+fn check(screen: &[String], rows: &Value) {
+    for (index, template) in rows.as_object().unwrap() {
+        let actual = &screen[index.parse::<usize>().unwrap()];
+        let mut expected = expand(template.as_str().unwrap());
+        if expected.contains("{clock}") {
+            let (_, end) = actual.split_once(" · done ").unwrap();
+            let clock = end.split(" · ").next().unwrap();
+            expected = expected
+                .replace("{pastVerb}", "Worked")
+                .replace("{clock}", clock);
+        }
+        assert_eq!(actual, &expected, "row {index}");
+    }
+}
+
+#[test]
+fn one_enter() {
+    let case: Value = serde_json::from_str(CONTROL).unwrap();
+    let steps = &case["steps"];
+    let rows = &steps[3]["rows"];
+    let mut boot = Boot::default();
+    let mut calls = background_calls(1);
+    if let Content::ToolUse(call) = &mut calls[0] {
+        call.input["command"] = rows["22"].as_str().unwrap()[12..].into();
+        call.input["description"] = rows["17"].as_str().unwrap().trim().into();
+    }
+    let (mut shell, record) =
+        tool_shell(&mut boot, vec![calls, text("Moved.")], allow_bash(), None);
+    shell.prompt(steps[0]["input"]["text"].as_str().unwrap());
+    put_file(&record.files, Path::new(TASK_FILE), b"c08-start\n");
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    check(&shell.screen(), rows);
+    for _ in 0..2 {
+        shell.key(Key::Esc);
+        assert_eq!(shell.screen()[39], footer(CONTROL, 4));
+    }
+}
+
+fn two_at<'a>(boot: &'a mut Boot, step: usize) -> (Shell<'a>, ToolRecord, Value) {
+    let (mut shell, record, steps) = replay(boot, TWO);
+    for &key in &[Key::Down, Key::Enter, Key::Down, Key::Enter, Key::Left][..step] {
+        shell.key(key);
+    }
+    (shell, record, steps)
+}
+
+#[test]
+fn open_list() {
+    let mut boot = Boot::default();
+    let (shell, _, steps) = two_at(&mut boot, 2);
+    check(&shell.screen(), &steps[2]["rows"]);
+}
+
+#[test]
+fn down_second() {
+    let mut boot = Boot::default();
+    let (shell, _, steps) = two_at(&mut boot, 3);
+    check(&shell.screen(), &steps[3]["rows"]);
+}
+
+#[test]
+fn open_second() {
+    let mut boot = Boot::default();
+    let (mut shell, _, steps) = two_at(&mut boot, 4);
+    shell.tick(Instant::now() + Duration::from_secs(10));
+    let screen = shell.screen();
+    check(&screen, &steps[4]["rows"]);
+    let control: Value = serde_json::from_str(CONTROL).unwrap();
+    for (to, from) in [(30, "18"), (32, "20"), (36, "24"), (39, "39")] {
+        assert_eq!(screen[to], control["steps"][3]["rows"][from]);
+    }
+}
+
+#[test]
+fn go_back() {
+    let mut boot = Boot::default();
+    let (mut shell, _, steps) = two_at(&mut boot, 5);
+    let mut list = steps[2]["rows"].clone();
+    for row in ["34", "35"] {
+        list[row] = steps[3]["rows"][row].clone();
+    }
+    check(&shell.screen(), &list);
+    for _ in 0..2 {
+        shell.key(Key::Esc);
+        check(&shell.screen(), &steps[6]["rows"]);
+    }
+}
+
+#[test]
+fn selected_shell_only() {
+    let mut boot = Boot::default();
+    let (mut shell, record, _) = two_at(&mut boot, 4);
+    shell.key(Key::Char('x'));
+    assert_eq!(*record.ended.lock().unwrap(), [(TASK.into(), 1)]);
+    assert_eq!(shell.screen()[39], footer(ONE, 0));
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    assert_eq!(shell.screen()[29], "  Sleep B 40s");
+}
+
+fn ticker(step: usize, seconds: u64) {
+    let mut boot = Boot::default();
+    let (mut shell, record, steps) = replay(&mut boot, OUTPUT);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    let now = Instant::now();
+    for elapsed in [10, seconds] {
+        let output: String = (1..=elapsed + 1)
+            .map(|i| format!("BG_LINE_{i:02}\r\n"))
+            .collect();
+        put_file(&record.files, Path::new(TASK_FILE), output.as_bytes());
+        shell.tick(now + Duration::from_secs(elapsed));
+    }
+    let screen = shell.screen();
+    check(&screen, &steps[step]["rows"]);
+    assert_eq!(screen[37], steps[2]["rows"]["37"]);
+    shell.key(Key::Esc);
+    check(&shell.screen(), &steps[4]["rows"]);
+    assert_eq!(shell.screen()[39], footer(CONTROL, 4));
+}
+
+#[test]
+fn open_view() {
+    ticker(2, 10);
+}
+
+#[test]
+fn after_5s_more() {
+    ticker(3, 16);
+}
+
+#[test]
+fn open_entry() {
+    let mut boot = Boot::default();
+    let (mut shell, _, steps) = replay(&mut boot, EMPTY);
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    shell.tick(Instant::now() + Duration::from_secs(7));
+    check(&shell.screen(), &steps[2]["rows"]);
+    assert_eq!(shell.screen()[39], footer(CONTROL, 3));
+}
+
+#[test]
+fn focus_count() {
+    let mut boot = Boot::default();
+    let (mut shell, _, steps) = replay(&mut boot, EMPTY);
+    shell.key(Key::Down);
+    let (_, frame) = shell.frame(None, 120, 40);
+    let (_, inverse) = view::tests::drawn(&frame, 120, 40);
+    let span = &steps[1]["inverse"][0];
+    let cells = span[1].as_u64().unwrap()..span[2].as_u64().unwrap();
+    assert_eq!(inverse, cells.map(|x| (39, x as usize)).collect::<Vec<_>>());
+}
+
+#[test]
+fn stop_task() {
+    let mut boot = Boot::default();
+    let (mut shell, record, steps) = replay(&mut boot, EMPTY);
+    assert!(shell.screen()[12].ends_with(" · 1 shell still running"));
+    for key in [Key::Down, Key::Enter, Key::Char('x')] {
+        shell.key(key);
+    }
+    check(&shell.screen(), &steps[3]["rows"]);
+    shell.tick(Instant::now());
+    for _ in 0..2 {
+        shell.key(Key::Esc);
+        shell
+            .composer
+            .expire(Instant::now() + Duration::from_secs(1));
+        check(&shell.screen(), &steps[4]["rows"]);
+    }
+    assert_eq!(record.provider.requests().len(), 2);
+}
+
+#[test]
+fn focus_escape() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = started(&mut boot, 1);
+    for key in [Key::Esc, Key::Down, Key::Esc] {
+        shell.key(key);
+    }
+    assert_eq!(shell.screen()[39], footer(CONTROL, 7));
+}
+
+#[test]
+fn no_shell() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![], allow_bash(), None);
+    let case: Value = serde_json::from_str(EMPTY).unwrap();
+    let steps = &case["negativePaths"][0]["screens"];
+    for (step, key) in [(1, Key::Down), (2, Key::Enter), (3, Key::Char('x'))] {
+        shell.key(key);
+        assert_eq!(
+            shell.screen()[39],
+            steps[step]["rows"]["39"]
+                .as_str()
+                .unwrap()
+                .replace(" · ← for agents", "")
+        );
+    }
+    check(&shell.screen(), &steps[3]["rows"]);
+}
+
+#[test]
+fn draft_history_and_submit() {
+    let mut boot = Boot::default();
+    let (mut shell, _, release) = started(&mut boot, 1);
+    shell.key(Key::Down);
+    shell.key(Key::Up);
+    assert_eq!(shell.composer.draft().text(), "Start background work.");
+    shell.key(Key::Down);
+    assert!(shell.composer.draft().is_empty());
+    shell.key(Key::Char('a'));
+    shell.key(Key::Down);
+    assert_eq!(shell.composer.draft().text(), "a");
+    shell.key(Key::Enter);
+    assert!(shell.conversation.turn_running());
+    release.send(()).unwrap();
 }

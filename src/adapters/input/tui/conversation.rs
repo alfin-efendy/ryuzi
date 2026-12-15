@@ -5,6 +5,7 @@
 //! (fixtures/terminal/stream-two-chunks-120x40.json). Wording without a comparator equivalent is
 //! Ryuzi's own.
 
+mod background;
 mod picker;
 mod summarize;
 
@@ -139,8 +140,9 @@ pub struct Conversation {
     /// The Actions Turns run, with what saves a prompt's lasting rule; none when the shell
     /// offers no tools.
     actions: Option<(SharedActions, SaveRule)>,
-    /// Last count before a Turn takes the Actions lock, for the footer only.
-    footer_shells: usize,
+    /// Last snapshot before a Turn takes the Actions lock.
+    footer_shells: Vec<tools::RunningShell>,
+    shell_focus: bool,
     /// The places the Actions judge calls against when the shell opened, which a call's rows
     /// name its file from.
     places: Option<Places>,
@@ -2067,6 +2069,7 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
 
 /// What stands in the composer's place.
 enum Panel {
+    Background(super::background_panel::Panel),
     Usage {
         snapshot: Vec<String>,
         drawn: bool,
@@ -2643,7 +2646,8 @@ impl Conversation {
             detailed: false,
             placeholder: None,
             actions: None,
-            footer_shells: 0,
+            footer_shells: Vec::new(),
+            shell_focus: false,
             places: None,
             journal: None,
             attach: None,
@@ -3176,6 +3180,7 @@ impl Conversation {
             return true;
         }
         match &mut self.panel {
+            Some(Panel::Background(_)) => self.background_key(key, transcript),
             Some(Panel::Usage { drawn, .. }) => {
                 if *drawn && key == Key::Esc {
                     self.panel = None;
@@ -4321,7 +4326,7 @@ impl Conversation {
                 });
                 self.prompts += 1;
                 let attached = mentioned.attached.clone();
-                self.footer_shells = self.background_count().unwrap_or(self.footer_shells);
+                self.snapshot_shells();
                 let mut running = start(
                     outgoing,
                     line.clone(),
@@ -4386,7 +4391,7 @@ impl Conversation {
     /// row. Without a Model, or with a journal that cannot record it, only the row is drawn.
     /// Reports whether it drew a row.
     fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
-        if self.panel.is_some() {
+        if self.panel.is_some() && !matches!(self.panel, Some(Panel::Background(_))) {
             return false;
         }
         let Some((actions, _)) = &self.actions else {
@@ -4400,23 +4405,14 @@ impl Conversation {
         let Some(ended) = ended else {
             return false;
         };
-        let count = self.background_count();
-        self.footer_shells = count.unwrap_or(self.footer_shells);
-        if count == Some(0) {
-            for entry in transcript.iter_mut().rev() {
-                if let Entry::Row(row) = entry {
-                    if row.starts_with("✻ Worked for ") && row.ends_with(STILL_RUNNING) {
-                        row.truncate(row.len() - STILL_RUNNING.len());
-                    }
-                }
-            }
-        }
+        let actions = Some(actions.clone());
+        self.panel = None;
+        self.shells_changed(transcript);
         transcript.push(Entry::Row(format!("● {}", ended.summary)));
         self.placeholder = None;
         let Ok(outgoing) = self.chat.submit(&ended.prompt) else {
             return true;
         };
-        let actions = Some(actions.clone());
         let journal = self.journal.clone();
         self.points.push(Point {
             line: ended.prompt.clone(),
@@ -4462,13 +4458,13 @@ impl Conversation {
     }
 
     /// background/shell-turn-footer-120x40.json leaves a draft during a Turn
-    /// unmeasured. Keep the mode alone there. Down cannot yet focus tasks.
+    /// unmeasured. Keep the mode alone there.
     pub fn shell_footer(&self, empty: bool) -> String {
         let mut row = view::MANUAL_MODE.to_owned();
         if self.busy() && !empty {
             return row;
         }
-        let count = self.background_count().unwrap_or(self.footer_shells);
+        let count = self.background_count().unwrap_or(self.footer_shells.len());
         if count > 0 {
             let noun = if count == 1 { "shell" } else { "shells" };
             row.push_str(&format!(" · {count} {noun}"));
@@ -4477,6 +4473,13 @@ impl Conversation {
             row.push_str(" · esc to interrupt");
         } else if empty && count == 0 {
             row.push_str(" · ? for shortcuts");
+        }
+        if empty && count > 0 {
+            row.push_str(if self.shell_focus {
+                super::background_panel::FOCUSED
+            } else {
+                " · ↓ to manage"
+            });
         }
         row
     }
@@ -4824,6 +4827,7 @@ impl Conversation {
     ) -> bool {
         self.poll_operation(transcript);
         self.show_waiting_prompt();
+        self.refresh_background(now);
         let Some(running) = &mut self.running else {
             if self.notify(now, transcript) {
                 return true;
@@ -5346,6 +5350,7 @@ impl Conversation {
         plan: &mut Option<super::plan::Layout<'a>>,
     ) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
+            Panel::Background(panel) => Some(panel.rows(width)),
             Panel::Usage { snapshot, .. } => {
                 let mut rows = vec!["▔".repeat(width)];
                 rows.extend(snapshot.iter().cloned());

@@ -4,6 +4,7 @@
 //! inline on the main screen, which a launch also falls back to after a fullscreen start failed
 //! (ADR 0015 for what that leaves in the global state file).
 
+mod background_panel;
 mod composer;
 mod conversation;
 mod draft;
@@ -1366,6 +1367,12 @@ impl Shell<'_> {
         }
         let shortcut_room = view::has_footer_row(1, height);
         if !self.conversation.modal() && self.composer.shortcut_input(&input, shortcut_room) {
+            return Vec::new();
+        }
+        if self
+            .conversation
+            .background_input(&input, self.composer.draft().is_empty(), now)
+        {
             return Vec::new();
         }
         match input {

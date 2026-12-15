@@ -4062,6 +4062,11 @@ impl Effects for MemoryEffects {
         (!ended.is_empty()).then(|| ended.remove(0))
     }
 
+    fn stop_task(&mut self, id: &str) -> bool {
+        self.ended.lock().unwrap().push((id.to_owned(), 1));
+        true
+    }
+
     fn read(&mut self, path: &Path) -> io::Result<Vec<u8>> {
         file(&self.files, path).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
@@ -9188,10 +9193,10 @@ fn ctrl_b_footer_counts_shells() {
     shell.prompt("Start three.");
     for count in [3, 2, 1] {
         let noun = if count == 1 { "shell" } else { "shells" };
-        // background/two-shells-120x40.json: Down would need to focus the task list.
+        // background/two-shells-120x40.json, without the timed agents hint.
         assert_eq!(
             shell.screen()[39],
-            format!("  ⏸ manual mode on · {count} {noun}")
+            format!("  ⏸ manual mode on · {count} {noun} · ↓ to manage")
         );
         if count > 1 {
             let task = format!("{TASK}{count}");

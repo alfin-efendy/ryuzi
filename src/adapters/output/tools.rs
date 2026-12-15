@@ -165,6 +165,12 @@ impl Local {
         });
     }
 
+    fn join_task(&mut self, at: usize) {
+        let task = self.tasks.remove(at);
+        let _ = task.thread.join();
+        background::forget_job(task.job.handle());
+    }
+
     pub fn discard_outputs_on_exit(&mut self) {
         self.transient = super::profile::data_dir().map(Transient::new);
     }
@@ -763,11 +769,22 @@ impl Effects for Local {
             None => self.ended.try_recv().ok()?,
         };
         if let Some(at) = self.tasks.iter().position(|task| task.id == id) {
-            let task = self.tasks.remove(at);
-            let _ = task.thread.join();
-            background::forget_job(task.job.handle());
+            self.join_task(at);
         }
         Some((id, code))
+    }
+
+    fn stop_task(&mut self, id: &str) -> bool {
+        let Some(at) = self.tasks.iter().position(|task| task.id == id) else {
+            return false;
+        };
+        let task = &self.tasks[at];
+        if task.job.handle() == 0 || task.thread.is_finished() {
+            return false;
+        }
+        task.job.end();
+        self.join_task(at);
+        true
     }
 
     fn remove_task_output(&mut self, session: &str) {

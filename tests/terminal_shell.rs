@@ -2317,7 +2317,7 @@ fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
     probe.assert_no_provider_request();
 }
 
-/// fixtures/authorization/bash-process-control-120x40.json, steps 1, 2 and 6. Record the shell
+/// fixtures/authorization/bash-process-control-120x40.json, steps 1 through 6. Record the shell
 /// PID around the fixture's sleep via BASH_ENV. Move a second command to check shutdown before the
 /// pseudo-console's own job closes.
 #[test]
@@ -2381,6 +2381,9 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
         )),
         keys("move", &["Ctrl+B"]),
         wait_for_within("moved", "● Moved.\n\n✻ Worked for ", 5000),
+        keys("focus", &["Down"]),
+        keys("detail", &["Enter"]),
+        keys_apart("back", &["Esc", "Esc"], 150),
         wait_for_within("done", "● Notified.\n\n✻ Worked for ", 60_000),
         text("again", "Start the background wait."),
         quick(keys("send-again", &["Enter"])),
@@ -2390,6 +2393,7 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
         )),
         keys("move-again", &["Ctrl+B"]),
         wait_for("second", "● Moved again.\n\n✻ Worked for "),
+        keys_apart("refocus", &["Esc", "Down", "Esc"], 150),
         keys_apart("exit-ryuzi", &["Ctrl+C", "Ctrl+C"], 100),
         wait_for("returned", "Ryuzi returned"),
         sleep("check", 1000),
@@ -2427,13 +2431,22 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
     let ids: Vec<_> = pids.lines().collect();
     assert_eq!(ids.len(), 2);
     assert_eq!(ids[0], ids[1]);
-    for (step, label) in [(0, "running"), (1, "moved"), (5, "done")] {
+    for (step, label) in ["running", "moved", "focus", "detail", "back", "done"]
+        .into_iter()
+        .enumerate()
+    {
         let screen = capture.screen(label);
         for (index, template) in fixture_rows(&steps[step]["rows"], SIZE.0, "") {
             let actual = row(screen, index);
             assert_bash_row(step, index, &template, &actual);
         }
     }
+    assert_bash_row(
+        7,
+        39,
+        steps[7]["rows"]["39"].str(),
+        &row(capture.screen("refocus"), 39),
+    );
     let running = capture.screen("running");
     let title = row(running, 8);
     let seconds = title.split_once(" · ").unwrap().1;
@@ -2472,12 +2485,14 @@ fn assert_bash_row(step: usize, index: usize, template: &str, actual: &str) {
                 .is_match(actual),
             "{actual}"
         ),
-        (1, 37) => assert_eq!(actual.replace('\u{a0}', " "), template),
-        // bash-process-control-120x40.json step 2: Down cannot yet focus tasks here.
-        (1, 39) => assert_eq!(actual, template.trim_end_matches(" · ↓ to manage")),
+        (1 | 4, 37) => assert_eq!(actual.replace('\u{a0}', " "), template),
         (5, 39) => assert_eq!(actual, template.trim_end_matches("{agentsSuffix}")),
         _ => {
-            let pattern = regex::escape(template)
+            let template = template
+                .replace("{boxRule114}", &"─".repeat(114))
+                .replace("{spaces114}", &" ".repeat(114))
+                .replace("{padTo117}", &" ".repeat(104));
+            let pattern = regex::escape(&template)
                 .replace(r"\{pastVerb\}", "Worked")
                 .replace(r"\{seconds\}", "[0-9]+")
                 .replace(r"\{clock\}", r"(?:[1-9]|1[0-2]):[0-5][0-9] (?:AM|PM)");

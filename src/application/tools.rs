@@ -19,7 +19,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
@@ -430,6 +430,9 @@ pub trait Effects {
     fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
         None
     }
+    fn stop_task(&mut self, _id: &str) -> bool {
+        false
+    }
     /// Release a departing Session's background output once all its Tasks have ended.
     fn remove_task_output(&mut self, _session: &str) {}
     /// Saves a command's whole `output` in `folder` under a new name: the file's path.
@@ -778,6 +781,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
         (**self).ended_task(wait)
+    }
+
+    fn stop_task(&mut self, id: &str) -> bool {
+        (**self).stop_task(id)
     }
 
     fn remove_task_output(&mut self, session: &str) {
@@ -1341,7 +1348,15 @@ pub struct Notification {
 struct Started {
     task: Task,
     call: String,
-    description: String,
+    shell: RunningShell,
+}
+
+#[derive(Debug, Clone)]
+pub struct RunningShell {
+    pub id: String,
+    pub description: String,
+    pub command: String,
+    pub started: Instant,
 }
 
 /// The longest folder a prompt's folder choice names; a longer one gives the command's rule
@@ -1451,6 +1466,44 @@ impl<E: Effects> Actions<E> {
         self.tasks.len()
     }
 
+    pub fn shells(&self) -> impl DoubleEndedIterator<Item = &RunningShell> {
+        self.tasks.iter().map(|task| &task.shell)
+    }
+
+    /// Read the same file supplied in the Bash result. Bound the preview even
+    /// when a command produces one very long line or keeps writing during a read.
+    pub fn shell_output(&mut self, id: &str, lines: usize) -> Option<Vec<String>> {
+        use std::io::Read;
+        const PREVIEW: u64 = 64 * 1024;
+        let task = self.tasks.iter().find(|task| task.task.id == id)?;
+        let (size, mut file) = self.effects.open_read(&task.task.file).ok()?;
+        let skip = size.saturating_sub(PREVIEW);
+        if skip > 0 {
+            io::copy(&mut file.by_ref().take(skip), &mut io::sink()).ok()?;
+        }
+        let bytes = read::load(file.take(size - skip), size - skip, PREVIEW).ok()?;
+        let mut tail: Vec<_> = String::from_utf8_lossy(&bytes)
+            .lines()
+            .rev()
+            .take(lines)
+            .map(str::to_owned)
+            .collect();
+        tail.reverse();
+        Some(tail)
+    }
+
+    pub fn stop_shell(&mut self, id: &str) -> bool {
+        let Some(at) = self.tasks.iter().position(|task| task.task.id == id) else {
+            return false;
+        };
+        if !self.effects.stop_task(id) {
+            return false;
+        }
+        // The writer's eventual exit event no longer starts a notification Turn.
+        self.tasks.remove(at);
+        true
+    }
+
     /// The notification of a background command that ended: the prompt its end sends, and its
     /// summary. With `stop`, waits for one while any runs, until `stop` says the wait is over, as
     /// print mode's Ctrl+C does: then none is returned, and the commands still running end with
@@ -1477,7 +1530,7 @@ impl<E: Effects> Actions<E> {
             if stopped() {
                 return None;
             }
-            let summary = bash::summary(&started.description, code);
+            let summary = bash::summary(&started.shell.description, code);
             let notice = bash::notice(
                 &started.task.id,
                 &started.call,
@@ -2389,10 +2442,11 @@ impl<E: Effects> Actions<E> {
                     timeout: self.timeouts.of(call.input.get("timeout")),
                     interactive: self.judged().interactive.then_some((&call.id, session)),
                 };
+                let started = Instant::now();
                 if call.input.get("run_in_background") == Some(&Value::Bool(true)) {
                     let task = self.effects.start_task(&shell, session);
                     protect_result();
-                    return self.started(call, command, grant, task, false);
+                    return self.started(call, command, grant, task, false, started);
                 }
                 let run = self.effects.bash(&shell, cancel);
                 protect_result();
@@ -2406,7 +2460,7 @@ impl<E: Effects> Actions<E> {
                 match run {
                     Ok(ShellRun {
                         moved: Some(task), ..
-                    }) => self.started(call, command, grant, Ok(task), true),
+                    }) => self.started(call, command, grant, Ok(task), true, started),
                     Ok(run) if run.interrupted => {
                         (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                     }
@@ -2549,6 +2603,7 @@ impl<E: Effects> Actions<E> {
         grant: Grant,
         task: Result<Task, String>,
         manual: bool,
+        started: Instant,
     ) -> (ToolResult, Report) {
         match task {
             Ok(task) => {
@@ -2558,9 +2613,14 @@ impl<E: Effects> Actions<E> {
                     bash::started(&task.id, &task.file, self.judged().interactive)
                 };
                 self.tasks.push(Started {
+                    shell: RunningShell {
+                        id: task.id.clone(),
+                        description: call.text("description").unwrap_or(command).to_owned(),
+                        command: command.to_owned(),
+                        started,
+                    },
                     task,
                     call: call.id.clone(),
-                    description: call.text("description").unwrap_or(command).to_owned(),
                 });
                 (
                     ToolResult::ran(&call.id, text, Some(false)),
