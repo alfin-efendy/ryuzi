@@ -22,8 +22,8 @@ pub const PRODUCT: &str = "Ryuzi";
 pub const COMMAND: &str = "ryuzi";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Ryuzi's logo on the composer's first three rows: nine cells of art and one space.
-const LOGO: [&str; 3] = ["  █▀▀▄    ", "  █▀█     ", "  ▀  ▀    "];
+/// Ryuzi's eight-cell mark with a space on each side. The header adds the gap before the text.
+pub(super) const LOGO: [&str; 3] = [" ▀▀▀▀▀▜█▌ ", "   ▜▄▄▛▘  ", "    ▝▜▖   "];
 
 const RULE: char = '─';
 const FOOTER: &str = "Enter to confirm · Esc to cancel";
@@ -1439,6 +1439,19 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_header_draws_the_mark() {
+        // fixtures/terminal/widths-below-40.json reserves eleven cells including the gap.
+        assert_eq!(
+            header(120, "workspace", Some("model")),
+            [
+                format!(" ▀▀▀▀▀▜█▌  Ryuzi v{VERSION}"),
+                "   ▜▄▄▛▘   model".to_owned(),
+                "    ▝▜▖    workspace".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
     fn the_header_cuts_a_path_by_grapheme_and_cell() {
         // fixtures/terminal/header-wide-and-space-paths-120x40.json and
         // header-emoji-and-combining-paths-120x40.json: at most 105 cells, else whole graphemes
@@ -1537,8 +1550,8 @@ pub(super) mod tests {
                 .trim_end_matches(' ')
                 .to_string()
         };
-        assert_eq!(row(1), format!("  █▀▀▄     Ryuzi v{VERSION}"));
-        assert_eq!(row(2), "  █▀█");
+        assert_eq!(row(1), format!("{} Ryuzi v{VERSION}", LOGO[0]));
+        assert_eq!(row(2), LOGO[1].trim_end());
         assert_eq!(row(3).chars().count(), 76);
         assert!(row(3).ends_with('…'));
         assert_eq!(
@@ -2152,13 +2165,13 @@ pub(super) mod tests {
                 .collect::<Vec<String>>()
         };
         let seven = shown(7);
-        assert_eq!(seven[1], format!("  █▀▀▄     Ryuzi v{VERSION}"));
+        assert_eq!(seven[1], format!("{} Ryuzi v{VERSION}", LOGO[0]));
         assert_eq!(seven[6], "e1");
         assert_eq!(seven[18], "e7");
         assert_eq!(seven[19], "");
         let eight = shown(8);
-        assert_eq!(eight[0], "  █▀█");
-        assert_eq!(eight[1], "  ▀  ▀     w");
+        assert_eq!(eight[0], LOGO[1].trim_end());
+        assert_eq!(eight[1], format!("{} w", LOGO[2]));
         assert_eq!(eight[4], "e1");
         assert_eq!(eight[18], "e8");
         let nine = shown(9);

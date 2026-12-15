@@ -433,7 +433,7 @@ fn result(line: &str, result: &str) -> Entry {
 
 /// Header row 2 with the Active Model's label.
 fn model_row(label: &str) -> String {
-    format!("  █▀█      {label}")
+    format!("{} {label}", view::LOGO[1])
 }
 
 #[test]
@@ -541,7 +541,7 @@ fn the_scenario_routes_three_prompts_through_the_terminal() {
     let mut boot = Boot::default();
     let (conversation, settings) = talk(chat(&[anthropic.clone(), openai.clone()]));
     let mut shell = shell(&mut boot, conversation);
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
 
     shell.enter("/login anthropic");
     assert_eq!(
@@ -692,7 +692,7 @@ fn a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model() {
             "Successfully logged out from your Anthropic account."
         ))
     );
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     // A Provider with a Default Model logs in: it gets no history and no Model.
     shell.enter("/login openai");
     assert_eq!(
@@ -726,7 +726,7 @@ fn a_selection_from_none_waits_for_consent_and_going_back_leaves_no_model() {
             "Kept no model selected"
         ))
     );
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     assert_eq!(openai.requests(), []);
     assert_eq!(anthropic.requests().len(), 1);
     assert_eq!(saved(&settings), [] as [String; 0]);
@@ -750,7 +750,7 @@ fn an_ambiguous_or_unknown_selection_changes_nothing() {
              or openai::org/model"
         ))
     );
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     shell.enter("/login nowhere");
     assert_eq!(
         shell.transcript.last(),
@@ -926,7 +926,7 @@ fn a_login_while_the_first_reply_streams_adopts_no_default_model() {
             "Logged in to OpenAI · Run /model to choose a model"
         ))
     );
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     shell.enter("Second prompt.");
     assert_eq!(
         shell.transcript.last(),
@@ -1269,7 +1269,7 @@ fn a_launch_selector_that_names_no_model_opens_the_shell_and_refuses_a_prompt() 
     assert_eq!(both.login_all(), []);
     let mut boot = Boot::default();
     let mut screen = shell(&mut boot, launch(both, "org/model"));
-    assert_eq!(screen.screen()[2], "  █▀█");
+    assert_eq!(screen.screen()[2], view::LOGO[1].trim_end());
     screen.enter("Hello.");
     assert_eq!(
         screen.transcript.last(),
@@ -1291,7 +1291,7 @@ fn a_launch_selector_that_names_no_model_opens_the_shell_and_refuses_a_prompt() 
         &mut boot,
         launch(chat(std::slice::from_ref(&lone)), "nowhere::some-model"),
     );
-    assert_eq!(screen.screen()[2], "  █▀█");
+    assert_eq!(screen.screen()[2], view::LOGO[1].trim_end());
     screen.enter("Hello.");
     assert_eq!(
         screen.transcript.last(),
@@ -1500,7 +1500,7 @@ fn reopened_launch_shows_the_option_then_the_last_available_prompt_model_then_se
         let shell = shell(&mut boot, conversation);
         let header = match expected {
             Some(id) => model_row(&format!("{id} · API Usage Billing")),
-            None => "  █▀█".to_owned(),
+            None => view::LOGO[1].trim_end().to_owned(),
         };
         assert_eq!(shell.screen()[2], header);
     }
@@ -1821,7 +1821,7 @@ fn a_model_set_over_a_pinned_one_names_the_pin_and_ends_the_origin_notice() {
         shell.rows(2, 8),
         [
             model_row("claude-sonnet-4-6 · API Usage Billing"),
-            "  ▀  ▀     ~\\workspace".to_owned(),
+            format!("{} ~\\workspace", view::LOGO[2]),
             String::new(),
             String::new(),
             "❯ /model claude-sonnet-4-6".to_owned(),
@@ -2051,7 +2051,7 @@ fn a_key_that_cannot_be_saved_is_reported_and_nothing_changes() {
     assert_no_key(&shell, &effects, KEY);
     assert!(!file.exists());
     assert_eq!(openai.logins(), Vec::<String>::new());
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     shell.enter("Hello.");
     assert_eq!(openai.requests(), []);
 }
@@ -2114,7 +2114,7 @@ fn a_save_failure_naming_a_long_path_is_shown_whole() {
     assert_eq!(std::fs::read_dir(&file).unwrap().count(), 0);
     assert_eq!(std::fs::read_dir(&data).unwrap().count(), 1);
     assert_eq!(openai.logins(), Vec::<String>::new());
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     shell.enter("Hello.");
     assert_eq!(openai.requests(), []);
 }
@@ -2148,7 +2148,7 @@ fn logout_removes_one_saved_key_and_keeps_the_other() {
             "Successfully logged out from your Anthropic account."
         ))
     );
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     assert_eq!(shell.conversation.access_sources(), [false, true]);
     let reopened = Protected::at(Some(file), Scrambling);
     assert_eq!(reopened.load("anthropic"), Ok(None));
@@ -2180,7 +2180,7 @@ fn a_bare_logout_disconnects_the_active_provider_and_keeps_the_history() {
             "Successfully logged out from your Anthropic account."
         ))
     );
-    assert_eq!(shell.screen()[2], "  █▀█");
+    assert_eq!(shell.screen()[2], view::LOGO[1].trim_end());
     assert_eq!(shell.conversation.access_sources(), [false, true]);
     assert!(shell.screen().iter().any(|row| row == "❯ First prompt."));
     shell.enter("Second prompt.");

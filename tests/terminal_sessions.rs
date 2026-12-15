@@ -18,7 +18,7 @@ use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
     assert_restored, assert_rows, assert_screen, cell_width, exit_by_ctrl_c_twice, fixture_rows,
     keys, resize, row, sleep, substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step,
-    COMMAND, PRODUCT, VERSION,
+    COMMAND, LOGO, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -1142,7 +1142,7 @@ fn reopening_uses_the_launch_option_and_environment_over_the_last_prompt_model()
         assert_eq!(capture.exit_code(), 0);
         assert_eq!(
             row(capture.screen("composer"), 2),
-            format!("  █▀█      {model} · API Usage Billing")
+            format!("{} {model} · API Usage Billing", LOGO[1])
         );
         capture
     };
@@ -1200,7 +1200,7 @@ fn reopening_prefers_the_available_session_model_to_each_settings_file() {
         assert_eq!(capture.exit_code(), 0);
         assert_eq!(
             row(capture.screen("composer"), 2),
-            "  █▀█      original · API Usage Billing"
+            format!("{} original · API Usage Billing", LOGO[1])
         );
     };
     probe.write_settings(r#"{"model":"anthropic::original"}"#);
@@ -1238,7 +1238,7 @@ fn reopening_prefers_the_available_session_model_to_each_settings_file() {
     assert_eq!(capture.exit_code(), 0);
     assert_eq!(
         row(capture.screen("composer"), 2),
-        "  █▀█      local · API Usage Billing"
+        format!("{} local · API Usage Billing", LOGO[1])
     );
 }
 

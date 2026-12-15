@@ -18,9 +18,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::json::{quote, Json};
 
-/// Ryuzi's own logo as the composer header draws it on rows 1 to 3: nine cells of art and one
-/// space, so that `{logo} ` in a fixture row takes the eleven cells before the text.
-pub const LOGO: [&str; 3] = ["  █▀▀▄    ", "  █▀█     ", "  ▀  ▀    "];
+/// Ryuzi's eight-cell mark with a space on each side. Including the gap in
+/// fixtures/terminal/first-run-120x40.json, the header text starts in column 12.
+pub const LOGO: [&str; 3] = [" ▀▀▀▀▀▜█▌ ", "   ▜▄▄▛▘  ", "    ▝▜▖   "];
 
 /// The product identity that replaces the comparator's in fixture rows (ADR 0001).
 pub const PRODUCT: &str = "Ryuzi";
