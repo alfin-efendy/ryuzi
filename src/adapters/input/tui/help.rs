@@ -1,0 +1,138 @@
+//! The Help dialog in fixtures/discovery/filter-and-help.json and
+//! classic-renderer-panels-80x24.json. Only Right and Esc were exercised in the dialog.
+
+use super::keys::Key;
+use super::menu::HelpCommand;
+use super::{view, wrap};
+
+const TABS: &str = "  Help  General   Commands   Custom commands ";
+const ABOUT: &str =
+    "Ryuzi reads your code, changes it with your permission and runs commands from your terminal.";
+const CLOSE: &str = "  ←/→ to switch · Esc to close";
+const NAVIGATE: &str = "  ↓ to navigate · ←/→ to switch · Esc to close";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    General,
+    Commands,
+    Custom,
+}
+
+pub struct Panel {
+    tab: Tab,
+    search: String,
+    selected: usize,
+    scroll: usize,
+    commands: Vec<HelpCommand>,
+    shortcuts: [&'static [&'static str]; 3],
+    classic: bool,
+}
+
+impl Panel {
+    pub fn new(
+        commands: Vec<HelpCommand>,
+        shortcuts: [&'static [&'static str]; 3],
+        classic: bool,
+    ) -> Self {
+        Self {
+            tab: Tab::General,
+            search: String::new(),
+            selected: 0,
+            scroll: 0,
+            commands,
+            shortcuts,
+            classic,
+        }
+    }
+
+    /// True closes the panel. No wrap, editing or navigation keys were recorded.
+    pub fn key(&mut self, key: Key) -> bool {
+        match (self.tab, key) {
+            (_, Key::Esc) => return true,
+            (Tab::General, Key::Right) => self.tab = Tab::Commands,
+            (Tab::Commands, Key::Right) => self.tab = Tab::Custom,
+            _ => {}
+        }
+        false
+    }
+
+    pub fn inverse(&self) -> (usize, usize, usize) {
+        match self.tab {
+            Tab::General => (1, 7, 9),
+            Tab::Commands => (1, 17, 10),
+            Tab::Custom => (1, 28, 17),
+        }
+    }
+
+    pub fn rows(&self, width: usize, height: usize) -> Vec<String> {
+        let rule = if self.classic { "─" } else { "▔" };
+        let mut rows = vec![rule.repeat(width), TABS.to_owned(), String::new()];
+        let hint = match self.tab {
+            Tab::General => {
+                let lines = wrap::words(ABOUT, view::text_width(width));
+                rows.extend(lines.into_iter().map(|line| format!("  {line}")));
+                // The description occupies two rows including any blank space.
+                rows.resize(rows.len().max(5), String::new());
+                rows.push("  Shortcuts".into());
+                rows.extend(view::shortcut_rows(width, self.shortcuts));
+                // Keep the measured table height even with unsupported shortcuts omitted.
+                let table = if self.classic { 8 } else { 6 };
+                rows.resize(rows.len().max(6 + table), String::new());
+                CLOSE
+            }
+            Tab::Custom if !self.commands.iter().any(|command| command.custom) => {
+                rows.push("  No custom commands yet".into());
+                rows.push("  Add a command as a SKILL.md file in .ryuzi/skills/<name>/".into());
+                CLOSE
+            }
+            Tab::Commands | Tab::Custom => {
+                self.list(&mut rows, width, height);
+                NAVIGATE
+            }
+        };
+        // The documentation row between the two blank rows has no Ryuzi URL.
+        rows.extend([String::new(), String::new(), String::new(), hint.into()]);
+        for row in &mut rows {
+            *row = view::cut(row, width);
+        }
+        if self.classic {
+            let (_, start, cells) = self.inverse();
+            if start + cells <= width {
+                rows[1].insert_str(start + cells, "\x1b[27m");
+                rows[1].insert_str(start, "\x1b[7m");
+            }
+        }
+        rows
+    }
+
+    fn list(&self, rows: &mut Vec<String>, width: usize, height: usize) {
+        let search = if self.search.is_empty() {
+            "type to search"
+        } else {
+            &self.search
+        };
+        rows.push(format!("  ⌕ {search}"));
+        rows.push(String::new());
+        // Five header rows, the count, four footer rows and two outside the panel.
+        let limit = height.saturating_sub(12);
+        let mut commands = self
+            .commands
+            .iter()
+            .filter(|command| self.tab == Tab::Commands || command.custom)
+            .enumerate()
+            .skip(self.scroll);
+        // The fullscreen list leaves two more cells free at the right than the inline one.
+        let width = if self.classic {
+            width
+        } else {
+            width.saturating_sub(2)
+        };
+        for (index, command) in commands.by_ref().take(limit) {
+            rows.push(command.row(index == self.selected, width));
+        }
+        let remaining = commands.count();
+        if remaining > 0 {
+            rows.push(format!("    ↓ {remaining} more"));
+        }
+    }
+}

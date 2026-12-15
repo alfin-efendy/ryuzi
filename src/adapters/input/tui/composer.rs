@@ -23,7 +23,7 @@ use super::menu::{self, Item, Menu};
 use super::skills::Invocation;
 use super::view::Entry;
 use crate::domain::agent::Agent;
-use crate::domain::command::{self, Catalog, Command, Found, Listing, Origin};
+use crate::domain::command::{self, Catalog, Command, Found, Listing};
 use crate::domain::mention::{self, Suggestion};
 use crate::domain::renderer::Renderer;
 use crate::domain::secret;
@@ -88,6 +88,7 @@ pub enum Effect {
         line: String,
     },
     Memory,
+    Help(Vec<menu::HelpCommand>, bool),
     Usage,
     PluginPanel(String),
     Rewind,
@@ -1127,6 +1128,7 @@ impl Composer {
                 line: line.clone(),
             }),
             ("memory", _) => Effect::Memory,
+            ("help", "") => Effect::Help(menu::help_commands(&self.catalog), self.classic),
             ("usage", "") => Effect::Usage,
             ("plugin", "") => Effect::PluginPanel(line.clone()),
             ("rewind", _) => Effect::Rewind,
@@ -1193,13 +1195,7 @@ impl Composer {
                             Some(alias) => format!("/{} ({alias})", command.name),
                             None => format!("/{}", command.name),
                         };
-                        let description = match command.origin {
-                            Origin::User => format!("{} (user)", command.description),
-                            Origin::Project => format!("{} (project)", command.description),
-                            Origin::Local | Origin::Prompt | Origin::Plugin => {
-                                command.description.clone()
-                            }
-                        };
+                        let description = menu::description(command);
                         Item { label, description }
                     })
                     .collect(),
@@ -2576,10 +2572,11 @@ mod tests {
                 Effect::Transcript(Entry::Row(COMMAND_FORM.into()))
             ]
         );
-        // Enter on a command Ryuzi does not run yet leaves its name with the menu closed.
-        typed(&mut composer, "/he", start);
+        // /he now opens Help (fixtures/discovery/filter-and-help.json, step 9).
+        // An unimplemented command still leaves its name with the menu closed.
+        typed(&mut composer, "/the", start);
         assert!(press(&mut composer, Key::Enter, start).is_empty());
-        assert_eq!(composer.draft().text(), "/help");
+        assert_eq!(composer.draft().text(), "/theme");
         assert_eq!(composer.menu(), None);
     }
 

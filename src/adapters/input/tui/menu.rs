@@ -11,6 +11,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::draft;
 use super::mentions;
 use super::wrap;
+use crate::domain::command::{Catalog, Command, Origin};
 use crate::domain::mention::Suggestion;
 
 /// The rows the fullscreen renderer gives a list, directly above the composer's top rule.
@@ -22,6 +23,49 @@ pub const FULLSCREEN_ROWS: usize = 5;
 pub struct Item {
     pub label: String,
     pub description: String,
+}
+
+pub fn description(command: &Command) -> String {
+    match command.origin {
+        Origin::User => format!("{} (user)", command.description),
+        Origin::Project => format!("{} (project)", command.description),
+        Origin::Local | Origin::Prompt | Origin::Plugin => command.description.clone(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpCommand {
+    pub item: Item,
+    pub custom: bool,
+}
+
+/// Help lists the unfiltered menu in one alphabetical group.
+pub fn help_commands(catalog: &Catalog) -> Vec<HelpCommand> {
+    let mut commands: Vec<_> = catalog
+        .listed()
+        .into_iter()
+        .map(|found| {
+            let command = catalog.get(found.index);
+            HelpCommand {
+                item: Item {
+                    label: format!("/{}", command.name),
+                    description: description(command),
+                },
+                custom: matches!(
+                    command.origin,
+                    Origin::User | Origin::Project | Origin::Plugin
+                ),
+            }
+        })
+        .collect();
+    commands.sort_by(|a, b| a.item.label.cmp(&b.item.label));
+    commands
+}
+
+impl HelpCommand {
+    pub fn row(&self, selected: bool, width: usize) -> String {
+        entry(&self.item, selected, 32, width, 1).remove(0)
+    }
 }
 
 /// An open list.

@@ -462,7 +462,7 @@ pub(super) const SHORTCUTS: [&[&str]; 3] = [
 /// Keep the full panel's column widths even when a column has no supported keys.
 /// The first two include a two-cell gap. Shrink all three proportionally between
 /// the outer margins, rounding cumulative boundaries to the nearest cell.
-fn shortcut_rows(width: usize, columns: [&[&str]; 3]) -> Vec<String> {
+pub(super) fn shortcut_rows(width: usize, columns: [&[&str]; 3]) -> Vec<String> {
     let available = text_width(width).min(84);
     let edge = |units: usize| 2 + (available * units + 42) / 84;
     let starts = [edge(0), edge(24), edge(59)];

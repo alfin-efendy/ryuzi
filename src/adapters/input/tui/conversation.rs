@@ -2066,6 +2066,7 @@ enum Panel {
     },
     Rewind(Picker),
     Memory(super::memory::Browser),
+    Help(super::help::Panel),
     Plugins(plugin_panel::Panel),
     Effort {
         choices: Vec<String>,
@@ -3309,6 +3310,11 @@ impl Conversation {
                     }
                 }
             },
+            Some(Panel::Help(panel)) => {
+                if panel.key(key) {
+                    self.panel = None;
+                }
+            }
             Some(Panel::Plugins(panel)) => {
                 if key == Key::Esc {
                     let line = std::mem::take(&mut panel.line);
@@ -5295,6 +5301,7 @@ impl Conversation {
             }
             Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
+            Panel::Help(panel) => Some(panel.rows(width, height)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
             Panel::Setup {
                 focus,
@@ -5399,14 +5406,19 @@ impl Conversation {
     }
 
     /// The cells the open panel draws in inverse video, as its row from the panel's first, its
-    /// first column and their number: the active tab of /permissions or /plugin.
+    /// first column and their number, for example the active tab of /help.
     pub fn panel_inverse(&self, width: usize) -> Option<(usize, usize, usize)> {
         match self.panel.as_ref()? {
             Panel::Usage { .. } => Some((1, 29, 7)),
             Panel::Permissions { panel, .. } => panel.inverse(),
             Panel::Plugins(panel) => Some(panel.inverse(width)),
+            Panel::Help(panel) => Some(panel.inverse()),
             _ => None,
         }
+    }
+
+    pub fn show_help(&mut self, panel: super::help::Panel) {
+        self.panel = Some(Panel::Help(panel));
     }
 
     pub fn show_plugins(&mut self, panel: plugin_panel::Panel) {

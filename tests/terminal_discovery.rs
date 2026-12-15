@@ -377,6 +377,63 @@ fn the_command_menu_in_the_fullscreen_renderer() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn help_then_a_prompt() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    probe.write_settings("{\"model\":\"claude-opus-5-5\"}\n");
+    let mock = MockProvider::start(&probe.dir("mock"), "ok");
+    let steps = [
+        composer(),
+        text("help", "/help"),
+        keys("general", &["Enter"]),
+        keys("commands", &["Right"]),
+        keys("close", &["Esc"]),
+        text("prompt", "hello"),
+        keys("send", &["Enter"]),
+        wait_for("reply", "● ok"),
+        keys("exit", &["Ctrl+C", "Ctrl+C"]),
+        wait_exit("exited"),
+    ];
+    let capture = probe.launch_with(
+        &[],
+        &workspace,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    let fixture = common::fixture("discovery/filter-and-help.json");
+    let steps = &fixture["steps"];
+    assert_eq!(
+        row(capture.screen("general"), 25),
+        steps[5]["rows"]["25"].str()
+    );
+    assert_eq!(
+        row(capture.screen("commands"), 5),
+        steps[6]["rows"]["5"].str()
+    );
+    assert_drawn_cursor(capture.screen("close"), 37, 2, "after help");
+    assert_eq!(history(&probe), ["/help", "hello"]);
+    let rows = (0..40).map(|i| row(capture.screen("reply"), i)).collect();
+    let requests: Vec<_> = mock
+        .log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|record| Json::parse(record["bodyUtf8"].str()))
+        .collect();
+    assert_eq!(requests.len(), 1);
+    assert_submitted(
+        &(rows, requests.into_iter().next().unwrap()),
+        "hello",
+        None,
+        None,
+        None,
+        None,
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn filtering_tab_and_aliases() {
     // fixtures/discovery/filter-and-help.json, aliases.json and argument-commands.json, without
     // the bundled skill rows.

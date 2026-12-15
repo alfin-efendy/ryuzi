@@ -8,6 +8,7 @@ mod composer;
 mod conversation;
 mod draft;
 mod export;
+mod help;
 mod joined;
 mod keys;
 mod markdown;
@@ -1462,6 +1463,7 @@ impl Shell<'_> {
                 | Effect::Compact { .. }
                 | Effect::Context { .. }
                 | Effect::Memory
+                | Effect::Help(..)
                 | Effect::PluginPanel(_)
                 | Effect::Rewind
                 | Effect::AccountCommand(_)
@@ -1531,6 +1533,11 @@ impl Shell<'_> {
                         .context(line, all, count, &mut self.transcript)
                 }
                 Effect::Memory => self.conversation.show_memory(),
+                Effect::Help(commands, classic) => self.conversation.show_help(help::Panel::new(
+                    commands,
+                    view::SHORTCUTS,
+                    classic,
+                )),
                 Effect::PluginPanel(line) => self.conversation.show_plugins(
                     plugin_panel::Panel::open(line, &self.workspace, self.session_data.as_deref()),
                 ),
@@ -2220,6 +2227,7 @@ impl Shell<'_> {
                         | Effect::Compact { .. }
                         | Effect::Context { .. }
                         | Effect::Memory
+                        | Effect::Help(..)
                         | Effect::Usage
                         | Effect::PluginPanel(_)
                         | Effect::Rewind

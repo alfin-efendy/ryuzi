@@ -27,6 +27,7 @@ use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
 mod default_footer;
 mod escape;
+mod help;
 mod panel;
 mod shortcuts;
 
