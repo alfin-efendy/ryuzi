@@ -1381,6 +1381,7 @@ fn a_reply_streams_into_the_spinner_and_is_drawn_once_its_block_ends() {
     shell.transcript.clear();
     shell.enter("Say hello.");
     assert!(shell.conversation.busy());
+    shell.conversation.freeze_turn_clock();
     let screen = shell.screen();
     assert_eq!(screen[6], "❯ Say hello.");
     assert!(screen[34].ends_with(" Working…"), "{:?}", screen[34]);
@@ -3491,6 +3492,65 @@ fn plain_escape_detailed_reply_continues() {
 }
 
 #[test]
+fn plain_escape_before_running_event() {
+    escape_before_running_event(false);
+}
+
+#[test]
+fn plain_escape_detailed_before_running_event() {
+    escape_before_running_event(true);
+}
+
+fn escape_before_running_event(detailed: bool) {
+    let mut boot = Boot::default();
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let call = bash_call("held", "echo held", "Print held");
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![vec![call], text("Done.")],
+        allow_bash(),
+        Some(("echo held", release.clone())),
+    );
+    // Hold the assistant message after ToolUse, before dispatch.
+    let (entered, writing) = std::sync::mpsc::channel();
+    let (resume, held) = std::sync::mpsc::channel();
+    let journal = HeldJournal {
+        hold_at: 1,
+        entered,
+        release: Some(held),
+        records: Arc::default(),
+        gave_up: Arc::default(),
+    };
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+    shell.enter("A");
+    writing.recv_timeout(Duration::from_secs(10)).unwrap();
+    shell.wait(|s| s.screen().iter().any(|r| r.contains("$ echo held")));
+    if detailed {
+        shell.key(Key::CtrlO);
+    }
+    // Bash starts between read_effects' last tick and the Escape handler.
+    shell.tick(Instant::now());
+    resume.send(()).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    while record.ran().is_empty() {
+        assert!(Instant::now() < until);
+        thread::yield_now();
+    }
+    shell.key(Key::Esc);
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(shell.conversation.busy());
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 1);
+    assert_eq!(shell.conversation.detailed(), detailed);
+    if detailed {
+        shell.key(Key::CtrlO);
+    }
+    assert_eq!(shell.screen()[8..=10], no_result_rows("echo held"));
+}
+
+#[test]
 fn plain_escape_detailed_tool_cancels() {
     let mut boot = Boot::default();
     let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -3596,7 +3656,8 @@ fn plain_escape_counts_usage() {
     let (mut shell, provider) =
         bash_before_continuation(&mut boot, Some(("echo ok", Arc::default())));
     shell.enter("A");
-    shell.wait(|s| s.screen().iter().any(|r| r.contains("$ echo ok")));
+    shell.wait(|s| s.screen().iter().any(|r| r.ends_with("Printing ok")));
+    assert!(shell.screen().iter().any(|r| r.contains("$ echo ok")));
     shell.key(Key::Esc);
     shell.wait(|s| !s.conversation.busy());
     assert_eq!(provider.requests().len(), 1);
@@ -9098,7 +9159,8 @@ fn waiting_escape_continuation_tool_finishes() {
     );
     shell.enter("A");
     shell.enter("B");
-    shell.wait(|s| s.screen().iter().any(|r| r.contains("$ echo held")));
+    shell.wait(|s| s.screen().iter().any(|r| r.ends_with("Printing held")));
+    assert!(shell.screen().iter().any(|r| r.contains("$ echo held")));
     assert!(shell.queue.is_empty());
     shell.key(Key::Esc);
     assert!(shell.conversation.busy());
@@ -9801,10 +9863,11 @@ fn waiting_usage_is_a_snapshot() {
     ));
 }
 
-/// A journal that holds its first record until the test lets it go, as a slow disk holds the
+/// A journal that holds a chosen record until the test lets it go, as a slow disk holds the
 /// first record's lock file and its sync. It gives up after a while, so that a shell that waits for
 /// it on its input step fails the test rather than hanging it.
 struct HeldJournal {
+    hold_at: usize,
     entered: Sender<()>,
     release: Option<std::sync::mpsc::Receiver<()>>,
     records: Arc<Mutex<Vec<Record>>>,
@@ -9813,7 +9876,10 @@ struct HeldJournal {
 
 impl crate::application::session::Journal for HeldJournal {
     fn append(&mut self, record: &Record) -> Result<(), String> {
-        if let Some(release) = self.release.take() {
+        if let Some(release) = self
+            .release
+            .take_if(|_| self.records.lock().unwrap().len() == self.hold_at)
+        {
             let _ = self.entered.send(());
             if release.recv_timeout(Duration::from_secs(5)).is_err() {
                 self.gave_up
@@ -9839,6 +9905,7 @@ fn the_first_enter_draws_the_prompt_before_the_journal_records_it() {
     let (entered, writing) = std::sync::mpsc::channel();
     let (release, held) = std::sync::mpsc::channel();
     let journal = HeldJournal {
+        hold_at: 0,
         entered,
         release: Some(held),
         records: Arc::default(),

@@ -264,11 +264,15 @@ struct Running {
     wait: Option<Wait>,
     /// Ends a running tool call (Esc).
     cancel: Cancel,
+    /// The worker can dispatch a call between the shell's last poll and Escape.
+    dispatched: Arc<Mutex<Option<String>>>,
     /// The tool call being shown.
     call: Option<Call>,
     /// Complete tool-use blocks waiting for their question, execution or refusal.
     pending: Vec<Call>,
     started: Instant,
+    #[cfg(test)]
+    fixed_now: Option<Instant>,
     /// Characters of reply text received.
     received: usize,
     /// The text of the block being received, and of the reply's visible blocks.
@@ -517,6 +521,19 @@ impl TurnLog {
 }
 
 impl Running {
+    fn running_call(&self) -> Option<&Call> {
+        if let Some(call) = self.call.as_ref().filter(|c| c.phase == Phase::Running) {
+            return Some(call);
+        }
+        // A pending command can already be on screen. Its row alone does
+        // not distinguish a dispatched Bash from one still awaiting approval.
+        let dispatched = self.dispatched.lock().unwrap_or_else(|p| p.into_inner());
+        let id = dispatched.as_ref()?;
+        self.pending
+            .iter()
+            .find(|c| c.tool == "Bash" && &c.id == id)
+    }
+
     /// The same tool rows are due whether poll or replacement takes the event.
     fn tool_event(
         &mut self,
@@ -3462,9 +3479,7 @@ impl Conversation {
                         let Some(running) = &self.running else {
                             return self.detailed;
                         };
-                        let Some(call) =
-                            running.call.as_ref().filter(|c| c.phase == Phase::Running)
-                        else {
+                        let Some(call) = running.running_call() else {
                             return self.detailed;
                         };
                         running.cancel.cancel();
@@ -4506,6 +4521,8 @@ impl Conversation {
             }
             return false;
         };
+        #[cfg(test)]
+        let now = running.fixed_now.unwrap_or(now);
         let mut took = false;
         let ended = loop {
             let event = match running.events.try_recv() {
@@ -4898,6 +4915,8 @@ impl Conversation {
             return Some(op.status.clone());
         }
         let running = self.running.as_ref()?;
+        #[cfg(test)]
+        let now = running.fixed_now.unwrap_or(now);
         // During a wait before a retry, the retry row takes the spinner's place.
         if let Some(wait) = &running.wait {
             return Some(wait.row(now));
@@ -6281,6 +6300,8 @@ fn start(
     let ended = interrupt.clone();
     let cancel = Cancel::with_interrupt(interrupt.clone());
     let stop = cancel.clone();
+    let dispatched = Arc::new(Mutex::new(None));
+    let active = dispatched.clone();
     let (ready, first) = mpsc::channel();
     let log = Arc::new(Mutex::new(TurnLog::default()));
     let worker_log = log.clone();
@@ -6372,19 +6393,26 @@ fn start(
                     },
                     &mut |step| {
                         let _ = steps.send(match step {
-                            Step::Running(id) => Event::Running(id.to_owned()),
-                            Step::Answered(_, result, report) => Event::Answered {
-                                id: result.tool_use_id.clone(),
-                                report: report.clone(),
-                                // Only refusals and denied notebooks use the result text.
-                                content: match report {
-                                    Report::Refused
-                                    | Report::Denied
-                                    | Report::RedirectionDenied(_) => result.content.clone(),
-                                    _ => String::new(),
-                                },
-                                failed: result.outcome == Outcome::Ran(Some(true)),
-                            },
+                            Step::Running(id) => {
+                                *active.lock().unwrap_or_else(|p| p.into_inner()) =
+                                    Some(id.to_owned());
+                                Event::Running(id.to_owned())
+                            }
+                            Step::Answered(_, result, report) => {
+                                *active.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                                Event::Answered {
+                                    id: result.tool_use_id.clone(),
+                                    report: report.clone(),
+                                    // Only refusals and denied notebooks use the result text.
+                                    content: match report {
+                                        Report::Refused
+                                        | Report::Denied
+                                        | Report::RedirectionDenied(_) => result.content.clone(),
+                                        _ => String::new(),
+                                    },
+                                    failed: result.outcome == Outcome::Ran(Some(true)),
+                                }
+                            }
                             Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
                             Step::TakePrompts(prompts) => {
                                 let (reply, waiting) = mpsc::channel();
@@ -6405,6 +6433,7 @@ fn start(
                 .map(Some)
             }
         };
+        *active.lock().unwrap_or_else(|p| p.into_inner()) = None;
         drop(journal);
         let _ = send.send(Event::End(outcome));
     });
@@ -6420,9 +6449,12 @@ fn start(
         invocation: None,
         wait: None,
         cancel,
+        dispatched,
         call: None,
         pending: Vec::new(),
         started: now,
+        #[cfg(test)]
+        fixed_now: None,
         received: 0,
         block: String::new(),
         reply: String::new(),
@@ -6477,6 +6509,11 @@ fn interrupted(line: String, transcript: &mut Vec<Entry>) {
 
 #[cfg(test)]
 impl Conversation {
+    pub(super) fn freeze_turn_clock(&mut self) {
+        let running = self.running.as_mut().unwrap();
+        running.fixed_now = Some(running.started);
+    }
+
     pub(super) fn pause_file(&mut self, release: Sender<()>, pause: tools::FilePause) {
         let cancel = &mut self.running.as_mut().unwrap().cancel;
         cancel.release_on_contention = Some(release);

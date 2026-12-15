@@ -96,6 +96,8 @@ pub struct Console {
     following: Option<Received>,
     prompt_deadline: Option<Instant>,
     history_ready: Option<Instant>,
+    #[cfg(test)]
+    history_frame_time: Option<Instant>,
     #[cfg(unix)]
     resized: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(unix)]
@@ -141,6 +143,8 @@ impl Console {
             following: None,
             prompt_deadline: None,
             history_ready: None,
+            #[cfg(test)]
+            history_frame_time: None,
             #[cfg(unix)]
             resized,
             #[cfg(unix)]
@@ -402,7 +406,10 @@ impl Console {
     pub fn history_frame(&mut self) -> io::Result<()> {
         self.first_frame()?;
         self.held = None;
-        self.history_ready = Some(Instant::now() + HISTORY_QUIET);
+        let now = Instant::now();
+        #[cfg(test)]
+        let now = self.history_frame_time.unwrap_or(now);
+        self.history_ready = Some(now + HISTORY_QUIET);
         Ok(())
     }
 
@@ -669,6 +676,7 @@ mod mode {
                 following: None,
                 prompt_deadline: None,
                 history_ready: None,
+                history_frame_time: None,
                 partial_char: false,
                 wake,
                 parser: Parser::default(),
@@ -1333,7 +1341,9 @@ mod mode {
         #[test]
         fn turn_keys_frame_native_launch_focus() {
             let mut console = console();
-            let at = Instant::now() + READ_GAP;
+            let frame = Instant::now();
+            console.history_frame_time = Some(frame);
+            let at = frame + READ_GAP;
             send_at(&console, 1, "\x1b[A", at);
             send_at(&console, 1, "\x1b[B\r", at + READ_GAP);
             console.wake.send(Received::Closed).unwrap();
