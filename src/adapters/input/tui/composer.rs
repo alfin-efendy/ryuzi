@@ -80,6 +80,7 @@ pub enum Effect {
         line: String,
     },
     Memory,
+    Usage,
     PluginPanel(String),
     Rewind,
     Resume(String),
@@ -590,6 +591,7 @@ impl Composer {
             | Key::CtrlN
             | Key::CtrlB
             | Key::CtrlO
+            | Key::SendNow
             | Key::Meta(_) => {}
         }
         Vec::new()
@@ -1083,6 +1085,7 @@ impl Composer {
                 line: line.clone(),
             }),
             ("memory", _) => Effect::Memory,
+            ("usage", "") => Effect::Usage,
             ("plugin", "") => Effect::PluginPanel(line.clone()),
             ("rewind", _) => Effect::Rewind,
             ("resume", "") => Effect::Resume(line.clone()),

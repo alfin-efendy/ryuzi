@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use super::action::{Content, ToolResult};
+use super::action::{Content, ToolResult, ToolUse};
 use super::permission::Mode;
 use super::session::Message;
 
@@ -55,6 +55,8 @@ impl PlanReview {
 /// The reply that closes a Turn the journal left without one: the comparator's synthetic reply, a
 /// short functional message kept under ADR 0025.
 pub const NO_RESPONSE: &str = "No response requested.";
+/// The text that follows an interrupted tool call (ADR 0025).
+pub const INTERRUPTED: &str = "[Request interrupted by user for tool use]";
 
 /// One record of a Session's journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +77,9 @@ pub enum Record {
         path: Option<String>,
     },
     PermissionMode(Mode),
+    /// A separate tool interruption marker written at a permission question
+    /// while a prompt was waiting. The marker alone also occurs after a running call.
+    QueuedRefusal,
     /// A saved message with non-boolean result flags. History treats them as absent.
     /// Keep the block indices so replay cannot infer a successful Action from them.
     InvalidResultFlags {
@@ -182,19 +187,29 @@ pub fn history(records: &[Record]) -> Vec<Message> {
             | Record::PlanInterruption(message)
             | Record::PlanExit { message, .. }
             | Record::Message(message)
-            | Record::InvalidResultFlags { message, .. }
-            | Record::Prompt { message, .. } => message.clone(),
+            | Record::InvalidResultFlags { message, .. } => message.clone(),
+            Record::Prompt { message, .. } => {
+                // A prompt submitted after a refused result closes that batch.
+                // At the end of the file, reopen still repairs outstanding calls.
+                discard_unanswered(&mut history);
+                super::session::push_prompt(&mut history, message.clone());
+                continue;
+            }
+            Record::QueuedRefusal => Message::UserBlocks(vec![Content::Text(INTERRUPTED.into())]),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
             Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
         };
-        match (history.last_mut(), message) {
-            (Some(Message::UserBlocks(joined)), Message::UserBlocks(blocks)) => {
-                joined.extend(blocks);
-            }
-            (_, message) => history.push(message),
-        }
+        push_message(&mut history, message);
     }
     history
+}
+
+/// Results and interruption text share a user message, live and on reopen.
+pub fn push_message(history: &mut Vec<Message>, message: Message) {
+    match (history.last_mut(), message) {
+        (Some(Message::UserBlocks(joined)), Message::UserBlocks(blocks)) => joined.extend(blocks),
+        (_, message) => history.push(message),
+    }
 }
 
 /// A manual summary replaces the earlier context, never the transcript. Keep the final
@@ -212,11 +227,9 @@ pub fn compact(history: &mut Vec<Message>, summary: String) {
     history.extend(last);
 }
 
-/// What a reopened `history` owes its journal: a result with the unknown outcome for each tool
-/// use of the last reply that has none, then, when the history ends on the user's side, a reply
-/// that says none was requested. A finished Session owes nothing.
-fn repairs(history: &[Message]) -> Vec<Record> {
-    let mut repairs = Vec::new();
+/// Calls are decided before the next reply starts. Only the last reply
+/// can still lack results when a Turn is interrupted.
+pub fn unanswered(history: &[Message]) -> Vec<&ToolUse> {
     let replied = history.iter().rposition(|message| {
         matches!(message, Message::Assistant(_) | Message::AssistantBlocks(_))
     });
@@ -232,18 +245,49 @@ fn repairs(history: &[Message]) -> Vec<Record> {
                 _ => None,
             })
             .collect();
-        let unknown: Vec<Content> = blocks
+        return blocks
             .iter()
             .filter_map(|block| match block {
-                Content::ToolUse(call) if !answered.contains(call.id.as_str()) => {
-                    Some(Content::ToolResult(ToolResult::unknown(&call.id)))
-                }
+                Content::ToolUse(call) if !answered.contains(call.id.as_str()) => Some(call),
                 _ => None,
             })
             .collect();
-        if !unknown.is_empty() {
-            repairs.push(Record::Message(Message::UserBlocks(unknown)));
+    }
+    Vec::new()
+}
+
+/// Keep the recorded text and completed calls when the journal refused a
+/// result. The raw call stays on disk for recovery if the Session ends here.
+pub fn discard_unanswered(history: &mut Vec<Message>) {
+    let missing: Vec<_> = unanswered(history)
+        .into_iter()
+        .map(|call| call.id.clone())
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    if let Some(at) = history
+        .iter()
+        .rposition(|m| matches!(m, Message::AssistantBlocks(_)))
+    {
+        if let Message::AssistantBlocks(blocks) = &mut history[at] {
+            blocks.retain(|b| !matches!(b, Content::ToolUse(call) if missing.contains(&call.id)));
+            if blocks.is_empty() {
+                history.remove(at);
+            }
         }
+    }
+}
+
+/// A reopened Session supplies unknown outcomes and closes an unanswered Turn.
+fn repairs(history: &[Message]) -> Vec<Record> {
+    let mut repairs = Vec::new();
+    let unknown: Vec<_> = unanswered(history)
+        .into_iter()
+        .map(|call| Content::ToolResult(ToolResult::unknown(&call.id)))
+        .collect();
+    if !unknown.is_empty() {
+        repairs.push(Record::Message(Message::UserBlocks(unknown)));
     }
     let user_side = match repairs.last() {
         Some(_) => true,

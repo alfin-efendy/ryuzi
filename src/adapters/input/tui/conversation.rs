@@ -24,7 +24,8 @@ use crate::adapters::output::catalog::{Effort, Levels};
 use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::process;
 use crate::application::chat::{
-    BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
+    replacement, BareLogout, Chat, Credential, Delta, LoggedIn, LoginError, LogoutError, Outgoing,
+    USER_INTERRUPT,
 };
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
@@ -33,9 +34,9 @@ use crate::application::tools::{
     self, bash, run_turn, Actions, Answer, Cancel, Effects, Offer, Question, Report, Step,
     TurnRequest, INTERRUPTED, REJECTED,
 };
-use crate::domain::action::{Content, Outcome, ToolUse};
+use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
-use crate::domain::journal::{Record, Reopened};
+use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
@@ -100,6 +101,9 @@ pub struct Conversation {
     effort: Effort,
     operation: Option<Operation>,
     warned_billing: Vec<&'static str>,
+    usage: SessionUsage,
+    /// A refused batch stays editable until Up takes it back.
+    pub(super) queue_paused: bool,
     running: Option<Running>,
     /// Escape returns the draft immediately, but the worker may still own the recorder.
     interrupted: Vec<thread::JoinHandle<()>>,
@@ -142,6 +146,78 @@ pub struct Conversation {
     policy: Option<Editor>,
 }
 
+/// The local /cost snapshot stays open while the Turn continues (q-slash).
+/// Only count completed replies. The shell has no price for an unpriced Model.
+struct SessionUsage {
+    opened: Instant,
+    dismissed_until: Option<Instant>,
+    api: Duration,
+    models: std::collections::BTreeMap<String, turn::Usage>,
+    added: usize,
+    removed: usize,
+}
+
+impl SessionUsage {
+    fn new() -> Self {
+        Self {
+            opened: Instant::now(),
+            dismissed_until: None,
+            api: Duration::ZERO,
+            models: Default::default(),
+            added: 0,
+            removed: 0,
+        }
+    }
+
+    fn add(&mut self, reply: &turn::Reply) {
+        self.api += reply
+            .timeline
+            .finished
+            .saturating_duration_since(reply.timeline.sent);
+        let total = self.models.entry(reply.model.clone()).or_default();
+        *total = std::mem::take(total) + reply.usage.clone();
+    }
+
+    fn rows(&self, now: Instant) -> Vec<String> {
+        let wall = duration(now.saturating_duration_since(self.opened));
+        let cost = if self.models.is_empty() {
+            "$0.0000"
+        } else {
+            "unavailable"
+        };
+        let mut rows = vec![
+            "  Settings  Status   Config   Usage   Stats".into(),
+            String::new(),
+            "  Session".into(),
+            format!("  Estimated cost:         {cost}"),
+            format!("  Total duration (API):   {}", duration(self.api)),
+            format!("  Total duration (wall):  {wall}"),
+            format!(
+                "  Total code changes:     {} lines added, {} lines removed",
+                self.added, self.removed
+            ),
+            "  Usage by model:".into(),
+        ];
+        if self.models.is_empty() {
+            // q-slash includes an auxiliary request which we do not send.
+            rows.push("  claude-haiku-5-5:       usage and cost unavailable".into());
+        }
+        for (model, counts) in &self.models {
+            rows.push(format!(
+                "  {:<24}{} input, {} output, {} cache read, {} cache write (cost unavailable)",
+                format!("{model}:"),
+                counts.input_tokens,
+                counts.output_tokens,
+                counts.cache_read_input_tokens,
+                counts.cache_creation_input_tokens
+            ));
+        }
+        rows.push(String::new());
+        rows.push("  Esc to close".into());
+        rows
+    }
+}
+
 /// Background provider work that can be dismissed without saving a late result.
 struct Operation {
     worker: thread::JoinHandle<()>,
@@ -169,7 +245,14 @@ enum OperationResult {
 
 /// A Turn whose thread is sending its request and reading the reply.
 struct Running {
-    worker: thread::JoinHandle<()>,
+    worker: Option<thread::JoinHandle<()>>,
+    /// Replacement waits for the original prompt, even if its worker hasn't started yet.
+    first: Option<Receiver<Result<(), String>>>,
+    /// A prompt taken from the queue is already shown as submitted.
+    delivered: bool,
+    /// Only prompts preceding the first immediate command may join this Turn.
+    before_command: Option<usize>,
+    log: Arc<Mutex<TurnLog>>,
     events: Receiver<Event>,
     /// Ends the Turn's thread: its wait before a retry, or the connection it reads.
     interrupt: Interrupt,
@@ -345,7 +428,156 @@ struct Thinking {
     stopped: Option<Duration>,
 }
 
+/// The worker holds this lock from the fence check through the append and
+/// the update of the Turn's durable prefix. Never hold it over Provider I/O.
+#[derive(Default)]
+struct TurnLog {
+    closed: bool,
+    deferred_call: Option<String>,
+    records: Vec<Record>,
+    remaining: usize,
+    reminders: Vec<Content>,
+}
+
+impl TurnLog {
+    fn append(
+        &mut self,
+        journal: Option<&SharedRecorder>,
+        message: &Message,
+        detail: Option<tools::RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        if self.closed {
+            return Err("Turn replaced".into());
+        }
+        // A Read can discover instructions before the next call runs.
+        // Keep them behind the fence until the last real or synthetic result.
+        let mut message = message.clone();
+        match &mut message {
+            Message::AssistantBlocks(blocks) => {
+                self.remaining = blocks
+                    .iter()
+                    .filter(|b| matches!(b, Content::ToolUse(_)))
+                    .count();
+            }
+            Message::UserBlocks(blocks) if self.remaining > 0 => {
+                let count = blocks
+                    .iter()
+                    .filter(|b| matches!(b, Content::ToolResult(_)))
+                    .count();
+                if count == 0 {
+                    self.reminders.append(blocks);
+                    return Ok(());
+                }
+                self.remaining = self.remaining.saturating_sub(count);
+                if self.remaining == 0 {
+                    blocks.append(&mut self.reminders);
+                }
+            }
+            _ => {}
+        }
+        let mut recorder = journal.map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
+        let record = match detail {
+            Some(tools::RecordDetail::Review(review)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.reviewed(&message, review.clone())?;
+                }
+                Record::PlanResult { message, review }
+            }
+            Some(tools::RecordDetail::Exit(path, mode)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.exited_plan(&message, path.clone(), mode)?;
+                }
+                Record::PlanExit { message, path }
+            }
+            Some(tools::RecordDetail::PlanWrite(change, owner)) => {
+                let record = Record::PlanWrite(message, owner);
+                if let Some(journal) = &mut recorder {
+                    journal.track(change)?;
+                    journal.append(record.clone())?;
+                }
+                record
+            }
+            _ => {
+                if let Some(journal) = &mut recorder {
+                    if let Some(tools::RecordDetail::Report(Report::Ran {
+                        change: Some(change),
+                        ..
+                    })) = detail
+                    {
+                        journal.track(change)?;
+                    }
+                    journal.message(&message)?;
+                }
+                Record::Message(message)
+            }
+        };
+        self.records.push(record);
+        Ok(())
+    }
+}
+
 impl Running {
+    /// The same tool rows are due whether poll or replacement takes the event.
+    fn tool_event(
+        &mut self,
+        event: Event,
+        now: Instant,
+        places: Option<&Places>,
+        mode: Mode,
+        transcript: &mut Vec<Entry>,
+        usage: &mut SessionUsage,
+    ) {
+        match event {
+            Event::Delta(Delta::ToolStart(tool)) => {
+                self.show(Call::streaming(tool, now), transcript);
+            }
+            Event::Delta(Delta::ToolInput(text)) => {
+                self.received += text.chars().count();
+            }
+            Event::Delta(Delta::ToolUse(call)) => {
+                let mut shown = self
+                    .call
+                    .take_if(|call| call.phase == Phase::Streaming)
+                    .unwrap_or_else(|| Call::streaming(call.name.clone(), now));
+                shown.describe(&call, places, mode);
+                shown.phase = Phase::Stopped;
+                self.pending.push(shown);
+            }
+            Event::Running(id) => {
+                if let Some(call) = self.select(&id, transcript) {
+                    call.phase = Phase::Running;
+                }
+            }
+            Event::Answered {
+                id,
+                report,
+                content,
+                failed,
+            } => self.answered(&id, &report, &content, failed, transcript, usage),
+            Event::Loaded(id, files) => {
+                if let Some(call) = self.select(&id, transcript) {
+                    call.loaded.extend(files);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn recorded(&mut self) -> Result<(), String> {
+        match self.first.take() {
+            Some(first) => first
+                .recv()
+                .map_err(|_| "Turn ended before recording".to_owned())?,
+            None => Ok(()),
+        }
+    }
+
+    fn close_log(&self) -> Vec<Message> {
+        let mut log = self.log.lock().unwrap_or_else(|p| p.into_inner());
+        log.closed = true;
+        journal::history(&log.records)
+    }
+
     /// The block being received ended: it joins the reply and is drawn, unless it holds only
     /// whitespace.
     fn end_block(&mut self, transcript: &mut Vec<Entry>) {
@@ -391,6 +623,7 @@ impl Running {
         content: &str,
         failed: bool,
         transcript: &mut Vec<Entry>,
+        usage: &mut SessionUsage,
     ) {
         let Some(call) = self.select(id, transcript) else {
             return;
@@ -419,7 +652,7 @@ impl Running {
                     if *grant == permission::Grant::PlanFile {
                         rows = vec!["● Updated plan".into(), "  ⎿ \u{a0}/plan to preview".into()];
                     } else {
-                        rows.extend(call.done(change));
+                        rows.extend(call.done(change, Some(usage)));
                     }
                 }
                 transcript.push(Entry::Rows(rows));
@@ -917,7 +1150,7 @@ impl Call {
     /// evidence a703ae8a-1015-41a4-8a0f-2d7f964fc76e, case long-yes: the 86 rows of a 40-line
     /// Edit and the 120 of a 60-line Overwrite). The hunks are the proposal's, unless the change
     /// made differs from it, as for a file that changed while its prompt was open.
-    fn done(&self, change: &tools::Change) -> Vec<String> {
+    fn done(&self, change: &tools::Change, usage: Option<&mut SessionUsage>) -> Vec<String> {
         // The inserted cell is shown under its new ID, which is empty in a notebook without IDs,
         // and every line of the call's new_source follows, for a deletion too
         // (fixtures/authorization/notebook-edit-120x40.json, step 4;
@@ -940,12 +1173,19 @@ impl Call {
                     }
                 };
                 let (added, removed) = patch::counts(hunks);
+                if let Some(usage) = usage {
+                    usage.added += added;
+                    usage.removed += removed;
+                }
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
                 rows.extend(diff_rows(hunks, DIFF_INDENT, None));
                 rows
             }
             None => {
                 let count = after.split_inclusive('\n').count();
+                if let Some(usage) = usage {
+                    usage.added += count;
+                }
                 let lines = if count == 1 { "line" } else { "lines" };
                 let mut rows = vec![format!("  ⎿ \u{a0}Wrote {count} {lines} to {file}")];
                 rows.extend(written_rows(&after));
@@ -1060,6 +1300,52 @@ fn search_error(content: &str, transcript: &mut Vec<Entry>) {
     }
 }
 
+fn single_bash(reply: &Message) -> bool {
+    let Message::AssistantBlocks(blocks) = reply else {
+        return false;
+    };
+    let mut calls = blocks.iter().filter_map(|block| match block {
+        Content::ToolUse(call) => Some(call),
+        _ => None,
+    });
+    calls.next().is_some_and(|call| call.name == "Bash") && calls.next().is_none()
+}
+
+/// A refusal's marker follows the whole result batch, including cancellations.
+/// Stop at the next prompt or reply, even when the batch has no marker.
+fn tool_marker(records: &[Record], at: usize) -> Option<Phase> {
+    let (before, results) = records.split_at(at);
+    for (i, record) in results.iter().enumerate() {
+        let followed_by_prompt = matches!(results.get(i + 1), Some(Record::Prompt { .. }));
+        let blocks = match record {
+            Record::QueuedRefusal if followed_by_prompt => return Some(Phase::Asking),
+            Record::QueuedRefusal => return Some(Phase::Running),
+            Record::Message(Message::UserBlocks(blocks)) => blocks,
+            _ => break,
+        };
+        for block in blocks {
+            let Content::Text(text) = block else { continue };
+            if text.trim_end_matches('\n') != INTERRUPTED {
+                continue;
+            }
+            // A prompt can arrive after Bash has stopped. Its presence alone
+            // cannot turn the separate, LF-free marker into a permission refusal.
+            if i == 0 || (text == INTERRUPTED && !followed_by_prompt) {
+                return Some(Phase::Running);
+            }
+            if i == 1
+                && blocks.len() == 1
+                && text == INTERRUPTED
+                && matches!(before.last(), Some(Record::Message(reply)) if single_bash(reply))
+            {
+                return Some(Phase::Running);
+            }
+            return Some(Phase::Asking);
+        }
+    }
+    None
+}
+
 /// The transcript of a reopened Session, drawn from the `records` its journal kept as it was
 /// shown live: each prompt; each reply's visible text; a call that ran, collapsed to its row; a
 /// denied or refused call; a call the user interrupted, or whose result the journal never got,
@@ -1130,6 +1416,29 @@ fn transcript(
                     },
                 });
             }
+            Record::Prompt {
+                message: Message::UserBlocks(blocks),
+                ..
+            } => {
+                unrecorded(&mut calls, &mut entries);
+                for (i, block) in blocks.iter().enumerate() {
+                    if let Content::Text(text) = block {
+                        if i == 0 && text == USER_INTERRUPT && blocks.len() > 1 {
+                            entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+                        } else {
+                            let line = if i + 1 < blocks.len() {
+                                text.strip_suffix('\n').unwrap_or(text)
+                            } else {
+                                text
+                            };
+                            entries.push(Entry::Submitted {
+                                line: line.into(),
+                                result: Vec::new(),
+                            });
+                        }
+                    }
+                }
+            }
             Record::Message(Message::Assistant(text)) if !is_blank(text) => {
                 entries.push(Entry::Reply(text.clone()));
             }
@@ -1181,22 +1490,33 @@ fn transcript(
                 ..
             } => {
                 for block in blocks {
+                    if let Content::Text(text) = block {
+                        if text == USER_INTERRUPT {
+                            entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+                        }
+                        if let Some(prompt) = tools::delivered_prompt(text) {
+                            entries.push(Entry::Submitted {
+                                line: prompt.to_owned(),
+                                result: Vec::new(),
+                            });
+                        }
+                    }
                     let Content::ToolResult(result) = block else {
                         continue;
                     };
-                    let Some(at) = calls.iter().position(|call| call.id == result.tool_use_id)
+                    let Some(index) = calls.iter().position(|call| call.id == result.tool_use_id)
                     else {
                         continue;
                     };
-                    let mut call = calls.remove(at);
-                    if call.tool == "ToolSearch" {
+                    let mut call = calls.remove(index);
+                    if call.tool == "ToolSearch" && result.content != tools::CANCELLED {
                         search_error(&result.content, &mut entries);
                         continue;
                     }
                     if matches!(result.outcome, Outcome::Ran(None | Some(false))) {
                         if let (Some(header), Some(change)) = (call.header(), call.change.take()) {
                             let mut rows = vec![format!("● {header}")];
-                            rows.extend(call.done(&change));
+                            rows.extend(call.done(&change, None));
                             entries.push(Entry::Rows(rows));
                             continue;
                         }
@@ -1206,13 +1526,20 @@ fn transcript(
                             call.failed = failed == Some(true);
                             call.record_run(&mut entries);
                         }
-                        Outcome::NotRun if result.content == REJECTED && call.pattern.is_some() => {
-                            entries.push(call.rejected_read());
-                        }
                         Outcome::NotRun if result.content != REJECTED => {
                             entries.push(Entry::Rows(call.not_run()));
                         }
-                        Outcome::Unknown | Outcome::NotRun => {
+                        Outcome::NotRun => entries.push(match tool_marker(records, at) {
+                            None => Entry::Rows(call.not_run()),
+                            Some(_) if call.tool == "Read" || call.pattern.is_some() => {
+                                call.rejected_read()
+                            }
+                            Some(Phase::Running) => {
+                                Entry::Rows(call.stopped("No result recorded for 1 call"))
+                            }
+                            Some(_) => Entry::Rows(call.stopped("Did not run 1 call")),
+                        }),
+                        Outcome::Unknown => {
                             entries
                                 .push(Entry::Rows(call.stopped("No result recorded for 1 call")));
                         }
@@ -1229,6 +1556,7 @@ fn transcript(
                 entries.push(Entry::Row(worked_row(elapsed, clock)));
             }
             Record::Message(Message::Assistant(_) | Message::System(_) | Message::Attached(_))
+            | Record::QueuedRefusal
             | Record::NoResponse
             | Record::InvalidResultFlags { .. }
             | Record::Prompt { .. }
@@ -1302,6 +1630,7 @@ enum Event {
     },
     /// The read that ran attached these files, named relative to the working directory.
     Loaded(String, Vec<String>),
+    TakePrompts(Sender<Result<Vec<Content>, String>>),
     /// The journal could not record the prompt, which was not sent; why.
     Unrecorded(String),
     /// The Turn ended: with the shell's Actions, the Turn and the messages it added.
@@ -1529,7 +1858,12 @@ fn setup_reuse_checks_billing_and_asks_before_sharing_history() {
         Some(Panel::Account { confirm: false, .. })
     ));
     let mut transcript = Vec::new();
-    conversation.key(Key::Enter, (120, 40), &mut transcript);
+    conversation.key(
+        Key::Enter,
+        (120, 40),
+        &mut transcript,
+        &mut Default::default(),
+    );
     assert!(!conversation.modal());
     assert!(
         matches!(&transcript[0], Entry::Submitted { result, .. } if result == &["Account unchanged."])
@@ -1637,6 +1971,10 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
 
 /// What stands in the composer's place.
 enum Panel {
+    Usage {
+        snapshot: Vec<String>,
+        drawn: bool,
+    },
     Rewind(Picker),
     Memory(super::memory::Browser),
     Plugins(plugin_panel::Panel),
@@ -1660,6 +1998,7 @@ enum Panel {
         line: String,
         destination: String,
         confirm: bool,
+        waiting: Option<(usize, bool)>,
     },
     Account {
         drawn: PromptFrame,
@@ -1712,6 +2051,24 @@ struct Switch {
 impl Conversation {
     pub fn operation_pending(&self) -> bool {
         self.operation.is_some()
+    }
+
+    pub fn command_at(&mut self, position: usize) {
+        if let Some(running) = &mut self.running {
+            running.before_command.get_or_insert(position);
+        }
+    }
+
+    pub fn recalled_prompts(&mut self) {
+        if let Some(running) = &mut self.running {
+            if let Some(limit) = &mut running.before_command {
+                *limit = 0;
+            }
+        }
+    }
+
+    pub fn usage_open(&self) -> bool {
+        matches!(self.panel, Some(Panel::Usage { .. }))
     }
 
     fn context_notice(&self, line: String, notice: String, transcript: &mut Vec<Entry>) {
@@ -2126,6 +2483,8 @@ impl Conversation {
             effort: Effort::default(),
             operation: None,
             warned_billing: Vec::new(),
+            usage: SessionUsage::new(),
+            queue_paused: false,
             running: None,
             interrupted: Vec::new(),
             panel: None,
@@ -2306,6 +2665,7 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.usage = SessionUsage::new();
         self.previous = None;
         self.chat.restore(Vec::new());
         if let Some((actions, _)) = &self.actions {
@@ -2344,6 +2704,13 @@ impl Conversation {
     /// Writes to the journal what `record` writes once the Turn's thread has ended; a failure
     /// leaves the journal as the thread left it, which a reopened Session reads as such.
     fn record(&self, record: impl FnOnce(&mut Recorder) -> Result<(), String>) {
+        let _ = self.try_record(record);
+    }
+
+    fn try_record(
+        &self,
+        record: impl FnOnce(&mut Recorder) -> Result<(), String>,
+    ) -> Result<(), String> {
         if let Some(journal) = &self.journal {
             let mut journal = journal
                 .lock()
@@ -2352,8 +2719,9 @@ impl Conversation {
             if !journal.kept() {
                 journal.bind_recipient(self.recipient(true).as_deref());
             }
-            let _ = record(&mut journal);
+            record(&mut journal)?;
         }
+        Ok(())
     }
 
     /// Runs Turns with `actions`, whose tools each prompt's request offers, and saves a
@@ -2442,6 +2810,10 @@ impl Conversation {
         self.interrupted.push(worker);
     }
 
+    pub fn turn_running(&self) -> bool {
+        self.running.is_some()
+    }
+
     /// Whether the consent panel or the detailed transcript stands in the composer's place, so
     /// that nothing reaches the hidden draft.
     pub fn modal(&self) -> bool {
@@ -2473,6 +2845,7 @@ impl Conversation {
         match &self.panel {
             Some(Panel::Permission(prompt)) => !prompt.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
+            Some(Panel::Usage { drawn, .. }) => !drawn,
             Some(Panel::Plan(dialog)) => !dialog.drawn,
             _ => matches!(
                 self.history_frame(),
@@ -2503,7 +2876,7 @@ impl Conversation {
 
     /// Input already read belongs to the composer. Put the question back in
     /// the waiting slot in case that input opens a panel or withdraws the Turn.
-    fn defer_prompt(&mut self) {
+    pub(super) fn defer_prompt(&mut self) {
         if matches!(
             self.panel,
             Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
@@ -2530,6 +2903,7 @@ impl Conversation {
             Some(Panel::Transfer { drawn, .. } | Panel::Account { drawn, .. }) => *drawn = value,
             Some(Panel::Switch(switch)) => switch.drawn = value,
             Some(Panel::Plan(dialog)) => dialog.invalidate(),
+            Some(Panel::Usage { drawn, .. }) => *drawn = value == PromptFrame::Visible,
             _ => {}
         }
     }
@@ -2581,6 +2955,7 @@ impl Conversation {
                 dialog.first_frame.get_or_insert(frame);
                 dialog.drawn = true;
             }
+            Some(Panel::Usage { drawn, .. }) => *drawn = true,
             _ => {}
         }
     }
@@ -2618,11 +2993,23 @@ impl Conversation {
 
     /// Whether the conversation takes a key before the composer: every key while a panel is open
     /// or the detailed transcript is shown, and Ctrl+O, which toggles that transcript.
-    pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
+    pub fn key(
+        &mut self,
+        key: Key,
+        size: (usize, usize),
+        transcript: &mut Vec<Entry>,
+        queue: &mut super::Queue,
+    ) -> bool {
         if key == Key::CtrlB && self.panel.is_some() {
             return true;
         }
         match &mut self.panel {
+            Some(Panel::Usage { drawn, .. }) => {
+                if *drawn && key == Key::Esc {
+                    self.panel = None;
+                    self.usage.dismissed_until = Some(Instant::now() + Duration::from_secs(3));
+                }
+            }
             Some(Panel::Rewind(picker)) => match picker.key(key) {
                 Decision::Stay => {}
                 Decision::Close => self.panel = None,
@@ -2926,6 +3313,7 @@ impl Conversation {
                 Key::Enter | Key::Esc => {
                     let accept = *confirm && key == Key::Enter;
                     if let Some(Panel::Transfer {
+                        waiting,
                         prompt,
                         invocation,
                         line,
@@ -2938,7 +3326,15 @@ impl Conversation {
                             } else {
                                 self.chat.answer_combo(true);
                                 self.submit_message(prompt, line, None, Instant::now(), transcript);
+                                if let Some((count, interrupted)) = waiting {
+                                    self.accept_waiting(queue, count, interrupted, transcript);
+                                }
                             }
+                        } else if waiting.is_some() {
+                            self.chat.answer_combo(false);
+                            self.queue_paused = true;
+                            transcript
+                                .push(Entry::Notice("Transfer cancelled. No request sent.".into()));
                         } else {
                             self.chat.answer_combo(false);
                             transcript.push(Entry::Submitted {
@@ -3045,8 +3441,6 @@ impl Conversation {
                 _ => {}
             },
             None => {
-                // Esc while a call runs ends its process tree at once
-                // (fixtures/terminal/esc-during-tool-call-120x40.json).
                 if key == Key::CtrlB {
                     if let Some(running) = &mut self.running {
                         if let Some(call) = &mut running.call {
@@ -3060,18 +3454,25 @@ impl Conversation {
                 if key == Key::Esc && self.finish_move(bash::AfterMove::Interrupt) {
                     return true;
                 }
-                let running = self.running.as_ref();
-                let call = running.and_then(|running| running.call.as_ref());
-                if key == Key::Esc && call.is_some_and(|call| call.phase == Phase::Running) {
-                    if let Some(running) = running {
+                return match key {
+                    // A replacement owns the close. Plain Escape leaves a running
+                    // Action and its journal in the worker's hands.
+                    Key::Esc if matches!(queue.front(), Some(super::Effect::Submit(_))) => false,
+                    Key::Esc => {
+                        let Some(running) = &self.running else {
+                            return self.detailed;
+                        };
+                        let Some(call) =
+                            running.call.as_ref().filter(|c| c.phase == Phase::Running)
+                        else {
+                            return self.detailed;
+                        };
                         running.cancel.cancel();
-                        if call.is_some_and(|call| tools::is_web_tool(&call.tool)) {
+                        if tools::is_web_tool(&call.tool) {
                             running.interrupt.set();
                         }
+                        true
                     }
-                    return true;
-                }
-                return match key {
                     Key::CtrlO => {
                         self.detailed = !self.detailed;
                         true
@@ -3121,6 +3522,15 @@ impl Conversation {
             Answer::Granted(grant, added)
         };
         if let Some(running) = self.running.as_mut() {
+            // Escape can arrive before the worker's Running notification.
+            if matches!(
+                answer,
+                Answer::Yes | Answer::YesWith(_) | Answer::Granted(..)
+            ) {
+                if let Some(call) = &mut running.call {
+                    call.phase = Phase::Running;
+                }
+            }
             if let Answer::YesWith(words) = &answer {
                 running.said = Some(words.clone());
             }
@@ -3641,6 +4051,7 @@ impl Conversation {
                     invocation,
                     line,
                     destination: self.chat.pending_combo().unwrap(),
+                    waiting: None,
                     confirm: false,
                 });
                 return;
@@ -3763,6 +4174,257 @@ impl Conversation {
         None
     }
 
+    /// Stop worker appends before signalling cancellation. The initial
+    /// prompt has a separate acknowledgement and precedes any new records.
+    fn stop_turn(&mut self, transcript: &mut [Entry]) -> Option<(Running, Vec<Message>)> {
+        let running = self.running.as_mut()?;
+        running.cancel.close_results();
+        let saved = running.close_log();
+        running.interrupt.set();
+        running.cancel.cancel();
+        if let Err(why) = running.recorded() {
+            self.unrecorded(&why, transcript);
+            self.queue_paused = true;
+            return None;
+        }
+        let mut running = self.running.take().unwrap();
+        self.track_interrupted(running.worker.take().unwrap());
+        Some((running, saved))
+    }
+
+    fn record_interruption(
+        &mut self,
+        saved: &mut Vec<Message>,
+        message: Message,
+        queued_refusal: bool,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
+        let recorded = if queued_refusal {
+            self.try_record(Recorder::queued_refusal)
+        } else {
+            self.try_record(|journal| journal.message(&message))
+        };
+        if let Err(why) = recorded {
+            journal::discard_unanswered(saved);
+            self.queue_paused = true;
+            transcript.push(Entry::Notice(format!(
+                "The Session could not be recorded: {why}"
+            )));
+            return false;
+        }
+        journal::push_message(saved, message);
+        true
+    }
+
+    fn record_tool_interruption(
+        &mut self,
+        saved: &mut Vec<Message>,
+        mut tail: Vec<Content>,
+        waiting: bool,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
+        // Without a waiting prompt each result has its own record, followed
+        // by any amendment and a separate marker.
+        if !waiting {
+            for blocks in tail.split_inclusive(|b| matches!(b, Content::ToolResult(_))) {
+                let result = Message::UserBlocks(blocks.to_vec());
+                if !self.record_interruption(saved, result, false, transcript) {
+                    return false;
+                }
+            }
+            tail.clear();
+        }
+        // A reopened Session sends the saved marker as is (P13, evidence
+        // 3cc1f419-b4cc-491a-b920-69a12d728110, fixtures/sessions/esc-interrupt-resume-120x40.json).
+        // A running rejection with a waiting prompt shares the marker's
+        // record. At a permission question the result was already recorded.
+        let queued_refusal = waiting
+            && tail.is_empty()
+            && matches!(saved.as_slice(), [.., reply, Message::UserBlocks(_)] if single_bash(reply));
+        tail.push(Content::Text(INTERRUPTED.into()));
+        if !self.record_interruption(saved, Message::UserBlocks(tail), queued_refusal, transcript) {
+            return false;
+        }
+        // Only the live marker gets the LF (fixtures/terminal/esc-during-tool-call-120x40.json).
+        if let Some(Message::UserBlocks(blocks)) = saved.last_mut() {
+            if let Some(Content::Text(marker)) = blocks.last_mut() {
+                marker.push('\n');
+            }
+        }
+        true
+    }
+
+    fn finish_interruption(
+        &mut self,
+        mut running: Running,
+        mut saved: Vec<Message>,
+        marker: bool,
+        transcript: &mut Vec<Entry>,
+    ) -> bool {
+        // close_results guarantees that every committed result has already
+        // queued its Answered event. Never wait for another worker event.
+        while let Ok(event) = running.events.try_recv() {
+            running.tool_event(
+                event,
+                Instant::now(),
+                self.places.as_ref(),
+                self.mode(),
+                transcript,
+                &mut self.usage,
+            );
+        }
+        running.collapse_call(transcript);
+        running.end_block(transcript);
+        // A streamed prefix can follow earlier, already recorded replies.
+        let mut partial = running.reply.as_str();
+        for message in &saved {
+            if let Message::AssistantBlocks(blocks) = message {
+                for block in blocks {
+                    if let Content::Text(text) = block {
+                        if !is_blank(text) {
+                            partial = partial.strip_prefix(text).unwrap_or_default();
+                        }
+                    }
+                }
+            }
+        }
+        let partial = partial.to_owned();
+        let mut additions = Vec::new();
+        let unanswered = journal::unanswered(&saved);
+        let tool = marker
+            && running.call.as_ref().is_some_and(|call| {
+                call.phase == Phase::Running && unanswered.first().is_some_and(|c| c.id == call.id)
+            });
+        let mut results: Vec<_> = unanswered
+            .into_iter()
+            .enumerate()
+            .map(|(i, call)| {
+                let reason = if i == 0 { REJECTED } else { tools::CANCELLED };
+                if tool && i == 0 {
+                    running.answered(
+                        &call.id,
+                        &Report::Rejected,
+                        REJECTED,
+                        true,
+                        transcript,
+                        &mut self.usage,
+                    );
+                } else if call.name != "ToolSearch" || reason == tools::CANCELLED {
+                    let mut shown = Call::streaming(call.name.clone(), Instant::now());
+                    shown.describe(call, self.places.as_ref(), self.mode());
+                    transcript.push(Entry::Rows(shown.not_run()));
+                }
+                Content::ToolResult(ToolResult::not_run(&call.id, reason))
+            })
+            .collect();
+        if !results.is_empty() {
+            results.append(
+                &mut running
+                    .log
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .reminders,
+            );
+            if tool {
+                if !self.record_tool_interruption(&mut saved, results, false, transcript) {
+                    self.chat.finish_with(saved);
+                    return false;
+                }
+            } else {
+                additions.push(Message::UserBlocks(results));
+            }
+        }
+        if !partial.is_empty() {
+            additions.push(Message::AssistantBlocks(vec![Content::Text(partial)]));
+        }
+        if marker && !tool {
+            additions.push(Message::UserBlocks(vec![Content::Text(
+                USER_INTERRUPT.into(),
+            )]));
+        }
+        for message in additions {
+            if !self.record_interruption(&mut saved, message, false, transcript) {
+                self.chat.finish_with(saved);
+                return false;
+            }
+        }
+        self.chat.finish_with(saved);
+        if marker && !tool {
+            transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+        }
+        true
+    }
+
+    pub fn send_now(
+        &mut self,
+        queue: &mut super::Queue,
+        interrupted: bool,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let Some((running, saved)) = self.stop_turn(transcript) else {
+            return;
+        };
+        if !self.finish_interruption(running, saved, false, transcript) {
+            return;
+        }
+        let prompts = super::waiting_prompts(queue);
+        self.submit_message(
+            replacement(&prompts, interrupted),
+            prompts.join("\n"),
+            None,
+            now,
+            transcript,
+        );
+        self.accept_waiting(queue, prompts.len(), interrupted, transcript);
+    }
+
+    /// Wait for the prompt write only for a queued handoff. A fresh
+    /// submission still draws immediately, even on a slow disk.
+    pub fn accept_waiting(
+        &mut self,
+        queue: &mut super::Queue,
+        count: usize,
+        interrupted: bool,
+        transcript: &mut Vec<Entry>,
+    ) {
+        if let Some(Panel::Transfer { waiting, .. }) = &mut self.panel {
+            *waiting = Some((count, interrupted));
+            return;
+        }
+        let Some(running) = self.running.as_mut() else {
+            self.queue_paused = true;
+            return;
+        };
+        if let Err(why) = running.recorded() {
+            self.unrecorded(&why, transcript);
+            transcript.pop();
+            transcript.push(Entry::Notice(format!(
+                "The Session could not be recorded: {why}"
+            )));
+            self.queue_paused = true;
+            return;
+        }
+        running.delivered = true;
+        let prompts = queue.drain(..count);
+        if !interrupted && count == 1 {
+            return;
+        }
+        transcript.pop();
+        if interrupted {
+            transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+        }
+        transcript.extend(prompts.map(|effect| {
+            let super::Effect::Submit(line) = effect else {
+                unreachable!("only leading prompts")
+            };
+            Entry::Submitted {
+                line,
+                result: Vec::new(),
+            }
+        }));
+    }
+
     /// Esc while a Turn runs and nothing of its reply has arrived, before its first event or
     /// during a wait before a retry: the Turn is withdrawn. Its thread stops, sending nothing
     /// more; its prompt leaves the transcript and the Session, and is returned to go back to the
@@ -3795,28 +4457,14 @@ impl Conversation {
         if notified {
             return None;
         }
-        let mut running = self.running.take()?;
-        running.interrupt.set();
-        running.cancel.cancel();
-        let partial =
-            running.received > 0 || !running.block.is_empty() || !running.reply.is_empty();
-        if partial {
-            running.end_block(transcript);
-        }
-        self.track_interrupted(running.worker);
-        if partial {
-            let mut messages = Vec::new();
-            if !running.reply.is_empty() {
-                messages.push(Message::AssistantBlocks(vec![Content::Text(running.reply)]));
-            }
-            messages.push(Message::UserBlocks(vec![Content::Text(format!(
-                "{INTERRUPTED}\n"
-            ))]));
-            for message in &messages {
-                self.record(|journal| journal.message(message));
-            }
-            self.chat.finish_with(messages);
-            transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
+        let (running, saved) = self.stop_turn(transcript)?;
+        if running.delivered
+            || !saved.is_empty()
+            || running.received > 0
+            || !running.block.is_empty()
+            || !running.reply.is_empty()
+        {
+            self.finish_interruption(running, saved, true, transcript);
             return None;
         }
         self.chat.fail();
@@ -3844,7 +4492,12 @@ impl Conversation {
     /// fixtures/terminal/no-content-block-120x40.json). A permission prompt that waited for a
     /// panel opens once no panel is open. With no Turn running, a background command that ended
     /// starts one ([`Conversation::notify`]).
-    pub fn poll(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub fn poll(
+        &mut self,
+        now: Instant,
+        transcript: &mut Vec<Entry>,
+        queue: &mut super::Queue,
+    ) -> bool {
         self.poll_operation(transcript);
         self.show_waiting_prompt();
         let Some(running) = &mut self.running else {
@@ -3902,25 +4555,6 @@ impl Conversation {
                     running.wait = Some(Wait::new(&retrying, now));
                 }
                 Event::Delta(Delta::Resent) => running.wait = None,
-                Event::Delta(Delta::ToolStart(tool)) => {
-                    running.show(Call::streaming(tool, now), transcript);
-                }
-                Event::Delta(Delta::ToolInput(text)) => {
-                    running.received += text.chars().count();
-                }
-                Event::Delta(Delta::ToolUse(call)) => {
-                    let mut shown = running
-                        .call
-                        .take_if(|call| call.phase == Phase::Streaming)
-                        .unwrap_or_else(|| Call::streaming(call.name.clone(), now));
-                    shown.describe(
-                        &call,
-                        self.places.as_ref(),
-                        tools::judged(&self.judgement).shell_mode(),
-                    );
-                    shown.phase = Phase::Stopped;
-                    running.pending.push(shown);
-                }
                 Event::Collect(dialog) => match self.panel.is_some() {
                     true => running.waiting = Some(Panel::Collect(dialog)),
                     false => self.panel = Some(Panel::Collect(dialog)),
@@ -3988,20 +4622,40 @@ impl Conversation {
                         false => self.panel = Some(Panel::Permission(prompt)),
                     }
                 }
-                Event::Running(id) => {
-                    if let Some(call) = running.select(&id, transcript) {
-                        call.phase = Phase::Running;
+                Event::TakePrompts(reply) => {
+                    let mut prompts = super::waiting_prompts(queue);
+                    if let Some(limit) = &mut running.before_command {
+                        prompts.truncate(std::mem::take(limit));
                     }
-                }
-                Event::Answered {
-                    id,
-                    report,
-                    content,
-                    failed,
-                } => running.answered(&id, &report, &content, failed, transcript),
-                Event::Loaded(id, files) => {
-                    if let Some(call) = running.select(&id, transcript) {
-                        call.loaded.extend(files);
+                    if prompts.is_empty() {
+                        let _ = reply.send(Ok(Vec::new()));
+                        continue;
+                    }
+                    let blocks = tools::waiting_blocks(&prompts);
+                    let written = running
+                        .log
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .append(
+                            self.journal.as_ref(),
+                            &Message::UserBlocks(blocks.clone()),
+                            None,
+                        );
+                    if let Err(why) = written {
+                        self.queue_paused = true;
+                        let _ =
+                            reply.send(Err(format!("the Session could not be recorded: {why}")));
+                        continue;
+                    }
+                    // The worker waits in recv until this handoff. No key can
+                    // recall or replace this batch between append and send.
+                    if reply.send(Ok(blocks)).is_ok() {
+                        queue.drain(..prompts.len());
+                        running.collapse_call(transcript);
+                        transcript.extend(prompts.into_iter().map(|line| Entry::Submitted {
+                            line,
+                            result: Vec::new(),
+                        }));
                     }
                 }
                 Event::Unrecorded(why) => {
@@ -4009,6 +4663,14 @@ impl Conversation {
                     return true;
                 }
                 Event::End(result) => break result,
+                event => running.tool_event(
+                    event,
+                    now,
+                    self.places.as_ref(),
+                    tools::judged(&self.judgement).shell_mode(),
+                    transcript,
+                    &mut self.usage,
+                ),
             }
         };
         // A Turn stopped at a call the user refused or interrupted shows the call's rows only.
@@ -4022,10 +4684,40 @@ impl Conversation {
             running.collapse_call(transcript);
             transcript.push(Entry::Row(format!("∷ {INTERRUPTION}")));
         }
+        if stopped {
+            // A stopped batch records the later cancellations without an
+            // Answered event. Draw their targets as replay does.
+            for call in &running.pending {
+                transcript.push(Entry::Rows(call.not_run()));
+            }
+        }
+        if let Ok(Some(turn)) = &ended {
+            self.usage.add(&turn.reply);
+        }
         if ended.is_ok() && !stopped {
             running.collapse_call(transcript);
             running.end_block(transcript);
         }
+        if ended.is_err() {
+            let mut saved = running.close_log();
+            if !saved.is_empty() {
+                running.collapse_call(transcript);
+                journal::discard_unanswered(&mut saved);
+                self.chat.finish_with(saved);
+            } else {
+                self.chat.fail();
+            }
+        }
+        let deferred_call = if stopped {
+            running
+                .log
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .deferred_call
+                .take()
+        } else {
+            None
+        };
         let reply = std::mem::take(&mut running.reply);
         let elapsed = now.saturating_duration_since(running.started);
         self.running = None;
@@ -4046,23 +4738,44 @@ impl Conversation {
             // recorded for an interrupted Turn (fixtures/sessions/esc-interrupt-resume-120x40.json).
             Ok(Some(turn)) if turn.stopped => {
                 let mut messages = turn.messages;
-                let results = messages.iter_mut().rev().find_map(|message| match message {
-                    Message::UserBlocks(blocks) => Some(blocks),
-                    _ => None,
-                });
-                if let Some(blocks) = results {
-                    blocks.push(Content::Text(format!("{INTERRUPTED}\n")));
-                    // The journal keeps the marker without its LF, which a reopened Session sends
-                    // as it is (P13 differential, evidence 3cc1f419-b4cc-491a-b920-69a12d728110;
-                    // fixtures/sessions/esc-interrupt-resume-120x40.json).
-                    let marker = Message::UserBlocks(vec![Content::Text(INTERRUPTED.to_owned())]);
-                    self.record(|journal| {
-                        if turn.plan_rejected {
-                            journal.append(Record::PlanInterruption(marker))
-                        } else {
-                            journal.message(&marker)
+                if let Some(at) = messages
+                    .iter()
+                    .rposition(|m| matches!(m, Message::UserBlocks(_)))
+                {
+                    let updates = messages.split_off(at + 1);
+                    let mut tail = Vec::new();
+                    if let (Some(id), Message::UserBlocks(blocks)) =
+                        (deferred_call, &mut messages[at])
+                    {
+                        if let Some(i) = blocks.iter().position(
+                            |b| matches!(b, Content::ToolResult(r) if r.tool_use_id == id),
+                        ) {
+                            tail = blocks.split_off(i);
+                            if blocks.is_empty() {
+                                messages.pop();
+                            }
                         }
-                    });
+                    }
+                    let waiting = queue
+                        .iter()
+                        .any(|effect| matches!(effect, super::Effect::Submit(_)));
+                    if turn.plan_rejected {
+                        let marker =
+                            Message::UserBlocks(vec![Content::Text(INTERRUPTED.to_owned())]);
+                        self.record(|journal| journal.append(Record::PlanInterruption(marker)));
+                        journal::push_message(
+                            &mut messages,
+                            Message::UserBlocks(vec![Content::Text(format!("{INTERRUPTED}\n"))]),
+                        );
+                    } else if !self.record_tool_interruption(
+                        &mut messages,
+                        tail,
+                        waiting,
+                        transcript,
+                    ) {
+                        self.queue_paused = waiting;
+                    }
+                    messages.extend(updates);
                 }
                 self.chat.finish_with(messages);
             }
@@ -4082,7 +4795,6 @@ impl Conversation {
             // After its retries, a key the Provider refused is a result row under the prompt,
             // and the composer says to fix it (fixtures/terminal/error-401-120x40.json).
             Err(TurnError::Answered(answer)) if answer.status == 401 => {
-                self.chat.fail();
                 let prompt = transcript
                     .iter_mut()
                     .rev()
@@ -4103,7 +4815,6 @@ impl Conversation {
                 | TurnError::Unreachable(_)
                 | TurnError::Cut),
             ) => {
-                self.chat.fail();
                 transcript.push(Entry::Notice(failure::reason(&error).into_owned()));
                 self.placeholder = match &error {
                     TurnError::Answered(answer) if !resend_may_cure(answer) => None,
@@ -4111,7 +4822,6 @@ impl Conversation {
                 };
             }
             Err(error) => {
-                self.chat.fail();
                 // The comparator's display of a dropped connection is a later entry's
                 // (P08-dropped-stream.json).
                 let reason = failure::reason(&error);
@@ -4127,7 +4837,10 @@ impl Conversation {
         if self.background_count() != Some(0) {
             return Some(now + POLL);
         }
-        self.busy().then_some(now + POLL)
+        if self.busy() {
+            return Some(now + POLL);
+        }
+        self.usage.dismissed_until.filter(|until| *until > now)
     }
 
     /// Whether each Provider has a credential, saved or from the environment.
@@ -4220,6 +4933,9 @@ impl Conversation {
     /// (fixtures/terminal/thinking-and-tool-blocks-120x40.json; evidence
     /// 84d6d299-1239-40a5-8921-59d29076ec92, think120).
     pub fn group(&self, now: Instant, width: usize) -> Option<Vec<String>> {
+        if self.usage_open() {
+            return self.spinner(now).map(|row| vec![row]);
+        }
         let running = self.running.as_ref()?;
         let Some(thinking) = running.thinking.as_ref() else {
             return running
@@ -4273,6 +4989,12 @@ impl Conversation {
         plan: &mut Option<super::plan::Layout<'a>>,
     ) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
+            Panel::Usage { snapshot, .. } => {
+                let mut rows = vec!["▔".repeat(width)];
+                rows.extend(snapshot.iter().cloned());
+                rows.resize(rows.len().max(height.saturating_sub(2)), String::new());
+                Some(rows)
+            }
             Panel::Rewind(picker) => Some(picker.rows(&self.points, width)),
             Panel::Memory(browser) => Some(browser.rows(&self.memory.files, width, height)),
             Panel::Plugins(panel) => Some(panel.rows(width, height)),
@@ -4382,6 +5104,7 @@ impl Conversation {
     /// first column and their number: the active tab of /permissions or /plugin.
     pub fn panel_inverse(&self, width: usize) -> Option<(usize, usize, usize)> {
         match self.panel.as_ref()? {
+            Panel::Usage { .. } => Some((1, 29, 7)),
             Panel::Permissions { panel, .. } => panel.inverse(),
             Panel::Plugins(panel) => Some(panel.inverse(width)),
             _ => None,
@@ -4390,6 +5113,20 @@ impl Conversation {
 
     pub fn show_plugins(&mut self, panel: plugin_panel::Panel) {
         self.panel = Some(Panel::Plugins(panel));
+    }
+
+    pub fn show_usage(&mut self, now: Instant) {
+        self.panel = Some(Panel::Usage {
+            snapshot: self.usage.rows(now),
+            drawn: false,
+        });
+    }
+
+    pub fn dismissal(&self) -> Option<String> {
+        self.usage
+            .dismissed_until
+            .filter(|until| Instant::now() < *until)
+            .map(|_| "Settings dialog dismissed".into())
     }
 
     /// The Session as the panel reads it, changing nothing.
@@ -5544,6 +6281,9 @@ fn start(
     let ended = interrupt.clone();
     let cancel = Cancel::with_interrupt(interrupt.clone());
     let stop = cancel.clone();
+    let (ready, first) = mpsc::channel();
+    let log = Arc::new(Mutex::new(TurnLog::default()));
+    let worker_log = log.clone();
     let worker = thread::spawn(move || {
         let first = journal.as_ref().map_or(Ok(()), |journal| {
             journal
@@ -5551,6 +6291,7 @@ fn start(
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .prompt_message(&attached, &recorded, &outgoing.model())
         });
+        let _ = ready.send(first.clone());
         if let Err(why) = first {
             drop(journal);
             let _ = send.send(Event::Unrecorded(why));
@@ -5563,29 +6304,24 @@ fn start(
         let mut delta = |delta| {
             let _ = parts.send(Event::Delta(delta));
         };
-        let mut record = |message: &Message, detail: Option<tools::RecordDetail<'_>>| match &journal
-        {
-            Some(journal) => {
-                let mut journal = journal
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                match detail {
-                    Some(tools::RecordDetail::Review(review)) => {
-                        return journal.reviewed(message, review)
+        let mut record = |message: &Message, detail: Option<tools::RecordDetail<'_>>| {
+            let mut log = worker_log.lock().unwrap_or_else(|p| p.into_inner());
+            // Let poll group the stopped batch's tail with its marker if a prompt waits.
+            if !log.closed && stop.is_cancelled() {
+                if let Message::UserBlocks(blocks) = message {
+                    if let (
+                        Some(tools::RecordDetail::Report(Report::Rejected)),
+                        Some(Content::ToolResult(result)),
+                    ) = (&detail, blocks.first())
+                    {
+                        log.deferred_call = Some(result.tool_use_id.clone());
                     }
-                    Some(tools::RecordDetail::Exit(path, mode)) => {
-                        return journal.exited_plan(message, path, mode)
+                    if log.deferred_call.is_some() {
+                        return Ok(());
                     }
-                    Some(tools::RecordDetail::PlanWrite(change, owner)) => {
-                        journal.track(change)?;
-                        return journal.append(Record::PlanWrite(message.clone(), owner));
-                    }
-                    Some(tools::RecordDetail::Change(change)) => journal.track(change)?,
-                    None => {}
                 }
-                journal.message(message)
             }
-            None => Ok(()),
+            log.append(journal.as_ref(), message, detail)
         };
         let outcome = match actions {
             None => outgoing.run(&mut delta, &ended).and_then(|reply| {
@@ -5650,6 +6386,17 @@ fn start(
                                 failed: result.outcome == Outcome::Ran(Some(true)),
                             },
                             Step::Loaded(id, files) => Event::Loaded(id.to_owned(), files.to_vec()),
+                            Step::TakePrompts(prompts) => {
+                                let (reply, waiting) = mpsc::channel();
+                                if steps.send(Event::TakePrompts(reply)).is_ok() {
+                                    *prompts = waiting
+                                        .recv()
+                                        .unwrap_or_else(|_| Err("Turn replaced".into()));
+                                } else {
+                                    *prompts = Err("Turn replaced".into());
+                                }
+                                return;
+                            }
                         });
                     },
                     &stop,
@@ -5662,7 +6409,11 @@ fn start(
         let _ = send.send(Event::End(outcome));
     });
     Running {
-        worker,
+        worker: Some(worker),
+        first: Some(first),
+        delivered: false,
+        before_command: None,
+        log,
         events,
         interrupt,
         prompt: Some(prompt),
@@ -5725,10 +6476,65 @@ fn interrupted(line: String, transcript: &mut Vec<Entry>) {
 }
 
 #[cfg(test)]
+impl Conversation {
+    pub(super) fn pause_file(&mut self, release: Sender<()>, pause: tools::FilePause) {
+        let cancel = &mut self.running.as_mut().unwrap().cancel;
+        cancel.release_on_contention = Some(release);
+        *cancel.file_pause.lock().unwrap() = Some(pause);
+    }
+
+    pub(super) fn worker_append(&self) -> impl FnOnce(&Message) -> Result<(), String> {
+        let log = self.running.as_ref().unwrap().log.clone();
+        let journal = self.journal.clone();
+        move |message| log.lock().unwrap().append(journal.as_ref(), message, None)
+    }
+
+    pub(super) fn attach_reads(&self, attachments: Box<dyn tools::Attachments + Send>) {
+        self.actions
+            .as_ref()
+            .unwrap()
+            .0
+            .lock()
+            .unwrap()
+            .attach_with(attachments);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::permission::Ask;
     use std::path::PathBuf;
+
+    #[test]
+    fn waiting_q_slash_counted_model_row() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/sessions/waiting-prompts-120x40.json"
+        ))
+        .unwrap();
+        let case = fixture["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["id"] == "q-slash")
+            .unwrap();
+        let mut usage = SessionUsage::new();
+        usage.models.insert(
+            "claude-haiku-5-5".into(),
+            turn::Usage {
+                input_tokens: 12,
+                output_tokens: 5,
+                ..Default::default()
+            },
+        );
+        for rows in [&case["held"], &case["steps"][0]["rows"]] {
+            let measured = rows["11"].as_str().unwrap();
+            assert_eq!(
+                usage.rows(Instant::now())[8],
+                measured.replace("($0.0000)", "(cost unavailable)")
+            );
+        }
+    }
 
     /// A Bash prompt for `command` offering `offer`, with `focus` on a choice from 0.
     fn prompt(command: &str, offer: Offer, focus: usize) -> Prompt {

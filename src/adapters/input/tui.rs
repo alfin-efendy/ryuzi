@@ -1119,7 +1119,7 @@ struct Shell<'a> {
     export: Option<export::Dialog>,
     /// Run at the first submitted prompt, then gone.
     housekeeping: Option<Housekeeping>,
-    queue: std::collections::VecDeque<Effect>,
+    queue: Queue,
     /// The notices and command results shown above the composer.
     transcript: Vec<Entry>,
     /// The information notice under the header: the folders the launch started without.
@@ -1127,6 +1127,19 @@ struct Shell<'a> {
     /// How many rows the fullscreen transcript is scrolled up from its bottom.
     scroll: usize,
     boot: &'a mut Boot,
+}
+
+type Queue = std::collections::VecDeque<Effect>;
+
+/// A queued command separates batches. Never send through it.
+fn waiting_prompts(queue: &Queue) -> Vec<String> {
+    queue
+        .iter()
+        .map_while(|effect| match effect {
+            Effect::Submit(line) => Some(line.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Where the composer is drawn.
@@ -1225,7 +1238,9 @@ impl Shell<'_> {
         if !self.conversation.route_input(&input, before_prompt) {
             return Vec::new();
         }
-        if before_prompt.is_some() && input == Input::Key(Key::CtrlB) {
+        if before_prompt.is_some()
+            && (input == Input::Key(Key::CtrlB) || self.conversation.usage_open())
+        {
             return Vec::new();
         }
         if let Some(mut dialog) = self.export.take() {
@@ -1254,12 +1269,18 @@ impl Shell<'_> {
         }
         match input {
             Input::Key(key)
-                if self
-                    .conversation
-                    .key(key, (width, height), &mut self.transcript) =>
+                if self.conversation.key(
+                    key,
+                    (width, height),
+                    &mut self.transcript,
+                    &mut self.queue,
+                ) =>
             {
                 if let Some(id) = self.conversation.resume.take() {
-                    if !self.can_resume() {
+                    if self.checking_skills()
+                        || !self.conversation.can_resume()
+                        || self.queue.iter().any(|e| !matches!(e, Effect::Submit(_)))
+                    {
                         self.refuse_busy("/rewind".into());
                         return Vec::new();
                     }
@@ -1272,6 +1293,9 @@ impl Shell<'_> {
                         None,
                     ) {
                         Ok(opened) => {
+                            // Ryuzi's rule until Session switches with waiting prompts
+                            // are measured. The launch picker precedes the first queue.
+                            self.recall_waiting();
                             self.session = opened.id;
                             self.conversation.reset_session();
                             self.transcript = self
@@ -1307,6 +1331,24 @@ impl Shell<'_> {
                 self.conversation.paste(&text);
                 return Vec::new();
             }
+            Input::Key(Key::Up) if self.composer.draft().is_empty() && self.has_prompts() => {
+                self.recall_waiting();
+                return Vec::new();
+            }
+            Input::Key(key @ (Key::Esc | Key::SendNow))
+                if self.conversation.turn_running()
+                    && matches!(self.queue.front(), Some(Effect::Submit(_))) =>
+            {
+                self.begin_submission();
+                self.conversation.send_now(
+                    &mut self.queue,
+                    key == Key::Esc,
+                    now,
+                    &mut self.transcript,
+                );
+                return Vec::new();
+            }
+            Input::Key(Key::SendNow) => return Vec::new(),
             // Esc before any reply content withdraws the Turn and gives its prompt back to the
             // composer.
             Input::Key(Key::Esc) if self.conversation.busy() => {
@@ -1325,6 +1367,19 @@ impl Shell<'_> {
             .composer
             .handle(input, now, view::text_width(width), height)
         {
+            // Queued commands separate batches by their position. Remember
+            // that position for commands which run immediately as well.
+            if matches!(
+                effect,
+                Effect::Usage
+                    | Effect::Model { .. }
+                    | Effect::Permissions { .. }
+                    | Effect::AddDirectory { .. }
+                    | Effect::Switch(..)
+                    | Effect::Transcript(_)
+            ) {
+                self.conversation.command_at(self.queue.len());
+            }
             match effect {
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Resume(line) if !self.can_resume() => self.refuse_busy(line),
@@ -1336,6 +1391,7 @@ impl Shell<'_> {
                     self.refuse_busy(line)
                 }
                 Effect::Export { line, filename } => self.export(line, &filename),
+                Effect::Usage => self.conversation.show_usage(now),
                 Effect::Model { selector, line }
                     if self.queue.is_empty()
                         && !self.checking_skills()
@@ -1343,6 +1399,10 @@ impl Shell<'_> {
                 {
                     self.conversation
                         .model(&selector, line, &mut self.transcript)
+                }
+                Effect::Submit(prompt) if self.queue.is_empty() && self.can_drain() => {
+                    self.begin_submission();
+                    self.conversation.submit(prompt, now, &mut self.transcript)
                 }
                 Effect::Submit(_)
                 | Effect::SubmitCommand(_)
@@ -1385,16 +1445,27 @@ impl Shell<'_> {
         self.skills.as_ref().is_some_and(|skills| skills.pending)
     }
 
+    fn can_drain(&self) -> bool {
+        !self.conversation.queue_paused
+            && !self.conversation.busy()
+            && !self.conversation.modal()
+            && !self.checking_skills()
+    }
+
     fn drain_queue(&mut self, now: Instant) {
-        while !self.conversation.busy() && !self.conversation.modal() && !self.checking_skills() {
+        while self.can_drain() {
+            if let Some(Effect::Submit(prompt)) = self.queue.front() {
+                let prompt = prompt.clone();
+                self.begin_submission();
+                self.conversation.submit(prompt, now, &mut self.transcript);
+                self.conversation
+                    .accept_waiting(&mut self.queue, 1, false, &mut self.transcript);
+                break;
+            }
             let Some(effect) = self.queue.pop_front() else {
                 break;
             };
             match effect {
-                Effect::Submit(prompt) => {
-                    self.begin_submission();
-                    self.conversation.submit(prompt, now, &mut self.transcript)
-                }
                 Effect::Effort { level, line } => {
                     self.conversation.effort(&level, line, &mut self.transcript)
                 }
@@ -1670,7 +1741,41 @@ impl Shell<'_> {
 
     /// Takes the running Turn's events at `now`, reporting whether any were taken.
     fn tick(&mut self, now: Instant) -> bool {
-        let took = self.conversation.poll(now, &mut self.transcript);
+        let took = self
+            .conversation
+            .poll(now, &mut self.transcript, &mut self.queue);
+        self.tick_skills(now);
+        self.drain_queue(now);
+        took
+    }
+
+    fn has_prompts(&self) -> bool {
+        self.queue
+            .iter()
+            .any(|effect| matches!(effect, Effect::Submit(_)))
+    }
+
+    fn recall_waiting(&mut self) {
+        let queue = &mut self.queue;
+        let mut prompts = Vec::new();
+        queue.retain_mut(|effect| match effect {
+            Effect::Submit(line) => {
+                prompts.push(std::mem::take(line));
+                false
+            }
+            _ => true,
+        });
+        if !prompts.is_empty() {
+            self.conversation.recalled_prompts();
+            self.conversation.queue_paused = false;
+            if !self.composer.draft().is_empty() {
+                prompts.push(self.composer.draft().text());
+            }
+            self.composer.restore(&prompts.join("\n"), None);
+        }
+    }
+
+    fn tick_skills(&mut self, now: Instant) {
         while let Some(update) = self.skills.as_mut().and_then(Skills::update) {
             match update {
                 Update::Catalog(fresh, line) => self.refresh_skills(fresh, line, now),
@@ -1709,8 +1814,6 @@ impl Shell<'_> {
                 }
             }
         }
-        self.drain_queue(now);
-        took
     }
 
     /// The shell's ending when the user exits: status 0, and how to resume the Session once its
@@ -1949,6 +2052,7 @@ impl Shell<'_> {
                         | Effect::Compact { .. }
                         | Effect::Context { .. }
                         | Effect::Memory
+                        | Effect::Usage
                         | Effect::PluginPanel(_)
                         | Effect::Rewind
                         | Effect::AccountCommand(_)
@@ -2076,15 +2180,41 @@ impl Shell<'_> {
                 self.conversation.panel_inverse(width),
             ),
         };
+        let mut group = self.conversation.group(Instant::now(), width);
+        let mut placeholder = self.conversation.placeholder();
+        for effect in &self.queue {
+            if let Effect::Submit(line) = effect {
+                placeholder = Some("Press up to edit queued messages");
+                let rows = group.get_or_insert_default();
+                if !rows.is_empty() {
+                    rows.push(String::new());
+                }
+                rows.extend(
+                    Entry::Submitted {
+                        line: line.clone(),
+                        result: Vec::new(),
+                    }
+                    .rows(width),
+                );
+            }
+        }
+        if panel.is_none() && self.has_prompts() {
+            group
+                .get_or_insert_default()
+                .push("  ⎿  Queued · ctrl+x ctrl+s to send now".into());
+        }
         let shown = Shown {
             size: (width, height),
             transcript: self.transcript.len(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_hint(self.composer.hint())
                 .with_history(self.composer.history_label())
-                .with_placeholder(self.conversation.placeholder()),
+                .with_placeholder(placeholder),
             menu: self.composer.menu(),
-            notice: self.composer.notice(),
+            notice: self
+                .composer
+                .notice()
+                .or_else(|| self.conversation.dismissal()),
             footer: self
                 .composer
                 .footer()
@@ -2100,7 +2230,7 @@ impl Shell<'_> {
             panel_inverse,
             detailed: self.conversation.detailed(),
             scroll: self.scroll,
-            group: self.conversation.group(Instant::now(), width),
+            group,
         };
         let frame = Frame {
             workspace: &self.shown,
@@ -2129,9 +2259,6 @@ impl Shell<'_> {
     /// the comparator leaves it out (fixtures/terminal/retry-before-stream-120x40.json,
     /// esc-with-draft-120x40.json and draft-during-retry-wait-120x40.json).
     fn interrupt_hint(&self) -> Option<&'static str> {
-        if !self.queue.is_empty() {
-            return Some("  queued · esc to interrupt current turn");
-        }
         (self.conversation.busy() && self.composer.draft().is_empty())
             .then_some("  esc to interrupt")
     }

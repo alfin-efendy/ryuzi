@@ -26,6 +26,7 @@ use serde_json::{Map, Value};
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use crate::domain::context::nested_reminder;
 use crate::domain::journal::PlanFileId;
+pub use crate::domain::journal::INTERRUPTED;
 use crate::domain::notebook::{self, CellChange, Operation, Unreadable};
 use crate::domain::permission::{
     self, Ask, Call, Decision, Denial, Grant, Mode, Places, Policy, Rule, Source,
@@ -183,8 +184,6 @@ pub const CANCELLED: &str = "The user doesn't want to take this action right now
 /// tool use without one (static reading, chunk-apeq4vjx.js `ensureToolResultPairing`; not
 /// measured, queued for C08).
 pub const MISSING: &str = "[Tool result missing due to internal error]";
-/// The text that follows an interrupted tool call (ADR 0025).
-pub const INTERRUPTED: &str = "[Request interrupted by user for tool use]";
 /// How long a wait for a background command's end goes before it looks again whether to stop.
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
@@ -202,9 +201,65 @@ pub struct Cancel {
     cancelled: Arc<AtomicBool>,
     interrupt: super::retry::Interrupt,
     foreground: Arc<Mutex<Option<bash::Foreground>>>,
+    /// A move can finish before the Turn checks for the Escape read with it.
+    move_requested: Arc<AtomicBool>,
+    /// A replacement cannot split a local mutation from its result, or
+    /// a committed result from its notification.
+    results_closed: Arc<Mutex<bool>>,
+    #[cfg(test)]
+    pub file_pause: Arc<Mutex<Option<FilePause>>>,
+    #[cfg(test)]
+    pub release_on_contention: Option<std::sync::mpsc::Sender<()>>,
+}
+
+#[cfg(test)]
+pub struct FilePause {
+    pub inside: bool,
+    pub entered: std::sync::mpsc::Sender<()>,
+    pub resume: std::sync::mpsc::Receiver<()>,
 }
 
 impl Cancel {
+    pub fn close_results(&self) {
+        #[cfg(test)]
+        if let Some(release) = &self.release_on_contention {
+            if self.results_closed.try_lock().is_err() {
+                release.send(()).unwrap();
+            }
+        }
+        *self
+            .results_closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = true;
+    }
+
+    fn begin_result(&self) -> Result<MutexGuard<'_, bool>, TurnError> {
+        let closed = self
+            .results_closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *closed {
+            return Err(TurnError::Failed("Turn replaced".into()));
+        }
+        Ok(closed)
+    }
+
+    #[cfg(test)]
+    fn pause_file(&self, inside: bool) {
+        let pause = self
+            .file_pause
+            .lock()
+            .unwrap()
+            .take_if(|p| p.inside == inside);
+        if let Some(pause) = pause {
+            pause.entered.send(()).unwrap();
+            pause
+                .resume
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+        }
+    }
+
     pub fn with_interrupt(interrupt: super::retry::Interrupt) -> Self {
         Self {
             interrupt,
@@ -227,6 +282,7 @@ impl Cancel {
     }
 
     pub fn background(&self, id: &str, after: bash::AfterMove) {
+        self.move_requested.store(true, Ordering::SeqCst);
         if let Some(shell) = self.foreground().as_mut().filter(|shell| shell.call == id) {
             if shell.requested != Some(bash::AfterMove::Interrupt) {
                 shell.requested = Some(after);
@@ -713,7 +769,7 @@ impl Effects for Box<dyn Effects + Send> {
 }
 
 /// What a running Turn reports about its calls.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub enum Step<'a> {
     /// The call with this ID is about to run.
     Running(&'a str),
@@ -721,6 +777,34 @@ pub enum Step<'a> {
     Answered(&'a ToolUse, &'a ToolResult, &'a Report),
     /// The read that just ran attached these files, named relative to the working directory.
     Loaded(&'a str, &'a [String]),
+    /// The interactive Turn is ready to send its results. Take submitted
+    /// prompts only here, after all the calls have been decided.
+    TakePrompts(&'a mut Result<Vec<Content>, String>),
+}
+
+// fixtures/sessions/waiting-prompts-120x40.json. The journal keeps the same
+// UserBlocks as the request. Only the transcript removes the wrapper.
+const WAITING_PREFIX: &str = "The user sent a new message while you were working:\n";
+const WAITING_SUFFIX: &str = "\n\nThis is how Ryuzi surfaces messages the user sends mid-turn — \
+    within the running turn, often alongside the next tool result, rather than as a separate \
+    conversation turn. Address the message above as you continue this turn.";
+
+pub fn waiting_blocks(prompts: &[String]) -> Vec<Content> {
+    prompts
+        .iter()
+        .enumerate()
+        .map(|(i, prompt)| {
+            let end = if i + 1 == prompts.len() { "" } else { "\n" };
+            Content::Text(format!("{WAITING_PREFIX}{prompt}{WAITING_SUFFIX}{end}"))
+        })
+        .collect()
+}
+
+pub fn delivered_prompt(text: &str) -> Option<&str> {
+    let body = text.strip_prefix(WAITING_PREFIX)?;
+    body.strip_suffix('\n')
+        .unwrap_or(body)
+        .strip_suffix(WAITING_SUFFIX)
 }
 
 /// Whether `word` is a plain command or subcommand word (neither a flag nor a path, URL, quote,
@@ -2095,17 +2179,18 @@ impl<E: Effects> Actions<E> {
         (result, report): (ToolResult, Report),
         names: Vec<&'static str>,
         cancel: &Cancel,
-        mut record: impl FnMut(&Message) -> Result<(), TurnError>,
+        mut record: impl FnMut(&Message, &Report) -> Result<(), TurnError>,
     ) -> Result<(ToolResult, Report), TurnError> {
         let message = Message::UserBlocks(vec![Content::ToolResult(result.clone())]);
         if cancel.is_cancelled() {
             let rejected = ToolResult::not_run(&result.tool_use_id, REJECTED);
-            record(&Message::UserBlocks(vec![Content::ToolResult(
-                rejected.clone(),
-            )]))?;
+            record(
+                &Message::UserBlocks(vec![Content::ToolResult(rejected.clone())]),
+                &Report::Rejected,
+            )?;
             return Ok((rejected, Report::Rejected));
         }
-        record(&message)?;
+        record(&message, &report)?;
         self.judged().discovery.loaded.extend(names);
         Ok((result, report))
     }
@@ -2953,7 +3038,7 @@ pub enum TurnRequest<'a> {
 }
 
 pub enum RecordDetail<'a> {
-    Change(&'a Change),
+    Report(&'a Report),
     PlanWrite(&'a Change, Option<PlanFileId>),
     Review(crate::domain::journal::PlanReview),
     Exit(Option<String>, Mode),
@@ -3077,6 +3162,7 @@ pub fn run_turn<E: Effects>(
         total = Some(turn);
         wire.extend(blocks);
         let mut results = Vec::new();
+        let mut reminders = Vec::new();
         let mut directories = Vec::new();
         let mut exited_plan = None;
         let mut said = Vec::new();
@@ -3091,6 +3177,7 @@ pub fn run_turn<E: Effects>(
             }
             let mut review = None;
             let mut discovered = None;
+            let mut committing = None;
             let (answered, report) = loop {
                 // An answer grants this call even if the user has already cycled
                 // again. An automatic decision lasts only until dispatch.
@@ -3199,6 +3286,11 @@ pub fn run_turn<E: Effects>(
                     judged.plan.clone()
                 };
                 observe(Step::Running(&call.id));
+                if matches!(call.name.as_str(), "Write" | "Edit" | "NotebookEdit") {
+                    #[cfg(test)]
+                    cancel.pause_file(false);
+                    committing = Some(cancel.begin_result()?);
+                }
                 break if call.name == "ToolSearch" && cancel.is_cancelled() {
                     (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
                 } else if call.name == "ToolSearch" {
@@ -3227,8 +3319,18 @@ pub fn run_turn<E: Effects>(
                     actions.run_with_plan(call, grant, cancel, &plan)
                 };
             };
+            #[cfg(test)]
+            cancel.pause_file(true);
+            // For other calls only the append and notification share the lock.
+            // In particular, Bash and Provider I/O have already returned.
+            let committing = match committing {
+                Some(guard) => guard,
+                None => cancel.begin_result()?,
+            };
             let (answered, report) = if let Some(names) = discovered {
-                actions.record_search((answered, report), names, cancel, |m| record(m, None))?
+                actions.record_search((answered, report), names, cancel, |m, report| {
+                    record(m, Some(RecordDetail::Report(report)))
+                })?
             } else {
                 let change = match &report {
                     Report::Ran {
@@ -3238,8 +3340,7 @@ pub fn run_turn<E: Effects>(
                     } if call.name == "Write" => change
                         .as_ref()
                         .map(|change| RecordDetail::PlanWrite(change, actions.judged().plan.owned)),
-                    Report::Ran { change, .. } => change.as_ref().map(RecordDetail::Change),
-                    _ => None,
+                    _ => Some(RecordDetail::Report(&report)),
                 };
                 let detail = if let Some(review) = review {
                     review.echo(wire.last_mut().unwrap(), &call.id);
@@ -3255,9 +3356,9 @@ pub fn run_turn<E: Effects>(
                 denials.push(call.clone());
             }
             observe(Step::Answered(call, &answered, &report));
+            drop(committing);
             results.push(Content::ToolResult(answered));
-            // A read that ran attaches what it finds after its result, in the same message, which
-            // is recorded with it.
+            // Keep Read attachments in discovery order after the whole batch.
             if call.name == "Read" && matches!(report, Report::Ran { .. }) {
                 let attached = actions.after_read(call);
                 if !attached.is_empty() {
@@ -3265,25 +3366,42 @@ pub fn run_turn<E: Effects>(
                         .iter()
                         .map(|(path, _)| actions.shown(path))
                         .collect();
-                    let reminders: Vec<Content> = attached
+                    let loaded: Vec<Content> = attached
                         .iter()
                         .map(|(path, text)| Content::Text(nested_reminder(path, text)))
                         .collect();
-                    record(&Message::UserBlocks(reminders.clone()), None)?;
-                    results.extend(reminders);
+                    // A replacement can interrupt the interactive batch. Its
+                    // log needs these now to finish with synthetic results.
+                    if actions.judged().interactive {
+                        record(&Message::UserBlocks(loaded.clone()), None)?;
+                    }
+                    reminders.extend(loaded);
                     observe(Step::Loaded(&call.id, &shown));
                 }
             }
             // Ctrl+B followed by Esc keeps the command's result but stops before
             // the next call or Model request.
-            stopped = report == Report::Rejected || (call.name == "Bash" && cancel.is_cancelled());
+            stopped = report == Report::Rejected
+                || (call.name == "Bash"
+                    && cancel.move_requested.swap(false, Ordering::SeqCst)
+                    && cancel.is_cancelled());
         }
+        if !reminders.is_empty() && !actions.judged().interactive {
+            record(&Message::UserBlocks(reminders.clone()), None)?;
+        }
+        results.extend(reminders);
         // Words added to a Yes come after every result of the reply, since a request's text must
         // follow all its tool_result blocks (the Messages API's tool-use rules; more than one call
         // is not measured).
         if !said.is_empty() {
             record(&Message::UserBlocks(said.clone()), None)?;
             results.extend(said);
+        }
+        if !stopped && actions.judged().interactive {
+            // The shell journals the batch while handing it to this request.
+            let mut prompts = Ok(Vec::new());
+            observe(Step::TakePrompts(&mut prompts));
+            results.extend(prompts.map_err(TurnError::Failed)?);
         }
         let mut messages = vec![Message::UserBlocks(results)];
         if let Some((plan_path, mode)) = exited_plan {
@@ -3545,7 +3663,7 @@ mod tests {
         cancel.cancel();
         let mut records = Vec::new();
         let (_, report) = actions
-            .record_search(answer, search.names, &cancel, |message| {
+            .record_search(answer, search.names, &cancel, |message, _| {
                 records.push(message.clone());
                 Ok(())
             })
@@ -4808,6 +4926,64 @@ mod tests {
     }
 
     #[test]
+    fn print_batch_records_and_reopens_in_request_order() {
+        use crate::domain::journal::{self, Record};
+        struct Nested;
+        impl Attachments for Nested {
+            fn clear_session(&mut self) {}
+
+            fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
+                vec![(
+                    path.with_file_name("AGENTS.md"),
+                    "child instructions".into(),
+                )]
+            }
+        }
+        let mut memory = Memory::default();
+        memory
+            .files
+            .insert(r"D:\p\ws\child\notes.txt".into(), b"note".to_vec());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        actions.attach_with(Box::new(Nested));
+        let first = call("read", "Read", r#"{"file_path":"child/notes.txt"}"#);
+        let second = call("other", "Read", r#"{"file_path":"other.txt"}"#);
+        let mut replies = vec![
+            reply(vec![Content::Text("Done.".into())], "end_turn"),
+            reply(
+                vec![Content::ToolUse(first), Content::ToolUse(second)],
+                "tool_use",
+            ),
+        ];
+        let prompt = Message::User("Read both.".into());
+        let mut records = vec![Record::Message(prompt.clone())];
+        let mut sent = Vec::new();
+        run_turn(
+            &mut actions,
+            &[prompt],
+            &mut |wire| {
+                sent = wire.to_vec();
+                Ok(replies.pop().unwrap())
+            },
+            &mut |_, _| Answer::Unanswerable,
+            &mut |_| {},
+            &Cancel::default(),
+            &mut |message| {
+                records.push(Record::Message(message.clone()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(
+            matches!(&sent[2], Message::UserBlocks(b) if matches!(&b[..],
+            [Content::ToolResult(a), Content::ToolResult(b), Content::Text(t)]
+                if a.tool_use_id == "read" && b.tool_use_id == "other" && t.contains("child instructions"))),
+            "{sent:?}"
+        );
+        assert_eq!(journal::history(&records)[..sent.len()], sent);
+        assert_eq!(journal::reopen(records).history[..sent.len()], sent);
+    }
+
+    #[test]
     fn clear_releases_child_instructions_for_the_next_read() {
         use crate::adapters::output::instructions::{Loaded, ReadAttachments};
         use crate::adapters::output::profile::tests::Scratch;
@@ -5134,6 +5310,7 @@ mod tests {
                     Step::Running(_) => "run".to_owned(),
                     Step::Answered(..) => "answered".to_owned(),
                     Step::Loaded(..) => "loaded".to_owned(),
+                    Step::TakePrompts(_) => unreachable!("not interactive"),
                 })
             },
             &Cancel::default(),

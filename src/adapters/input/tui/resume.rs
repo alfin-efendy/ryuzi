@@ -311,7 +311,7 @@ fn counted(record: &Record) -> bool {
         Record::Prompt { message, .. }
         | Record::InvalidResultFlags { message, .. }
         | Record::Message(message) => message,
-        Record::NoResponse => return true,
+        Record::NoResponse | Record::QueuedRefusal => return true,
         _ => return false,
     };
     match message {

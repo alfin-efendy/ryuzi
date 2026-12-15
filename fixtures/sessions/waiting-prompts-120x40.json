@@ -1,0 +1,913 @@
+{
+  "case": "waiting-prompts-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "ea1afd24-2b20-4c0e-9f79-9c180ef5566e",
+  "evidenceIds": [
+    "ea1afd24-2b20-4c0e-9f79-9c180ef5566e",
+    "2d4d16ac-eac6-45c7-86b2-3c0a3e0c1738"
+  ],
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (22c67de30d21ccd5)",
+  "host": "120x40 pseudo-console",
+  "conditions": [
+    "Fresh trusted {home}\\ws with notes.txt containing alpha and beta, each LF terminated. Auto mode disabled, --permission-mode default.",
+    "q- cases from the first measurement, s- cases from the second. Hold the first reply until release. In q-after-result hold the reply to Read instead."
+  ],
+  "normalizations": [
+    "Selected zero-based rows. The second capture omits blank rows and indices, positioned here using q-tool-two and turn-keys-120x40. Ignore blinking marker, NBSP, spinner, elapsed times and effort tips. Substitute identity and normalize the footer as in terminal_turn_keys.",
+    "requests gives the last user blocks for each main request without attribution, caching or null error flags. Bash exited 66 in the probe. A successful local mkdir gives its normal empty result and no failure count.",
+    "q-after-result typed is the held capture before Enter. The post-Enter queue rows combine that Read with q-tool-one because the next capture already shows DONE.",
+    "q-slash includes the measured Haiku row. Without that auxiliary request the fresh shell shows the active Model with unavailable counts."
+  ],
+  "cases": [
+    {
+      "id": "q-tool-one",
+      "calls": [
+        {
+          "id": "toolu_n10_t1_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+      },
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "  Read 1 file",
+            "10": "❯ second prompt",
+            "12": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n10_t1_1", "content": "1\talpha\n2\tbeta\n3\t"},
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nsecond prompt\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+          }
+        ]
+      ]
+    },
+    {
+      "id": "q-tool-two",
+      "calls": [
+        {
+          "id": "toolu_n10_t2_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt",
+        "third prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "10": "❯ third prompt",
+        "11": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt"
+      },
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "  Read 1 file",
+            "10": "❯ second prompt",
+            "12": "❯ third prompt",
+            "14": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n10_t2_1", "content": "1\talpha\n2\tbeta\n3\t"},
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nsecond prompt\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n"
+          },
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nthird prompt\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+          }
+        ]
+      ]
+    },
+    {
+      "id": "s-three",
+      "calls": [
+        {
+          "id": "toolu_n11_th_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt",
+        "third prompt",
+        "fourth prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "10": "❯ third prompt",
+        "11": "",
+        "12": "❯ fourth prompt",
+        "13": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt"
+      },
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "  Read 1 file",
+            "10": "❯ second prompt",
+            "12": "❯ third prompt",
+            "14": "❯ fourth prompt",
+            "16": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n11_th_1", "content": "1\talpha\n2\tbeta\n3\t"},
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nsecond prompt\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n"
+          },
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nthird prompt\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n"
+          },
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nfourth prompt\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+          }
+        ]
+      ]
+    },
+    {
+      "id": "s-question",
+      "calls": [
+        {
+          "id": "toolu_n11_q1_1",
+          "tool": "Bash",
+          "input": {
+            "command": "mkdir key-marker",
+            "description": "Make key-marker folder"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt"
+      ],
+      "steps": [
+        {
+          "label": "question",
+          "rows": {
+            "6": "❯ Make the folder.",
+            "8": "  Making key-marker folder",
+            "9": "  ⎿  $ mkdir key-marker",
+            "11": "❯ second prompt",
+            "12": "",
+            "26": "{ruleFullWidth}",
+            "27": " Bash command",
+            "28": " Make key-marker folder",
+            "30": "{dashedRuleFullWidth}",
+            "31": " mkdir key-marker",
+            "32": "{dashedRuleFullWidth}",
+            "34": " Do you want to proceed?",
+            "35": " ❯ 1. Yes",
+            "36": "   2. Yes, and always allow access to {home}\\ws from this project",
+            "37": "   3. No",
+            "39": " Esc to cancel · Tab to amend"
+          }
+        },
+        {
+          "label": "done",
+          "key": "1",
+          "rows": {
+            "6": "❯ Make the folder.",
+            "8": "  Ran 1 shell command · 1 failed",
+            "10": "❯ second prompt",
+            "12": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Make the folder."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n11_q1_1", "content": "Exit code 66\n\n\n(Bash returned no output)", "is_error": true},
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nsecond prompt\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+          }
+        ]
+      ]
+    },
+    {
+      "id": "q-text-only",
+      "calls": [],
+      "beforeReply": [
+        "second prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+      },
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "● FIRST",
+            "12": "❯ second prompt",
+            "14": "● LATER",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "text", "text": "second prompt"}
+        ]
+      ]
+    },
+    {
+      "id": "q-after-result",
+      "typed": {
+        "6": "❯ Read notes.txt.",
+        "8": "  Reading notes.txt",
+        "9": "  ⎿  notes.txt",
+        "34": "{spinner}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ second prompt",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on"
+      },
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "  Reading notes.txt",
+        "9": "  ⎿  notes.txt",
+        "10": "",
+        "11": "❯ second prompt",
+        "12": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "34": "{spinner}",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt"
+      },
+      "calls": [
+        {
+          "id": "toolu_n10_ar_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt"
+      ],
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "  Read 1 file",
+            "10": "● DONE",
+            "14": "❯ second prompt",
+            "16": "● LATER",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n10_ar_1", "content": "1\talpha\n2\tbeta\n3\t"}
+        ],
+        [
+          {"type": "text", "text": "second prompt"}
+        ]
+      ]
+    },
+    {
+      "id": "q-escape",
+      "calls": [],
+      "beforeReply": [
+        "second prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+      },
+      "actions": [
+        {
+          "keys": [
+            "Escape"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "∷ Interrupted · What should {assistantName} do instead?",
+            "10": "❯ second prompt",
+            "12": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "text", "text": "Read notes.txt.\n"},
+          {"type": "text", "text": "[Request interrupted by user]\n"},
+          {"type": "text", "text": "second prompt"}
+        ]
+      ]
+    },
+    {
+      "id": "s-esc-two",
+      "calls": [],
+      "beforeReply": [
+        "second prompt",
+        "third prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "10": "❯ third prompt",
+        "11": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt"
+      },
+      "actions": [
+        {
+          "keys": [
+            "Escape"
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "∷ Interrupted · What should {assistantName} do instead?",
+            "10": "❯ second prompt",
+            "12": "❯ third prompt",
+            "14": "● LATER",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "text", "text": "Read notes.txt.\n"},
+          {"type": "text", "text": "[Request interrupted by user]\n"},
+          {"type": "text", "text": "second prompt\n"},
+          {"type": "text", "text": "third prompt"}
+        ]
+      ]
+    },
+    {
+      "id": "s-question-esc",
+      "calls": [
+        {
+          "id": "toolu_n11_qe_1",
+          "tool": "Bash",
+          "input": {
+            "command": "mkdir key-marker",
+            "description": "Make key-marker folder"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt"
+      ],
+      "steps": [
+        {
+          "label": "question",
+          "rows": {
+            "6": "❯ Make the folder.",
+            "8": "  Making key-marker folder",
+            "9": "  ⎿  $ mkdir key-marker",
+            "11": "❯ second prompt",
+            "12": "",
+            "26": "{ruleFullWidth}",
+            "27": " Bash command",
+            "28": " Make key-marker folder",
+            "30": "{dashedRuleFullWidth}",
+            "31": " mkdir key-marker",
+            "32": "{dashedRuleFullWidth}",
+            "34": " Do you want to proceed?",
+            "35": " ❯ 1. Yes",
+            "36": "   2. Yes, and always allow access to {home}\\ws from this project",
+            "37": "   3. No",
+            "39": " Esc to cancel · Tab to amend"
+          }
+        },
+        {
+          "label": "done",
+          "key": "Escape",
+          "rows": {
+            "6": "❯ Make the folder.",
+            "8": "  Did not run 1 call",
+            "9": "  ⎿  $ mkdir key-marker",
+            "10": "  ⎿  Interrupted · What should {assistantName} do instead?",
+            "12": "❯ second prompt",
+            "14": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Make the folder."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n11_qe_1", "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.", "is_error": true},
+          {"type": "text", "text": "[Request interrupted by user for tool use]\n"},
+          {"type": "text", "text": "second prompt"}
+        ]
+      ]
+    },
+    {
+      "id": "q-up",
+      "calls": [
+        {
+          "id": "toolu_n10_up_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+      },
+      "actions": [
+        {
+          "keys": [
+            "Up"
+          ],
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "",
+            "9": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯ second prompt",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "text": "X",
+          "keys": [
+            "Enter"
+          ],
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "❯ second promptX",
+            "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "  Read 1 file",
+            "10": "❯ second promptX",
+            "12": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n10_up_1", "content": "1\talpha\n2\tbeta\n3\t"},
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nsecond promptX\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+          }
+        ]
+      ]
+    },
+    {
+      "id": "s-up-two",
+      "calls": [
+        {
+          "id": "toolu_n11_up2_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt",
+        "third prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "10": "❯ third prompt",
+        "11": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt"
+      },
+      "actions": [
+        {
+          "keys": [
+            "Up"
+          ],
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "",
+            "10": "",
+            "11": "",
+            "35": "{ruleFullWidth}",
+            "36": "❯ second prompt",
+            "37": "  third prompt",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "keys": [
+            "Up"
+          ],
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "",
+            "10": "",
+            "11": "",
+            "35": "{ruleFullWidth}",
+            "36": "❯ second prompt",
+            "37": "  third prompt",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        {
+          "keys": [
+            "Enter"
+          ],
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "❯ second prompt",
+            "9": "  third prompt",
+            "10": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "36": "{ruleFullWidth}",
+            "37": "❯ Press up to edit queued messages",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "  Read 1 file",
+            "10": "❯ second prompt",
+            "11": "  third prompt",
+            "12": "",
+            "13": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n11_up2_1", "content": "1\talpha\n2\tbeta\n3\t"},
+          {
+            "type": "text",
+            "text": "The user sent a new message while you were working:\nsecond prompt\nthird prompt\n\nThis is how {productName} surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+          }
+        ]
+      ]
+    },
+    {
+      "id": "s-send-now",
+      "calls": [
+        {
+          "id": "held_read",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [
+        "second prompt"
+      ],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "❯ second prompt",
+        "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+        "36": "{ruleFullWidth}",
+        "37": "❯ Press up to edit queued messages",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+      },
+      "actions": [
+        {
+          "keys": [
+            "Ctrl+X",
+            "Ctrl+S"
+          ],
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "❯ second prompt",
+            "9": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "❯ second prompt",
+            "10": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "text", "text": "Read notes.txt.\n"},
+          {"type": "text", "text": "second prompt"}
+        ]
+      ]
+    },
+    {
+      "id": "s-send-now-idle",
+      "calls": [
+        {
+          "id": "toolu_n11_sni_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [],
+      "held": {
+        "6": "❯ Read notes.txt.",
+        "8": "",
+        "9": "",
+        "36": "{ruleFullWidth}",
+        "37": "❯",
+        "38": "{ruleFullWidth}",
+        "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+      },
+      "actions": [
+        {
+          "keys": [
+            "Ctrl+X",
+            "Ctrl+S"
+          ],
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "",
+            "9": "",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        }
+      ],
+      "steps": [
+        {
+          "label": "done",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "  Read 1 file",
+            "10": "● DONE",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n11_sni_1", "content": "1\talpha\n2\tbeta\n3\t"}
+        ]
+      ]
+    },
+    {
+      "id": "q-slash",
+      "calls": [
+        {
+          "id": "toolu_n10_sl_1",
+          "tool": "Read",
+          "input": {
+            "file_path": "{home}\\ws\\notes.txt"
+          }
+        }
+      ],
+      "beforeReply": [
+        "/cost"
+      ],
+      "held": {
+        "1": "{spinner}",
+        "2": "{upperRuleFullWidth}",
+        "3": "  Settings  Status   Config   Usage   Stats",
+        "5": "  Session",
+        "6": "  Estimated cost:         $0.0000",
+        "7": "  Total duration (API):   0s",
+        "8": "  Total duration (wall):  {wall}",
+        "9": "  Total code changes:     0 lines added, 0 lines removed",
+        "10": "  Usage by model:",
+        "11": "  claude-haiku-5-5:       12 input, 5 output, 0 cache read, 0 cache write ($0.0000)",
+        "13": "  ←/→ to switch · Esc to close"
+      },
+      "steps": [
+        {
+          "label": "modal",
+          "rows": {
+            "1": "{completion}",
+            "2": "{upperRuleFullWidth}",
+            "3": "  Settings  Status   Config   Usage   Stats",
+            "5": "  Session",
+            "6": "  Estimated cost:         $0.0000",
+            "7": "  Total duration (API):   0s",
+            "8": "  Total duration (wall):  {wall}",
+            "9": "  Total code changes:     0 lines added, 0 lines removed",
+            "10": "  Usage by model:",
+            "11": "  claude-haiku-5-5:       12 input, 5 output, 0 cache read, 0 cache write ($0.0000)",
+            "13": "  ←/→ to switch · Esc to close"
+          }
+        },
+        {
+          "label": "done",
+          "key": "Escape",
+          "rows": {
+            "6": "❯ Read notes.txt.",
+            "8": "  Read 1 file",
+            "10": "● DONE",
+            "35": "                                                                                             Settings dialog dismissed",
+            "36": "{ruleFullWidth}",
+            "37": "❯",
+            "38": "{ruleFullWidth}",
+            "39": "  ⏸ manual mode on · ? for shortcuts"
+          }
+        }
+      ],
+      "requests": [
+        [
+          {"type": "text", "text": "Read notes.txt."}
+        ],
+        [
+          {"type": "tool_result", "tool_use_id": "toolu_n10_sl_1", "content": "1\talpha\n2\tbeta\n3\t"}
+        ]
+      ]
+    }
+  ]
+}

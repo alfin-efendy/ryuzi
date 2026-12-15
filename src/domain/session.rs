@@ -35,6 +35,20 @@ pub enum Message {
     Attached(Vec<Attachment>),
 }
 
+/// A replacement is one prompt record with separate text blocks. Only its
+/// immediately preceding plain prompt needs the separator (q-escape,
+/// s-esc-two and s-send-now). Use the same rule on dispatch and replay.
+pub fn push_prompt(history: &mut Vec<Message>, prompt: Message) {
+    if let Message::UserBlocks(blocks) = prompt {
+        if let Some(Message::User(line)) = history.last_mut() {
+            line.push('\n');
+        }
+        history.push(Message::UserBlocks(blocks));
+    } else {
+        history.push(prompt);
+    }
+}
+
 /// Why a request carrying Session content may not be sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Denied {
@@ -440,9 +454,11 @@ impl Session {
             if !attached.is_empty() {
                 self.history.push(Message::Attached(attached));
             }
-            self.history.push(prompt);
+            push_prompt(&mut self.history, prompt);
             self.history.append(&mut self.carried);
-            self.history.extend(messages);
+            for message in messages {
+                super::journal::push_message(&mut self.history, message);
+            }
             self.revision += 1;
         }
     }

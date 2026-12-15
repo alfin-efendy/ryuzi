@@ -8,7 +8,10 @@
 //! esc-key-pairs-more-keys-120x40.json). The keys not measured follow the same rule: every ASCII
 //! letter and digit joins, and any other character ends the hold.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+// chunk-b91r404j.js, Qe: "Chord timeout - cancelling", Ue = 3000.
+const CHORD_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// How long a lone ESC waits for a following character before it is the Escape key.
 pub const ESCAPE_HOLD: Duration = Duration::from_millis(50);
@@ -32,6 +35,8 @@ pub enum Key {
     CtrlO,
     CtrlP,
     CtrlN,
+    /// Ctrl+X followed by Ctrl+S.
+    SendNow,
     Backspace,
     Delete,
     Up,
@@ -68,6 +73,7 @@ const PASTE_END: &str = "\x1b[201~";
 #[derive(Debug, Default)]
 pub struct Parser {
     pending: String,
+    ctrl_x: Option<Instant>,
     paste: Option<String>,
     discarding: bool,
     expired_sequence: bool,
@@ -77,6 +83,7 @@ impl Parser {
     /// Finish parsing the old screen's last sequence, including a possible
     /// bracketed paste, without reporting it or retaining the paste body.
     pub fn discard(&mut self) {
+        self.ctrl_x = None;
         if let Some(paste) = &mut self.paste {
             paste.clear();
         }
@@ -149,6 +156,10 @@ impl Parser {
 
     /// Adds `text` and returns every input it completes.
     pub fn push(&mut self, text: &str) -> Vec<Input> {
+        self.push_at(text, Instant::now())
+    }
+
+    pub fn push_at(&mut self, text: &str, at: Instant) -> Vec<Input> {
         self.pending.push_str(text);
         let mut inputs = Vec::new();
         loop {
@@ -180,6 +191,17 @@ impl Parser {
             match next(&self.pending) {
                 Parsed::Incomplete | Parsed::Empty => return inputs,
                 Parsed::Done(length, parsed) => {
+                    // Mse in chunk-xp3vtj82.js cancels a pending chord on
+                    // an unmatched second key, even another Ctrl+X.
+                    let pending = self
+                        .ctrl_x
+                        .take()
+                        .is_some_and(|start| at.saturating_duration_since(start) < CHORD_TIMEOUT);
+                    if pending && self.pending.starts_with('\x13') {
+                        inputs.push(Input::Key(Key::SendNow));
+                    } else if !pending && self.pending.starts_with('\x18') {
+                        self.ctrl_x = Some(at);
+                    }
                     self.pending.drain(..length);
                     match parsed {
                         Some(Token::Key(key)) if !self.discarding => inputs.push(Input::Key(key)),
@@ -248,17 +270,17 @@ impl Parser {
     }
 
     /// An interrupt breaks a held key sequence, but is literal inside a paste.
-    pub fn push_waiting(&mut self, text: &str) -> Vec<Input> {
+    pub fn push_waiting(&mut self, text: &str, at: Instant) -> Vec<Input> {
         let mut parts = text.split('\x03');
-        let mut inputs = self.push(parts.next().unwrap());
+        let mut inputs = self.push_at(parts.next().unwrap(), at);
         for rest in parts {
             if self.paste.is_some() {
-                self.push("\x03");
+                self.push_at("\x03", at);
             } else {
                 *self = Self::default();
                 inputs.push(Input::Key(Key::CtrlC));
             }
-            inputs.extend(self.push(rest));
+            inputs.extend(self.push_at(rest, at));
         }
         inputs
     }
@@ -268,6 +290,7 @@ impl Parser {
         if !self.holding() {
             return Vec::new();
         }
+        self.ctrl_x = None;
         let rest = self.pending.split_off(1);
         self.pending.clear();
         let mut inputs = vec![Input::Key(Key::Esc)];
@@ -412,6 +435,22 @@ fn partial_suffix(text: &str, marker: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waiting_chord_clears_on_escape_or_timeout() {
+        let mut parser = Parser::default();
+        assert_eq!(parser.push("\x18\x13"), [Input::Key(Key::SendNow)]);
+        assert!(parser.push("\x18\x18\x13").is_empty());
+        assert_eq!(parser.push("\x18x\x13"), [Input::Key(Key::Char('x'))]);
+        parser.push("\x18\x1b");
+        assert_eq!(parser.flush(), [Input::Key(Key::Esc)]);
+        assert!(parser.push("\x13").is_empty());
+        let start = Instant::now();
+        parser.push_at("\x18", start);
+        assert!(parser
+            .push_at("\x13", start + Duration::from_secs(3))
+            .is_empty());
+    }
 
     fn keys(text: &str) -> Vec<Input> {
         Parser::default().push(text)

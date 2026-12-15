@@ -863,6 +863,19 @@ impl Writer {
                     ("result", json!(result)),
                 ],
             ),
+            Record::QueuedRefusal => (
+                "user",
+                vec![
+                    ("queuedRefusal", json!(true)),
+                    (
+                        "message",
+                        message(
+                            "user",
+                            json!([{"type":"text", "text":journal::INTERRUPTED}]),
+                        ),
+                    ),
+                ],
+            ),
             Record::NoResponse => (
                 "assistant",
                 vec![(
@@ -1413,6 +1426,13 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
                     };
                     Record::PlanWrite(message, owner)
                 }
+                (Record::Message(Message::UserBlocks(blocks)), None)
+                    if record.get("queuedRefusal") == Some(&Value::Bool(true))
+                        && matches!(blocks.as_slice(), [Content::Text(t)] if t == journal::INTERRUPTED) =>
+                {
+                    Record::QueuedRefusal
+                }
+                (Record::Message(message), None) => prompt(message),
                 (other, _) => other,
             },
             _ => return None,

@@ -3471,6 +3471,143 @@ fn assert_resume_refused(shell: &mut Shell<'_>) {
 }
 
 #[test]
+fn plain_escape_detailed_reply_continues() {
+    let mut boot = Boot::default();
+    let (mut shell, gate) = scripted(
+        &mut boot,
+        vec![Delta::Text("first ".into()), Delta::Text("last".into())],
+        None,
+    );
+    shell.enter("A");
+    deliver(&mut shell, &gate);
+    shell.key(Key::CtrlO);
+    shell.key(Key::Esc);
+    assert!(shell.conversation.busy());
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell
+        .transcript
+        .contains(&Entry::Reply("first last".into())));
+}
+
+#[test]
+fn plain_escape_detailed_tool_cancels() {
+    let mut boot = Boot::default();
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let call = bash_call("held", "echo held", "Print held");
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![vec![call], text("Done.")],
+        allow_bash(),
+        Some(("echo held", release.clone())),
+    );
+    shell.enter("A");
+    shell
+        .wait(|s| !record.ran().is_empty() && s.screen().iter().any(|r| r.contains("$ echo held")));
+    shell.key(Key::CtrlO);
+    shell.key(Key::Esc);
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell.conversation.detailed());
+    assert_eq!(record.provider.requests().len(), 1);
+    shell.key(Key::CtrlO);
+    assert_eq!(shell.screen()[8..=10], no_result_rows("echo held"));
+}
+
+#[test]
+fn plain_escape_detailed_permission_answers_no() {
+    let mut boot = Boot::default();
+    let call = bash_call("ask", "mkdir marker", "Create marker");
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![vec![call], text("Done.")],
+        Policy::default(),
+        None,
+    );
+    shell.enter("A");
+    shell.key(Key::CtrlO);
+    shell.wait(|s| s.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(shell.conversation.detailed());
+    assert!(record.ran().is_empty());
+    assert_eq!(record.provider.requests().len(), 1);
+}
+
+/// fixtures/sessions/esc-interrupt-resume-120x40.json keeps the tool marker without
+/// the LF in the live request (fixtures/terminal/esc-during-tool-call-120x40.json).
+fn saved_tool_interruption(live: &[Message]) -> Vec<Message> {
+    let mut saved = live.to_vec();
+    let [.., Message::UserBlocks(blocks), Message::User(_)] = saved.as_mut_slice() else {
+        panic!("{live:?}");
+    };
+    let marker = blocks.last_mut().unwrap();
+    assert_eq!(
+        *marker,
+        Content::Text("[Request interrupted by user for tool use]\n".into())
+    );
+    *marker = Content::Text("[Request interrupted by user for tool use]".into());
+    saved
+}
+
+#[test]
+fn plain_escape_keeps_amendment() {
+    let mut boot = Boot::default();
+    let call = bash_call("held", "mkdir marker", "Create marker");
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![vec![call], text("Done.")],
+        Policy::default(),
+        Some(("mkdir marker", Arc::default())),
+    );
+    let journal = WaitingJournal::default();
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    shell.enter("A");
+    shell.wait(|s| s.conversation.modal());
+    shell.key(Key::Tab);
+    type_text(&mut shell, "Then report.");
+    shell.key(Key::Enter);
+    shell.wait(|_| !record.ran().is_empty());
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    shell.prompt("next");
+    let requests = record.provider.requests();
+    let messages = &requests[1].messages;
+    assert_eq!(
+        messages[2],
+        Message::UserBlocks(vec![
+            Content::ToolResult(ToolResult::not_run("held", REJECTION)),
+            Content::Text("Then report.".into()),
+            Content::Text("[Request interrupted by user for tool use]\n".into()),
+        ])
+    );
+    assert_eq!(
+        journal::history(&journal.records.lock().unwrap())[..messages.len()],
+        saved_tool_interruption(messages)
+    );
+}
+
+#[test]
+fn plain_escape_counts_usage() {
+    let mut boot = Boot::default();
+    let (mut shell, provider) =
+        bash_before_continuation(&mut boot, Some(("echo ok", Arc::default())));
+    shell.enter("A");
+    shell.wait(|s| s.screen().iter().any(|r| r.contains("$ echo ok")));
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(provider.requests().len(), 1);
+    shell.enter("/cost");
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("anthropic-default:") && r.contains("12 input, 5 output")));
+}
+
+#[test]
 fn esc_keeps_only_received_text_and_marks_interruption() {
     let mut boot = Boot::default();
     let (mut shell, release) = scripted(
@@ -3536,9 +3673,9 @@ fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
 /// The files of a tool shell's effects, which a test may change while a prompt is open.
 type Files = Arc<Mutex<Vec<(PathBuf, Vec<u8>)>>>;
 
-/// Effects in memory for the shell's tool loop: the commands run, each ending at once with no
-/// output, with exit code 3 when it ends with 'exit 3' and 0 otherwise, except a held one, which
-/// runs until it is cancelled or released. Background commands end when the test says so.
+/// Commands end at once unless held until cancelled or released. Only `cat rejection.txt`
+/// produces output. The exit code is 3 for commands ending in 'exit 3' and 0 otherwise.
+/// A background command is task [`TASK`], which ends when the test says so.
 struct MemoryEffects {
     ran: Arc<Mutex<Vec<String>>>,
     held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
@@ -3572,6 +3709,10 @@ impl Effects for MemoryEffects {
             }
         }
         Ok(crate::application::tools::ShellRun {
+            output: match command {
+                "cat rejection.txt" => REJECTION.into(),
+                _ => String::new(),
+            },
             code: Some(if command.ends_with("exit 3") { 3 } else { 0 }),
             interrupted: cancel.is_cancelled(),
             ..Default::default()
@@ -3954,6 +4095,18 @@ fn tool_shell_in<'a>(
     files: Vec<(PathBuf, Vec<u8>)>,
 ) -> (Shell<'a>, ToolRecord) {
     let provider = anthropic().turns(turns).shared();
+    tool_shell_with(boot, provider, policy, held, places, files, false)
+}
+
+fn tool_shell_with<'a>(
+    boot: &'a mut Boot,
+    provider: Arc<Recording>,
+    policy: Policy,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+    places: Places,
+    files: Vec<(PathBuf, Vec<u8>)>,
+    interactive: bool,
+) -> (Shell<'a>, ToolRecord) {
     let (conversation, _) = talk(chat(std::slice::from_ref(&provider)));
     let ran = Arc::new(Mutex::new(Vec::new()));
     let files = Arc::new(Mutex::new(files));
@@ -3966,7 +4119,11 @@ fn tool_shell_in<'a>(
     });
     let actions = Actions::new(policy, places, effects);
     let judgement = actions.judgement();
-    let actions = Arc::new(Mutex::new(actions));
+    let actions = Arc::new(Mutex::new(if interactive {
+        actions.interactive()
+    } else {
+        actions
+    }));
     let rules = Arc::new(Mutex::new(Vec::new()));
     let saved = rules.clone();
     let save_rule: SaveRule = Box::new(move |rule: &Rule| saved.lock().unwrap().push(rule.text()));
@@ -6794,6 +6951,68 @@ fn continue_shows_a_killed_call_and_sends_its_unknown_outcome_once() {
     );
 }
 
+/// Both ways of stopping a call use the separate, LF-free marker from
+/// fixtures/sessions/esc-interrupt-resume-120x40.json. Only live history carries the LF.
+fn check_reopened_interruption(
+    records: Vec<Record>,
+    request: &[Message],
+    prompt: &str,
+    call: Content,
+    id: &str,
+) {
+    let rejected = Content::ToolResult(ToolResult::not_run(id, REJECTION));
+    let marker = Content::Text("[Request interrupted by user for tool use]".into());
+    let assistant = Message::AssistantBlocks(vec![call]);
+    let expected = vec![
+        routed(prompt),
+        Record::Message(assistant.clone()),
+        Record::Message(Message::UserBlocks(vec![rejected.clone()])),
+        Record::Message(Message::UserBlocks(vec![marker.clone()])),
+    ];
+    let history = vec![
+        user(prompt),
+        assistant,
+        Message::UserBlocks(vec![rejected, marker]),
+        Message::AssistantBlocks(text(NO_RESPONSE)),
+        user("After continue."),
+    ];
+    assert_eq!((records, request), (expected, history.as_slice()));
+}
+
+#[test]
+fn a_reopened_esc_at_a_permission_question_sends_the_saved_marker() {
+    let scratch = Scratch::new("tui-esc-question");
+    let path = scratch.0.join("S1.jsonl");
+    let call = bash_call("ask", "mkdir marker", "Create a marker directory");
+    {
+        let mut boot = Boot::default();
+        let turns = vec![vec![call.clone()]];
+        let (mut shell, record) = journal_shell(&mut boot, turns, Policy::default(), None, &path);
+        shell.enter("Create it.");
+        shell.wait(|s| s.conversation.modal());
+        shell.key(Key::Esc);
+        shell.wait(|s| !s.conversation.busy());
+        assert!(record.ran().is_empty());
+    }
+    let records = kept(&path);
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![text("Later reply.")],
+        Policy::default(),
+        None,
+        &path,
+    );
+    shell.prompt("After continue.");
+    check_reopened_interruption(
+        records,
+        &record.provider.requests()[0].messages,
+        "Create it.",
+        call,
+        "ask",
+    );
+}
+
 /// fixtures/sessions/esc-interrupt-resume-120x40.json, its tool-call half: Esc during an allowed
 /// command records the rejection and the interruption and no completion. `--continue` draws the
 /// call as it was shown live and sends nothing; the first reopened prompt sends the rejection
@@ -6827,19 +7046,7 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
         shell.wait(|shell| !shell.conversation.busy());
         assert_eq!(shell.screen()[8..=10], no_result_rows(command));
     }
-    let rejected = Content::ToolResult(ToolResult::not_run("toolu_c06w8_000002", REJECTION));
-    // Kept, and sent after a reopen, without the LF the live request carries.
-    let marker = Content::Text("[Request interrupted by user for tool use]".into());
-    assert_eq!(
-        kept(&path),
-        [
-            routed("Ping the loopback address."),
-            Record::Message(Message::AssistantBlocks(vec![call.clone()])),
-            Record::Message(Message::UserBlocks(vec![rejected.clone()])),
-            Record::Message(Message::UserBlocks(vec![marker.clone()])),
-        ],
-        "no completion for an interrupted Turn"
-    );
+    let records = kept(&path);
 
     let mut boot = Boot::default();
     let (mut shell, record) = journal_shell(
@@ -6858,14 +7065,14 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
     assert_eq!(screen[12], "❯ After continue.");
     assert_eq!(screen[14], "● Later reply.");
     assert!(screen[16].starts_with("✻ Worked for "), "{:?}", screen[16]);
-    let history = vec![
-        user("Ping the loopback address."),
-        Message::AssistantBlocks(vec![call.clone()]),
-        Message::UserBlocks(vec![rejected, marker]),
-        Message::AssistantBlocks(text(NO_RESPONSE)),
-        user("After continue."),
-    ];
-    assert_eq!(record.provider.requests()[0].messages, history);
+    let history = record.provider.requests()[0].messages.clone();
+    check_reopened_interruption(
+        records,
+        &history,
+        "Ping the loopback address.",
+        call,
+        "toolu_c06w8_000002",
+    );
     drop(shell);
 
     let mut boot = Boot::default();
@@ -6900,6 +7107,56 @@ fn a_reopened_esc_interrupted_call_is_shown_as_live_and_closed_once() {
         ]
         .concat()
     );
+}
+
+#[test]
+fn reopening_after_a_prompt_submitted_once_interrupted_bash_stopped() {
+    let scratch = Scratch::new("tui-esc-then-prompt");
+    let path = scratch.0.join("S1.jsonl");
+    let command = "echo held";
+    let call = bash_call("held", command, "Print held");
+    let live = {
+        let mut boot = Boot::default();
+        let (mut shell, record) = journal_shell(
+            &mut boot,
+            vec![vec![call.clone()], text("Done.")],
+            allow_bash(),
+            Some((command, Arc::default())),
+            &path,
+        );
+        shell.enter("A");
+        shell.wait(|_| !record.ran().is_empty());
+        shell.tick(Instant::now());
+        shell.key(Key::Esc);
+        // B arrives after the Turn stops, with nothing queued at Escape.
+        shell.wait(|s| !s.conversation.busy());
+        shell.prompt("B");
+        let screen = shell.screen();
+        assert_eq!(screen[8..=10], no_result_rows(command));
+        assert_eq!(screen[12], "❯ B");
+        assert_eq!(screen[14], "● Done.");
+        screen
+    };
+
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(&mut boot, vec![text("OK")], allow_bash(), None, &path);
+    let reopened = shell.screen();
+    shell.prompt("C");
+    assert_eq!(
+        record.provider.requests()[0].messages,
+        [
+            user("A"),
+            Message::AssistantBlocks(vec![call]),
+            Message::UserBlocks(vec![
+                Content::ToolResult(ToolResult::not_run("held", REJECTION)),
+                Content::Text("[Request interrupted by user for tool use]".into()),
+            ]),
+            user("B"),
+            Message::AssistantBlocks(text("Done.")),
+            user("C"),
+        ]
+    );
+    assert_eq!(reopened[6..=16], live[6..=16]);
 }
 
 /// A Session whose Turns finished is reopened as drawn live: the prompt, the call that ran
@@ -8472,6 +8729,1076 @@ fn a_read_row_names_its_lines_and_breaks_at_the_width() {
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
+}
+
+#[derive(Clone, Default)]
+struct WaitingJournal {
+    records: Arc<Mutex<Vec<Record>>>,
+    changes: Arc<Mutex<Vec<crate::application::tools::Change>>>,
+    refuse: Option<usize>,
+}
+
+impl crate::application::session::Journal for WaitingJournal {
+    fn track(
+        &mut self,
+        change: &crate::application::tools::Change,
+        _: &crate::application::chat::CredentialMask,
+    ) -> Result<(), String> {
+        self.changes.lock().unwrap().push(change.clone());
+        Ok(())
+    }
+
+    fn append(&mut self, record: &Record) -> Result<(), String> {
+        let mut records = self.records.lock().unwrap();
+        if self.refuse == Some(records.len()) {
+            self.refuse = None;
+            return Err("disk full".into());
+        }
+        records.push(record.clone());
+        Ok(())
+    }
+}
+
+fn waiting_read<'a>(
+    boot: &'a mut Boot,
+    journal: &WaitingJournal,
+    failure: Option<TurnError>,
+) -> (Shell<'a>, Arc<Recording>, Sender<()>) {
+    let path = r"D:\p\ws\notes.txt";
+    let (provider, release) = anthropic()
+        .turns(vec![vec![read_call("read", path)]])
+        .scripted(vec![Delta::Text("late".into())], failure);
+    let (mut shell, record) = tool_shell_with(
+        boot,
+        provider.shared(),
+        allow_bash(),
+        None,
+        read_places(),
+        vec![(path.into(), b"unique read content".to_vec())],
+        true,
+    );
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    shell.enter("A");
+    (shell, record.provider, release)
+}
+
+#[test]
+fn waiting_refused_delivery_stays_queued() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal {
+        refuse: Some(3),
+        ..Default::default()
+    };
+    let (mut shell, provider, gate) = waiting_read(&mut boot, &journal, None);
+    shell.enter("B");
+    shell.enter("C");
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy());
+    shell.tick(Instant::now());
+    assert_eq!(provider.requests().len(), 1);
+    assert_eq!(shell.queue.len(), 2);
+    let rows = shell.screen();
+    assert!(rows.iter().any(|r| r.contains("disk full")));
+    assert!(rows.iter().any(|r| r.contains("Queued")));
+    assert_eq!(rows.iter().filter(|r| *r == "❯ B").count(), 1);
+    shell.key(Key::Up);
+    assert_eq!(shell.composer.draft().text(), "B\nC");
+}
+
+#[test]
+fn waiting_failed_continuation_keeps_history() {
+    for queued in [false, true] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let (mut shell, provider, gate) = waiting_read(
+            &mut boot,
+            &journal,
+            Some(TurnError::Failed("stopped".into())),
+        );
+        if queued {
+            shell.enter("B");
+        }
+        drop(gate);
+        shell.wait(|s| !s.conversation.busy());
+        let records = journal.records.lock().unwrap().clone();
+        let mut history = journal::history(&records);
+        assert_eq!(history, provider.requests()[1].messages);
+        let reopened = journal::reopen(records);
+        assert_eq!(reopened.repairs, [Record::NoResponse]);
+        assert_eq!(reopened.history[..history.len()], history);
+        shell.prompt("next");
+        history.push(user("next"));
+        assert_eq!(provider.requests()[2].messages, history);
+    }
+}
+
+/// Exercise the retry engine before any continuation content, through
+/// exhaustion on the third 529. The ordinary Recording streams only once.
+struct OverloadedContinuation(Arc<Recording>);
+
+impl Provider for OverloadedContinuation {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn connect(&self, key: &Credential) -> Result<crate::application::chat::Catalog, String> {
+        self.0.connect(key)
+    }
+
+    fn stream(
+        &self,
+        request: &Request,
+        key: &Credential,
+        delta: &mut dyn FnMut(Delta),
+        event: &mut dyn FnMut(crate::domain::turn::Event),
+        stop: &crate::application::retry::Interrupt,
+    ) -> Result<crate::domain::turn::Reply, TurnError> {
+        if self.0.requests().len() != 1 {
+            let mut reply = self.0.stream(request, key, delta, event, stop)?;
+            reply.usage.input_tokens = 12;
+            reply.usage.output_tokens = 5;
+            return Ok(reply);
+        }
+        crate::application::retry::send(
+            stop,
+            &mut |_| {
+                self.0.stream(request, key, &mut |_| {}, event, stop)?;
+                Err(answered(529, "overloaded"))
+            },
+            &mut |retry| delta(Delta::Retry(retry.clone())),
+        )
+    }
+}
+
+fn bash_before_continuation<'a>(
+    boot: &'a mut Boot,
+    held: Option<(&'static str, Arc<std::sync::atomic::AtomicBool>)>,
+) -> (Shell<'a>, Arc<Recording>) {
+    let provider = anthropic()
+        .turns(vec![vec![bash_call("a", "echo ok", "Print ok")]])
+        .shared();
+    let store = Memory::default().with("anthropic", Credential::api_key(ANTHROPIC_KEY));
+    let mut chat = Chat::new(
+        vec![Arc::new(OverloadedContinuation(provider.clone()))],
+        Box::new(store),
+    );
+    chat.login("anthropic").unwrap();
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Arc::default(),
+        held,
+        files: Arc::default(),
+        ended: Arc::default(),
+    });
+    let actions = Actions::new(allow_bash(), read_places(), effects).interactive();
+    let conversation = talk(chat)
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    (shell(boot, conversation), provider)
+}
+
+#[test]
+fn waiting_retried_continuation_reopens() {
+    let mut boot = Boot::default();
+    let (mut live, provider) = bash_before_continuation(&mut boot, None);
+    let journal = WaitingJournal::default();
+    live.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    live.enter("A");
+    live.enter("B");
+    live.wait(|s| !s.conversation.busy());
+    let attempts = provider.requests();
+    assert_eq!(attempts.len(), 4);
+    let mut expected = attempts[1].messages.clone();
+    assert!(matches!(&expected[2], Message::UserBlocks(b)
+        if matches!(&b[..], [Content::ToolResult(_), Content::Text(line)]
+            if crate::application::tools::delivered_prompt(line) == Some("B"))));
+    assert_eq!(attempts[2].messages, expected);
+    assert_eq!(attempts[3].messages, expected);
+    let reopened = journal::reopen(journal.records.lock().unwrap().clone());
+    assert_eq!(journal::history(&reopened.records), expected);
+    live.prompt("next");
+    expected.push(user("next"));
+    assert_eq!(provider.requests()[4].messages, expected);
+
+    // A reopen of the failed Turn adds exactly the usual unanswered-Turn repair.
+    let mut boot = Boot::default();
+    let (mut resumed, record) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    let recorder = Recorder::reopened(Box::new(WaitingJournal::default()), &reopened);
+    resumed.transcript = resumed.conversation.open_journal(recorder, &reopened);
+    assert_eq!(resumed.screen().iter().filter(|r| *r == "❯ B").count(), 1);
+    resumed.prompt("next");
+    expected.insert(
+        expected.len() - 1,
+        Message::AssistantBlocks(text(NO_RESPONSE)),
+    );
+    assert_eq!(record.provider.requests()[0].messages, expected);
+}
+
+#[test]
+fn waiting_batch_results_lead_reminders() {
+    struct Nested;
+    impl crate::application::tools::Attachments for Nested {
+        fn clear_session(&mut self) {}
+
+        fn after_read(&mut self, path: &Path) -> Vec<(PathBuf, String)> {
+            vec![(
+                path.with_file_name("AGENTS.md"),
+                "child instructions".into(),
+            )]
+        }
+    }
+    for key in [Some(Key::SendNow), Some(Key::Esc), None] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let path = r"D:\p\ws\child\notes.txt";
+        let calls = vec![
+            read_call("read", path),
+            bash_call("held", "echo held", "Print held"),
+        ];
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (mut shell, record) = tool_shell_with(
+            &mut boot,
+            anthropic().turns(vec![calls, text("Done.")]).shared(),
+            allow_bash(),
+            Some(("echo held", release.clone())),
+            read_places(),
+            vec![(path.into(), b"child note".to_vec())],
+            true,
+        );
+        shell.conversation.attach_reads(Box::new(Nested));
+        shell.conversation.open_journal(
+            Recorder::new(Box::new(journal.clone())),
+            &Reopened::default(),
+        );
+        shell.enter("A");
+        shell.enter("B");
+        shell.wait(|_| !record.ran().is_empty());
+        if let Some(key) = key {
+            shell.key(key);
+        } else {
+            release.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        shell.wait(|s| !s.conversation.busy());
+        let requests = record.provider.requests();
+        let messages = &requests[1].messages;
+        let Message::UserBlocks(blocks) = &messages[2] else {
+            panic!("{messages:?}");
+        };
+        assert!(
+            matches!(&blocks[0], Content::ToolResult(r) if r.tool_use_id == "read" && r.content.contains("child note"))
+        );
+        assert!(
+            matches!(&blocks[1], Content::ToolResult(r) if r.tool_use_id == "held" && (r.content == REJECTION) == key.is_some())
+        );
+        assert!(matches!(&blocks[2], Content::Text(t) if t.contains("child instructions")));
+        if let Some(key) = key {
+            assert_eq!(blocks.len(), 3);
+            assert_eq!(
+                messages[3],
+                crate::application::chat::replacement(&["B".into()], key == Key::Esc)
+            );
+        } else {
+            assert_eq!(
+                blocks[3..],
+                crate::application::tools::waiting_blocks(&["B".into()])
+            );
+        }
+        let records = journal.records.lock().unwrap();
+        let batch: Vec<_> = records
+            .iter()
+            .filter_map(|record| match record {
+                Record::Message(Message::UserBlocks(blocks)) => Some(blocks.as_slice()),
+                _ => None,
+            })
+            .flatten()
+            .cloned()
+            .collect();
+        assert_eq!(&batch, blocks);
+        assert_eq!(journal::history(&records)[..messages.len()], *messages);
+        assert_eq!(
+            journal::reopen(records.clone()).history[..messages.len()],
+            *messages
+        );
+    }
+}
+
+#[test]
+fn waiting_refused_synthetic_pauses_before_resume() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal {
+        refuse: Some(3),
+        ..Default::default()
+    };
+    let first = bash_call("first", "echo ok", "Print ok");
+    let call = bash_call("held", "echo held", "Print held");
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![vec![first.clone(), call], text("Done.")],
+        allow_bash(),
+        Some(("echo held", Arc::default())),
+    );
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    shell.enter("A");
+    shell.enter("B");
+    shell.wait(|_| record.ran().len() == 2);
+    shell.key(Key::SendNow);
+    shell.tick(Instant::now());
+    assert!(shell.screen().iter().any(|r| r.contains("disk full")));
+    assert_eq!(record.provider.requests().len(), 1);
+    assert_eq!(journal.records.lock().unwrap().len(), 3);
+    shell.key(Key::Up);
+    assert_eq!(shell.composer.draft().text(), "B");
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    let requests = record.provider.requests();
+    let messages = &requests[1].messages;
+    assert!(journal::unanswered(messages).is_empty());
+    assert_eq!(messages[1], Message::AssistantBlocks(vec![first]));
+    assert!(matches!(&messages[2], Message::UserBlocks(b)
+        if matches!(&b[..], [Content::ToolResult(r)]
+            if r.tool_use_id == "first" && r.content == "(Bash completed with no output)")));
+    assert_eq!(messages.last(), Some(&user("B")));
+    let records = journal.records.lock().unwrap();
+    assert_eq!(journal::history(&records)[..messages.len()], *messages);
+}
+
+#[test]
+fn waiting_escape_continuation_tool_finishes() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let turns = vec![
+        vec![bash_call("first", "echo ok", "Print ok")],
+        vec![bash_call("held", "echo held", "Print held")],
+        text("Done."),
+    ];
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        anthropic().turns(turns).shared(),
+        allow_bash(),
+        Some(("echo held", Arc::default())),
+        read_places(),
+        Vec::new(),
+        true,
+    );
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    shell.enter("A");
+    shell.enter("B");
+    shell.wait(|s| s.screen().iter().any(|r| r.contains("$ echo held")));
+    assert!(shell.queue.is_empty());
+    shell.key(Key::Esc);
+    assert!(shell.conversation.busy());
+    shell.wait(|s| !s.conversation.busy());
+    shell.prompt("next");
+    let requests = record.provider.requests();
+    let messages = &requests[2].messages;
+    assert!(messages.starts_with(&requests[1].messages));
+    assert_eq!(
+        messages[4],
+        Message::UserBlocks(vec![
+            Content::ToolResult(ToolResult::not_run("held", REJECTION)),
+            Content::Text("[Request interrupted by user for tool use]\n".into()),
+        ])
+    );
+    let records = journal.records.lock().unwrap();
+    let saved = saved_tool_interruption(messages);
+    assert_eq!(journal::history(&records)[..messages.len()], saved);
+    assert_eq!(
+        journal::reopen(records.clone()).history[..messages.len()],
+        saved
+    );
+}
+
+fn real_result() -> Message {
+    Message::UserBlocks(vec![Content::ToolResult(ToolResult::ran(
+        "held", "real", None,
+    ))])
+}
+
+#[test]
+fn waiting_fence_before_close_keeps_one_result() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let (mut shell, provider, gate) = waiting_read(&mut boot, &journal, None);
+    // The worker has appended the Read and the shell has seen Answered.
+    // Hold the next reply so this is the last append before close.
+    shell.wait(|_| provider.requests().len() == 2);
+    let result = provider.requests()[1].messages[2].clone();
+    assert!(matches!(&result, Message::UserBlocks(b) if matches!(&b[..],
+        [Content::ToolResult(r)] if r.content.contains("unique read content"))));
+    shell.enter("B");
+    shell.key(Key::SendNow);
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy());
+    let requests = provider.requests();
+    assert_eq!(requests[2].messages[2], result);
+    assert_eq!(requests[2].messages.len(), 4);
+    let records = journal.records.lock().unwrap();
+    assert_eq!(journal::history(&records)[..4], requests[2].messages);
+    assert_eq!(
+        shell
+            .screen()
+            .iter()
+            .filter(|r| r.trim() == "Read 1 file")
+            .count(),
+        1
+    );
+    assert_eq!(conversation::preview(&records), shell.transcript);
+}
+
+#[test]
+fn waiting_file_close_first() {
+    waiting_file_order(false);
+}
+
+#[test]
+fn waiting_file_change_first() {
+    waiting_file_order(true);
+}
+
+fn waiting_file_order(inside: bool) {
+    let path = r"D:\p\ws\notes.txt";
+    let notebook = r"D:\p\ws\notes.ipynb";
+    let cells = r#"{"cells":[{"cell_type":"code","id":"c1","source":"before"}]}"#;
+    for key in [Key::SendNow, Key::Esc] {
+        for (path, before, call) in [
+            (path, "before", write_call("change", path, "after")),
+            (
+                path,
+                "before",
+                edit_call("change", path, "before", "after", None),
+            ),
+            (
+                notebook,
+                cells,
+                tool_call(
+                    "change",
+                    "NotebookEdit",
+                    serde_json::json!({
+                        "notebook_path": notebook, "cell_id": "c1", "new_source": "after"
+                    }),
+                ),
+            ),
+        ] {
+            let mut boot = Boot::default();
+            let journal = WaitingJournal::default();
+            let (mut shell, record) = tool_shell_with(
+                &mut boot,
+                anthropic()
+                    .turns(vec![vec![read_call("read", path), call], text("Done.")])
+                    .shared(),
+                Policy::default(),
+                None,
+                read_places(),
+                vec![(path.into(), before.as_bytes().to_vec())],
+                true,
+            );
+            shell.conversation.open_journal(
+                Recorder::new(Box::new(journal.clone())),
+                &Reopened::default(),
+            );
+            shell.enter("A");
+            shell.enter("B");
+            shell.wait(|s| s.conversation.modal());
+            let (entered, paused) = std::sync::mpsc::channel();
+            let (release, resume) = std::sync::mpsc::channel();
+            shell.conversation.pause_file(
+                release.clone(),
+                crate::application::tools::FilePause {
+                    inside,
+                    entered,
+                    resume,
+                },
+            );
+            shell.key(Key::Enter);
+            paused.recv_timeout(Duration::from_secs(10)).unwrap();
+            shell.key(key);
+            let _ = release.send(());
+            shell.wait(|s| !s.conversation.busy());
+            let requests = record.provider.requests();
+            assert_eq!(requests.len(), 2);
+            let messages = &requests[1].messages;
+            assert_eq!(
+                journal::history(&journal.records.lock().unwrap())[..4],
+                *messages
+            );
+            let Message::UserBlocks(blocks) = &messages[2] else {
+                panic!("{messages:?}")
+            };
+            let [Content::ToolResult(read), Content::ToolResult(result)] = &blocks[..] else {
+                panic!("{blocks:?}")
+            };
+            assert_eq!(read.tool_use_id, "read");
+            assert_eq!(result.tool_use_id, "change");
+            assert_eq!(
+                messages[3],
+                crate::application::chat::replacement(&["B".into()], key == Key::Esc)
+            );
+            let backups = journal.changes.lock().unwrap();
+            let file = record.file(path).unwrap();
+            if inside {
+                assert!(file.contains("after"));
+                let success = if path == notebook {
+                    "Updated cell c1"
+                } else {
+                    "updated successfully"
+                };
+                assert!(result.content.contains(success), "{result:?}");
+                assert_eq!(backups.len(), 1);
+                assert_eq!(backups[0].path, Path::new(path));
+                assert_eq!(backups[0].before.as_deref(), Some(before.as_bytes()));
+                assert_eq!(backups[0].after, file.as_bytes());
+            } else {
+                assert_eq!(result.content, REJECTION);
+                assert!(backups.is_empty());
+                assert_eq!(file, before);
+            }
+        }
+    }
+}
+
+#[test]
+fn waiting_fence_pending_answer() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let (mut shell, provider, gate) = waiting_read(&mut boot, &journal, None);
+    shell.enter("B");
+    // Do not tick the shell. The worker commits the Read before asking
+    // the shell for prompts, so Answered cannot have been processed.
+    let until = Instant::now() + Duration::from_secs(10);
+    while journal.records.lock().unwrap().len() < 3 {
+        assert!(Instant::now() < until);
+        thread::yield_now();
+    }
+    shell.key(Key::SendNow);
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy());
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let messages = &requests[1].messages;
+    assert_eq!(messages.len(), 4);
+    assert!(
+        matches!(&messages[2], Message::UserBlocks(b) if matches!(&b[..],
+        [Content::ToolResult(r)] if r.tool_use_id == "read" && r.content.contains("unique read content")))
+    );
+    let records = journal.records.lock().unwrap();
+    assert_eq!(journal::history(&records)[..4], *messages);
+    assert_eq!(
+        shell
+            .screen()
+            .iter()
+            .filter(|r| r.trim() == "Read 1 file")
+            .count(),
+        1
+    );
+    assert_eq!(conversation::preview(&records), shell.transcript);
+}
+
+#[test]
+fn waiting_fence_after_close_refuses_real_result() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let call = bash_call("held", "echo held", "Print held");
+    let (mut shell, record) = tool_shell(
+        &mut boot,
+        vec![vec![call], text("Done.")],
+        allow_bash(),
+        Some(("echo held", Arc::default())),
+    );
+    shell.conversation.open_journal(
+        Recorder::new(Box::new(journal.clone())),
+        &Reopened::default(),
+    );
+    shell.enter("A");
+    shell.enter("B");
+    shell.wait(|_| !record.ran().is_empty());
+    let append = shell.conversation.worker_append();
+    shell.key(Key::SendNow);
+    assert!(append(&real_result()).is_err());
+    shell.wait(|s| !s.conversation.busy());
+    let requests = record.provider.requests();
+    assert_eq!(
+        requests[1].messages[2],
+        Message::UserBlocks(vec![Content::ToolResult(ToolResult::not_run(
+            "held", REJECTION
+        )),])
+    );
+    let records = journal.records.lock().unwrap();
+    assert_eq!(journal::history(&records)[..4], requests[1].messages);
+    assert!(!records.contains(&Record::Message(real_result())));
+}
+
+#[test]
+fn waiting_inflight_call_has_result() {
+    for key in [Key::SendNow, Key::Esc] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let calls = vec![
+            bash_call("first", "echo ok", "Print ok"),
+            bash_call("held", "echo held", "Print held"),
+            bash_call("last", "echo last", "Print last"),
+        ];
+        let (mut shell, record) = tool_shell(
+            &mut boot,
+            vec![calls, text("Done.")],
+            allow_bash(),
+            Some(("echo held", Arc::default())),
+        );
+        shell.conversation.open_journal(
+            Recorder::new(Box::new(journal.clone())),
+            &Reopened::default(),
+        );
+        shell.enter("A");
+        shell.enter("B");
+        shell.wait(|_| record.ran().len() == 2);
+        shell.tick(Instant::now());
+        shell.key(key);
+        shell.wait(|s| !s.conversation.busy());
+        let requests = record.provider.requests();
+        assert_eq!(requests.len(), 2);
+        let messages = &requests[1].messages;
+        let Message::UserBlocks(results) = &messages[2] else {
+            panic!("{messages:?}");
+        };
+        assert_eq!(results.len(), 3, "{messages:?}");
+        assert!(
+            matches!(&results[0], Content::ToolResult(r) if r.tool_use_id == "first" && r.content != REJECTION)
+        );
+        assert_eq!(
+            results[1],
+            Content::ToolResult(ToolResult::not_run("held", REJECTION))
+        );
+        assert_eq!(
+            results[2],
+            Content::ToolResult(ToolResult::not_run(
+                "last",
+                crate::application::tools::CANCELLED
+            ))
+        );
+        assert_eq!(
+            messages[3],
+            crate::application::chat::replacement(&["B".into()], key == Key::Esc)
+        );
+        let reopened = journal::reopen(journal.records.lock().unwrap().clone());
+        assert!(reopened.repairs.is_empty());
+        assert_eq!(reopened.history[..messages.len()], messages[..]);
+        assert_eq!(conversation::preview(&reopened.records), shell.transcript);
+        if key == Key::SendNow {
+            // fixtures/sessions/waiting-prompts-120x40.json, s-send-now:
+            // the chord sends the replacement without an interruption marker.
+            assert_eq!(messages[3], Message::UserBlocks(text("B")));
+            let mut boot = Boot::default();
+            let (mut resumed, record) = tool_shell(&mut boot, vec![text("OK")], allow_bash(), None);
+            let recorder = Recorder::reopened(Box::new(WaitingJournal::default()), &reopened);
+            resumed.transcript = resumed.conversation.open_journal(recorder, &reopened);
+            resumed.prompt("C");
+            let mut expected = messages.clone();
+            expected.extend([Message::AssistantBlocks(text("Done.")), user("C")]);
+            assert_eq!(record.provider.requests()[0].messages, expected);
+        }
+    }
+}
+
+#[test]
+fn waiting_escape_after_delivery() {
+    for partial in [false, true] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let (mut shell, provider, gate) = waiting_read(&mut boot, &journal, None);
+        shell.enter("B");
+        shell.wait(|_| provider.requests().len() == 2);
+        if partial {
+            deliver(&mut shell, &gate);
+        }
+        shell.key(Key::Esc);
+        drop(gate);
+        assert!(shell.composer.draft().is_empty());
+        assert!(shell.screen().iter().any(|row| row == "❯ B"));
+        let mut expected = provider.requests()[1].messages.clone();
+        if partial {
+            expected.push(Message::AssistantBlocks(text("late")));
+        }
+        let marker = Content::Text("[Request interrupted by user]\n".into());
+        match expected.last_mut() {
+            Some(Message::UserBlocks(blocks)) => blocks.push(marker),
+            _ => expected.push(Message::UserBlocks(vec![marker])),
+        }
+        shell.prompt("next");
+        expected.push(user("next"));
+        assert_eq!(provider.requests()[2].messages, expected);
+        expected.push(Message::AssistantBlocks(text("late")));
+        assert_eq!(
+            journal::reopen(journal.records.lock().unwrap().clone()).history,
+            expected
+        );
+    }
+}
+
+#[test]
+fn waiting_escape_after_replacement() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let (mut shell, provider, gate) = waiting_read(&mut boot, &journal, None);
+    shell.enter("B");
+    shell.wait(|_| provider.requests().len() == 2);
+    shell.enter("C");
+    shell.key(Key::SendNow);
+    gate.send(()).unwrap();
+    gate.send(()).unwrap();
+    shell.wait(|_| provider.requests().len() == 3);
+    shell.key(Key::Esc);
+    drop(gate);
+    assert!(shell.composer.draft().is_empty());
+    assert!(shell.screen().iter().any(|row| row == "❯ C"));
+    shell.prompt("next");
+    let records = journal.records.lock().unwrap();
+    let history = journal::history(&records);
+    assert_eq!(
+        provider.requests()[3].messages,
+        history[..history.len() - 1]
+    );
+    assert_eq!(conversation::preview(&records), shell.transcript);
+}
+
+#[test]
+fn waiting_replacement_keeps_results_and_fences_late_writes() {
+    for key in [Key::Esc, Key::SendNow] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let (mut shell, provider, gate) = waiting_read(&mut boot, &journal, None);
+        shell.enter("B");
+        shell.wait(|_| provider.requests().len() == 2);
+        let earlier = provider.requests()[1].messages.clone();
+        shell.enter("C");
+        shell.key(key);
+        drop(gate);
+        shell.wait(|s| !s.conversation.busy());
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[2].messages.starts_with(&earlier), "{requests:#?}");
+        let records = journal.records.lock().unwrap();
+        let history = journal::history(&records);
+        assert_eq!(&history[..history.len() - 1], requests[2].messages);
+        assert_eq!(
+            history.last(),
+            Some(&Message::AssistantBlocks(text("late")))
+        );
+    }
+}
+
+#[test]
+fn waiting_refused_replacement_sends_nothing() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal {
+        refuse: Some(4),
+        ..Default::default()
+    };
+    let (mut shell, provider, gate) = waiting_read(&mut boot, &journal, None);
+    shell.enter("B");
+    shell.wait(|_| provider.requests().len() == 2);
+    shell.enter("C");
+    shell.enter("D");
+    shell.key(Key::Esc);
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(provider.requests().len(), 2);
+    assert!(shell.screen().iter().any(|r| r.contains("disk full")));
+    shell.key(Key::Up);
+    assert_eq!(shell.composer.draft().text(), "C\nD");
+}
+
+#[test]
+fn waiting_refused_question_marker_stops_delivery() {
+    let mut boot = Boot::default();
+    let call = bash_call("q", "mkdir marker", "Create a marker directory");
+    let (mut shell, record) = tool_shell(&mut boot, vec![vec![call]], Policy::default(), None);
+    let journal = WaitingJournal {
+        refuse: Some(3),
+        ..Default::default()
+    };
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(journal)), &Reopened::default());
+    shell.enter("A");
+    shell.enter("B");
+    shell.wait(|s| s.conversation.panel_at(WIDTH, HEIGHT).is_some());
+    shell.key(Key::Esc);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 1);
+    assert!(shell.screen().iter().any(|r| r.contains("disk full")));
+    shell.key(Key::Up);
+    assert_eq!(shell.composer.draft().text(), "B");
+}
+
+#[test]
+fn waiting_deferred_rejection_keeps_its_marker_in_the_same_record() {
+    let scratch = Scratch::new("tui-esc-deferred");
+    let path = scratch.0.join("S1.jsonl");
+    let call = bash_call("held", "echo held", "Print held");
+    let rejected = Content::ToolResult(ToolResult::not_run("held", REJECTION));
+    let marker = "[Request interrupted by user for tool use]";
+    {
+        let mut boot = Boot::default();
+        let (mut shell, record) = journal_shell(
+            &mut boot,
+            vec![vec![call.clone()], text("Done.")],
+            allow_bash(),
+            Some(("echo held", Arc::default())),
+            &path,
+        );
+        shell.enter("A");
+        // The command can be visible before the worker reports Running.
+        shell.wait(|_| !record.ran().is_empty());
+        shell.tick(Instant::now());
+        shell.key(Key::Esc);
+        // Queue B before poll receives the stopped Turn.
+        shell.enter("B");
+        assert_eq!(waiting_prompts(&shell.queue), ["B"]);
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(
+            record.provider.requests()[1].messages[2],
+            Message::UserBlocks(vec![rejected.clone(), Content::Text(format!("{marker}\n"))])
+        );
+    }
+    let saved = Message::UserBlocks(vec![rejected, Content::Text(marker.into())]);
+    let records = kept(&path);
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(&mut boot, vec![text("OK")], allow_bash(), None, &path);
+    shell.prompt("C");
+    assert_eq!(
+        &records[2..4],
+        &[Record::Message(saved.clone()), routed("B")]
+    );
+    assert_eq!(
+        record.provider.requests()[0].messages,
+        [
+            user("A"),
+            Message::AssistantBlocks(vec![call]),
+            saved,
+            user("B"),
+            Message::AssistantBlocks(text("Done.")),
+            user("C"),
+        ]
+    );
+}
+
+#[test]
+fn waiting_rejected_batch_reopens_as_shown() {
+    for command in [true, false] {
+        let mut boot = Boot::default();
+        let journal = WaitingJournal::default();
+        let calls = vec![
+            bash_call("first", "mkdir one", "Make one"),
+            bash_call("last", "mkdir two", "Make two"),
+        ];
+        let (mut shell, record) = tool_shell(
+            &mut boot,
+            vec![calls, text("Done.")],
+            Policy::default(),
+            None,
+        );
+        shell.conversation.open_journal(
+            Recorder::new(Box::new(journal.clone())),
+            &Reopened::default(),
+        );
+        shell.enter("A");
+        if command {
+            shell.enter("/effort");
+        }
+        shell.enter("B");
+        shell.wait(|s| s.conversation.modal());
+        shell.key(Key::Esc);
+        shell.wait(|s| !s.conversation.busy());
+        assert!(record.ran().is_empty());
+        let records = journal.records.lock().unwrap();
+        let history = journal::reopen(records.clone()).history;
+        let requests = record.provider.requests();
+        assert_eq!(
+            history[..requests[1].messages.len()],
+            saved_tool_interruption(&requests[1].messages)
+        );
+        let replay = conversation::preview(&records);
+        // /effort is local to this run and has no journal record.
+        shell
+            .transcript
+            .retain(|row| !matches!(row, Entry::Submitted { line, .. } if line == "/effort"));
+        assert!(
+            matches!(&replay[1], Entry::Rows(rows) if rows[0] == "  Did not run 1 call" && rows[1].ends_with("mkdir one"))
+        );
+        assert!(matches!(&replay[2], Entry::Rows(rows) if rows[1].ends_with("mkdir two")));
+        assert_eq!(replay, shell.transcript);
+    }
+}
+
+#[test]
+fn waiting_immediate_command_separates_prompts() {
+    let mut boot = Boot::default();
+    let (mut shell, provider, gate) = waiting_read(&mut boot, &WaitingJournal::default(), None);
+    shell.enter("before");
+    shell.enter("/cost");
+    assert!(shell.conversation.modal());
+    shell.conversation.drawn();
+    shell.key(Key::Esc);
+    shell.enter("after");
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy());
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(matches!(&requests[1].messages[2], Message::UserBlocks(b)
+        if matches!(&b[..], [Content::ToolResult(_), Content::Text(line)]
+            if crate::application::tools::delivered_prompt(line) == Some("before"))));
+    assert_eq!(requests[2].messages.last(), Some(&user("after")));
+}
+
+#[test]
+fn waiting_command_precedes_prompt() {
+    let mut boot = Boot::default();
+    let (mut shell, provider, gate) = waiting_read(&mut boot, &WaitingJournal::default(), None);
+    shell.enter("/model anthropic-other");
+    shell.enter("B");
+    drop(gate);
+    shell.wait(|s| !s.conversation.busy());
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[2].model, "anthropic-other");
+    assert_eq!(requests[2].messages.last(), Some(&user("B")));
+}
+
+#[test]
+fn waiting_transfer_delivers_once_after_consent() {
+    use crate::application::combo::parse_combos;
+    let first = anthropic().shared();
+    let second = openai().shared();
+    let mut chat = chat(&[first, second.clone()]);
+    let settings = serde_json::json!({
+        "combos":{"team":{"strategy":"round-robin","targets":[
+            {"provider":"anthropic","model":"anthropic-default","account":"first"},
+            {"provider":"openai","model":"openai-default","account":"second"}
+        ]}}
+    });
+    let combo = parse_combos(&settings).unwrap().remove("team").unwrap();
+    chat.select_combo(
+        combo,
+        vec![
+            Credential::api_key(ANTHROPIC_KEY),
+            Credential::api_key(OPENAI_KEY),
+        ],
+    )
+    .unwrap();
+    let mut boot = Boot::default();
+    let mut shell = shell(&mut boot, talk(chat).0);
+    shell.enter("A");
+    shell.enter("B");
+    shell.wait(|s| s.conversation.modal());
+    assert!(second.requests().is_empty());
+    assert_eq!(shell.queue.len(), 1);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(second.requests().len(), 1);
+    assert_eq!(second.requests()[0].messages.last(), Some(&user("B")));
+    assert!(shell.queue.is_empty());
+}
+
+#[test]
+fn waiting_previous_session_restores_draft() {
+    let scratch = Scratch::new("waiting-previous");
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    shell.workspace = scratch.0.clone();
+    shell.session_data = Some(scratch.0.join("data"));
+    assert!(shell.clear("/clear".into()));
+    shell.prompt("Original");
+    let original = shell.session.clone();
+    assert!(shell.clear("/clear".into()));
+    shell.enter("/rewind");
+    shell
+        .queue
+        .extend([Effect::Submit("B".into()), Effect::Submit("C".into())]);
+    shell.key(Key::Home);
+    shell.key(Key::Enter);
+    assert_eq!(shell.session, original);
+    assert_eq!(shell.composer.draft().text(), "B\nC");
+    assert!(shell.queue.is_empty());
+}
+
+#[test]
+fn waiting_older_prompts_keep_their_text() {
+    let provider = anthropic().shared();
+    let mut chat = chat(&[provider]);
+    chat.login("anthropic").unwrap();
+    chat.restore(vec![user("old"), user("also old")]);
+    assert_eq!(
+        chat.submit("new").unwrap().messages(),
+        [user("old"), user("also old"), user("new")]
+    );
+    chat.finish_with(Vec::new());
+    let batch = crate::application::chat::replacement(&["B".to_owned()], true);
+    assert_eq!(
+        chat.submit_message(batch.clone(), &Default::default())
+            .unwrap()
+            .messages(),
+        [user("old"), user("also old"), user("new\n"), batch]
+    );
+}
+
+#[test]
+fn waiting_classic_shows_queue() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![], allow_bash(), None);
+    shell.queue.push_back(Effect::Submit("B".into()));
+    let classic = |s: &Shell| view::classic_frame(WIDTH, HEIGHT, &s.frame(None, WIDTH, HEIGHT).1);
+    let rows = classic(&shell);
+    assert!(rows.iter().any(|r| r == "❯ B"));
+    assert!(rows.iter().any(|r| r.contains("Queued")));
+    let mut boot = Boot::default();
+    let mut shell = permission_shell(&mut boot);
+    shell.queue.push_back(Effect::Submit("B".into()));
+    assert!(classic(&shell).iter().any(|r| r == "❯ B"));
+}
+
+#[test]
+fn waiting_usage_needs_a_frame() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![], allow_bash(), None);
+    shell.enter("/cost");
+    shell.key(Key::Esc);
+    assert!(shell.conversation.undrawn_prompt());
+    let rows = shell.screen();
+    assert!(rows.iter().any(|r| r == "  Esc to close"));
+    assert!(!rows.iter().any(|r| r.contains("to switch")));
+    shell.conversation.drawn();
+    shell.key(Key::Esc);
+    assert!(!shell.conversation.modal());
+}
+
+#[test]
+fn waiting_usage_is_a_snapshot() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = tool_shell(&mut boot, vec![text("Done.")], allow_bash(), None);
+    shell.prompt("A");
+    shell.enter("/cost");
+    let rows = shell.screen();
+    shell.conversation.drawn();
+    shell.key(Key::Right);
+    assert_eq!(shell.screen(), rows);
+    assert!(rows.iter().any(
+        |row| row.starts_with("  anthropic-default:     ") && row.contains("0 input, 0 output")
+    ));
 }
 
 /// A journal that holds its first record until the test lets it go, as a slow disk holds the

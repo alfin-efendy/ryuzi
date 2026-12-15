@@ -1136,6 +1136,9 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         if let (Some((1, column, cells)), Some(strip)) = (frame.panel_inverse, rows.get_mut(1)) {
             super::plugin_panel::mark_classic(strip, column, cells);
         }
+        if let Some(group) = &frame.group {
+            rows.splice(0..0, group.iter().cloned().chain([String::new()]));
+        }
         return rows;
     }
     if frame.detailed {
@@ -1146,7 +1149,11 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.push(DETAILED_FOOTER.into());
         return rows;
     }
-    let mut rows = Vec::new();
+    // Waiting prompts are measured in fullscreen only. Keep the same group inline.
+    let mut rows = frame.group.clone().unwrap_or_default();
+    if !rows.is_empty() {
+        rows.push(String::new());
+    }
     if let Some(spinner) = &frame.spinner {
         rows.push(spinner.clone());
         rows.push(String::new());

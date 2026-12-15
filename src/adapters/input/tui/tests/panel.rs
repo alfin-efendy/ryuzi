@@ -220,6 +220,104 @@ fn rewind_path(ws: &Path) -> PathBuf {
     crate::adapters::output::journal::path(ws, ws, REWIND_ID)
 }
 
+fn rewind_after_escape(
+    name: &str,
+    mut calls: Vec<Content>,
+    policy: Policy,
+    interrupt: impl FnOnce(&mut Shell),
+) -> Vec<Message> {
+    let scratch = Scratch::new(name);
+    let ws = &scratch.0;
+    let path = ws.join("notes.txt");
+    let mut boot = Boot::default();
+    calls.push(write_call("write", path.to_str().unwrap(), "after\n"));
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        vec![calls, text("Done.")],
+        policy,
+        None,
+        Places {
+            working: vec![ws.clone()],
+            home: None,
+        },
+        vec![(path.clone(), b"before\n".to_vec())],
+    );
+    shell.session_data = Some(ws.clone());
+    shell.workspace = ws.clone();
+    shell.session = REWIND_ID.into();
+    let writer = Writer::create(rewind_path(ws), ws, Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter("Change it.");
+    shell.wait(|s| s.conversation.modal());
+    interrupt(&mut shell);
+    shell.wait(|s| !s.conversation.busy());
+    let after = record.file(path.to_str().unwrap()).unwrap();
+    assert_eq!(after, "after\n");
+    std::fs::write(&path, after).unwrap();
+    shell.enter("/rewind");
+    for key in [Key::Home, Key::Enter, Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "before\n");
+    drop(shell);
+    let (_, records) = Writer::open(rewind_path(ws), ws, Entrypoint::Shell).unwrap();
+    journal::history(&records)
+}
+
+#[test]
+fn plain_escape_after_rejection_text_keeps_write() {
+    let bash = bash_call("bash", "cat rejection.txt", "Print a message");
+    let policy = Policy::new(
+        &Launch {
+            allow: vec![rule("Write")],
+            ..Default::default()
+        },
+        &[(
+            Source::User,
+            &SourceSettings {
+                ask: vec![rule("Bash")],
+                ..Default::default()
+            },
+        )],
+        true,
+    );
+    let history = rewind_after_escape("escape-output", vec![bash], policy, |shell| {
+        // Pause after Bash returns successfully, just before its result is recorded.
+        let (entered, paused) = std::sync::mpsc::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        shell.conversation.pause_file(
+            release.clone(),
+            crate::application::tools::FilePause {
+                inside: true,
+                entered,
+                resume,
+            },
+        );
+        shell.key(Key::Enter);
+        paused.recv_timeout(Duration::from_secs(10)).unwrap();
+        shell.key(Key::Esc);
+        release.send(()).unwrap();
+    });
+    assert!(matches!(&history[2], Message::UserBlocks(b)
+        if matches!(&b[..], [Content::ToolResult(bash), Content::ToolResult(write)]
+            if bash == &ToolResult::ran("bash", REJECTION, Some(false))
+                && write.tool_use_id == "write" && write.content.contains("updated successfully"))));
+}
+
+#[test]
+fn plain_escape_approved_write_rewinds() {
+    let history = rewind_after_escape("escape-write", vec![], Policy::default(), |shell| {
+        shell.key(Key::Enter);
+        shell.key(Key::Esc);
+        assert!(shell.conversation.busy());
+    });
+    assert!(matches!(&history[2], Message::UserBlocks(b)
+        if matches!(&b[..], [Content::ToolResult(r)]
+            if r.tool_use_id == "write" && r.content.contains("updated successfully"))));
+}
+
 fn select_tool(id: &str, name: &str) -> Vec<Content> {
     vec![tool_call(
         id,

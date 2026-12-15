@@ -521,6 +521,10 @@ impl Recorder {
         self.append(Record::Message(message.clone()))
     }
 
+    pub fn queued_refusal(&mut self) -> Result<(), String> {
+        self.append(Record::QueuedRefusal)
+    }
+
     fn flush_owed(&mut self, include_titles: bool) -> Result<(), String> {
         while let Some(record) = self.owed.first() {
             if !include_titles && matches!(record, Record::Title(_)) {
@@ -607,7 +611,7 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
             return;
         }
         Record::Title(title) => return redact(title),
-        Record::TurnEnded { .. } | Record::NoResponse => return,
+        Record::TurnEnded { .. } | Record::NoResponse | Record::QueuedRefusal => return,
     };
     match message {
         Message::User(s) | Message::Assistant(s) | Message::Summary(s) | Message::System(s) => {

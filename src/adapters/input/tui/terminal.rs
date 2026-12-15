@@ -282,7 +282,7 @@ impl Console {
                         }
                     }
                     if frame < self.discard_before {
-                        self.parser.push(&text);
+                        self.parser.push_at(&text, at);
                         self.parser.discard();
                         self.held = self.parser.prefix().then(|| at + ESCAPE_HOLD);
                         continue;
@@ -303,11 +303,11 @@ impl Console {
                             used += c.len_utf8();
                             let mut bytes = [0; 4];
                             let c = c.encode_utf8(&mut bytes);
-                            if crossing {
-                                self.inputs.extend(self.parser.push(c));
+                            self.inputs.extend(if crossing {
+                                self.parser.push_at(c, at)
                             } else {
-                                self.inputs.extend(self.parser.push_waiting(c));
-                            }
+                                self.parser.push_waiting(c, at)
+                            });
                             if !self.parser.incomplete()
                                 || self.prompt_deadline.is_some_and(|d| Instant::now() >= d)
                             {
@@ -325,9 +325,9 @@ impl Console {
                         self.partial_char = partial;
                         self.inputs.extend(
                             if self.prompt_deadline.is_some() || self.before_prompt() {
-                                self.parser.push_waiting(&text)
+                                self.parser.push_waiting(&text, at)
                             } else {
-                                self.parser.push(&text)
+                                self.parser.push_at(&text, at)
                             },
                         );
                     }
@@ -728,6 +728,29 @@ mod mode {
                 assert_eq!(
                     shell.screen().join("\n").contains("Background command"),
                     moved
+                );
+            }
+        }
+
+        #[test]
+        fn waiting_buffered_chord_uses_read_times() {
+            for seconds in [4, 3, 2] {
+                let mut console = console();
+                for (key, ago) in [("\x18", seconds), ("\x13.", 0)] {
+                    let mut read = Read::new(false, false);
+                    read.at -= Duration::from_secs(ago);
+                    console
+                        .buffered
+                        .push_back(Received::Text(0, key.into(), read));
+                }
+                let key = if seconds < 3 {
+                    Key::SendNow
+                } else {
+                    Key::Char('.')
+                };
+                assert_eq!(
+                    console.next(None).unwrap(),
+                    Some(Event::Input(Input::Key(key)))
                 );
             }
         }
@@ -2170,6 +2193,31 @@ mod mode {
                 assert!(!console.before_prompt());
                 assert!(!shell.conversation.modal());
             }
+        }
+
+        #[test]
+        fn waiting_usage_during_draw() {
+            use crate::adapters::input::tui::{tests::permission_shell, Boot};
+            let mut boot = Boot::default();
+            let mut shell = permission_shell(&mut boot);
+            shell.conversation.defer_prompt();
+            shell.conversation.show_usage(Instant::now());
+            let mut console = console();
+            let send = console.wake.clone();
+            assert!(console
+                .draw_prompt(|| {
+                    send.send(Received::Text(0, "\x1b.".into(), Read::new(false, false)))
+                        .unwrap();
+                    Ok(())
+                })
+                .unwrap());
+            shell.conversation.drawn();
+            take(&mut console, &mut shell);
+            take(&mut console, &mut shell);
+            assert!(shell.conversation.usage_open());
+            deliver(&console, "\x1b.");
+            take(&mut console, &mut shell);
+            assert!(!shell.conversation.usage_open());
         }
 
         #[test]

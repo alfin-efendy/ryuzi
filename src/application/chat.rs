@@ -15,11 +15,27 @@ use std::sync::Arc;
 
 use super::retry::{Interrupt, Retrying};
 use super::tools::{self, web_search::Search, ToolSpec};
-use crate::domain::action::ToolUse;
+use crate::domain::action::{Content, ToolUse};
 use crate::domain::context::{self, Context, Mentioned};
 use crate::domain::model::{ModelRef, Offer, SelectedModel, Unconnected, Unresolved};
 use crate::domain::session::{Choice, Denied, Login, Message, Session};
 use crate::domain::turn::{Event, Reply, TurnError};
+
+pub const USER_INTERRUPT: &str = "[Request interrupted by user]\n";
+
+/// One atomic prompt for the replacement. Escape includes a marker, the
+/// chord omits it (waiting-prompts-120x40.json, s-esc-two and s-send-now).
+pub fn replacement(prompts: &[String], interrupted: bool) -> Message {
+    let mut blocks = Vec::new();
+    if interrupted {
+        blocks.push(Content::Text(USER_INTERRUPT.into()));
+    }
+    for (i, line) in prompts.iter().enumerate() {
+        let end = if i + 1 == prompts.len() { "" } else { "\n" };
+        blocks.push(Content::Text(format!("{line}{end}")));
+    }
+    Message::UserBlocks(blocks)
+}
 
 /// A Provider's API. Connecting reads its catalog and carries no Session content.
 pub trait Provider: Send + Sync {
@@ -1149,7 +1165,7 @@ impl Chat {
         if !attached.is_empty() {
             messages.push(Message::Attached(attached));
         }
-        messages.push(prompt);
+        crate::domain::session::push_prompt(&mut messages, prompt);
         messages.extend(self.session.carried().iter().cloned());
         let mut context = self.request_context();
         if !mentioned.notices.is_empty() {
