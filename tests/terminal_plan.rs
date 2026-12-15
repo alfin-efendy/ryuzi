@@ -484,6 +484,155 @@ fn plan_probe() -> (Probe, std::path::PathBuf) {
     (probe, ws)
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_mode_after_permission_switch() {
+    let (probe, ws) = plan_probe();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let note = ws.join("note.txt");
+    let mock = PlanMock::start(vec![
+        Script::WriteFile {
+            id: "toolu_note",
+            path: note.display().to_string(),
+            content: "note",
+        },
+        Script::Text("Saved reply."),
+        Script::Text("Second reply."),
+    ]);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+    ];
+    let mut steps = vec![
+        wait_for("composer", "claude-opus-5-5"),
+        text("prompt", "Write a note."),
+        keys("submit", &["Enter"]),
+        wait_for("asks", "Do you want to create note.txt?"),
+        keys("accept", &["Down", "Enter"]),
+        wait_for("saved", "Saved reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let first = probe.launch_with(&["--session-id", id], &ws, (120, 40), &steps, &env);
+    assert_eq!(first.exit_code(), 0);
+    assert!(row(first.screen("saved"), 39).contains("accept edits on"));
+    assert!(note.exists());
+    let mut steps = vec![
+        wait_for("resume", "Saved reply."),
+        text("next", "Next."),
+        keys("submit", &["Enter"]),
+        wait_for("done", "Second reply."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let second = probe.launch_with(&["--resume", id], &ws, (120, 40), &steps, &env);
+    assert_eq!(second.exit_code(), 0);
+    for label in ["resume", "done"] {
+        assert_eq!(
+            row(second.screen(label), 39).trim_end_matches("  ← for agents"),
+            ""
+        );
+    }
+    mock.finish();
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_mode_plan_file_grant() {
+    resume_plan(false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_mode_after_plan_approval() {
+    resume_plan(true);
+}
+
+fn resume_plan(approve: bool) {
+    let (probe, ws) = plan_probe();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let note = ws.join("note.txt");
+    let mut scripts = vec![Script::WritePlan {
+        id: "toolu_initial",
+        content: PLAN_TEXT.into(),
+    }];
+    let mut first = vec![
+        wait_for("composer", "plan mode on"),
+        text("prompt", "Plan the marker."),
+        keys("submit", &["Enter"]),
+    ];
+    if approve {
+        scripts.push(Script::ExitPlanMode {
+            id: "toolu_exit",
+            plan: PLAN_TEXT.into(),
+            hold: false,
+        });
+        first.extend([
+            wait_for("dialog", "Would you like to proceed?"),
+            keys("approve", &["Enter"]),
+        ]);
+    }
+    scripts.push(Script::Text("Saved reply."));
+    first.push(wait_for("saved", "Saved reply."));
+    first.extend(exit_by_ctrl_c_twice());
+    let mut second = vec![
+        wait_for("resume", "Saved reply."),
+        text("next", "Revise the plan and write a note."),
+        keys("submit", &["Enter"]),
+    ];
+    if approve {
+        scripts.push(Script::Text("Second reply."));
+        second.push(wait_for("done", "Second reply."));
+    } else {
+        scripts.extend([
+            Script::WritePlan {
+                id: "toolu_revise",
+                content: PLAN_TEXT_2.into(),
+            },
+            Script::WriteFile {
+                id: "toolu_note",
+                path: note.display().to_string(),
+                content: "note",
+            },
+        ]);
+        second.extend([
+            wait_for("asks", "Do you want to create note.txt?"),
+            keys("cancel", &["Esc"]),
+            wait_for("done", "Rejected write to note.txt"),
+        ]);
+    }
+    second.extend(exit_by_ctrl_c_twice());
+    let mock = PlanMock::start(scripts);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+    ];
+    let saved = probe.launch_with(
+        &["--session-id", id, "--permission-mode", "plan"],
+        &ws,
+        (120, 40),
+        &first,
+        &env,
+    );
+    assert_eq!(saved.exit_code(), 0);
+    let file = plan_file_in(&probe.profile);
+    assert_eq!(fs::read_to_string(&file).unwrap(), PLAN_TEXT);
+    if approve {
+        assert!(row(saved.screen("saved"), 39).contains("accept edits on"));
+    }
+    let resumed = probe.launch_with(&["--resume", id], &ws, (120, 40), &second, &env);
+    assert_eq!(resumed.exit_code(), 0);
+    for label in ["resume", "done"] {
+        assert_eq!(
+            row(resumed.screen(label), 39).trim_end_matches("  ← for agents"),
+            if approve { "" } else { PLAN }
+        );
+    }
+    if !approve {
+        assert_eq!(fs::read_to_string(file).unwrap(), PLAN_TEXT_2);
+        assert!(!note.exists());
+    }
+    mock.finish();
+}
+
 fn plan_file_in(profile: &std::path::Path) -> std::path::PathBuf {
     let plans = profile.join("plans");
     let entries: Vec<_> = fs::read_dir(&plans)

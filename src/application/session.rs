@@ -12,6 +12,7 @@ use crate::domain::action::Content;
 use crate::domain::context::Attachment;
 use crate::domain::journal::{self, Record, Reopened};
 use crate::domain::model::ModelRef;
+use crate::domain::permission::Mode;
 use crate::domain::session::Message;
 
 /// A Session's journal, behind a port: only its current owner appends.
@@ -19,6 +20,11 @@ pub trait Journal: Send {
     /// Appends `record` durably, or says why it cannot: a write failed, or this process no
     /// longer owns the Session.
     fn append(&mut self, record: &Record) -> Result<(), String>;
+
+    /// Store the shell mode with the prompt, under the same checksum and parent.
+    fn append_prompt(&mut self, record: &Record, _mode: Option<Mode>) -> Result<(), String> {
+        self.append(record)
+    }
 
     fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {
         self.append(record)
@@ -439,7 +445,7 @@ impl Recorder {
     /// Model it goes to, in its Provider-qualified form.
     #[cfg(test)]
     pub fn prompt(&mut self, prompt: &str, model: &ModelRef) -> Result<(), String> {
-        self.prompt_message(&[], &Message::User(prompt.to_owned()), model)
+        self.prompt_message(&[], &Message::User(prompt.to_owned()), model, None)
     }
     /// A submitted prompt as [`Recorder::prompt`] writes it, with the files its mentions
     /// `attached`, if any, just before it.
@@ -448,15 +454,20 @@ impl Recorder {
         attached: &[Attachment],
         prompt: &Message,
         model: &ModelRef,
+        mode: Option<Mode>,
     ) -> Result<(), String> {
         self.flush_owed(true)?;
         if !attached.is_empty() {
             self.message(&Message::Attached(attached.to_vec()))?;
         }
-        self.append(Record::Prompt {
+        let mut record = Record::Prompt {
             message: prompt.clone(),
             model: model.qualified(),
-        })
+        };
+        protect_record(&mut record, &self.mask);
+        self.journal.append_prompt(&record, mode)?;
+        self.kept |= self.journal.keeps();
+        Ok(())
     }
 
     /// A local command's transcript entry, independent of Turns and their repairs.
@@ -617,7 +628,10 @@ impl Recorder {
             message: message.clone(),
             path,
         })?;
-        self.append(Record::PermissionMode(mode))
+        self.append(Record::PermissionMode {
+            mode,
+            by_key: false,
+        })
     }
 
     pub(crate) fn append(&mut self, mut record: Record) -> Result<(), String> {
@@ -633,7 +647,7 @@ impl Recorder {
 fn protect_record(record: &mut Record, mask: &CredentialMask) {
     let redact = |s: &mut String| *s = mask.redact(s);
     let message = match record {
-        Record::PermissionMode(_) => return,
+        Record::PermissionMode { .. } => return,
         Record::TurnError { text, kind, .. } => {
             redact(text);
             if let Some(kind) = kind {
@@ -791,7 +805,12 @@ mod tests {
             numbered: "1\ta".into(),
         }];
         recorder
-            .prompt_message(&attached, &Message::User("Third prompt.".into()), &m())
+            .prompt_message(
+                &attached,
+                &Message::User("Third prompt.".into()),
+                &m(),
+                None,
+            )
             .unwrap();
         assert_eq!(
             *memory.0.lock().unwrap(),

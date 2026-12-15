@@ -114,6 +114,7 @@ fn main() -> ExitCode {
                     models,
                     key,
                     permissions,
+                    reopen,
                     opened,
                     plugin_dirs,
                     resume_flags: cli::resume_flags(&args),

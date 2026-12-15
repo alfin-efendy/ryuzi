@@ -732,6 +732,213 @@ fn permission_mode_on_resume_and_continue() {
     }
 }
 
+// MEASURED-1 through MEASURED-4. Ryuzi's idle manual footer is blank (ADR 0025).
+fn check_resume_mode(case: &str, expected: &str) {
+    use common::shell::raw;
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    if case == "rs-set-accept-saved-plan" {
+        probe.write_settings(r#"{"permissions":{"defaultMode":"acceptEdits"}}"#);
+    } else if matches!(
+        case,
+        "rs-set-plan-saved-accept" | "rc-set-plan-saved-accept"
+    ) {
+        probe.write_settings(r#"{"permissions":{"defaultMode":"plan"}}"#);
+    } else if case == "rs-set-dontask-saved-accept" {
+        probe.write_settings(r#"{"permissions":{"defaultMode":"dontAsk"}}"#);
+    }
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--respond",
+            "reply:Saved reply.",
+            "--respond",
+            "reply:Second reply.",
+            "--respond",
+            "reply:Third reply.",
+        ],
+    );
+    let env = environment(&mock);
+    let mut first = vec!["--session-id", U];
+    let mut steps = vec![wait_for("composer", MODEL)];
+    match case {
+        "rk-default-then-accept" => {}
+        "rm-key-accept" | "rk-accept-then-plan" => steps.push(keys("accept", &["Shift+Tab"])),
+        "rm-key-plan" => steps.push(keys("plan", &["Shift+Tab", "Shift+Tab"])),
+        "rf-fork-accept"
+        | "rp-accept"
+        | "rc-continue-accept"
+        | "rs-set-plan-saved-accept"
+        | "rk-accept-then-default"
+        | "rc-set-plan-saved-accept"
+        | "rf-continue-fork-accept"
+        | "rs-set-dontask-saved-accept" => {
+            first.extend(["--permission-mode", "acceptEdits"]);
+        }
+        _ => first.extend(["--permission-mode", "plan"]),
+    }
+    steps.extend([
+        raw("prompt", "Alpha one.\r"),
+        wait_for("saved", "Saved reply."),
+    ]);
+    if case == "rk-accept-then-plan" {
+        steps.push(keys("plan", &["Shift+Tab"]));
+        steps.push(wait_for("changed", "plan mode on"));
+    } else if case == "rk-default-then-accept" {
+        steps.push(keys("accept", &["Shift+Tab"]));
+        steps.push(wait_for("changed", "accept edits on"));
+    } else if case == "rk-accept-then-default" {
+        steps.push(keys("manual", &["Shift+Tab", "Shift+Tab"]));
+    } else if case == "rm-plan-left" {
+        steps.extend([
+            keys("leave", &["Shift+Tab"]),
+            raw("manual", "Manual now.\r"),
+            wait_for("manual reply", "Second reply."),
+        ]);
+    }
+    steps.extend(exit_by_ctrl_c_twice());
+    assert_eq!(
+        probe
+            .launch_with(&first, &ws, SIZE, &steps, &env)
+            .exit_code(),
+        0
+    );
+
+    let picker = case.starts_with("rp-") || case == "rs-picker-plan";
+    let second: &[&str] = match case {
+        "rm-option-wins" => &["--resume", U, "--permission-mode", "default"],
+        "rf-fork-accept" | "rs-fork" => &["--resume", U, "--fork-session"],
+        "rc-continue-accept" | "rm-continue" | "rc-set-plan-saved-accept" => &["--continue"],
+        "rf-continue-fork-accept" => &["--continue", "--fork-session"],
+        "rp-dontask-saved-plan" => &["--permission-mode", "dontAsk"],
+        "rp-default-saved-plan" => &["--permission-mode", "default"],
+        "rp-accept-saved-plan" => &["--permission-mode", "acceptEdits"],
+        _ if picker => &[],
+        _ => &["--resume", U],
+    };
+    let mut steps = Vec::new();
+    if picker {
+        steps.extend([
+            wait_for("composer", MODEL),
+            raw("other", "Beta two.\r"),
+            wait_for("other reply", "Second reply."),
+            raw("list", "/resume\r"),
+            keys("choose", &["Enter"]),
+        ]);
+    }
+    let reply = if picker || case == "rm-plan-left" {
+        "Third reply."
+    } else {
+        "Second reply."
+    };
+    steps.extend([
+        wait_for("chosen", "Saved reply."),
+        raw("follow up", "Next.\r"),
+        wait_for("done", reply),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(second, &ws, SIZE, &steps, &env);
+    assert_eq!(capture.exit_code(), 0);
+    for label in ["chosen", "done"] {
+        let footer = row(capture.screen(label), 39);
+        // The idle picker can still show the timed agents hint in manual mode.
+        assert_eq!(
+            footer.trim_end_matches("  ← for agents"),
+            expected,
+            "{case} {label}"
+        );
+    }
+    let requests = rewind_requests(&mock);
+    let messages = requests.last().unwrap()["messages"].as_array().unwrap();
+    let last = messages
+        .iter()
+        .rposition(|m| m.to_string().contains("Next."))
+        .unwrap();
+    let after = &messages[last..];
+    assert_eq!(
+        after
+            .iter()
+            .any(|m| m.to_string().contains("## Exited Plan Mode")),
+        matches!(case, "rm-option-wins" | "rs-fork"),
+        "{case}: {after:?}"
+    );
+}
+
+macro_rules! resume_mode_case {
+    ($test:ident, $case:literal, $footer:expr) => {
+        #[test]
+        #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+        fn $test() {
+            check_resume_mode($case, $footer);
+        }
+    };
+}
+
+const ACCEPT: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
+const PLAN: &str = "  ⏸ plan mode on (shift+tab to cycle)";
+resume_mode_case!(resume_mode_rm_key_accept, "rm-key-accept", ACCEPT);
+resume_mode_case!(resume_mode_rm_key_plan, "rm-key-plan", PLAN);
+resume_mode_case!(resume_mode_rm_continue, "rm-continue", PLAN);
+resume_mode_case!(resume_mode_rk_accept_then_plan, "rk-accept-then-plan", PLAN);
+resume_mode_case!(
+    resume_mode_rk_default_then_accept,
+    "rk-default-then-accept",
+    ACCEPT
+);
+resume_mode_case!(
+    resume_mode_rk_accept_then_default,
+    "rk-accept-then-default",
+    ""
+);
+resume_mode_case!(
+    resume_mode_rc_set_plan_saved_accept,
+    "rc-set-plan-saved-accept",
+    ACCEPT
+);
+resume_mode_case!(
+    resume_mode_rf_continue_fork_accept,
+    "rf-continue-fork-accept",
+    ACCEPT
+);
+resume_mode_case!(
+    resume_mode_rs_set_dontask_saved_accept,
+    "rs-set-dontask-saved-accept",
+    ACCEPT
+);
+resume_mode_case!(
+    resume_mode_rp_dontask_saved_plan,
+    "rp-dontask-saved-plan",
+    PLAN
+);
+resume_mode_case!(
+    resume_mode_rs_set_plan_saved_accept,
+    "rs-set-plan-saved-accept",
+    ACCEPT
+);
+resume_mode_case!(
+    resume_mode_rp_default_saved_plan,
+    "rp-default-saved-plan",
+    PLAN
+);
+resume_mode_case!(resume_mode_rm_plan_left, "rm-plan-left", "");
+resume_mode_case!(resume_mode_rm_option_wins, "rm-option-wins", "");
+resume_mode_case!(
+    resume_mode_rs_set_accept_saved_plan,
+    "rs-set-accept-saved-plan",
+    PLAN
+);
+resume_mode_case!(resume_mode_rf_fork_accept, "rf-fork-accept", ACCEPT);
+resume_mode_case!(resume_mode_rs_fork, "rs-fork", "");
+resume_mode_case!(resume_mode_rc_continue_accept, "rc-continue-accept", ACCEPT);
+resume_mode_case!(resume_mode_rs_picker_plan, "rs-picker-plan", PLAN);
+resume_mode_case!(resume_mode_rp_accept, "rp-accept", "");
+resume_mode_case!(
+    resume_mode_rp_accept_saved_plan,
+    "rp-accept-saved-plan",
+    PLAN
+);
+
 /// The Models of the requests the mock has received, in order.
 fn requested(mock: &MockProvider) -> Vec<String> {
     mock.log()

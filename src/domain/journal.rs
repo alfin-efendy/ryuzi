@@ -164,7 +164,10 @@ pub enum Record {
         message: Message,
         path: Option<String>,
     },
-    PermissionMode(Mode),
+    PermissionMode {
+        mode: Mode,
+        by_key: bool,
+    },
     /// A separate tool interruption marker written at a permission question
     /// while a prompt was waiting. The marker alone also occurs after a running call.
     QueuedRefusal,
@@ -207,6 +210,8 @@ pub enum Record {
 /// A Session read back from its journal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reopened {
+    /// Mode of the last shell prompt or mode key, if still current on the selected chain.
+    pub saved_mode: Option<Mode>,
     /// Recipient binding shared by all records, absent for mixed or unbound histories.
     pub recipient: Option<String>,
     /// The Session ID that scopes the recipient binding.
@@ -248,7 +253,10 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
     let last = records.iter().rev().find(|r| {
         !matches!(
             r,
-            Record::Command { .. } | Record::Title(_) | Record::TurnEnded { .. }
+            Record::Command { .. }
+                | Record::Title(_)
+                | Record::TurnEnded { .. }
+                | Record::PermissionMode { .. }
         ) && !matches!(r, Record::RewindSummary(b) if b.before && b.cut.is_some())
     });
     let repairs = if matches!(
@@ -271,6 +279,7 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
         _ => None,
     });
     Reopened {
+        saved_mode: None,
         recipient: None,
         id: None,
         history,
@@ -330,7 +339,7 @@ fn project(records: &[Record]) -> (Vec<Message>, Starts, bool) {
                 }
                 message.clone()
             }
-            Record::PermissionMode(_) | Record::TurnError { .. } => continue,
+            Record::PermissionMode { .. } | Record::TurnError { .. } => continue,
             Record::PlanWrite(message, _)
             | Record::PlanInterruption(message)
             | Record::PlanExit { message, .. }

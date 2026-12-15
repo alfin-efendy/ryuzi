@@ -186,8 +186,8 @@ impl Projects {
     /// must not look like a successfully opened empty Session.
     pub fn preview(&self, saved: &Saved) -> io::Result<Reopened> {
         let bytes = fs::read(&saved.location)?;
-        let (records, _, _) = decode_through(&bytes, None, |_| {}, preview_record);
-        Ok(journal::reopen(records))
+        let decoded = decode_through(&bytes, None, |_, _| {}, preview_record, None);
+        Ok(journal::reopen(decoded.records))
     }
 
     /// Gdo and C0n (chunk-apeq4vjx.js) count visible Sessions, not files visited.
@@ -379,6 +379,7 @@ impl Store for Projects {
         match Writer::open(journal, &self.workspace, self.entrypoint) {
             Ok((mut writer, records)) => {
                 let mut reopened = journal::reopen(records);
+                reopened.saved_mode = writer.saved_mode;
                 reopened.recipient = writer.recipient.take();
                 reopened.id = Some(saved.id.clone());
                 writer.bind_recipient(self.recipient.as_deref());
@@ -391,9 +392,10 @@ impl Store for Projects {
 
     fn read(&self, saved: &Saved) -> Reopened {
         let bytes = fs::read(&saved.location).unwrap_or_default();
-        let (records, recipient, _) = decode_records(&bytes, |_| {});
-        let mut reopened = journal::reopen(records);
-        reopened.recipient = recipient;
+        let decoded = decode_records(&bytes, &saved.id, &self.workspace, |_| {});
+        let mut reopened = journal::reopen(decoded.records);
+        reopened.saved_mode = decoded.mode;
+        reopened.recipient = decoded.recipient;
         reopened.id = Some(saved.id.clone());
         reopened
     }
@@ -408,20 +410,26 @@ impl Store for Projects {
             error: error.to_string(),
         })?;
         let mut copies = Vec::new();
-        let (mut records, recipient, _) = decode_records(&bytes, |mut object| {
+        let mut decoded = decode_records(&bytes, &saved.id, &self.workspace, |mut object| {
             if persist {
-                // Keep the parent's history verbatim, but never copy its plan grant.
+                // The child inherits the conversation, not the parent's mode or plan grant.
                 object.remove("planFileIdentity");
+                // Keep transition UUIDs for ancestry, but only the parent's key had authority.
+                object.remove("modeKey");
+                if object.get("type").is_some_and(|t| t == "user") {
+                    object.remove("permissionMode");
+                }
                 copies.push(object);
             }
         });
-        for record in &mut records {
+        for record in &mut decoded.records {
             if let Record::PlanWrite(_, owner) = record {
                 *owner = None;
             }
         }
-        let mut reopened = journal::reopen(records);
-        reopened.recipient = recipient;
+        let mut reopened = journal::reopen(decoded.records);
+        reopened.saved_mode = decoded.mode;
+        reopened.recipient = decoded.recipient;
         reopened.id = Some(saved.id.clone());
         let recorder = if persist {
             let mut writer = Writer::create(child, &self.workspace, self.entrypoint);
@@ -484,6 +492,9 @@ fn entrypoint(journal: &Path) -> Option<Entrypoint> {
 
 /// The writer of one Session's journal.
 pub struct Writer {
+    saved_mode: Option<Mode>,
+    /// Includes transitions that prevent restoring the last prompt's mode.
+    last_mode: Option<Mode>,
     /// Common recipient of every valid record. A mixed or unbound history has none.
     pub recipient: Option<String>,
     journal: PathBuf,
@@ -529,6 +540,8 @@ impl Writer {
     /// written, and no lock taken, until its first record.
     pub fn create(journal: PathBuf, cwd: &Path, entrypoint: Entrypoint) -> Writer {
         Writer {
+            saved_mode: None,
+            last_mode: None,
             recipient: None,
             lock: journal.with_extension("lock"),
             session: session_of(&journal),
@@ -565,7 +578,8 @@ impl Writer {
         writer.owned = true;
         let bytes = fs::read(&writer.journal).map_err(OpenError::Io)?;
         let mut prompts = Vec::new();
-        let (records, recipient, leaf) = decode_records(&bytes, |row| {
+        let session = writer.session.clone();
+        let decoded = decode_records(&bytes, &session, cwd, |row| {
             if entrypoint != Entrypoint::Shell {
                 return;
             }
@@ -592,10 +606,12 @@ impl Writer {
             writer.backups.rebuild(&bytes, &prompts);
             writer.checkpoint_dirs = prompts.into_iter().map(|(_, cwd)| cwd.into()).collect();
         }
-        writer.recipient = recipient;
-        writer.leaf = leaf;
+        writer.saved_mode = decoded.mode;
+        writer.last_mode = decoded.last_mode;
+        writer.recipient = decoded.recipient;
+        writer.leaf = decoded.leaf;
         writer.open_line = bytes.last().is_some_and(|byte| *byte != b'\n');
-        Ok((writer, records))
+        Ok((writer, decoded.records))
     }
 
     /// Whether the lock still holds this writer's nonce.
@@ -723,7 +739,7 @@ impl Writer {
     }
 
     /// The line of `record`, with `uuid`.
-    fn encode(&self, record: &Record, uuid: &str, checkpoint: bool) -> String {
+    fn encode(&self, record: &Record, uuid: &str, checkpoint: bool, mode: Option<Mode>) -> String {
         let mut object = Map::new();
         if checkpoint {
             object.insert("checkpoint".into(), Value::Bool(true));
@@ -757,10 +773,15 @@ impl Writer {
                     ("errorType", json!(kind)),
                 ],
             ),
-            Record::PermissionMode(mode) => (
-                "permission-mode",
-                vec![("permissionMode", json!(mode.name()))],
-            ),
+            Record::PermissionMode { mode, by_key } => {
+                if *by_key {
+                    object.insert("modeKey".into(), Value::Bool(true));
+                }
+                (
+                    "permission-mode",
+                    vec![("permissionMode", json!(mode.name()))],
+                )
+            }
             Record::PlanExit {
                 message: Message::System(text),
                 path,
@@ -794,6 +815,9 @@ impl Writer {
             | Record::Prompt { message: value, .. } => {
                 if let Record::Prompt { model, .. } = record {
                     object.insert("model".into(), json!(model));
+                    if let Some(mode) = mode {
+                        object.insert("permissionMode".into(), json!(mode.name()));
+                    }
                 }
                 match value {
                     Message::Summary(summary) => (
@@ -963,7 +987,12 @@ impl Writer {
             .cloned()
     }
 
-    fn write(&mut self, record: &Record, checkpoint: bool) -> io::Result<()> {
+    fn write(&mut self, record: &Record, checkpoint: bool, mode: Option<Mode>) -> io::Result<()> {
+        if let Record::PermissionMode { mode: next, .. } = record {
+            if self.entrypoint == Entrypoint::Shell && self.last_mode == Some(*next) {
+                return Ok(());
+            }
+        }
         self.own_new()?;
         self.publish_fork()?;
         let uuid = history::new_session_id();
@@ -988,7 +1017,7 @@ impl Writer {
                 snapshot = Some(value);
             }
         }
-        bytes.extend_from_slice(self.encode(record, &uuid, checkpoint).as_bytes());
+        bytes.extend_from_slice(self.encode(record, &uuid, checkpoint, mode).as_bytes());
         bytes.push(b'\n');
         if prompt && self.rewound {
             metadata(
@@ -1011,6 +1040,9 @@ impl Writer {
         }
         if prompt {
             self.rewound = false;
+            self.last_mode = mode;
+        } else if let Record::PermissionMode { mode, .. } = record {
+            self.last_mode = Some(*mode);
         }
         if matches!(
             record,
@@ -1053,8 +1085,21 @@ impl Journal for Writer {
     fn rewind(&mut self, index: usize) -> Option<Reopened> {
         let parent = self.prompt_parents.get(index)?.clone();
         let bytes = fs::read(&self.journal).ok()?;
-        let (mut records, _, leaf) =
-            decode_through(&bytes, self.leaf.as_deref(), |_| {}, record_from);
+        // A mode key after rewind compares against the retained branch.
+        let mut parent_mode = None;
+        let Decoded {
+            mut records, leaf, ..
+        } = decode_through(
+            &bytes,
+            self.leaf.as_deref(),
+            |row, last_mode| {
+                if row["uuid"].as_str() == parent.as_deref() {
+                    parent_mode = last_mode;
+                }
+            },
+            record_from,
+            Some((&self.session, Path::new(&self.cwd))),
+        );
         if leaf != self.leaf {
             return None;
         }
@@ -1081,6 +1126,7 @@ impl Journal for Writer {
         self.checkpoints.truncate(index);
         self.attached = false;
         self.leaf = parent;
+        self.last_mode = parent_mode;
         self.rewound = true;
         self.prompt_parents.truncate(index);
         self.checkpoint_dirs.truncate(index);
@@ -1156,15 +1202,20 @@ impl Journal for Writer {
     }
 
     fn append_checkpoint(&mut self, record: &Record) -> Result<(), String> {
-        self.write(record, true).map_err(|e| e.to_string())
+        self.write(record, true, None).map_err(|e| e.to_string())
     }
 
     fn append(&mut self, record: &Record) -> Result<(), String> {
+        self.append_prompt(record, None)
+    }
+
+    fn append_prompt(&mut self, record: &Record, mode: Option<Mode>) -> Result<(), String> {
         // A summary is the first record of a successful compaction, before
         // the command row (rewind-edges-120x40.json).
         self.write(
             record,
             matches!(record, Record::Message(Message::Summary(_))),
+            mode,
         )
         .map_err(|error| match error.to_string() {
             reason if reason == NOT_OWNER => reason,
@@ -1278,37 +1329,71 @@ fn acquire(lock: &Path, nonce: &str) -> Result<(), OpenError> {
     }
 }
 
-/// Read the recipient from the same bytes as the history, including for a transient resume.
+struct Decoded {
+    records: Vec<Record>,
+    recipient: Option<String>,
+    leaf: Option<String>,
+    mode: Option<Mode>,
+    last_mode: Option<Mode>,
+}
+
+/// Read the recipient and mode from the same bytes as the history.
 fn decode_records(
     bytes: &[u8],
-    copy: impl FnMut(Map<String, Value>),
-) -> (Vec<Record>, Option<String>, Option<String>) {
-    decode_through(bytes, None, copy, record_from)
+    session: &str,
+    workspace: &Path,
+    mut copy: impl FnMut(Map<String, Value>),
+) -> Decoded {
+    decode_through(
+        bytes,
+        None,
+        |row, _| copy(row),
+        record_from,
+        Some((session, workspace)),
+    )
 }
 
 /// Follow a chosen prompt's parent even across a summary (rewind-edges-120x40.json).
 fn decode_through(
     bytes: &[u8],
     through: Option<&str>,
-    mut copy: impl FnMut(Map<String, Value>),
+    mut copy: impl FnMut(Map<String, Value>, Option<Mode>),
     decode: fn(&Map<String, Value>) -> Option<Record>,
-) -> (Vec<Record>, Option<String>, Option<String>) {
+    scope: Option<(&str, &Path)>,
+) -> Decoded {
     let mut records = Vec::new();
     let mut common = None;
     let mut leaf = None;
-    let mut objects: Vec<(String, Map<String, Value>)> = bytes
+    // History can skip a damaged line. A permission mode before that line
+    // cannot safely be treated as the Session's final mode.
+    let mut mode = None;
+    let mut last_mode = None;
+    let mut valid_since = 0;
+    let mut objects = Vec::new();
+    for line in bytes
         .split(|byte| *byte == b'\n')
-        .filter_map(checked_object)
-        .filter_map(|object| Some((object.get("uuid")?.as_str()?.to_owned(), object)))
-        .collect();
+        .filter(|line| !line.is_empty())
+    {
+        let Some(object) = checked_object(line) else {
+            valid_since = objects.len();
+            continue;
+        };
+        if let Some(uuid) = object.get("uuid").and_then(Value::as_str) {
+            objects.push((uuid.to_owned(), object));
+        } else if object.contains_key("permissionMode")
+            || object.get("type").is_some_and(|t| t == "permission-mode")
+        {
+            valid_since = objects.len();
+        }
+    }
     if let Some(id) = through {
         if let Some(at) = objects.iter().position(|(uuid, _)| uuid == id) {
             objects.truncate(at + 1);
         }
     }
-    let read = on_chain(&objects);
+    let read = on_chain(&objects, &mut valid_since);
     let mut positions = std::collections::HashMap::new();
-    for ((uuid, object), read) in objects.into_iter().zip(read) {
+    for (index, ((uuid, object), read)) in objects.into_iter().zip(read).enumerate() {
         if !read {
             continue;
         }
@@ -1317,6 +1402,30 @@ fn decode_through(
             .and_then(Value::as_str)
             .map(str::to_owned);
         let mut record = decode(&object);
+        if let Some((session, workspace)) = scope {
+            let local = object.get("sessionId").and_then(Value::as_str) == Some(session);
+            if !local || record.is_none() {
+                last_mode = None;
+                mode = None;
+            } else if matches!(
+                record,
+                Some(Record::Prompt { .. } | Record::PermissionMode { .. })
+            ) {
+                last_mode = recorded_mode(&object);
+                mode = last_mode.filter(|_| {
+                    index >= valid_since
+                        && !matches!(record, Some(Record::PermissionMode { by_key: false, .. }))
+                        && object.get("entrypoint").is_some_and(|v| v == "cli")
+                        && object
+                            .get("cwd")
+                            .and_then(Value::as_str)
+                            .is_some_and(|cwd| same_folder(cwd, workspace))
+                });
+            } else if object.contains_key("permissionMode") {
+                last_mode = None;
+                mode = None;
+            }
+        }
         if let Some(Record::RewindSummary(boundary)) = &mut record {
             let range = &object["rewind"];
             if let Some(id) = range["cutUuid"].as_str() {
@@ -1332,7 +1441,7 @@ fn decode_through(
                 .filter_map(|id| positions.get(id.as_str()?).copied())
                 .collect();
         }
-        copy(object);
+        copy(object, last_mode);
         let Some(record) = record else {
             continue;
         };
@@ -1345,7 +1454,13 @@ fn decode_through(
         records.push(record);
         leaf = Some(uuid);
     }
-    (records, common, leaf)
+    Decoded {
+        records,
+        recipient: common,
+        leaf,
+        mode,
+        last_mode,
+    }
 }
 
 /// Which of the records, in the file's order, lead to the last one. A restore leaves the turns
@@ -1353,7 +1468,7 @@ fn decode_through(
 /// (fixtures/sessions/rewind-conversation-120x40.json): the records between the two are not
 /// read. A record whose parent is no earlier record of the file follows the one before it, as
 /// every record did before the parents were read.
-fn on_chain(objects: &[(String, Map<String, Value>)]) -> Vec<bool> {
+fn on_chain(objects: &[(String, Map<String, Value>)], valid_since: &mut usize) -> Vec<bool> {
     let places: std::collections::HashMap<&str, usize> = objects
         .iter()
         .enumerate()
@@ -1370,7 +1485,11 @@ fn on_chain(objects: &[(String, Map<String, Value>)]) -> Vec<bool> {
         next = parent
             .and_then(|parent| places.get(parent).copied())
             .filter(|parent| *parent < at)
-            .or(at.checked_sub(1));
+            .or_else(|| {
+                // Keep the history fallback, but it cannot establish mode ancestry.
+                *valid_since = (*valid_since).max(at);
+                at.checked_sub(1)
+            });
     }
     read
 }
@@ -1461,6 +1580,11 @@ fn decode_review(record: &Map<String, Value>) -> Option<PlanReview> {
         path: snapshot["filePath"].as_str().map(str::to_owned),
         decision,
     })
+}
+
+fn recorded_mode(record: &Map<String, Value>) -> Option<Mode> {
+    let name = record.get("permissionMode")?.as_str()?;
+    Mode::parse(name).filter(|mode| mode.name() == name)
 }
 
 fn record_from(record: &Map<String, Value>) -> Option<Record> {
@@ -1570,13 +1694,10 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         },
-        "permission-mode" => {
-            Record::PermissionMode(match record.get("permissionMode")?.as_str()? {
-                "default" => Mode::Default,
-                "acceptEdits" => Mode::AcceptEdits,
-                _ => return None,
-            })
-        }
+        "permission-mode" => Record::PermissionMode {
+            mode: recorded_mode(record)?,
+            by_key: record.get("modeKey") == Some(&Value::Bool(true)),
+        },
         "attachment"
             if record
                 .get("attachment")
@@ -1761,6 +1882,280 @@ mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
 
+    fn mode_store(scratch: &Scratch) -> Projects {
+        Projects {
+            workspace: scratch.0.clone(),
+            data: scratch.0.clone(),
+            entrypoint: Entrypoint::Shell,
+            recipient: None,
+        }
+    }
+
+    fn save_accept(store: &Projects, id: &str) -> Saved {
+        let mut writer = store.create(id);
+        writer
+            .append_prompt(
+                &Record::Prompt {
+                    message: Message::User("First.".into()),
+                    model: "p::m".into(),
+                },
+                Some(Mode::AcceptEdits),
+            )
+            .unwrap();
+        store.find(id).unwrap()
+    }
+
+    #[test]
+    fn resume_mode_other_workspace() {
+        let scratch = Scratch::new("other-workspace");
+        let mut store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        store.workspace = scratch.0.join("other");
+        let found = store.find("parent").unwrap();
+        assert_eq!(found.location, saved.location);
+        assert_eq!(store.open(&found).unwrap().1.saved_mode, None);
+        assert!(matches!(
+            store.fork(&found, "child", true),
+            Err(Refusal::CrossWorkspaceFork(_))
+        ));
+    }
+
+    #[test]
+    fn resume_mode_foreign_prompt() {
+        let scratch = Scratch::new("foreign-mode");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        let other = path(&store.data, &store.workspace, "other");
+        fs::copy(saved.location, &other).unwrap();
+        assert_eq!(
+            store
+                .open(&store.find("other").unwrap())
+                .unwrap()
+                .1
+                .saved_mode,
+            None
+        );
+    }
+
+    #[test]
+    fn resume_mode_missing_parent() {
+        let scratch = Scratch::new("missing-parent");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        let tail = json!({"uuid":"tail","type":"title","title":"Later",
+            "parentUuid":"missing","sessionId":"parent","cwd":store.workspace,"entrypoint":"cli"});
+        let line = with_checksum(tail.as_object().unwrap().clone());
+        writeln!(
+            OpenOptions::new()
+                .append(true)
+                .open(&saved.location)
+                .unwrap(),
+            "{line}"
+        )
+        .unwrap();
+        let reopened = store.open(&saved).unwrap().1;
+        assert_eq!(reopened.records.len(), 2);
+        assert_eq!(reopened.saved_mode, None);
+    }
+
+    #[test]
+    fn resume_mode_copied_prompt() {
+        let scratch = Scratch::new("copied-mode");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        let mut child = store.fork(&saved, "child", true).unwrap();
+        assert_eq!(child.reopened.saved_mode, Some(Mode::AcceptEdits));
+        child.recorder.command("/help", &[]).unwrap();
+        drop(child);
+        let child = store.find("child").unwrap();
+        assert_eq!(store.open(&child).unwrap().1.saved_mode, None);
+    }
+
+    #[test]
+    fn resume_mode_copied_key() {
+        let scratch = Scratch::new("copied-key");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        store
+            .open(&saved)
+            .unwrap()
+            .0
+            .append(&Record::PermissionMode {
+                mode: Mode::Plan,
+                by_key: true,
+            })
+            .unwrap();
+        let mut child = store.fork(&saved, "child", true).unwrap();
+        assert_eq!(child.reopened.saved_mode, Some(Mode::Plan));
+        child.recorder.command("/help", &[]).unwrap();
+        drop(child);
+        let child = store.find("child").unwrap();
+        assert_eq!(store.open(&child).unwrap().1.saved_mode, None);
+    }
+
+    #[test]
+    fn resume_mode_print_prompt_and_exit_clear_the_shell_mode() {
+        let scratch = Scratch::new("mode-origins");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        let (mut writer, _) =
+            Writer::open(saved.location.clone(), &store.workspace, Entrypoint::Print).unwrap();
+        writer
+            .append_prompt(
+                &Record::Prompt {
+                    message: Message::User("Again.".into()),
+                    model: "p::m".into(),
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(store.read(&saved).saved_mode, None);
+        writer
+            .append(&Record::PermissionMode {
+                mode: Mode::AcceptEdits,
+                by_key: false,
+            })
+            .unwrap();
+        drop(writer);
+        assert_eq!(store.open(&saved).unwrap().1.saved_mode, None);
+    }
+
+    #[test]
+    fn resume_mode_unmarked_tail_preserves_history() {
+        let scratch = Scratch::new("mode-tail");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        let (mut writer, reopened) = store.open(&saved).unwrap();
+        assert_eq!(reopened.saved_mode, Some(Mode::AcceptEdits));
+        let before = reopened.history;
+        writer
+            .append(&Record::PermissionMode {
+                mode: Mode::Plan,
+                by_key: false,
+            })
+            .unwrap();
+        drop(writer);
+        let reopened = store.open(&saved).unwrap().1;
+        assert_eq!(reopened.saved_mode, None);
+        assert!(matches!(
+            reopened.records.last(),
+            Some(Record::PermissionMode {
+                mode: Mode::Plan,
+                by_key: false
+            })
+        ));
+        assert_eq!(reopened.history, before);
+    }
+
+    #[test]
+    fn resume_mode_duplicate_check_follows_rewind() {
+        let scratch = Scratch::new("mode-rewind");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "session");
+        let (mut writer, _) = store.open(&saved).unwrap();
+        writer
+            .append_prompt(
+                &Record::Prompt {
+                    message: Message::User("Discard.".into()),
+                    model: "p::m".into(),
+                },
+                Some(Mode::Plan),
+            )
+            .unwrap();
+        drop(writer);
+        let (mut writer, _) = store.open(&saved).unwrap();
+        writer.rewind(1).unwrap();
+        writer
+            .append(&Record::PermissionMode {
+                mode: Mode::Plan,
+                by_key: true,
+            })
+            .unwrap();
+        drop(writer);
+        let reopened = store.read(&saved);
+        assert!(matches!(
+            reopened.records.last(),
+            Some(Record::PermissionMode {
+                mode: Mode::Plan,
+                by_key: true
+            })
+        ));
+        assert_eq!(reopened.saved_mode, Some(Mode::Plan));
+        assert_eq!(reopened.records.len(), 2);
+    }
+
+    #[test]
+    fn resume_mode_canonical_names_only() {
+        let row = |name: &str| {
+            let object = json!({"type":"permission-mode","permissionMode":name});
+            record_from(object.as_object().unwrap())
+        };
+        for mode in [
+            Mode::Default,
+            Mode::AcceptEdits,
+            Mode::Plan,
+            Mode::DontAsk,
+            Mode::BypassPermissions,
+        ] {
+            assert_eq!(
+                row(mode.name()),
+                Some(Record::PermissionMode {
+                    mode,
+                    by_key: false
+                })
+            );
+        }
+        assert_eq!(row("manual"), None);
+    }
+
+    #[test]
+    fn resume_mode_reads_only_the_last_reliable_mode_on_the_active_chain() {
+        let scratch = Scratch::new("resume-mode");
+        let store = mode_store(&scratch);
+        let path = scratch.0.join("session.jsonl");
+        let line = |mut value: Value| {
+            value["sessionId"] = json!("session");
+            value["cwd"] = json!(store.workspace);
+            value["entrypoint"] = json!("cli");
+            with_checksum(value.as_object().unwrap().clone())
+        };
+        let accept = line(json!({"uuid":"a","type":"user","model":"p::m",
+            "message":{"content":"Edit."},"permissionMode":"acceptEdits"}));
+        let plan = line(
+            json!({"uuid":"b","parentUuid":"a","type":"user","model":"p::m",
+            "message":{"content":"Plan."},"permissionMode":"plan"}),
+        );
+        let abandoned = line(
+            json!({"uuid":"c","parentUuid":"b","type":"user","model":"p::m",
+            "message":{"content":"Changed."},"permissionMode":"acceptEdits"}),
+        );
+        let branch = line(json!({"uuid":"d","parentUuid":"b","type":"title","title":"Branch"}));
+        let read = |lines: &[&str]| {
+            fs::write(&path, lines.join("\n")).unwrap();
+            store.open(&saved(&path).unwrap()).unwrap().1.saved_mode
+        };
+        assert_eq!(read(&[&accept]), Some(Mode::AcceptEdits));
+        assert_eq!(
+            read(&[&accept, &plan, &abandoned, &branch]),
+            Some(Mode::Plan)
+        );
+        assert_eq!(read(&[&accept, &plan, &abandoned]), Some(Mode::AcceptEdits));
+        for bad in [
+            line(
+                json!({"uuid":"b","parentUuid":"a","type":"permission-mode","permissionMode":"future"}),
+            ),
+            line(json!({"uuid":"b","parentUuid":"a","type":"permission-mode"})),
+            line(
+                json!({"uuid":"b","parentUuid":"a","type":"user","model":"p::m",
+                "message":{"content":"Next."},"permissionMode":false}),
+            ),
+            plan.replace("Plan.", "damaged"),
+            "{".into(),
+        ] {
+            assert_eq!(read(&[&accept, &bad]), None, "{bad}");
+        }
+    }
+
     #[test]
     fn tool_search_malformed_flag_keeps_siblings_on_reopen() {
         use crate::adapters::output::tools::Local;
@@ -1787,7 +2182,8 @@ mod tests {
         let bytes = [calls, results]
             .map(|v| with_checksum(v.as_object().unwrap().clone()))
             .join("\n");
-        let reopened = journal::reopen(decode_records(bytes.as_bytes(), |_| {}).0);
+        let reopened =
+            journal::reopen(decode_records(bytes.as_bytes(), "s", Path::new("."), |_| {}).records);
         assert_eq!(
             reopened.history[1],
             Message::UserBlocks(vec![

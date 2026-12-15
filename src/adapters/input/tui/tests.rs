@@ -3337,10 +3337,10 @@ fn resume_keeps_approved_paths() {
         directories: Vec::new(),
         ..launch
     };
-    let actions = shell_actions(&root, &permissions, &added);
+    let actions = shell_actions(&root, &permissions, &added, &cli::Reopen::New, None);
     let expected = [settings, b, a];
     assert_eq!(actions.lock().unwrap().places().additional(), expected);
-    let (_, places, _) = shell_permissions(&root, &permissions, &added);
+    let (_, places, _) = shell_permissions(&root, &permissions, &added, None, ModeOpening::Picker);
     assert_eq!(places.additional(), expected);
 }
 
@@ -4956,6 +4956,563 @@ fn esc_inside_an_input_is_a_plain_no() {
 const ACCEPT_EDITS_FOOTER: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
 const PLAN_FOOTER: &str = "  ⏸ plan mode on (shift+tab to cycle)";
 
+fn mode_from_other_workspace(id: &str) -> Option<Mode> {
+    use crate::adapters::output::journal::Projects;
+    use crate::application::session::Store;
+    let scratch = Scratch::new("other-workspace");
+    let mut store = Projects {
+        data: scratch.0.clone(),
+        workspace: scratch.0.clone(),
+        entrypoint: Entrypoint::Shell,
+        recipient: None,
+    };
+    store
+        .create(id)
+        .append_prompt(&routed("First."), Some(Mode::AcceptEdits))
+        .unwrap();
+    let saved = store.find(id).unwrap();
+    assert_eq!(store.read(&saved).saved_mode, Some(Mode::AcceptEdits));
+    store.workspace = scratch.0.join("other");
+    let found = store.find(id).unwrap();
+    assert_eq!(found.location, saved.location);
+    store.open(&found).unwrap().1.saved_mode
+}
+
+#[test]
+fn resume_mode_measurements() {
+    use Mode::{AcceptEdits as A, BypassPermissions as B, Default as D, DontAsk as N, Plan as P};
+    use ModeOpening::{Launch, Picker};
+    let uuid = "11111111-1111-4111-8111-111111111111";
+    let id = cli::Reopen::Resume(uuid.into());
+    let resume = Launch(Opener::Shell, &id);
+    let continue_session = Launch(Opener::Shell, &cli::Reopen::Continue);
+    let fork_id = cli::Reopen::Fork {
+        source: Box::new(id.clone()),
+        id: None,
+    };
+    let fork = Launch(Opener::Shell, &fork_id);
+    let continue_fork = cli::Reopen::Fork {
+        source: Box::new(cli::Reopen::Continue),
+        id: None,
+    };
+    let named_fork = cli::Reopen::Fork {
+        source: Box::new(id.clone()),
+        id: Some("22222222-2222-4222-8222-222222222222".into()),
+    };
+    let print = Launch(Opener::Print, &id);
+    let fork_latest = Launch(Opener::Shell, &continue_fork);
+    let named_continue = cli::Reopen::Fork {
+        source: Box::new(cli::Reopen::Continue),
+        id: Some(uuid.into()),
+    };
+    #[rustfmt::skip]
+    let cases = [
+        // MEASURED-1 through MEASURED-4. Saved, settings default, option, opening, expected.
+        ("rm-accept", Some(A), None, None, resume, A),
+        ("rm-key-accept", Some(A), None, None, resume, A),
+        ("rm-key-plan", Some(P), None, None, resume, P),
+        ("rm-plan-left", Some(D), None, None, resume, D),
+        ("rm-option-wins", Some(P), None, Some(D), resume, D),
+        ("rm-continue", Some(P), None, None, continue_session, P),
+        ("rs-set-plan-left", Some(D), Some(P), None, resume, P),
+        ("rs-set-accept-saved-plan", Some(P), Some(A), None, resume, P),
+        ("rs-set-default-saved-accept", Some(A), Some(D), None, resume, A),
+        ("rs-picker-plan", Some(P), None, None, Picker, P),
+        ("rs-picker-default", Some(D), None, Some(A), Picker, A),
+        ("rs-fork", Some(P), None, None, fork, D),
+        ("rp-accept", Some(A), None, None, Picker, D),
+        ("rp-plan-saved-accept", Some(A), None, Some(P), Picker, P),
+        ("rp-default-saved-plan", Some(P), None, Some(D), Picker, P),
+        ("rp-accept-saved-plan", Some(P), None, Some(A), Picker, P),
+        ("rc-continue-accept", Some(A), None, None, continue_session, A),
+        ("rf-fork-accept", Some(A), None, None, fork, A),
+        ("rs-set-plan-saved-accept", Some(A), Some(P), None, resume, A),
+        ("rk-accept-then-plan", Some(P), None, None, resume, P),
+        ("rk-default-then-accept", Some(A), None, None, resume, A),
+        ("rk-accept-then-default", Some(D), None, None, resume, D),
+        ("rc-set-plan-saved-accept", Some(A), Some(P), None, continue_session, A),
+        ("rc-set-accept-saved-plan", Some(P), Some(A), None, continue_session, P),
+        ("rf-continue-fork-accept", Some(A), None, None, fork_latest, A),
+        ("rf-set-plan-saved-accept", Some(A), Some(P), None, fork, A),
+        ("rs-set-dontask-saved-accept", Some(A), Some(N), None, resume, A),
+        ("rp-dontask-saved-plan", Some(P), None, Some(N), Picker, P),
+        // Unmeasured changes keep the launch mode.
+        ("resume-dontAsk-plan", Some(P), Some(N), None, resume, N),
+        ("resume-bypass-accept", Some(A), Some(B), None, resume, B),
+        ("resume-bypass", Some(P), Some(B), None, resume, B),
+        ("other-workspace", mode_from_other_workspace(uuid), None, None, resume, D),
+        ("picker-dontAsk-accept", Some(A), Some(N), None, Picker, N),
+        ("picker-bypass", Some(P), Some(B), None, Picker, B),
+        ("continue-dontAsk-plan", Some(P), Some(N), None, continue_session, N),
+        ("continue-dontAsk", Some(A), Some(N), None, continue_session, N),
+        ("continue-bypass", Some(A), Some(B), None, continue_session, B),
+        ("continue-fork-plan", Some(A), Some(P), None, fork_latest, P),
+        ("continue-fork-saved-plan", Some(P), None, None, fork_latest, D),
+        ("continue-fork-dontAsk", Some(A), Some(N), None, fork_latest, N),
+        ("continue-fork-bypass", Some(A), Some(B), None, fork_latest, B),
+        ("continue-fork-option", Some(A), None, Some(D), fork_latest, D),
+        ("named-continue-fork", Some(A), None, None, Launch(Opener::Shell, &named_continue), D),
+        ("named-fork", Some(A), None, None, Launch(Opener::Shell, &named_fork), D),
+        ("fork-accept", Some(P), Some(A), None, fork, A),
+        ("fork-dontAsk", Some(A), Some(N), None, fork, N),
+        ("fork-bypass", Some(A), Some(B), None, fork, B),
+        ("dontAsk", Some(N), None, None, resume, D),
+        ("bypass", Some(B), Some(P), None, resume, P),
+        ("unknown", Mode::parse("future"), Some(P), None, resume, P),
+        ("unreadable", None, None, None, resume, D),
+        ("print-accept", Some(A), None, None, print, D),
+        ("print-plan", Some(P), Some(A), None, print, A),
+        ("bare-resume", Some(A), None, None, Launch(Opener::Shell, &cli::Reopen::Pick), D),
+        ("fork-option", Some(A), None, Some(D), fork, D),
+        ("continue-option", Some(A), None, Some(N), continue_session, N),
+    ];
+    let mut failures = Vec::new();
+    for (case, saved, setting, option, opening, expected) in cases {
+        let settings = permission::SourceSettings {
+            default_mode: setting.map(Some),
+            ..Default::default()
+        };
+        let launch = permission::Launch {
+            mode: option,
+            ..Default::default()
+        };
+        let start = Policy::new(&launch, &[(Source::User, &settings)], true).mode;
+        let actual = resumed_mode(start, saved, &launch, opening);
+        if actual != expected {
+            failures.push((case, actual, expected));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn resume_mode_picker_footer_and_first_request() {
+    for (case, saved, option, footer) in [
+        ("rp-accept", Mode::AcceptEdits, None, ""),
+        ("rs-picker-plan", Mode::Plan, None, PLAN_FOOTER),
+        (
+            "rp-accept-saved-plan",
+            Mode::Plan,
+            Some(Mode::AcceptEdits),
+            PLAN_FOOTER,
+        ),
+    ] {
+        let scratch = Scratch::new("picker-mode");
+        let mut boot = Boot::default();
+        let mut policy = Policy::default();
+        policy.mode = option.unwrap_or_default();
+        let (mut shell, record) = tool_shell(&mut boot, vec![text("Done.")], policy, None);
+        shell.workspace = scratch.0.clone();
+        shell.permissions.mode = option;
+        let reopened = Reopened {
+            saved_mode: Some(saved),
+            ..Default::default()
+        };
+        let opened = Opened {
+            id: "picked".into(),
+            recorder: cleared_journal(&scratch),
+            reopened,
+        };
+        assert!(shell
+            .resume_selected(Resume::Picker("/resume".into()), Some(opened), |_, _| {
+                panic!("empty history needs no transfer")
+            })
+            .unwrap());
+        assert_eq!(shell.screen()[39], footer, "{case}");
+        shell.prompt("Next.");
+        let requests = record.provider.requests();
+        let messages = &requests[0].messages;
+        assert_eq!(
+            messages
+                .iter()
+                .any(crate::application::tools::plan::is_reminder),
+            saved == Mode::Plan,
+            "{case}"
+        );
+        assert!(!messages
+            .iter()
+            .any(crate::application::tools::plan::is_exit));
+    }
+}
+
+#[test]
+fn resume_mode_picker_waits_for_consent() {
+    use crate::adapters::output::journal::Projects;
+    use crate::application::session::Store;
+
+    let scratch = Scratch::new("mode-consent");
+    let store = Projects {
+        workspace: scratch.0.clone(),
+        data: scratch.0.join("data"),
+        entrypoint: Entrypoint::Shell,
+        recipient: None,
+    };
+    let id = "11111111-1111-4111-8111-111111111111";
+    let mut writer = store.create(id);
+    writer
+        .append_prompt(&routed("Original."), Some(Mode::Plan))
+        .unwrap();
+    writer.append(&Record::Message(assistant("Done."))).unwrap();
+    drop(writer);
+    let picked = store.find(id).unwrap();
+
+    let mut boot = Boot::default();
+    let target = openai().shared();
+    let launch = permission::Launch {
+        mode: Some(Mode::AcceptEdits),
+        ..Default::default()
+    };
+    let actions = shell_actions(&store.workspace, &launch, &[], &cli::Reopen::New, None);
+    let judgement = actions.lock().unwrap().judgement();
+    let conversation = talk(chat(std::slice::from_ref(&target)))
+        .0
+        .with_actions(actions, Box::new(|_| {}));
+    let mut shell = shell(&mut boot, conversation);
+    shell.permissions = launch;
+    shell.workspace = store.workspace.clone();
+    shell.session_data = Some(store.data.clone());
+    shell.enter("/login openai");
+    assert!(shell.clear("/clear".into()));
+    let current = store.find(&shell.session).unwrap();
+    let before = judgement.lock().unwrap().clone();
+    let unchanged = |shell: &Shell| {
+        assert_eq!(shell.session, current.id);
+        assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+        assert_eq!(*judgement.lock().unwrap(), before);
+        assert!(target.requests().is_empty());
+        for saved in [&current, &picked] {
+            assert!(!std::fs::read_to_string(&saved.location)
+                .unwrap()
+                .contains("permission-mode"));
+        }
+    };
+    for (answer, proceed) in [("\r", false), ("\x1b[A\r", true)] {
+        let opened = sessions::open_selected(&store, picked.clone()).unwrap();
+        assert_eq!(opened.reopened.saved_mode, Some(Mode::Plan));
+        let mut asked = false;
+        let source = Resume::Picker("/resume".into());
+        let switched = shell
+            .resume_selected(source, Some(opened), |shell, dialog| {
+                asked = true;
+                unchanged(shell);
+                assert!(matches!(dialog, Dialog::Transfer("openai")));
+                ask_with(&mut terminal::scripted(answer), shell.boot, dialog, |_| {
+                    Ok(())
+                })
+            })
+            .unwrap();
+        assert!(asked);
+        assert_eq!(switched, proceed);
+        if !proceed {
+            unchanged(&shell);
+        }
+    }
+    assert_eq!(shell.session, id);
+    assert_eq!(shell.conversation.mode(), Mode::Plan);
+    assert!(target.requests().is_empty());
+}
+
+fn mode_rows(path: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|row: &serde_json::Value| {
+            row["type"] == "permission-mode"
+                || row["type"] == "user" && row["permissionMode"].is_string()
+        })
+        .collect()
+}
+
+#[test]
+fn resume_mode_previous_keeps_current_mode() {
+    for (saved, current) in [
+        (Mode::AcceptEdits, Mode::Default),
+        (Mode::Plan, Mode::AcceptEdits),
+    ] {
+        let scratch = Scratch::new("mode-previous");
+        let data = scratch.0.join("data");
+        let mut boot = Boot::default();
+        let mut policy = Policy::default();
+        policy.mode = saved;
+        let (mut shell, _) =
+            tool_shell(&mut boot, vec![text("First."), text("Next.")], policy, None);
+        shell.workspace = scratch.0.clone();
+        shell.session_data = Some(data.clone());
+        assert!(shell.clear("/clear".into()));
+        let previous = shell.session.clone();
+        let path = crate::adapters::output::journal::path(&data, &scratch.0, &previous);
+        shell.prompt("Original.");
+        assert!(shell.clear("/clear".into()));
+        shell.key(Key::BackTab);
+        shell.key(Key::BackTab);
+        assert_eq!(shell.conversation.mode(), current);
+        shell.enter("/rewind");
+        shell.key(Key::Home);
+        approve_previous(&mut shell);
+        assert_eq!(shell.session, previous);
+        assert_eq!(shell.conversation.mode(), current);
+        shell.prompt("Follow up.");
+        let rows = mode_rows(&path);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["permissionMode"], saved.name());
+        assert_eq!(rows[1]["type"], "user");
+        assert_eq!(rows[1]["permissionMode"], current.name());
+    }
+}
+
+fn assert_one_mode_key(path: &Path) {
+    let rows = mode_rows(path);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0]["type"], "user");
+    assert_eq!(rows[0]["permissionMode"], "default");
+    assert_eq!(rows[1]["type"], "permission-mode");
+    assert_eq!(rows[1]["modeKey"], true);
+    assert_eq!(rows[1]["permissionMode"], "acceptEdits");
+}
+
+#[test]
+fn resume_mode_key_before_withdrawal() {
+    let scratch = Scratch::new("mode-withdraw");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = gated_plan_turn(&mut boot, Mode::Default, vec![]);
+    let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter("A");
+    shell.key(Key::BackTab);
+    assert_one_mode_key(&path);
+    shell.wait(|_| !provider.requests().is_empty());
+    let (control, _) = shell.conversation.turn_control();
+    shell.key(Key::Esc);
+    assert!(control.stopped());
+    assert_eq!(shell.composer.draft().text(), "A");
+    assert!(shell.transcript.is_empty());
+    drop(release);
+    shell.wait(|s| s.conversation.can_resume());
+    assert_one_mode_key(&path);
+    shell.key(Key::CtrlU);
+    shell.prompt("B");
+    assert_eq!(provider.requests()[1].messages, [user("B")]);
+}
+
+#[test]
+fn resume_mode_key_while_stopping() {
+    let scratch = Scratch::new("mode-stopping");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let call = bash_call("held", "echo held", "Print held");
+    let (mut shell, record) = journal_shell(&mut boot, vec![vec![call]], allow_bash(), None, &path);
+    let steps = shell.conversation.hold_steps();
+    shell.enter("A");
+    at_step(&steps, ToolStep::Running).send(()).unwrap();
+    let resume = at_step(&steps, ToolStep::Bash);
+    drop(steps);
+    let (control, _) = shell.conversation.turn_control();
+    shell.input_step(Instant::now(), |shell| shell.key(Key::Esc));
+    assert!(control.stopped());
+    shell.input_step(Instant::now(), |shell| shell.key(Key::BackTab));
+    assert!(shell.conversation.turn_running());
+    assert!(control.stopped());
+    assert_one_mode_key(&path);
+    resume.send(()).unwrap();
+    finish_turn(&mut shell);
+    assert_eq!(record.ran(), ["echo held"]);
+    assert_eq!(record.provider.requests().len(), 1);
+    assert_eq!(shell.screen()[8..=10], no_result_rows("echo held"));
+    assert_one_mode_key(&path);
+}
+
+#[test]
+fn resume_mode_records_the_prompt_before_a_later_key_change() {
+    let scratch = Scratch::new("mode-key");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(
+        &mut boot,
+        vec![text("Done.")],
+        Policy::default(),
+        None,
+        &path,
+    );
+    shell.key(Key::BackTab);
+    assert!(!path.exists());
+    shell.prompt("First.");
+    let before = std::fs::read_to_string(&path).unwrap();
+    assert!(!before.contains("\"permissionMode\":\"plan\""));
+    shell.key(Key::BackTab);
+    assert_eq!(shell.screen()[39], PLAN_FOOTER);
+    drop(shell);
+    let raw = std::fs::read_to_string(path).unwrap();
+    let rows: Vec<serde_json::Value> = raw
+        .lines()
+        .map(|r| serde_json::from_str(r).unwrap())
+        .collect();
+    let prompt = rows.iter().find(|r| r["type"] == "user").unwrap();
+    assert_eq!(prompt["permissionMode"], "acceptEdits");
+    // MEASURED-4.md, rk-accept-then-plan. The key records a separate transition.
+    assert_eq!(rows.last().unwrap()["type"], "permission-mode");
+    assert_eq!(rows.last().unwrap()["permissionMode"], "plan");
+    assert_eq!(rows.last().unwrap()["modeKey"], true);
+}
+
+#[test]
+fn resume_mode_failed_turn() {
+    let mut boot = Boot::default();
+    let scratch = Scratch::new("mode-error");
+    let path = scratch.0.join("session.jsonl");
+    let writer = Writer::create(path.clone(), Path::new(r"D:\p\ws"), Entrypoint::Shell);
+    let (mut shell, release) = scripted(
+        &mut boot,
+        vec![],
+        Some(TurnError::Answered(Box::new(Answer {
+            status: 400,
+            message: "bad request".into(),
+            ..Answer::default()
+        }))),
+    );
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.enter("First.");
+    release.send(()).unwrap();
+    shell.wait(|s| !s.conversation.busy());
+    shell.key(Key::BackTab);
+    drop(shell);
+    let after = journal::reopen(kept(&path));
+    assert_eq!(
+        after.records.last(),
+        Some(&Record::PermissionMode {
+            mode: Mode::AcceptEdits,
+            by_key: true
+        })
+    );
+    let before = journal::reopen(after.records[..after.records.len() - 1].to_vec());
+    assert!(matches!(
+        before.records.last(),
+        Some(Record::TurnError { .. })
+    ));
+    assert!(after.repairs.is_empty());
+    assert_eq!(after.history, before.history);
+    assert_eq!(
+        conversation::preview(&after.records),
+        conversation::preview(&before.records)
+    );
+    let (shell, _) = journal_shell(&mut boot, vec![], Policy::default(), None, &path);
+    assert!(shell.screen().iter().any(|row| row.contains("bad request")));
+}
+
+#[test]
+fn resume_mode_during_call() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let run = |cycle| {
+        let scratch = Scratch::new("mode-call");
+        let path = scratch.0.join("session.jsonl");
+        let mut boot = Boot::default();
+        let release = Arc::new(AtomicBool::new(false));
+        let call = bash_call("held", "echo held", "Print held");
+        let (mut shell, record) = journal_shell(
+            &mut boot,
+            vec![vec![call], text("Done.")],
+            allow_bash(),
+            Some(("echo held", release.clone())),
+            &path,
+        );
+        shell.enter("First.");
+        shell.wait(|_| !record.ran().is_empty());
+        shell.enter("Waiting.");
+        if cycle {
+            shell.key(Key::BackTab);
+        }
+        release.store(true, Ordering::SeqCst);
+        shell.wait(|s| !s.conversation.busy());
+        assert!(shell.queue.is_empty());
+        drop(shell);
+        assert_eq!(
+            kept(&path).contains(&Record::PermissionMode {
+                mode: Mode::AcceptEdits,
+                by_key: true
+            }),
+            cycle
+        );
+        let mut policy = allow_bash();
+        if cycle {
+            policy.mode = Mode::AcceptEdits;
+        }
+        let (mut resumed, record) =
+            journal_shell(&mut boot, vec![text("OK.")], policy, None, &path);
+        let rows = resumed.transcript.clone();
+        resumed.prompt("Next.");
+        (rows, record.provider.requests()[0].messages.clone())
+    };
+    assert_eq!(run(false), run(true));
+}
+
+#[test]
+fn resume_mode_no_new_prompt() {
+    let scratch = Scratch::new("mode-no-prompt");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let (mut first, _) = journal_shell(
+        &mut boot,
+        vec![text("Done.")],
+        Policy::default(),
+        None,
+        &path,
+    );
+    first.key(Key::BackTab);
+    first.prompt("First.");
+    drop(first);
+    let before = std::fs::read(&path).unwrap();
+    drop(journal_shell(
+        &mut boot,
+        vec![],
+        Policy::default(),
+        None,
+        &path,
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let (mut resumed, _) = journal_shell(&mut boot, vec![], Policy::default(), None, &path);
+    resumed.key(Key::BackTab);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    resumed.key(Key::BackTab);
+    drop(resumed);
+    assert_eq!(
+        kept(&path).last(),
+        Some(&Record::PermissionMode {
+            mode: Mode::Plan,
+            by_key: true
+        })
+    );
+}
+
+#[test]
+fn resume_mode_permission_choice() {
+    let scratch = Scratch::new("mode-choice");
+    let path = scratch.0.join("session.jsonl");
+    let mut boot = Boot::default();
+    let call = write_call("w", r"D:\p\ws\note.txt", "note");
+    let (mut shell, _) = journal_shell(
+        &mut boot,
+        vec![vec![call], text("Done.")],
+        Policy::default(),
+        None,
+        &path,
+    );
+    shell.enter("Write.");
+    shell.wait(|s| s.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Char('2'));
+    shell.wait(|s| !s.conversation.busy());
+    assert_eq!(shell.conversation.mode(), Mode::AcceptEdits);
+    drop(shell);
+    assert!(kept(&path).contains(&Record::PermissionMode {
+        mode: Mode::AcceptEdits,
+        by_key: false
+    }));
+}
+
 #[test]
 fn turn_keys_undrawn_write() {
     let mut boot = Boot::default();
@@ -5529,7 +6086,18 @@ fn plan_reminder_reopen_outside_plan() {
     let saved = kept(&journal);
     assert!(saved.iter().any(|r| matches!(r,
         Record::PlanExit { message, path: None } if message == &exit)));
-    assert!(saved.contains(&Record::PermissionMode(Mode::Default)));
+    // MEASURED-1.md, rm-option-wins. The resumed prompt records default.
+    // Sending the pending exit reminder is not another change of mode.
+    let raw = std::fs::read_to_string(&journal).unwrap();
+    let status = raw
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|row| row["message"]["content"] == "Status?")
+        .unwrap();
+    assert_eq!(status["permissionMode"], Mode::Default.name());
+    assert!(!saved
+        .iter()
+        .any(|r| matches!(r, Record::PermissionMode { .. })));
 }
 
 #[test]

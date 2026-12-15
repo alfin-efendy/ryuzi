@@ -212,6 +212,7 @@ pub struct Launched {
     pub models: Models,
     pub key: Vec<EnvironmentKey>,
     pub permissions: permission::Launch,
+    pub reopen: cli::Reopen,
     /// Bare `--resume` defers opening until the picker returns a selection.
     pub opened: Option<Opened>,
     pub plugin_dirs: Vec<String>,
@@ -227,6 +228,8 @@ fn shell_permissions(
     workspace: &Path,
     launch: &permission::Launch,
     approved: &[PathBuf],
+    saved: Option<Mode>,
+    opening: ModeOpening<'_>,
 ) -> (Policy, Places, Service) {
     let (web_search, sources) = settings::tool_settings(workspace);
     let sources: Vec<_> = sources
@@ -246,16 +249,71 @@ fn shell_permissions(
         places.add(folder.clone());
     }
     let mut policy = Policy::new(launch, &sources, true);
-    policy.mode = interactive_start(policy.mode);
+    // Check the configured mode before the shell's bypass fallback to default.
+    policy.mode = interactive_start(resumed_mode(policy.mode, saved, launch, opening));
     (policy, places, web_search)
+}
+
+#[derive(Clone, Copy)]
+enum ModeOpening<'a> {
+    Launch(Opener, &'a cli::Reopen),
+    Picker,
+}
+
+fn resumed_mode(
+    start: Mode,
+    saved: Option<Mode>,
+    launch: &permission::Launch,
+    opening: ModeOpening<'_>,
+) -> Mode {
+    use cli::Reopen::{Continue, Fork, Resume};
+    use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
+    use ModeOpening::{Launch, Picker};
+    let Some(mode @ (Plan | AcceptEdits)) = saved else {
+        return start;
+    };
+    if launch.skip || start == BypassPermissions {
+        return start;
+    }
+    // MEASURED-1 through MEASURED-4. The in-shell picker can override an option.
+    match opening {
+        Picker if mode == Plan => Plan,
+        _ if launch.mode.is_some() => start,
+        Launch(Opener::Shell, Resume(id)) if sessions::is_uuid(id) => {
+            if start == DontAsk && mode == Plan {
+                start
+            } else {
+                mode
+            }
+        }
+        Launch(Opener::Shell, Continue) if start != DontAsk => mode,
+        Launch(Opener::Shell, Fork { source, id: None }) if mode == AcceptEdits => {
+            match source.as_ref() {
+                Resume(id) if sessions::is_uuid(id) && matches!(start, Default | Plan) => {
+                    AcceptEdits
+                }
+                Continue if start == Default => AcceptEdits,
+                _ => start,
+            }
+        }
+        _ => start,
+    }
 }
 
 fn shell_actions(
     workspace: &Path,
     launch: &permission::Launch,
     approved: &[PathBuf],
+    reopen: &cli::Reopen,
+    saved: Option<Mode>,
 ) -> SharedActions {
-    let (policy, places, web_search) = shell_permissions(workspace, launch, approved);
+    let (policy, places, web_search) = shell_permissions(
+        workspace,
+        launch,
+        approved,
+        saved,
+        ModeOpening::Launch(Opener::Shell, reopen),
+    );
     let effects: Box<dyn Effects + Send> =
         Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
     let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
@@ -521,7 +579,13 @@ fn session<P: Profile>(
     // trusted, and go with every prompt's request (ADR 0026, ADR 0044). The environment names the
     // working directories the Actions judge against: the settings' and the accepted `--add-dir`
     // folders (read-outside-prompt-120x40.json, cases[1]).
-    let actions = shell_actions(&workspace, &permissions, &added);
+    let actions = shell_actions(
+        &workspace,
+        &permissions,
+        &added,
+        &launch.reopen,
+        opened.reopened.saved_mode,
+    );
     let (additional, offers_bash) = actions
         .lock()
         .map(|shared| {
@@ -1602,8 +1666,13 @@ impl Shell<'_> {
         match source {
             Resume::Picker(_) => {
                 opened.recorder.mark_resumed();
-                let (policy, places, service) =
-                    shell_permissions(&self.workspace, &self.permissions, &self.approved);
+                let (policy, places, service) = shell_permissions(
+                    &self.workspace,
+                    &self.permissions,
+                    &self.approved,
+                    opened.reopened.saved_mode,
+                    ModeOpening::Picker,
+                );
                 self.conversation.resume_session(policy, places, service);
             }
             Resume::Previous(_) => {

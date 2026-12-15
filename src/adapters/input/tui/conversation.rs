@@ -513,11 +513,14 @@ impl TurnLog {
                 }
                 Record::PlanResult { message, review }
             }
-            Some(tools::RecordDetail::Exit(path, mode)) => {
+            Some(tools::RecordDetail::Exit(path, _)) => {
+                // The shell recorded the transition when the user made it.
+                // A reminder can arrive after a newer key or prompt.
+                let record = Record::PlanExit { message, path };
                 if let Some(journal) = &mut recorder {
-                    journal.exited_plan(&message, path.clone(), mode)?;
+                    journal.append(record.clone())?;
                 }
-                Record::PlanExit { message, path }
+                record
             }
             Some(tools::RecordDetail::PlanWrite(change, owner)) => {
                 let record = Record::PlanWrite(message, owner);
@@ -1544,7 +1547,7 @@ fn transcript(
             Record::PlanWrite(..)
             | Record::PlanInterruption(_)
             | Record::PlanExit { .. }
-            | Record::PermissionMode(_)
+            | Record::PermissionMode { .. }
             | Record::PlanResult { .. } => {}
             Record::Message(Message::UserBlocks(blocks))
             | Record::InvalidResultFlags {
@@ -2657,6 +2660,22 @@ impl Conversation {
             Mode::Plan | Mode::DontAsk | Mode::BypassPermissions => Mode::Default,
         };
         judged.cycle_by_key(mode);
+        drop(judged);
+        // The prompt is written asynchronously. A key just after Enter must
+        // follow it in the journal even if the worker has not started yet.
+        if let Some(running) = &mut self.running {
+            let _ = running.recorded();
+        }
+        self.record_mode(mode, true);
+    }
+
+    fn record_mode(&self, mode: Mode, by_key: bool) {
+        self.record(|journal| {
+            if journal.kept() {
+                journal.append(Record::PermissionMode { mode, by_key })?;
+            }
+            Ok(())
+        });
     }
 
     pub fn with_effort(mut self, effort: Effort) -> Self {
@@ -3431,8 +3450,13 @@ impl Conversation {
                 }
             }
             Some(Panel::Plan(dialog)) => {
+                let before = tools::judged(&self.judgement).shell_mode();
                 if dialog.key(key, size, &self.judgement, transcript) {
                     self.panel = None;
+                    let mode = self.mode();
+                    if mode != before {
+                        self.record_mode(mode, false);
+                    }
                 }
             }
             // Up from the first choice wraps to the last; Down on the last stays there, and each
@@ -3729,6 +3753,9 @@ impl Conversation {
                 save(rule);
             }
             let (grant, added) = tools::judged(&self.judgement).accept(&prompt.question.offer);
+            if grant == permission::Grant::Mode {
+                self.record_mode(self.mode(), false);
+            }
             Answer::Granted(grant, added)
         };
         if let Some(running) = self.running.as_mut() {
@@ -4248,7 +4275,7 @@ impl Conversation {
                 let mut running = start(
                     outgoing,
                     line.clone(),
-                    prompt,
+                    (prompt, self.mode()),
                     attached,
                     actions,
                     journal,
@@ -4351,7 +4378,7 @@ impl Conversation {
         let mut running = start(
             outgoing,
             ended.prompt,
-            recorded,
+            (recorded, self.mode()),
             Vec::new(),
             actions,
             journal,
@@ -6541,7 +6568,7 @@ fn switch_rows(panel: &Switch, width: usize) -> Vec<String> {
 fn start(
     outgoing: Outgoing,
     prompt: String,
-    recorded: Message,
+    (recorded, mode): (Message, Mode),
     attached: Vec<Attachment>,
     actions: Option<SharedActions>,
     journal: Option<SharedRecorder>,
@@ -6560,7 +6587,7 @@ fn start(
             journal
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .prompt_message(&attached, &recorded, &outgoing.model())
+                .prompt_message(&attached, &recorded, &outgoing.model(), Some(mode))
         });
         let _ = ready.send(first.clone());
         if let Err(why) = first {

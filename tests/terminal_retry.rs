@@ -245,6 +245,48 @@ fn failed_turn_wire_blocks() {
     }
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_mode_after_turn_error() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let mock = mock(&probe, &["status:400;x-should-retry=false"]);
+    let env = provider(&mock);
+    let id = "3b9c2f4e-8a1d-4c6b-9e7f-1a2b3c4d5e6f";
+    let mut steps = send("FAIL_A");
+    steps.push(wait_for("failed", "API Error: 400"));
+    steps.extend(exit_steps());
+    let first = probe.launch_with(
+        &["--session-id", id, "--permission-mode", "acceptEdits"],
+        &workspace,
+        SIZE,
+        &steps,
+        &env,
+    );
+    assert_eq!(first.exit_code(), 0);
+    let projects = probe.profile.join("projects");
+    let journal = common::shell::tree(&projects)
+        .into_iter()
+        .find(|file| file.ends_with(&format!("{id}.jsonl")))
+        .unwrap();
+    let raw = fs::read_to_string(projects.join(journal)).unwrap();
+    let rows: Vec<serde_json::Value> = raw
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let prompt = rows.iter().find(|row| row["type"] == "user").unwrap();
+    assert_eq!(prompt["permissionMode"], "acceptEdits");
+    assert!(rows.iter().any(|row| row["type"] == "turn-error"));
+
+    let mut steps = vec![wait_for("resumed", "API Error: 400")];
+    steps.extend(exit_steps());
+    let second = probe.launch_with(&["--resume", id], &workspace, SIZE, &steps, &env);
+    assert_eq!(second.exit_code(), 0);
+    assert!(row(second.screen("resumed"), 39).contains("accept edits on"));
+    assert_eq!(mock.finish().len(), 1);
+}
+
 /// fixtures/terminal/x-should-retry-120x40.json (evidence
 /// e1aafdea-1234-40a7-b0db-df8d9cd13af2): a 429 or a 500 marked `x-should-retry: false` ends the
 /// Turn after one request with the comparator's notice under the prompt; after the 500 the

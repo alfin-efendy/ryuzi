@@ -978,7 +978,7 @@ fn record_prompt(
     let prompt = Message::User(prompt.to_owned());
     let recorded = session
         .recorder
-        .prompt_message(attached, &prompt, &outgoing.model());
+        .prompt_message(attached, &prompt, &outgoing.model(), None);
     recorded.map_err(|why| {
         fail(&TurnError::Failed(format!(
             "the Session could not be recorded: {why}"
