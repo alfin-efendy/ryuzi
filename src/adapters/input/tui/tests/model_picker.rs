@@ -78,6 +78,36 @@ fn open(shell: &mut Shell) {
 }
 
 #[test]
+fn esc_returns_to_composer_after_help_model_and_effort() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = picker(&mut boot);
+    for (command, title, footer) in [
+        ("/help", "Help  General", "  ←/→ to switch · Esc to close"),
+        (
+            "/model",
+            "Select model",
+            "  ↑/↓ to navigate · Enter to save · Esc to cancel",
+        ),
+        (
+            "/effort",
+            "Effort · medium",
+            " ←→ to move · Enter for this session · Esc to cancel",
+        ),
+    ] {
+        shell.enter(command);
+        let screen = shell.screen();
+        assert!(shell.conversation.modal());
+        assert!(screen.iter().any(|row| row.contains(title)), "{command}");
+        assert_eq!(screen[39], footer);
+        shell.key(Key::Esc);
+        assert!(!shell.conversation.modal());
+        assert_eq!(shell.screen()[39], DEFAULT_FOOTER);
+        assert!(shell.composer.draft().is_empty());
+        assert_eq!(shell.inverse(), [(37, 2)]);
+    }
+}
+
+#[test]
 fn empty_catalog_and_unlisted_effort_have_no_invented_values() {
     let mut boot = Boot::default();
     let (conversation, saves) = talk(chat(&[anthropic().shared()]));
