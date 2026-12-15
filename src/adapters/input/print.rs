@@ -1094,6 +1094,14 @@ pub fn untrusted_notices(
     notices
 }
 
+pub fn withheld_project_servers(count: usize, key: &str, state_file: &str) -> String {
+    let noun = if count == 1 { "server" } else { "servers" };
+    format!(
+        "Ignoring {count} MCP {noun} from .mcp.json: {}",
+        remedy(key, state_file)
+    )
+}
+
 /// Why a notice's setting is ignored, and how to trust the Workspace: `key`'s `projects` entry in
 /// `state_file`.
 fn remedy(key: &str, state_file: &str) -> String {

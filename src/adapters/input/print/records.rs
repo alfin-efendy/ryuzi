@@ -76,6 +76,7 @@ impl Records {
             .map(|tool| string(tool.name))
             .collect();
         self.mcp_tools.clear();
+        let builtins = tools.len();
         let mut servers = Vec::new();
         for server in actions.servers() {
             let status = if let Some(display) = &server.display_name {
@@ -91,8 +92,10 @@ impl Records {
             } else {
                 "failed"
             };
-            servers.push(json!({"name":server.name,"status":status,"source":"dynamic"}));
+            servers.push(json!({"name":server.name,"status":status,"source":server.source}));
         }
+        // Only init's tool names are sorted. The deferred list follows server order.
+        tools[builtins..].sort();
         let errors = self
             .plugin_errors
             .iter()

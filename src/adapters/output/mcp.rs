@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout};
 use std::time::Instant;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::application::tools::mcp::{CallResult, Mcp, Server, Tool};
 use crate::domain::action::ToolUse;
@@ -60,39 +60,56 @@ pub fn config(path: &str) -> Result<Vec<(String, StdioConfig)>, String> {
     }
     servers
         .iter()
-        .map(|(name, entry)| {
-            // A server's name becomes part of its tools' names, and a Provider accepts only
-            // these characters there. The comparator rewrites other names: not measured.
-            let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-            if name.is_empty() || !name.chars().all(plain) {
-                return Err(format!(
-                    "unsupported server name {name:?}: use letters, digits, _ and -"
-                ));
-            }
-            let fields = entry
-                .as_object()
-                .ok_or_else(|| format!("{name} must be an object"))?;
-            for key in fields.keys() {
-                if !matches!(key.as_str(), "command" | "args" | "env") {
-                    return Err(format!("unsupported field {key} on server {name}"));
-                }
-            }
-            let command = entry["command"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| format!("{name}.command must be a nonempty string"))?
-                .to_owned();
-            let args = serde_json::from_value(entry["args"].clone())
-                .map_err(|_| format!("{name}.args must be an array of strings"))?;
-            let env = match entry.get("env") {
-                None => BTreeMap::new(),
-                Some(env) if env.is_object() => serde_json::from_value(env.clone())
-                    .map_err(|_| format!("{name}.env values must be strings"))?,
-                Some(_) => return Err(format!("{name}.env must be an object")),
-            };
-            Ok((name.clone(), StdioConfig { command, args, env }))
-        })
+        .map(|(name, entry)| Ok((name.clone(), stdio_config(name, entry)?)))
         .collect()
+}
+
+/// Missing is normal. Leave entries uninterpreted until the Workspace is trusted.
+pub fn project_servers(workspace: &Path) -> Result<Map<String, Value>, String> {
+    let bytes = match std::fs::read(workspace.join(".mcp.json")) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(e) => return Err(format!("Cannot read .mcp.json: {e}")),
+    };
+    let mut value: Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("Invalid JSON in .mcp.json: {e}"))?;
+    match value.get_mut("mcpServers").map(Value::take) {
+        Some(Value::Object(servers)) => Ok(servers),
+        _ => Err("Expected .mcp.json to contain an mcpServers object".into()),
+    }
+}
+
+fn stdio_config(name: &str, entry: &Value) -> Result<StdioConfig, String> {
+    // A server's name becomes part of its tools' names, and a Provider accepts only
+    // these characters there. The comparator rewrites other names: not measured.
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    if name.is_empty() || !name.chars().all(plain) {
+        return Err(format!(
+            "unsupported server name {name:?}: use letters, digits, _ and -"
+        ));
+    }
+    let fields = entry
+        .as_object()
+        .ok_or_else(|| format!("{name} must be an object"))?;
+    for key in fields.keys() {
+        if !matches!(key.as_str(), "command" | "args" | "env") {
+            return Err(format!("unsupported field {key} on server {name}"));
+        }
+    }
+    let command = entry["command"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| format!("{name}.command must be a nonempty string"))?
+        .to_owned();
+    let args = serde_json::from_value(entry["args"].clone())
+        .map_err(|_| format!("{name}.args must be an array of strings"))?;
+    let env = match entry.get("env") {
+        None => BTreeMap::new(),
+        Some(env) if env.is_object() => serde_json::from_value(env.clone())
+            .map_err(|_| format!("{name}.env values must be strings"))?,
+        Some(_) => return Err(format!("{name}.env must be an object")),
+    };
+    Ok(StdioConfig { command, args, env })
 }
 
 pub struct Client {
@@ -116,17 +133,41 @@ fn session_names(env: &mut BTreeMap<String, String>, workspace: &Path, entrypoin
 
 impl Client {
     /// `entrypoint` is the launch's entry point as the journal names it.
-    pub fn start(configs: Vec<(String, StdioConfig)>, workspace: &Path, entrypoint: &str) -> Self {
+    pub fn start(
+        mut project: Map<String, Value>,
+        dynamic: Vec<(String, StdioConfig)>,
+        workspace: &Path,
+        entrypoint: &str,
+    ) -> Self {
+        for (name, _) in &dynamic {
+            project.shift_remove(name);
+        }
+        let project = project.into_iter().map(|(name, mut entry)| {
+            // mcp add writes an explicit stdio type. Other types and unknown fields
+            // leave a failed server in the inventory without launching a command.
+            if entry.get("type").is_some_and(|kind| kind == "stdio") {
+                entry.as_object_mut().unwrap().remove("type");
+            }
+            let config = stdio_config(&name, &entry).ok();
+            (name, "project", config)
+        });
+        let dynamic = dynamic
+            .into_iter()
+            .map(|(name, config)| (name, "dynamic", Some(config)));
         let mut peers = BTreeMap::new();
         let mut servers = Vec::new();
-        for (name, mut config) in configs {
-            session_names(&mut config.env, workspace, entrypoint);
+        for (name, source, config) in project.chain(dynamic) {
+            let config = config.map(|mut config| {
+                session_names(&mut config.env, workspace, entrypoint);
+                config
+            });
             let mut server = Server {
                 name,
+                source,
                 display_name: None,
                 tools: Vec::new(),
             };
-            if let Ok(mut peer) = Peer::connect(&config, workspace) {
+            if let Some(mut peer) = config.and_then(|c| Peer::connect(&c, workspace).ok()) {
                 let tools = if peer.info.capabilities["tools"].is_object() {
                     peer.list_tools()
                 } else {

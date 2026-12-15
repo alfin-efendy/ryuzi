@@ -10,6 +10,7 @@ pub trait Mcp: Send {
 
 pub struct Server {
     pub name: String,
+    pub source: &'static str,
     /// The name returned by initialize, absent on a failed connection.
     pub display_name: Option<String>,
     pub tools: Vec<Tool>,

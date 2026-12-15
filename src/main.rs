@@ -136,7 +136,7 @@ fn main() -> ExitCode {
                 .map(mcp::config)
                 .transpose()
             {
-                Ok(servers) => servers,
+                Ok(servers) => servers.unwrap_or_default(),
                 Err(message) => return cli::refuse(&format!("Error: --mcp-config: {message}"), 1),
             };
             // The system prompt options' files are read before anything else (fixtures/context/
@@ -153,7 +153,14 @@ fn main() -> ExitCode {
                 .map(|dir| instructions::normalize(&workspace.join(dir)))
                 .collect();
             let (key, trusted) = print_trust(&workspace);
-            let (web_search, tool_sources) = settings::tool_settings(&workspace);
+            let settings::ToolSettings {
+                web_search,
+                sources: tool_sources,
+                disabled_mcp_servers,
+            } = settings::read_tool_settings(
+                &workspace,
+                trusted && !options.limits.strict_mcp_config,
+            );
             let local = tool_sources
                 .iter()
                 .find(|(source, _)| *source == Source::Local)
@@ -221,9 +228,28 @@ fn main() -> ExitCode {
                 options.persist,
             )
             .with_web_search(web_search);
-            if let Some(servers) = servers {
+            let mut project = serde_json::Map::new();
+            if !options.limits.strict_mcp_config {
+                match mcp::project_servers(&workspace) {
+                    Ok(mut entries) if trusted => {
+                        entries.retain(|name, _| !disabled_mcp_servers.contains(name));
+                        project = entries;
+                    }
+                    Ok(entries) if !entries.is_empty() => {
+                        notices.push(print::withheld_project_servers(
+                            entries.len(),
+                            &profile::project_key(&key),
+                            &state_file().display().to_string(),
+                        ));
+                    }
+                    Ok(_) => {}
+                    Err(message) => notices.push(message),
+                }
+            }
+            if !project.is_empty() || !servers.is_empty() {
                 let entrypoint = adapters::output::journal::Entrypoint::Print.name();
-                actions = actions.with_mcp(mcp::Client::start(servers, &workspace, entrypoint));
+                actions =
+                    actions.with_mcp(mcp::Client::start(project, servers, &workspace, entrypoint));
             }
             if options.slash_commands {
                 let (user, project) =

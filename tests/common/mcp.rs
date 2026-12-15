@@ -3,6 +3,9 @@ use super::*;
 use serde_json::Value;
 use std::sync::OnceLock;
 
+#[path = "mcp_project.rs"]
+mod project;
+
 const NAME: &str = "mcp__peer__echo";
 const ID: &str = "toolu_c11_000001";
 
@@ -149,6 +152,19 @@ fn fields(record: &Value, expected: &Value) {
     }
 }
 
+fn record_kinds(records: &[Value]) -> Value {
+    let kinds: Vec<_> = records
+        .iter()
+        .map(|r| {
+            let kind = r["type"].as_str().unwrap();
+            r["subtype"]
+                .as_str()
+                .map_or(kind.to_owned(), |s| format!("{kind}/{s}"))
+        })
+        .collect();
+    json!(kinds)
+}
+
 fn replay(i: usize) {
     let f = fixture();
     let case = &f["cases"][i];
@@ -176,17 +192,8 @@ fn replay(i: usize) {
     }
     offered(&run, if i == 3 { "" } else { "\nmcp__peer__echo" });
     let records = lines(run.stdout());
-    let kinds: Vec<_> = records
-        .iter()
-        .map(|r| {
-            let kind = r["type"].as_str().unwrap();
-            r["subtype"]
-                .as_str()
-                .map_or(kind.to_owned(), |s| format!("{kind}/{s}"))
-        })
-        .collect();
     assert_eq!(
-        json!(kinds),
+        record_kinds(&records),
         expected
             .get("records")
             .unwrap_or(&f["cases"][0]["expect"]["records"])

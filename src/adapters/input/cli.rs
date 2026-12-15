@@ -104,6 +104,7 @@ pub const REMOTE_CONTROL_UNTRUSTED: &str = hidden::REMOTE_CONTROL_UNTRUSTED;
 #[derive(Default)]
 pub struct TurnOptions {
     pub mcp_config: Option<String>,
+    pub strict_mcp_config: bool,
     pub max_turns: Option<usize>,
     pub max_budget: Option<print::Usd>,
     pub combo_targets: Vec<crate::application::combo::Target>,
@@ -608,6 +609,10 @@ fn print(args: &[&str]) -> Result<Invocation, UsageError> {
     let mut words = args.iter().copied().peekable();
     while let Some(word) = words.next() {
         let (values, option, choices) = match word {
+            "--strict-mcp-config" => {
+                limits.strict_mcp_config = true;
+                continue;
+            }
             _ if word.starts_with("--mcp-config=") => {
                 return refused("Error: use --mcp-config followed by one JSON file path.");
             }

@@ -7,6 +7,7 @@
 
 pub mod hooks;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -617,13 +618,32 @@ fn model(settings: &Value) -> Option<String> {
 /// file with a schema error (fixtures/settings/permission-default-mode-print.json and
 /// disable-bypass-permissions-mode-print.json).
 pub fn tool_settings(workspace: &Path) -> (Service, Vec<(Source, SourceSettings)>) {
+    let settings = read_tool_settings(workspace, false);
+    (settings.web_search, settings.sources)
+}
+
+pub struct ToolSettings {
+    pub web_search: Service,
+    pub sources: Vec<(Source, SourceSettings)>,
+    pub disabled_mcp_servers: BTreeSet<String>,
+}
+
+/// Collect disabled project server names only for trusted, non-strict print runs.
+pub fn read_tool_settings(workspace: &Path, read_disabled: bool) -> ToolSettings {
     let mut service = Service::default();
+    let mut disabled_mcp_servers = BTreeSet::new();
     let sources = [Source::User, Source::Project, Source::Local]
         .into_iter()
         .filter_map(|source| {
             let file = source_file(workspace, source)?;
             let settings = serde_json::from_slice::<Value>(&fs::read(file).ok()?).ok()?;
             let permissions = permissions(&settings)?;
+            if read_disabled {
+                if let Some(names) = settings["disabledMcpjsonServers"].as_array() {
+                    disabled_mcp_servers
+                        .extend(names.iter().filter_map(Value::as_str).map(str::to_owned));
+                }
+            }
             // Either workspace file may disable search. Only the user may enable it.
             match settings.get("webSearch").and_then(Value::as_str) {
                 Some("off") => service = Service::Off,
@@ -633,7 +653,11 @@ pub fn tool_settings(workspace: &Path) -> (Service, Vec<(Source, SourceSettings)
             Some((source, permissions))
         })
         .collect();
-    (service, sources)
+    ToolSettings {
+        web_search: service,
+        sources,
+        disabled_mcp_servers,
+    }
 }
 
 /// A settings object's permission settings; `None` when one of them is invalid.

@@ -4092,6 +4092,7 @@ mod tests {
         }
         let fake = Fake(mcp::Server {
             name: "peer".into(),
+            source: "dynamic",
             display_name: Some("display".into()),
             tools: vec![mcp::Tool {
                 name: "echo".into(),
