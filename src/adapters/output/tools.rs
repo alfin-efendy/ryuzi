@@ -231,6 +231,8 @@ mod background {
         files: Vec<Output>,
         tasks: Vec<Output>,
         sessions: Vec<Output>,
+        // The last Session to leave can belong to a different Owner.
+        workspaces: Vec<PathBuf>,
     }
 
     static STARTED: Mutex<Started> = Mutex::new(Started {
@@ -238,6 +240,7 @@ mod background {
         files: Vec::new(),
         tasks: Vec::new(),
         sessions: Vec::new(),
+        workspaces: Vec::new(),
     });
 
     fn started() -> std::sync::MutexGuard<'static, Started> {
@@ -269,9 +272,12 @@ mod background {
             };
             let folder = workspace.join(session);
             let tasks = folder.join("tasks");
-            // Without a Session ID the workspace folder itself holds tasks.
-            if let Some(parent) = folder.parent() {
+            if let Some(parent) = workspace.parent() {
                 fs::create_dir_all(parent)?;
+            }
+            // Without a Session ID the workspace itself is the Session folder below.
+            if !session.is_empty() && create_dir(workspace)? {
+                kept.workspaces.push(workspace.to_owned());
             }
             if create_dir(&folder)? {
                 kept.sessions.push(entry(&folder));
@@ -318,7 +324,8 @@ mod background {
                 }
                 if !folder.session.is_empty() {
                     let parent = folder.path.parent().expect("Session under workspace");
-                    let _ = fs::remove_dir(parent);
+                    self.workspaces
+                        .retain(|workspace| workspace != parent || !remove_empty(workspace));
                 }
                 false
             });
@@ -1185,6 +1192,70 @@ mod interrupt {
 mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+
+    #[test]
+    fn task_workspace_keeps_a_preexisting_empty_folder() {
+        let root = Scratch::new("task-preexisting");
+        let workspace = root.0.join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let owner = background::Owner::default();
+        owner.create(&workspace, "session", "task").unwrap();
+        owner.remove(Some("session"));
+        assert!(!workspace.join("session").exists());
+        assert!(workspace.is_dir());
+        assert!(fs::read_dir(workspace).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn task_workspace_removes_a_new_empty_folder() {
+        let root = Scratch::new("task-new");
+        let workspace = root.0.join("workspace");
+        let owner = background::Owner::default();
+        owner.create(&workspace, "session", "task").unwrap();
+        owner.remove(Some("session"));
+        assert!(!workspace.exists());
+        assert!(root.0.is_dir());
+    }
+
+    #[test]
+    fn task_workspace_keeps_an_unregistered_session() {
+        let root = Scratch::new("task-other-session");
+        let workspace = root.0.join("workspace");
+        let owner = background::Owner::default();
+        owner.create(&workspace, "session", "task").unwrap();
+        fs::create_dir(workspace.join("other")).unwrap();
+        owner.remove(Some("session"));
+        assert!(!workspace.join("session").exists());
+        assert!(workspace.join("other").is_dir());
+    }
+
+    #[test]
+    fn task_workspace_keeps_an_unregistered_file() {
+        let root = Scratch::new("task-other-file");
+        let workspace = root.0.join("workspace");
+        let owner = background::Owner::default();
+        owner.create(&workspace, "session", "task").unwrap();
+        let other = workspace.join("other.txt");
+        fs::write(&other, "keep").unwrap();
+        owner.remove(Some("session"));
+        assert!(!workspace.join("session").exists());
+        assert_eq!(fs::read_to_string(other).unwrap(), "keep");
+    }
+
+    #[test]
+    fn task_workspace_waits_for_the_last_session() {
+        let root = Scratch::new("task-shared");
+        let workspace = root.0.join("workspace");
+        let first = background::Owner::default();
+        let second = background::Owner::default();
+        first.create(&workspace, "first", "task").unwrap();
+        let (file, _) = second.create(&workspace, "second", "task").unwrap();
+        first.remove(Some("first"));
+        assert!(!workspace.join("first").exists());
+        assert!(file.is_file());
+        second.remove(Some("second"));
+        assert!(!workspace.exists());
+    }
 
     struct ShortFile {
         file: fs::File,
