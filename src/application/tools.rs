@@ -1373,6 +1373,28 @@ fn deferred(name: &str) -> bool {
         || name.starts_with("mcp__")
 }
 
+/// The first input member `call` carries that its tool's schema in [`TOOLS`] does not name, for
+/// the tool whose refusal of an unexpected parameter is recorded: Grep (`-c` beside output_mode
+/// content, fixtures/context/grep-context-and-aliases-print.json, grep-alias-pairs). Other tools
+/// have no recorded refusal and are not checked; NotebookEdit keeps its general text by the
+/// notebook recording's identity note.
+fn unexpected_parameter(call: &ToolUse) -> Option<String> {
+    if call.name != "Grep" {
+        return None;
+    }
+    let tool = TOOLS.iter().find(|tool| tool.name == call.name)?;
+    let Ok(Value::Object(schema)) = serde_json::from_str::<Value>(tool.schema) else {
+        return None;
+    };
+    let Some(Value::Object(properties)) = schema.get("properties") else {
+        return None;
+    };
+    call.input
+        .keys()
+        .find(|key| !properties.contains_key(key.as_str()))
+        .cloned()
+}
+
 /// The edit a NotebookEdit call asks for, or none for an input the comparator's schema refuses:
 /// notebook_path and new_source must be strings, cell_id a string when given, cell_type 'code' or
 /// 'markdown', edit_mode 'replace', 'insert' or 'delete', and no other member is taken
@@ -2256,6 +2278,10 @@ impl<E: Effects> Actions<E> {
             );
             Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
         };
+        let refused = |text: String| {
+            let text = format!("<tool_use_error>{text}</tool_use_error>");
+            Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
+        };
         if let Err(text) = valid_numbers(call) {
             return match text {
                 Some(text) => Check::Refuse(
@@ -2270,13 +2296,18 @@ impl<E: Effects> Actions<E> {
         }
         let (aliased, _) = read_aliases(call);
         let call = &aliased;
+        // No recording pins an unexpected parameter against Grep's other input errors; it is
+        // refused with them, before any permission decision (fixtures/context/
+        // grep-context-and-aliases-print.json, grep-alias-pairs).
+        if let Some(parameter) = unexpected_parameter(call) {
+            return refused(format!(
+                "InputValidationError: {name} failed due to the following issue:\nAn \
+                 unexpected parameter `{parameter}` was provided"
+            ));
+        }
         if name == "NotebookEdit" && notebook_edit(call).is_none() {
             return invalid();
         }
-        let refused = |text: String| {
-            let text = format!("<tool_use_error>{text}</tool_use_error>");
-            Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
-        };
         let denied = |denial| {
             let result = ToolResult::not_run(&call.id, denial_text(name, &denial));
             match denial {

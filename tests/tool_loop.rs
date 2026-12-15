@@ -4401,7 +4401,6 @@ fn roles(body: &Json) -> Vec<&str> {
 /// JSON result, stdout keys and workspace are the recorded ones.
 #[test]
 #[cfg(windows)]
-#[ignore = "differs from the recording: -c beside output_mode content is an InputValidationError, not a content result"]
 fn print_grep_context_and_aliases_follow_the_recording() {
     let fixture = common::fixture("context/grep-context-and-aliases-print.json");
     let base = common::fixture("context/grep-tool-results-print.json");
