@@ -660,6 +660,7 @@ fn session<P: Profile>(
     composer.set_renderer(renderer);
     let mut shell = Shell {
         session_data: profile::data_dir(),
+        plugin_failures: loaded.failures.into(),
         shown,
         composer,
         skills,
@@ -1195,6 +1196,7 @@ fn dialog_key(
 /// The composer, the conversation and what they need to act on their effects.
 struct Shell<'a> {
     session_data: Option<PathBuf>,
+    plugin_failures: Arc<[crate::domain::plugin::Failure]>,
     workspace: PathBuf,
     shown: String,
     session: String,
@@ -1566,9 +1568,14 @@ impl Shell<'_> {
                     view::SHORTCUTS,
                     classic,
                 )),
-                Effect::PluginPanel(line) => self.conversation.show_plugins(
-                    plugin_panel::Panel::open(line, &self.workspace, self.session_data.as_deref()),
-                ),
+                Effect::PluginPanel(line) => {
+                    self.conversation.show_plugins(plugin_panel::Panel::open(
+                        line,
+                        &self.workspace,
+                        self.session_data.as_deref(),
+                        self.plugin_failures.clone(),
+                    ))
+                }
                 Effect::Rewind => self.conversation.show_rewind(),
                 Effect::AccountCommand(line) => self
                     .conversation

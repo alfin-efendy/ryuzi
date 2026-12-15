@@ -1,8 +1,10 @@
-//! The read-only /plugin panel (fixtures/extensions/plugin-panel-offline-120x40.json).
+//! The read-only /plugin panel (plugin-panel-offline-120x40.json and plugin-dir-120x40.json).
 //! ADR 0046 excludes the hosted directory and the comparator's bundled plugins.
 
+use std::collections::HashSet;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -10,7 +12,7 @@ use super::{view, wrap, Key};
 use crate::adapters::input::cli::plugin::reason;
 use crate::adapters::output::plugins::{self, Market, Refusal};
 use crate::adapters::output::{files, settings};
-use crate::domain::plugin::{self, Scope, Source};
+use crate::domain::plugin::{self, Failure, Scope, Source};
 
 const TABS: &str = "  Plugins  Discover   Installed   Built-in   Marketplaces   Errors ";
 const CLOSE: &str = "  ←/→ to switch · Esc to close";
@@ -34,19 +36,35 @@ const ORDER: [Tab; 5] = [
 
 pub struct Panel {
     pub line: String,
+    tabs: String,
     active: usize,
     git: bool,
+    failures: Arc<[Failure]>,
     installed: Vec<String>,
     marketplaces: Vec<String>,
     errors: Vec<String>,
 }
 
 impl Panel {
-    pub fn open(line: String, workspace: &Path, profile: Option<&Path>) -> Self {
+    pub fn open(
+        line: String,
+        workspace: &Path,
+        profile: Option<&Path>,
+        failures: Arc<[Failure]>,
+    ) -> Self {
+        // Only plugin load failures contribute to the count, even when
+        // marketplace or install records also report errors.
+        let tabs = if failures.is_empty() {
+            TABS.to_owned()
+        } else {
+            format!("{TABS}({}) ", failures.len())
+        };
         let mut panel = Self {
             line,
+            tabs,
             active: 0,
             git: files::find_on_path(if cfg!(windows) { "git.exe" } else { "git" }).is_some(),
+            failures,
             installed: Vec::new(),
             marketplaces: Vec::new(),
             errors: Vec::new(),
@@ -120,6 +138,7 @@ impl Panel {
             return;
         };
         let enabled = settings::enabled_plugins(workspace, Some(profile));
+        let failed: HashSet<_> = self.failures.iter().map(|f| f.plugin.as_str()).collect();
         let project = workspace.display().to_string();
         for (key, value) in installed {
             let corrupt = || format!("installed_plugins.json: unreadable record for {key}");
@@ -144,7 +163,7 @@ impl Panel {
                     _ => self.errors.push(corrupt()),
                 }
             }
-            if here {
+            if here && !failed.contains(key.as_str()) {
                 let source = Source::Market(market.to_owned());
                 self.installed
                     .push(if plugin::enabled(&enabled, &source, key).is_some() {
@@ -170,7 +189,7 @@ impl Panel {
 
     /// The strip is ASCII. Pan just far enough to show the active span,
     /// including the space at either end used for inverse video or brackets.
-    fn strip(&self, width: usize) -> (&'static str, usize, usize) {
+    fn strip(&self, width: usize) -> (&str, usize, usize) {
         let label = match ORDER[self.active] {
             Tab::Discover => "Discover",
             Tab::Installed => "Installed",
@@ -179,9 +198,12 @@ impl Panel {
             Tab::Errors => "Errors",
         };
         let left = TABS.find(label).unwrap() - 1;
-        let cells = label.len() + 2;
+        let cells = match ORDER[self.active] {
+            Tab::Errors => self.tabs.len() - left,
+            _ => label.len() + 2,
+        };
         let shift = (left + cells).saturating_sub(width);
-        let strip = &TABS[shift..];
+        let strip = &self.tabs[shift..];
         (
             &strip[..strip.len().min(width)],
             left.saturating_sub(shift),
@@ -214,7 +236,39 @@ impl Panel {
                 ],
             ),
             Tab::Discover => (10, 0, Vec::new()),
+            Tab::Errors if !self.failures.is_empty() => {
+                let mut body = names(&self.errors);
+                // Leave the hosted directory's two rows blank (ADR 0046).
+                let padding = if body.is_empty() { 3 } else { 1 };
+                for failure in self.failures.iter().take(height) {
+                    let id = failure.plugin.replace(char::is_control, "");
+                    body.push(format!("    ✘ {id}"));
+                    body.push(view::cut(
+                        &format!("      {}", failure.message),
+                        width.saturating_sub(2),
+                    ));
+                }
+                (13, padding, body)
+            }
             Tab::Errors => (10, 1, names(&self.errors)),
+            Tab::Installed if !self.failures.is_empty() => {
+                let mut body = vec![
+                    "  ⌕ Search installed items…".into(),
+                    String::new(),
+                    "    Needs attention".into(),
+                ];
+                for (index, failure) in self.failures.iter().take(height).enumerate() {
+                    let marker = if index == 0 { "❯" } else { " " };
+                    let id = failure.plugin.replace(char::is_control, "");
+                    let (name, source) = id.rsplit_once('@').unwrap_or((&id, "inline"));
+                    let pad = " ".repeat(19usize.saturating_sub(wrap::cells(name)).max(1));
+                    body.push(format!(
+                        "  {marker} ✘ {name}{pad}Plugin  couldn't load · 1 error · {source}"
+                    ));
+                }
+                body.extend(names(&self.installed));
+                (11, 1, body)
+            }
             Tab::Installed if self.installed.is_empty() => {
                 (8, 1, vec!["  ⌕ Search installed items…".into()])
             }
@@ -251,7 +305,10 @@ impl Panel {
 /// Only the plugin strip uses brackets in the classic renderer. A narrow
 /// screen can show any contiguous slice of the ASCII strip.
 pub fn mark_classic(strip: &mut String, column: usize, cells: usize) {
-    if cells >= 2 && column + cells <= strip.len() && TABS.contains(strip.as_str()) {
+    let base = strip
+        .split_once('(')
+        .map_or(strip.as_str(), |(base, _)| base);
+    if cells >= 2 && column + cells <= strip.len() && strip.is_ascii() && TABS.contains(base) {
         strip.replace_range(column..column + 1, "[");
         strip.replace_range(column + cells - 1..column + cells, "]");
     }
@@ -277,6 +334,7 @@ mod tests {
             "/plugin".into(),
             &profile.0.join("workspace"),
             Some(&profile.0),
+            Arc::default(),
         )
     }
 
