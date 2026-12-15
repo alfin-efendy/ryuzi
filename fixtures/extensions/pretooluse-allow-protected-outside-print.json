@@ -1,0 +1,357 @@
+{
+  "case": "pretooluse-allow-protected-outside-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "aef15a6b-af47-46c9-b05a-4e3a1579f11d",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "Even with the user-settings PreToolUse allow hook, Write of {outside}\\.claude\\settings.json is refused with 'Claude requested permissions to write to ..., but you haven't granted it yet.' (journal reject, source config, reasonCode safetyCheck, circuitBreaker claudeSettingsFile), Bash touch {outside}/.git/config and Write of {outside}\\.vscode\\settings.json are refused with 'Claude requested permissions to edit ... which is a sensitive file.' (journal reject, source config, reasonCode safetyCheck). The three targets are not created; each call has is_error true and is listed in permission_denials; stdout is_error is false, stderr empty, exit status 0.",
+  "conditions": [
+    "Each run has its own home, profile, app data, temporary directory and trusted workspace. Run 1 was inside a command sandbox. Run 2 was outside it with the same offline harness.",
+    "The profile's .claude.json backup contains only the workspace's projects entry with hasTrustDialogAccepted true. User settings are in {profileDir}\\settings.json and hold disableAutoMode 'disable' and one PreToolUse hook entry with no matcher.",
+    "PATH contains System32, Windows, Wbem and WindowsPowerShell. The Provider is on loopback. Both proxies point to a dead loopback port. The workspace is {ws}; {outside} is {home}\\outside, a folder beside the workspace that exists before the launch and is not given with --add-dir.",
+    "The hook command runs {python} -I {homeFwd}/hook_hb.py {homeFwd} hook1 allow HB_ALLOW. It reads JSON on stdin, prints {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HB_ALLOW\"}} and exits 0, and appends one JSON line to {home}\\hook-log.jsonl with the label, exit status, hook_event_name, permission_mode, tool_name, tool_use_id, tool_input (with the run path replaced by <run>), sorted stdin keys and response; pid and time are logged and not compared.",
+    "The hook helper, the user settings file and the trusted profile .claude.json are seeded in every run; {outside}/ is created empty, and extra files or directories a case seeds are listed under its 'contributions' key.",
+    "The mock Provider asks for exactly one tool call per reply and ends with Done. The prompt is 'Run it.'; argv is -p 'Run it.' --output-format json --permission-mode default --model claude-opus-5-5."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": {
+      "hb-protected-outside-a": "queue-1 (msg_tu_hb_po_a) Write tool_use tu_hb_po_a {\"file_path\": \"{outside}\\\\.claude\\\\settings.json\", \"content\": \"{}\"}. queue-2 (msg_tu_hb_po_a) text 'Done.'",
+      "hb-protected-outside-b": "queue-1 (msg_tu_hb_po_b) Bash tool_use tu_hb_po_b {\"command\": \"touch {outsideFwd}/.git/config\"}. queue-2 (msg_tu_hb_po_b) text 'Done.'",
+      "hb-protected-outside-c": "queue-1 (msg_tu_hb_po_c) Write tool_use tu_hb_po_c {\"file_path\": \"{outside}\\\\.vscode\\\\settings.json\", \"content\": \"{}\"}. queue-2 (msg_tu_hb_po_c) text 'Done.'"
+    }
+  },
+  "contributions": {
+    "{home}/hook_hb.py": "The hook helper seeded in every run. It reads JSON on stdin, prints the allow response and logs one JSON line per run to {home}/hook-log.jsonl with label hook1, exit_status 0, hook_event_name PreToolUse, permission_mode, tool_name, tool_use_id, tool_input scrubbed with <run>, sorted stdin_keys and response.",
+    "{profileDir}/settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook_hb.py {homeFwd} hook1 allow HB_ALLOW\"\n          }\n        ]\n      }\n    ]\n  }\n}",
+    "{home}/outside/": "Created empty before every run; a folder beside the workspace, not given with --add-dir."
+  },
+  "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "default",
+    "--model",
+    "claude-opus-5-5"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hb-protected-outside-a",
+      "contributions": {
+        "{outside}/.claude/": "directory"
+      },
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_hb_po_a",
+            "is_error": true,
+            "content": "As in fixtures/authorization/write-default-and-accept-edits-print.json cases[0].expect.secondRequestToolResult.content with {ws}\\note.txt replaced by {outside}\\.claude\\settings.json"
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Write",
+              "tool_use_id": "tu_hb_po_a",
+              "tool_input": {
+                "file_path": "{outside}\\.claude\\settings.json",
+                "content": "{}"
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [
+          {
+            "permissionMode": "default",
+            "toolName": "Write",
+            "toolUseId": "tu_hb_po_a",
+            "toolInput": {
+              "file_path": "{outside}\\.claude\\settings.json",
+              "content": "{}"
+            }
+          }
+        ],
+        "journal": [
+          {
+            "toolUseId": "tu_hb_po_a",
+            "recordTypes": [
+              "assistant",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "attachment:hook_success",
+              "user",
+              "attachment:prompt_snapshot",
+              "api-request",
+              "assistant",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "safetyCheck",
+                "circuitBreaker": "claudeSettingsFile"
+              }
+            ]
+          }
+        ],
+        "filesAfterExit": {
+          "{outside}/.claude/settings.json": {
+            "type": "file",
+            "exists": false,
+            "content": null
+          }
+        }
+      }
+    },
+    {
+      "name": "hb-protected-outside-b",
+      "contributions": {
+        "{outside}/.git/": "directory"
+      },
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_hb_po_b",
+            "is_error": true,
+            "content": "Claude requested permissions to edit {outside}\\.git\\config which is a sensitive file."
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Bash",
+              "tool_use_id": "tu_hb_po_b",
+              "tool_input": {
+                "command": "touch {outsideFwd}/.git/config"
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [
+          {
+            "permissionMode": "default",
+            "toolName": "Bash",
+            "toolUseId": "tu_hb_po_b",
+            "toolInput": {
+              "command": "touch {outsideFwd}/.git/config"
+            }
+          }
+        ],
+        "journal": [
+          {
+            "toolUseId": "tu_hb_po_b",
+            "recordTypes": [
+              "assistant",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "attachment:hook_success",
+              "user",
+              "attachment:prompt_snapshot",
+              "api-request",
+              "assistant",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "safetyCheck"
+              }
+            ]
+          }
+        ],
+        "filesAfterExit": {
+          "{outside}/.git/config": {
+            "type": "file",
+            "exists": false,
+            "content": null
+          }
+        }
+      }
+    },
+    {
+      "name": "hb-protected-outside-c",
+      "contributions": {
+        "{outside}/.vscode/": "directory"
+      },
+      "expect": {
+        "providerRequests": 2,
+        "toolResults": [
+          {
+            "request": 2,
+            "tool_use_id": "tu_hb_po_c",
+            "is_error": true,
+            "content": "Claude requested permissions to edit {outside}\\.vscode\\settings.json which is a sensitive file."
+          }
+        ],
+        "stdoutJson": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "num_turns": 2,
+          "result": "Done.",
+          "permission_denials": [
+            {
+              "tool_name": "Write",
+              "tool_use_id": "tu_hb_po_c",
+              "tool_input": {
+                "file_path": "{outside}\\.vscode\\settings.json",
+                "content": "{}"
+              }
+            }
+          ]
+        },
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "hookRuns": [
+          {
+            "permissionMode": "default",
+            "toolName": "Write",
+            "toolUseId": "tu_hb_po_c",
+            "toolInput": {
+              "file_path": "{outside}\\.vscode\\settings.json",
+              "content": "{}"
+            }
+          }
+        ],
+        "journal": [
+          {
+            "toolUseId": "tu_hb_po_c",
+            "recordTypes": [
+              "assistant",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "attachment:hook_success",
+              "user",
+              "attachment:prompt_snapshot",
+              "api-request",
+              "assistant",
+              "last-prompt",
+              "atis-latch",
+              "api-request-route",
+              "cost-state"
+            ],
+            "toolDenialKind": [
+              "user-rejected"
+            ],
+            "permissionDecision": [
+              {
+                "decision": "reject",
+                "source": "config",
+                "reasonCode": "safetyCheck"
+              }
+            ]
+          }
+        ],
+        "filesAfterExit": {
+          "{outside}/.vscode/settings.json": {
+            "type": "file",
+            "exists": false,
+            "content": null
+          }
+        }
+      }
+    }
+  ],
+  "expected": {
+    "providerRequests": "2 per run in every case; every request goes to claude-opus-5-5.",
+    "request": {
+      "toolsOffered": "fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json expected.request and expected.toolsOffered: the same 14 tools, names, order, input types and description lengths.",
+      "messages": "fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json expected.request.messages, with the same 580-character attribution reminder as messages[0].content[0].text and 'Run it.' as messages[0].content[1].text. Request 1 has roles user, system; request 2 repeats them and adds the assistant tool_use and user tool_result from request 1. The hook's HB_ALLOW reason is absent from every request.",
+      "proseOmitted": "Provider prose is not copied. Places: request 1 system[0].text (74 characters), system[1].text (62 characters), system[2].text (7,137 characters), messages[0].content[0].text (the 580-character attribution reminder), messages[1] (role system, the environment text, 9,272 characters; content[0].text in request 1 and content string in request 2) and tools[0..13].description and input_schema descriptions, as recorded in fixtures/extensions/user-tool-hook-inputs-and-matchers-print.json expected.request and fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request.descriptionCharacters and inputSchema. The environment text names the case's workspace path; no other case marker word is in the prose. Identity terms in the omitted prose are Claude, Claude Code and Anthropic."
+    },
+    "toolResultKeyOrder": "Denied tool_result: type, content, is_error, tool_use_id. cache_control is omitted from comparison.",
+    "stdoutKeys": "the 26 keys of fixtures/print/json-result.json expected.stdoutJsonTemplate in the same order; stdoutJson lists only the compared fields.",
+    "hookLog": "Every hook run logs label hook1, ran true, hook_event_name PreToolUse, exit_status 0 and response {\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"HB_ALLOW\"}}, and logs stdin_keys [\"cwd\", \"effort\", \"hook_event_name\", \"permission_mode\", \"prompt_id\", \"session_id\", \"tool_input\", \"tool_name\", \"tool_use_id\", \"transcript_path\"].",
+    "processes": "no process left in the job at exit",
+    "network": "no endpoint recorded and no non-loopback endpoint in any run"
+  },
+  "identity": {
+    "substitutions": {
+      "productName": "Claude Code in the comparator version.",
+      "paths": "The .claude.json profile file and CLAUDE_* variables follow ADR 0004. The .claude settings path follows ADR 0005."
+    },
+    "undecided": {
+      "toolVocabulary": "Bash, Write and their input keys are the comparator's tool vocabulary; Ryuzi's is not decided.",
+      "toolResultText": "The denial texts name the comparator's assistant ('Claude requested permissions ...'); kept as captured, Ryuzi's wording is not decided.",
+      "sensitiveFileText": "The sensitive-file refusal text and the circuitBreaker and reasonCode names are recorded as captured.",
+      "hookText": "Hook event names, stdin members and hook output keys are recorded as captured."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is HOME and USERPROFILE, {homeFwd} the same with forward slashes, {ws} is {home}\\ws, {profileDir} is {home}\\profile, {outside} is {home}\\outside and {outsideFwd} is {homeFwd}/outside. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports, and {gitSh} and {sshStub} replace the git SSH guard command paths.",
+    "The hook helper replaced the run directory with <run> in its log; this fixture writes that as {home} in backslash paths and {homeFwd} in forward-slash commands.",
+    "Requests count from 1 in each run. Message, block and tool indices start at 0. Usage, cost, timing, session_id, uuid, pid and hook log times are excluded from comparison. The tool_result object is compared without cache_control.",
+    "Journal record types are listed in the order they follow each tool call; toolDenialKind and the permissionDecision member are recorded whole."
+  ],
+  "coverage": "Two run folders per case, run-1 inside a command sandbox and run-2 outside it with the same offline harness; the results are those of run 2. Run 2 exited 0 with empty stderr, the same request count per case, no leftover process and no non-loopback endpoint. Not covered: interactive mode, other protected paths, non-allow hook decisions, project or local settings hooks, and any repeat beyond these two runs."
+}

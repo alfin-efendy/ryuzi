@@ -1,0 +1,232 @@
+{
+  "case": "session-start-json-context-and-exit2-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "91b59eb7-3dd4-46e5-8b4f-c19d0721550e",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "A SessionStart hook that prints hookSpecificOutput.additionalContext reaches the model as a system-role line opening the block; a hook that writes to stderr and exits 2 lets the run continue with the word absent from stdout, stderr and requests.",
+  "conditions": [
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. There were two earlier runs per case. The hs-json-context results are those of its third run, outside the command sandbox; hs-exit2 is stated from its run outside the command sandbox.",
+    "The profile's .claude.json starts with only the workspace entry in projects with hasTrustDialogAccepted true. User settings in {profileDir}\\settings.json set disableAutoMode to disable and declare one SessionStart command hook in each case. The helper is {home}\\hook.py and writes {home}\\hook-log.jsonl.",
+    "PATH contains only system32, Windows, Wbem and WindowsPowerShell. Both proxies point at a dead loopback port. The Provider is on loopback. No non-loopback endpoint or leftover process was reported.",
+    "stdin is at end of file. Provider args follow the seeded queue file; the original mock command line is not recorded."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse"
+    ],
+    "scripts": {
+      "hs-json-context": "queue-1 (msg_hsjc_1) text 'One line.'",
+      "hs-exit2": "queue-1 (msg_hse2_1) text 'One line.'"
+    }
+  },
+  "contributions": {
+    "{home}/hook.py": "The hook script of fixtures/extensions/user-prompt-submit-hook-event-records-print.json contributions[\"{home}/hook.py\"]. The session-json-context mode prints the JSON line {\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":<extra>}} and exits 0; the stderr2 mode writes <extra> and a LF to stderr and exits 2.",
+    "note": "Each case gives the profile settings file. The workspace is empty and has no project or local settings."
+  },
+  "argv": [
+    "-p",
+    "Reply with one line.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hs-json-context",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart session-json-context HS_JSON_CONTEXT\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "SessionStart",
+            "source": "startup",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart session-json-context HS_JSON_CONTEXT",
+            "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[0].stdinJson",
+            "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh",
+            "exitCode": 0,
+            "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"HS_JSON_CONTEXT\"}}\r\n",
+            "stderr": ""
+          }
+        ],
+        "journal": {
+          "hookSuccess": {
+            "type": "hook_success",
+            "hookName": "SessionStart:startup",
+            "hookEvent": "SessionStart",
+            "content": "",
+            "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"HS_JSON_CONTEXT\"}}\r\n",
+            "stderr": "",
+            "exitCode": 0
+          },
+          "hookAdditionalContext": {
+            "type": "hook_additional_context",
+            "content": [
+              "HS_JSON_CONTEXT"
+            ],
+            "hookName": "SessionStart",
+            "toolUseID": "SessionStart",
+            "hookEvent": "SessionStart"
+          },
+          "renderedNote": "The journal's rendered system-role entry is a <system-reminder> wrapper around the line 'SessionStart hook additional context: HS_JSON_CONTEXT' (90 characters in the wrapper; the prose wrapper is not copied)."
+        },
+        "providerRequests": 1,
+        "providerRequestsNote": "run 3's mock.jsonl records one request (seq 1); result.json launches[0].requestSeqs is [1]; the profile transcript row 20 records an api-request and row 21 records the assistant reply 'One line.'.",
+        "request": {
+          "model": "claude-opus-5-5",
+          "shape": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request for tools, roles and the environment block.",
+          "hookLine": "SessionStart hook additional context: HS_JSON_CONTEXT",
+          "hits": [
+            {
+              "request": 1,
+              "launch": 1,
+              "part": "messages[1] (role system) content[0].text",
+              "word": "HS_JSON_CONTEXT",
+              "count": 1,
+              "offset": 38
+            }
+          ],
+          "note": "system[0..2].text lengths 74, 62, 7123 characters; messages[0].content[0].text is the attribution reminder, 580 characters. The additional-context line opens the 9320-character system-role block, followed by a blank line and the environment block; the block carries cache_control. The hookName in the context line is 'SessionStart', without a source suffix. The request body is read from run 3's out/mock.jsonl."
+        },
+        "stdoutJson": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "terminal_reason": "completed",
+          "safety_stops": 0,
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "result": "One line.",
+          "type": "result"
+        },
+        "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "sessionId": "{sessionId}"
+      }
+    },
+    {
+      "name": "hs-exit2",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stderr2 HS_EXIT2_STDERR\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "argv": [
+        "-p",
+        "Reply with one line.",
+        "--model",
+        "claude-opus-5-5",
+        "--output-format",
+        "json"
+      ],
+      "expect": {
+        "hookRuns": [
+          {
+            "event": "SessionStart",
+            "source": "startup",
+            "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stderr2 HS_EXIT2_STDERR",
+            "stdinJson": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.hookRuns[0].stdinJson",
+            "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh",
+            "exitCode": 2,
+            "stdout": "",
+            "stderr": "HS_EXIT2_STDERR\r\n"
+          }
+        ],
+        "journal": {
+          "type": "hook_non_blocking_error",
+          "hookName": "SessionStart:startup",
+          "hookEvent": "SessionStart",
+          "stderr": "[{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stderr2 HS_EXIT2_STDERR]: HS_EXIT2_STDERR\r\n",
+          "stdout": "",
+          "exitCode": 2
+        },
+        "providerRequests": 1,
+        "request": {
+          "model": "claude-opus-5-5",
+          "shape": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request for tools, reminder, roles and the environment block.",
+          "hits": [],
+          "note": "The single request's system-role block starts with the environment section; no hook line is added. HS_EXIT2_STDERR occurs nowhere in the request, stdout or stderr."
+        },
+        "notSent": "HS_EXIT2_STDERR is absent from stdout, stderr and the request; word_in_stdout false, word_in_stderr false, word_in_requests false.",
+        "stdoutJson": {
+          "stop_reason": "end_turn",
+          "permission_denials": [],
+          "terminal_reason": "completed",
+          "safety_stops": 0,
+          "is_error": false,
+          "num_turns": 1,
+          "subtype": "success",
+          "api_error_status": null,
+          "result": "One line.",
+          "type": "result"
+        },
+        "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+        "stderrUtf8": "",
+        "exitCode": 0,
+        "sessionId": "{sessionId}"
+      }
+    }
+  ],
+  "expected": {
+    "hookLog": "One SessionStart line per case, exit 0 for hs-json-context and exit 2 for hs-exit2; env_file_var is CLAUDE_ENV_FILE and env_file is {profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh. The helper logs CLAUDE-prefixed environment values including CLAUDE_CODE_ENTRYPOINT sdk-cli, CLAUDE_PROJECT_DIR {wsFwd}, CLAUDE_CONFIG_DIR {profileDir}, CLAUDECODE 1; process ID, messaging socket, messaging token and child notes directory vary per run.",
+    "stdout": "Each case writes one compact result JSON object on stdout, stderr empty, exit status 0.",
+    "request": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request and fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request for the tools in every request. The request is claude-opus-5-5.",
+    "sessionId": "One session ID per case and the transcript file {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl."
+  },
+  "identity": {
+    "substitutions": {
+      "profileDirectory": "The .claude.json profile file and CLAUDE_* environment variables follow ADR 0004.",
+      "productName": "Claude Code appears only in the comparator pin, not in the captured case texts."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is the run directory (HOME and USERPROFILE), {homeFwd} the same with forward slashes, {ws} is {home}\\ws, {wsFwd} is {ws} with forward slashes and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {gitSh} and {sshStub} replace the two paths in GIT_SSH_COMMAND.",
+    "{sessionId}, {promptId}, {uuid} and {isoTime} vary per run and are not compared. {projectKey} is the workspace directory name under {profileDir}\\projects and {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. The helper replaced the run path with <run> before logging stdin and CLAUDE environment values. <extra> in the helper description is the trailing argument text passed to hook.py.",
+    "Requests are numbered from 1. Message and block indices start at 0. Character offsets are zero-based. Lengths count Unicode scalar values (characters), not UTF-16 units. Strings use JSON escapes: CR LF is \\r\\n.",
+    "Only the listed stdout values are compared. The key order is fixtures/print/json-result.json expected.stdoutJsonTemplate. Usage, cost, timing and ID fields are excluded."
+  ],
+  "coverage": "There were two earlier runs per case. For hs-json-context the results are those of the third run, outside the command sandbox: mock.jsonl records one request (seq 1), and the profile transcript row 20 records an api-request and row 21 records the assistant reply 'One line.'. The single completed third run is recorded, with no repeat for agreement. For hs-exit2 the results are those of its run outside the command sandbox. Not covered: other SessionStart JSON output keys, decision or continue answers, hooks from project or local settings or plugins, and interactive mode."
+}

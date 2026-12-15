@@ -1,0 +1,338 @@
+{
+  "case": "session-start-resume-and-continue-print",
+  "family": "F10",
+  "status": "characterized",
+  "evidenceId": "91b59eb7-3dd4-46e5-8b4f-c19d0721550e",
+  "platform": "Windows",
+  "host": "none: print with captured stdout and stderr",
+  "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+  "summary": "A SessionStart hook with no matcher runs on a fresh Session, on --resume and on --continue; the startup line is retained in later requests, and the resume run adds no new hook line.",
+  "conditions": [
+    "Each run has its own home, trusted workspace, profile, app data and temporary directory. Two run folders per case; the results are those of the run outside the command sandbox.",
+    "Each case has two launches in the same home and profile, sharing one reply queue. The profile's .claude.json starts with only the workspace entry in projects with hasTrustDialogAccepted true. User settings in {profileDir}\\settings.json set disableAutoMode to disable and declare one SessionStart command hook without a matcher: {python} -I {homeFwd}/hook.py {homeFwd} SessionStart stdout HS_START_WORD. The helper is {home}\\hook.py and writes {home}\\hook-log.jsonl.",
+    "PATH contains only system32, Windows, Wbem and WindowsPowerShell. Both proxies point at a dead loopback port. The Provider is on loopback. No non-loopback endpoint or leftover process was reported.",
+    "stdin is at end of file. Provider args follow the seeded queue files in order; the original mock command line is not recorded."
+  ],
+  "comparatorEnvironment": {
+    "ANTHROPIC_API_KEY": "{dummyKey}",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:{mockPort}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}",
+    "APPDATA": "{home}\\AppData\\Roaming",
+    "LOCALAPPDATA": "{home}\\AppData\\Local",
+    "TEMP": "{home}\\temp",
+    "TMP": "{home}\\temp",
+    "CLAUDE_CONFIG_DIR": "{profileDir}",
+    "DISABLE_TELEMETRY": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "HTTPS_PROXY": "http://127.0.0.1:{proxyPort}",
+    "HTTP_PROXY": "http://127.0.0.1:{proxyPort}",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "NO_COLOR": "1",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "'{gitSh}' '{sshStub}'",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+  },
+  "provider": {
+    "tool": "tools/mock-provider",
+    "args": [
+      "--queue-events",
+      "queue-1.sse",
+      "--queue-events",
+      "queue-2.sse"
+    ],
+    "scripts": {
+      "hs-resume": "queue-1 (msg_hsr_1) text 'One line.'. queue-2 (msg_hsr_2) text 'Second line.'",
+      "hs-continue": "queue-1 (msg_hsc_1) text 'One line.'. queue-2 (msg_hsc_2) text 'Second line.'"
+    },
+    "note": "queue-1 answers launch 1's request and queue-2 answers launch 2's request; request 2 replays the reply to request 1 in its history."
+  },
+  "contributions": {
+    "{home}/hook.py": "The hook script of fixtures/extensions/user-prompt-submit-hook-event-records-print.json contributions[\"{home}/hook.py\"]. The stdout mode prints the extra text and a LF and exits 0.",
+    "note": "Each case gives the profile settings file. The workspace is empty and has no project or local settings."
+  },
+  "argv": [
+    "-p",
+    "Reply with one line.",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+  ],
+  "stdinUtf8": "",
+  "cases": [
+    {
+      "name": "hs-resume",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stdout HS_START_WORD\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "Reply with one line.",
+            "--model",
+            "claude-opus-5-5",
+            "--output-format",
+            "json"
+          ],
+          "expect": {
+            "hookRuns": "As in fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.hookRuns, with the command from contributions.profile.settings.json, envFile {profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh, stdout HS_START_WORD\\r\\n and stderr empty.",
+            "providerRequests": 1,
+            "request": {
+              "model": "claude-opus-5-5",
+              "shape": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request for tools, reminder, roles and the environment block.",
+              "hookLine": "As in fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.request, with HS_START_WORD and prompt 'Reply with one line.'; system is [74, 62, 7111] and the reminder is 'text: reminder, 580 characters (Unicode scalar values)'; the block has 9309 characters.",
+              "hits": [
+                {
+                  "request": 1,
+                  "launch": 1,
+                  "part": "messages[1] (role system) content[0].text",
+                  "word": "HS_START_WORD",
+                  "count": 1,
+                  "offset": 35
+                }
+              ],
+              "note": "The hook line opens the 9309-character system-role block, followed by a blank line and the environment block; the block carries cache_control."
+            },
+            "stdoutJson": {
+              "stop_reason": "end_turn",
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "One line.",
+              "type": "result"
+            },
+            "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+            "stderrUtf8": "",
+            "exitCode": 0,
+            "sessionId": "{sessionId}"
+          }
+        },
+        {
+          "argv": [
+            "-p",
+            "Reply again.",
+            "--resume",
+            "{sessionId}",
+            "--model",
+            "claude-opus-5-5",
+            "--output-format",
+            "json"
+          ],
+          "expect": {
+            "hookRuns": [
+              {
+                "event": "SessionStart",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stdout HS_START_WORD",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh",
+                "exitCode": 0,
+                "stdout": "HS_START_WORD\r\n",
+                "stderr": ""
+              }
+            ],
+            "providerRequests": 1,
+            "request": {
+              "model": "claude-opus-5-5",
+              "shape": "Request 2 replays request 1's reply 'One line.' in its history and adds the prompt 'Reply again.'.",
+              "hookLine": "SessionStart:startup hook success: HS_START_WORD",
+              "hits": [
+                {
+                  "request": 2,
+                  "launch": 2,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HS_START_WORD",
+                  "count": 1,
+                  "offset": 35
+                }
+              ],
+              "note": "The resume hook ran and printed HS_START_WORD, but no SessionStart:resume line appears; the only HS_START_WORD is the retained startup line at messages[1], now a 9309-character string."
+            },
+            "stdoutJson": {
+              "stop_reason": "end_turn",
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Second line.",
+              "type": "result"
+            },
+            "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+            "stderrUtf8": "",
+            "exitCode": 0,
+            "sessionId": "{sessionId}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "hs-continue",
+      "contributions": {
+        "profile": {
+          "settings.json": "{\n  \"disableAutoMode\": \"disable\",\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stdout HS_START_WORD\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        }
+      },
+      "launches": [
+        {
+          "argv": [
+            "-p",
+            "Reply with one line.",
+            "--model",
+            "claude-opus-5-5",
+            "--output-format",
+            "json"
+          ],
+          "expect": {
+            "hookRuns": "As in fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.hookRuns, with the command from contributions.profile.settings.json, envFile {profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh, stdout HS_START_WORD\\r\\n and stderr empty.",
+            "providerRequests": 1,
+            "request": {
+              "model": "claude-opus-5-5",
+              "shape": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request for tools, reminder, roles and the environment block.",
+              "hookLine": "As in fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.request, with HS_START_WORD and prompt 'Reply with one line.'; system is [74, 62, 7115] and the reminder is 'text: reminder, 580 characters (Unicode scalar values)'; the block has 9311 characters.",
+              "hits": [
+                {
+                  "request": 1,
+                  "launch": 1,
+                  "part": "messages[1] (role system) content[0].text",
+                  "word": "HS_START_WORD",
+                  "count": 1,
+                  "offset": 35
+                }
+              ],
+              "note": "The hook line opens the 9311-character system-role block, followed by a blank line and the environment block; the block carries cache_control."
+            },
+            "stdoutJson": {
+              "stop_reason": "end_turn",
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "One line.",
+              "type": "result"
+            },
+            "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+            "stderrUtf8": "",
+            "exitCode": 0,
+            "sessionId": "{sessionId}"
+          }
+        },
+        {
+          "argv": [
+            "-p",
+            "Reply again.",
+            "--continue",
+            "--model",
+            "claude-opus-5-5",
+            "--output-format",
+            "json"
+          ],
+          "expect": {
+            "hookRuns": [
+              {
+                "event": "SessionStart",
+                "source": "resume",
+                "command": "{python} -I {homeFwd}/hook.py {homeFwd} SessionStart stdout HS_START_WORD",
+                "stdinJson": {
+                  "session_id": "{sessionId}",
+                  "transcript_path": "{transcriptPath}",
+                  "cwd": "{ws}",
+                  "hook_event_name": "SessionStart",
+                  "source": "resume",
+                  "seconds_since_last_response": 1,
+                  "context_tokens": 17,
+                  "prompt_cache_likely_expired": false,
+                  "estimated_cache_write_usd": 0.0001
+                },
+                "envFile": "{profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh",
+                "exitCode": 0,
+                "stdout": "HS_START_WORD\r\n",
+                "stderr": ""
+              }
+            ],
+            "providerRequests": 1,
+            "request": {
+              "model": "claude-opus-5-5",
+              "shape": "Request 2 replays request 1's reply 'One line.' in its history and adds the prompt 'Reply again.'.",
+              "hookLine": "SessionStart:startup hook success: HS_START_WORD",
+              "hits": [
+                {
+                  "request": 2,
+                  "launch": 2,
+                  "part": "messages[1] (role system), content is a string",
+                  "word": "HS_START_WORD",
+                  "count": 1,
+                  "offset": 35
+                }
+              ],
+              "note": "The --continue launch runs the hook with source resume and prints HS_START_WORD, but no SessionStart:resume line appears; the only HS_START_WORD is the retained startup line at messages[1], now a 9311-character string."
+            },
+            "stdoutJson": {
+              "stop_reason": "end_turn",
+              "permission_denials": [],
+              "terminal_reason": "completed",
+              "safety_stops": 0,
+              "is_error": false,
+              "num_turns": 1,
+              "subtype": "success",
+              "api_error_status": null,
+              "result": "Second line.",
+              "type": "result"
+            },
+            "stdoutKeys": "fixtures/extensions/user-prompt-submit-block-and-startup-print.json cases[2].expect.stdoutKeys",
+            "stderrUtf8": "",
+            "exitCode": 0,
+            "sessionId": "{sessionId}"
+          }
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "hookLog": "Two SessionStart lines per case, startup then resume, both exit 0; env_file_var is CLAUDE_ENV_FILE and env_file is {profileDir}\\session-env\\{sessionId}\\sessionstart-hook-0.sh. The helper logs CLAUDE-prefixed environment values including CLAUDE_CODE_ENTRYPOINT sdk-cli, CLAUDE_PROJECT_DIR {wsFwd}, CLAUDE_CONFIG_DIR {profileDir}, CLAUDECODE 1; process ID, messaging socket, messaging token and child notes directory vary per run.",
+    "stdout": "Each launch writes one compact result JSON object on stdout, stderr empty, exit status 0.",
+    "request": "fixtures/extensions/session-start-and-prompt-submit-hooks-print.json expected.request and fixtures/extensions/pretooluse-allow-and-updated-input-print.json expected.request for the tools in every request. Each request is claude-opus-5-5 and carries the environment block; the marker word is in the listed system-role block only.",
+    "sessionId": "Both launches share one session ID, and the transcript file is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl."
+  },
+  "identity": {
+    "substitutions": {
+      "profileDirectory": "The .claude.json profile file and CLAUDE_* environment variables follow ADR 0004.",
+      "productName": "Claude Code appears only in the comparator pin, not in the captured case texts."
+    },
+    "parity": "Hook event names, stdin members and hook output keys follow ADR 0046. Model IDs in argv and requests are Provider values."
+  },
+  "normalizations": [
+    "{home} is the run directory (HOME and USERPROFILE), {homeFwd} the same with forward slashes, {ws} is {home}\\ws, {wsFwd} is {ws} with forward slashes and {profileDir} is {home}\\profile. {python} is the absolute executable path with forward slashes.",
+    "{dummyKey} replaces the API key, {mockPort} and {proxyPort} replace the two loopback ports and {gitSh} and {sshStub} replace the two paths in GIT_SSH_COMMAND.",
+    "{sessionId}, {promptId}, {uuid} and {isoTime} vary per run and are not compared. {projectKey} is the workspace directory name under {profileDir}\\projects and {transcriptPath} is {profileDir}\\projects\\{projectKey}\\{sessionId}.jsonl. The helper replaced the run path with <run> before logging stdin and CLAUDE environment values.",
+    "Requests are numbered from 1 across launches. Message and block indices start at 0. Character offsets are zero-based. Strings use JSON escapes: CR LF is \\r\\n.",
+    "Only the listed stdout values are compared. The key order is fixtures/print/json-result.json expected.stdoutJsonTemplate. Usage, cost, timing and ID fields are excluded.",
+    "Resume stdin timing, token count, cache-expiry, cache estimate and cost fields are observed values only."
+  ],
+  "coverage": "Two run folders per case; the results are those of the run outside the command sandbox. The single completed run is recorded, with no repeat for agreement. Not covered: SessionStart:clear, other matcher values, resume of a session with different hook output, hooks from project or local settings or plugins, and interactive mode."
+}
