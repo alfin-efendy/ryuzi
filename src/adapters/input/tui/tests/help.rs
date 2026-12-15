@@ -52,6 +52,18 @@ fn recorded(rows: &Value, first: usize, last: usize) -> Vec<String> {
         .collect()
 }
 
+// The discovery fixtures start in auto mode. ADR 0025 uses manual mode here.
+// authorization/turn-keys-120x40.json (k-early-1) gives the draft row and
+// authorization/mode-cycle-no-auto-120x40.json (12 s later) the idle row.
+fn manual_footer(row: &Value, draft: bool) -> &'static str {
+    assert_eq!(row, "  ⏵⏵ auto mode on (shift+tab to cycle)");
+    if draft {
+        "  ⏸ manual mode on"
+    } else {
+        DEFAULT_FOOTER
+    }
+}
+
 fn general(rows: &Value, classic: bool) -> Vec<String> {
     let mut expected = if classic {
         recorded(rows, 5, 22)
@@ -151,6 +163,7 @@ fn fullscreen(step: usize) {
         }
         7 | 10 => {
             expected[37] = rows["37"].as_str().unwrap().into();
+            expected[39] = manual_footer(&rows["39"], false).into();
             vec![(37, 2)]
         }
         _ => unreachable!(),
@@ -202,7 +215,11 @@ fn inline(step: usize) {
             rows[6].clear();
             rows
         }
-        5 => before,
+        5 => {
+            let mut expected = before;
+            *expected.last_mut().unwrap() = manual_footer(&rows["11"], false).into();
+            expected
+        }
         _ => unreachable!(),
     };
     if step < 5 {
@@ -258,7 +275,7 @@ fn timing(launch: &Value) {
                 rows["37"].as_str().unwrap().trim_end()
             );
             assert_eq!(screen[38], screen[36]);
-            assert_eq!(screen[39], before[39]);
+            assert_eq!(screen[39], manual_footer(&rows["39"], step == 0));
             assert!(effects.is_empty());
         }
         assert!(!shell.conversation.busy());
@@ -287,6 +304,27 @@ fn submission() {
     ))
     .unwrap();
     timing(&data["launches"][1]);
+}
+
+#[test]
+fn custom_commands_footer() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/discovery/user-commands-120x40.json"
+    ))
+    .unwrap();
+    let steps = &data["launches"][0]["steps"];
+    let (workspace, _) = skill_workspace("help-footer");
+    let mut boot = Boot::default();
+    let mut shell = contribution_shell(&mut boot, talk(chat(&[])).0, &workspace.0, vec![]);
+    shell.enter("/help");
+    shell.key(Key::Right);
+    shell.key(Key::Right);
+    assert_eq!(shell.screen()[39], steps[10]["rows"]["39"]);
+    shell.key(Key::Esc);
+    assert_eq!(
+        shell.screen()[39],
+        manual_footer(&steps[11]["rows"]["39"], false)
+    );
 }
 
 #[test]

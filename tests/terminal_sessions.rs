@@ -2471,6 +2471,10 @@ fn slash_resume_search_esc_keeps_the_launch_session() {
     }
     for label in ["search", "clear"] {
         assert_eq!(row(capture.screen(label), 34), "  ⌕ type to search");
+        assert_eq!(
+            row(capture.screen(label), 39),
+            "  ↓ to navigate · Esc to go back"
+        );
         assert_drawn_cursor(capture.screen(label), 34, 4, label);
     }
     let miss = capture.screen("miss");
@@ -2481,8 +2485,12 @@ fn slash_resume_search_esc_keeps_the_launch_session() {
     let rows = &fixture["expected"]["resume"]["listFocused"]["rowsAfter"];
     let cancelled = capture.screen("cancel");
     for (n, expected) in fixture_rows(rows, SIZE.0, "") {
-        // ADR 0025 leaves only the timed agents hint in the footer.
-        let expected = expected.replace("⏵⏵ auto mode on (shift+tab to cycle) · ", "");
+        // ADR 0025 substitutes the idle manual row from authorization/mode-cycle-no-auto-120x40.json
+        // for the auto row in terminal/esc-in-pickers-120x40.json, without the timed agents hint.
+        let expected = expected.trim_end_matches(" · ← for agents").replace(
+            "  ⏵⏵ auto mode on (shift+tab to cycle)",
+            common::shell::DEFAULT_FOOTER,
+        );
         assert_eq!(
             row(cancelled, n).replace('\u{a0}', " ").trim_end(),
             expected.trim_end(),
