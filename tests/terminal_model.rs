@@ -66,6 +66,10 @@ fn model_picker_routes_only_the_two_submitted_prompts() {
             raw("again", "/model\r"),
             wait_for("populated", "Select model"),
             keys("choose", &["Down", "Enter"]),
+            // A reply ended less than five minutes ago, so the switch asks first
+            // (fixtures/selection/model-picker-populated-120x40.json).
+            wait_for("asked", "Switch model?"),
+            keys("confirm", &["Enter"]),
             wait_for("set", "Set model to other"),
             raw("second", "Second prompt.\r"),
             wait_for("done", "Second reply."),
