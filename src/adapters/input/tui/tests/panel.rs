@@ -3440,3 +3440,996 @@ fn ctrl_d_and_a_paste_leave_the_detailed_view_unchanged() {
     shell.key(Key::CtrlO);
     assert_eq!(shell.screen(), normal);
 }
+
+/// rewind-summarize-120x40.json, with a tracked edit and a malformed reply as negative checks.
+#[test]
+fn rewind_summary_preserves_files_and_commits_only_a_valid_reply() {
+    for valid in [false, true] {
+        let scratch = Scratch::new("rewind-summary-edit");
+        let mut boot = Boot::default();
+        let reply = if valid {
+            "<summary>Edited.</summary>"
+        } else {
+            "Incomplete."
+        };
+        let (mut shell, record) =
+            rewind_turns(&mut boot, &scratch, 2, vec![text(reply), text("Next.")]);
+        let journal = || std::fs::read(rewind_path(&scratch.0)).unwrap();
+        let file = || std::fs::read(scratch.0.join("notes.txt")).unwrap();
+        let (before, edited) = (journal(), file());
+        shell.enter("/rewind");
+        for key in [Key::Up, Key::Enter, Key::Down, Key::Down, Key::Down] {
+            shell.conversation.drawn();
+            shell.key(key);
+        }
+        shell.conversation.drawn();
+        shell.enter("Keep 4");
+        shell.wait(|s| !s.conversation.busy());
+        assert_eq!(file(), edited);
+        assert_eq!(record.provider.requests().len(), 4);
+        if valid {
+            assert_eq!(shell.composer.draft().text(), "Edit the notes.");
+            assert_ne!(journal(), before);
+        } else {
+            assert_eq!(journal(), before);
+            assert!(shell
+                .screen()
+                .iter()
+                .any(|r| r.contains("No usable summary returned")));
+            shell.key(Key::Esc);
+            shell.prompt("Continue.");
+            let requests = record.provider.requests();
+            let n = requests[3].messages.len() - 1;
+            assert_eq!(requests[3].messages[..n], requests[4].messages[..n]);
+        }
+    }
+}
+
+/// Escape while the helper owns the panel discards even an already queued reply.
+#[test]
+fn rewind_summary_escape_discards_a_late_reply() {
+    let scratch = Scratch::new("rewind-summary-escape");
+    let mut boot = Boot::default();
+    let (mut shell, record) = rewind_turns(
+        &mut boot,
+        &scratch,
+        2,
+        vec![
+            text("<summary>Should be discarded.</summary>"),
+            text("Continued."),
+        ],
+    );
+    let journal = || std::fs::read(rewind_path(&scratch.0)).unwrap();
+    let before = journal();
+    let screen = shell.screen();
+    shell.enter("/rewind");
+    for key in [
+        Key::Up,
+        Key::Enter,
+        Key::Down,
+        Key::Down,
+        Key::Down,
+        Key::Enter,
+    ] {
+        shell.conversation.drawn();
+        shell.key(key);
+    }
+    assert!(shell.conversation.busy());
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|row| row.contains("Compacting conversation")));
+    shell.conversation.drawn();
+    shell.conversation.queue_completed_operation();
+    shell.input_step(Instant::now(), |shell| shell.key(Key::Esc));
+    shell.tick(Instant::now());
+    assert!(!shell.conversation.busy());
+    assert_eq!(shell.screen(), screen);
+    assert_eq!(journal(), before);
+    shell.prompt("Continue.");
+    let requests = record.provider.requests();
+    let n = requests[3].messages.len() - 1;
+    assert_eq!(requests[3].messages[..n], requests[4].messages[..n]);
+}
+
+fn summary_at(shell: &mut Shell, up: usize, before: bool) {
+    shell.enter("/rewind");
+    for _ in 0..up {
+        shell.key(Key::Up);
+    }
+    shell.key(Key::Enter);
+    // Both menus end in From, Up to, Never mind.
+    for _ in 0..if before { 2 } else { 3 } {
+        shell.key(Key::Up);
+    }
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+}
+
+const SUMMARY: &str = "<summary>Condensed.</summary>";
+
+/// MEASURED-failed-turns.md, t-live and t-resume: keep the exchange, without the error.
+#[test]
+fn rewind_summary_failed_follow_up() {
+    for before in [false, true] {
+        let scratch = Scratch::new("summary-failed");
+        let path = rewind_path(&scratch.0);
+        let mut boot = Boot::default();
+        let (mut shell, provider) = failed_follow_up_shell(&mut boot, &path, &scratch.0);
+        for line in ["A", "B", "C"] {
+            shell.prompt(line);
+        }
+        let requests = provider.requests();
+        let exchange = &requests[1].messages;
+        assert!(matches!(exchange.as_slice(),
+            [Message::User(a), Message::AssistantBlocks(call), Message::UserBlocks(result)]
+            if a == "A" && *call == select_tool("one", "WebFetch")
+                && matches!(&result[..], [Content::ToolResult(r)] if r.tool_use_id == "one")));
+        assert_eq!(requests[2].messages[..3], *exchange);
+        assert_eq!(requests[2].messages[3..], [user("B")]);
+        shell.enter("/rewind");
+        shell.key(Key::Home);
+        assert!(shell.screen().iter().any(|r| r == "  ❯ A"));
+        shell.key(Key::Esc);
+        summary_at(&mut shell, 1, before);
+        assert!(!shell.conversation.rewind_open());
+        shell.key(Key::CtrlU);
+        shell.prompt("D");
+        let requests = provider.requests();
+        assert_eq!(requests[4].messages[..3], *exchange);
+        let live = &requests.last().unwrap().messages;
+        if before {
+            assert!(matches!(live.as_slice(),
+                [Message::UserBlocks(_), Message::UserBlocks(c), Message::System(_),
+                 Message::AssistantBlocks(_), Message::User(d)]
+                if *c == text("C") && d == "D"));
+        } else {
+            assert_eq!(live[..3], *exchange);
+        }
+        drop(shell);
+        let (_writer, records) = Writer::open(path, &scratch.0, Entrypoint::Shell).unwrap();
+        assert!(
+            matches!(&records[2],Record::Message(Message::UserBlocks(b)) if matches!(b[0], Content::ToolResult(_)))
+        );
+        let end = records
+            .iter()
+            .position(|r| matches!(r, Record::RewindSummary(_)))
+            .unwrap();
+        let reopened = journal::reopen(records[..=end].to_vec());
+        assert_eq!(reopened.history, live[..live.len() - 1], "before={before}");
+    }
+}
+
+#[test]
+fn rewind_summary_attachment_starts_the_turn() {
+    use crate::domain::context::{Attachment, Mentioned, Reading};
+    for before in [true, false] {
+        let scratch = Scratch::new("summary-attachment");
+        let path = rewind_path(&scratch.0);
+        let mut boot = Boot::default();
+        let (mut shell, _) =
+            journal_shell(&mut boot, vec![text("Read.")], allow_bash(), None, &path);
+        shell.conversation = shell.conversation.with_attach(Box::new(|_| Mentioned {
+            attached: vec![Attachment {
+                path: "notes.txt".into(),
+                reading: Reading::Whole,
+                numbered: "private".into(),
+            }],
+            ..Default::default()
+        }));
+        shell.prompt("@notes.txt");
+        drop(shell);
+        let (mut shell, record) = journal_shell(
+            &mut boot,
+            vec![text("Again."), text(SUMMARY), text("Done.")],
+            allow_bash(),
+            None,
+            &path,
+        );
+        // The recording account has no durable binding. Release the transfer
+        // gate with a normal prompt before trying the helper.
+        shell.prompt("Again");
+        summary_at(&mut shell, 2, before);
+        if before {
+            assert_eq!(record.provider.requests().len(), 1);
+            assert!(shell
+                .screen()
+                .iter()
+                .any(|r| r.contains("Nothing to summarize before")));
+        } else {
+            shell.key(Key::CtrlU);
+            shell.prompt("D");
+            let requests = record.provider.requests();
+            assert!(matches!(requests[1].messages[0], Message::Attached(_)));
+            assert!(!requests[2]
+                .messages
+                .iter()
+                .any(|m| matches!(m, Message::Attached(_))));
+        }
+    }
+}
+
+#[test]
+fn rewind_summary_retained_prompts() {
+    for restart in [false, true] {
+        for before in [false, true] {
+            let scratch = Scratch::new("summary-again");
+            let path = rewind_path(&scratch.0);
+            let mut boot = Boot::default();
+            let (mut shell, _) = journal_shell(
+                &mut boot,
+                vec![
+                    text("One"),
+                    text("Two"),
+                    text("Three"),
+                    text(SUMMARY),
+                    text(SUMMARY),
+                ],
+                allow_bash(),
+                None,
+                &path,
+            );
+            for line in ["Alpha", "Bravo", "Charlie"] {
+                shell.prompt(line);
+            }
+            summary_at(&mut shell, 2, true);
+            if restart {
+                drop(shell);
+                shell = journal_shell(
+                    &mut boot,
+                    vec![text("Again."), text(SUMMARY)],
+                    allow_bash(),
+                    None,
+                    &path,
+                )
+                .0;
+                shell.prompt("Again");
+            }
+            summary_at(&mut shell, 1 + usize::from(restart), before);
+            assert!(!shell.conversation.rewind_open(), "{:?}", shell.screen());
+            shell.key(Key::CtrlU);
+            shell.enter("/rewind");
+            // Home selects Alpha. The first retained prompt is Bravo for
+            // “from Charlie” and Charlie for “up to Charlie”.
+            shell.key(Key::Home);
+            shell.key(Key::Down);
+            if before {
+                shell.key(Key::Down);
+            }
+            let first = if before {
+                "  ❯ Charlie"
+            } else {
+                "  ❯ Bravo"
+            };
+            assert!(shell.screen().iter().any(|r| r == first));
+        }
+    }
+}
+
+#[test]
+fn rewind_summary_restore_retained_prompt() {
+    for restart in [false, true] {
+        let scratch = Scratch::new("summary-restore");
+        let path = rewind_path(&scratch.0);
+        let mut boot = Boot::default();
+        let (mut shell, _) = journal_shell(
+            &mut boot,
+            vec![text("One"), text("Two"), text("Three"), text(SUMMARY)],
+            allow_bash(),
+            None,
+            &path,
+        );
+        for line in ["Alpha", "Bravo", "Charlie"] {
+            shell.prompt(line);
+        }
+        summary_at(&mut shell, 2, true);
+        if restart {
+            drop(shell);
+            shell = journal_shell(&mut boot, vec![], allow_bash(), None, &path).0;
+        }
+        shell.enter("/rewind");
+        for key in [Key::Up, Key::Up, Key::Enter, Key::Enter] {
+            shell.key(key);
+        }
+        assert_eq!(shell.composer.draft().text(), "Bravo");
+        shell.key(Key::CtrlU);
+        shell.prompt("Delta");
+        let rows = |shell: &Shell| {
+            shell
+                .screen()
+                .into_iter()
+                .filter(|r| r.contains("Summarized") || r.contains("Alpha") || r.contains("Bravo"))
+                .collect::<Vec<_>>()
+        };
+        let live = rows(&shell);
+        drop(shell);
+        let (shell, _) = journal_shell(&mut boot, vec![], allow_bash(), None, &path);
+        assert_eq!(live, rows(&shell));
+    }
+}
+
+#[test]
+fn rewind_summary_restore_covered_prompt() {
+    // Both "up to Charlie" and "from Bravo" cover Bravo.
+    for (before, restart) in [(true, false), (true, true), (false, false), (false, true)] {
+        let scratch = Scratch::new("summary-covered");
+        let path = rewind_path(&scratch.0);
+        let mut boot = Boot::default();
+        let (mut shell, mut record) = journal_shell(
+            &mut boot,
+            vec![
+                text("One"),
+                text("Two"),
+                text("Three"),
+                text(SUMMARY),
+                text("Four"),
+            ],
+            allow_bash(),
+            None,
+            &path,
+        );
+        for line in ["Alpha", "Bravo", "Charlie"] {
+            shell.prompt(line);
+        }
+        summary_at(&mut shell, if before { 1 } else { 2 }, before);
+        assert!(!shell.conversation.rewind_open());
+        shell.key(Key::CtrlU);
+        if restart {
+            drop(shell);
+            (shell, record) =
+                journal_shell(&mut boot, vec![text("Four")], allow_bash(), None, &path);
+        }
+        shell.enter("/rewind");
+        for key in [Key::Up, Key::Up, Key::Enter, Key::Enter] {
+            shell.key(key);
+        }
+        assert_eq!(shell.composer.draft().text(), "Bravo");
+        shell.key(Key::CtrlU);
+        shell.prompt("Delta");
+        let original = [
+            user("Alpha"),
+            Message::AssistantBlocks(text("One")),
+            user("Delta"),
+        ];
+        assert_eq!(
+            record.provider.requests().last().unwrap().messages,
+            original
+        );
+        drop(shell);
+        let (mut shell, record) =
+            journal_shell(&mut boot, vec![text("Five")], allow_bash(), None, &path);
+        shell.prompt("Echo");
+        assert_eq!(
+            record.provider.requests()[0].messages[..original.len()],
+            original
+        );
+    }
+}
+
+#[test]
+fn rewind_summary_read_is_no_longer_current() {
+    let scratch = Scratch::new("summary-read");
+    let path = scratch.0.join("notes.txt");
+    let file = path.to_str().unwrap();
+    let mut boot = Boot::default();
+    let (mut shell, record) = rewind_turns(
+        &mut boot,
+        &scratch,
+        0,
+        vec![
+            vec![read_call("read", file)],
+            text("Read."),
+            text(SUMMARY),
+            vec![edit_call("edit", file, "line two", "edited", None)],
+            text("Edited."),
+        ],
+    );
+    shell.prompt("Read notes");
+    summary_at(&mut shell, 1, false);
+    shell.key(Key::CtrlU);
+    shell.prompt("Edit notes");
+    let requests = record.provider.requests();
+    let Some(Message::UserBlocks(blocks)) = requests[4].messages.last() else {
+        panic!()
+    };
+    let Content::ToolResult(result) = &blocks[0] else {
+        panic!()
+    };
+    assert!(
+        result.content.contains("updated successfully"),
+        "{}",
+        result.content
+    );
+    assert!(!result.content.contains("current in your context"));
+}
+
+#[test]
+fn rewind_summary_counts_only_measured_shape() {
+    let scratch = Scratch::new("summary-count");
+    let mut boot = Boot::default();
+    let (mut shell, _) = rewind_turns(&mut boot, &scratch, 2, vec![text(SUMMARY)]);
+    summary_at(&mut shell, 1, false);
+    let raw = std::fs::read_to_string(rewind_path(&scratch.0)).unwrap();
+    let row: serde_json::Value = serde_json::from_str(raw.lines().last().unwrap()).unwrap();
+    assert!(row["rewind"].is_object());
+    assert!(row["rewind"]["count"].is_null());
+}
+
+#[test]
+fn rewind_summary_keeps_tool_pairs() {
+    for before in [false, true] {
+        let scratch = Scratch::new("summary-pairs");
+        let path = rewind_path(&scratch.0);
+        let mut boot = Boot::default();
+        let (mut shell, record) = journal_shell(
+            &mut boot,
+            vec![
+                select_tool("one", "WebFetch"),
+                text("One"),
+                select_tool("two", "NotebookEdit"),
+                text("Two"),
+                text(SUMMARY),
+                text("Done"),
+            ],
+            allow_bash(),
+            None,
+            &path,
+        );
+        shell.prompt("A");
+        shell.prompt("B");
+        summary_at(&mut shell, 1, before);
+        shell.key(Key::CtrlU);
+        shell.prompt("D");
+        let requests = record.provider.requests();
+        let live = &requests[5].messages;
+        drop(shell);
+        let (mut shell, record) =
+            journal_shell(&mut boot, vec![text("OK")], allow_bash(), None, &path);
+        shell.prompt("E");
+        let resumed = record.provider.requests();
+        let replay = &resumed[0].messages;
+        assert_eq!(live, &replay[..live.len()]);
+        for messages in [live, replay] {
+            let mut calls = Vec::new();
+            let mut results = Vec::new();
+            for message in messages {
+                match message {
+                    Message::AssistantBlocks(blocks) | Message::UserBlocks(blocks) => {
+                        for block in blocks {
+                            match block {
+                                Content::ToolUse(call) => calls.push(call.id.as_str()),
+                                Content::ToolResult(result) => {
+                                    results.push(result.tool_use_id.as_str())
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let kept = if before { "two" } else { "one" };
+            assert_eq!(calls, [kept]);
+            assert_eq!(results, [kept]);
+        }
+    }
+}
+
+#[test]
+fn rewind_summary_after_full_compaction() {
+    for restart in [false, true] {
+        let scratch = Scratch::new("summary-compact");
+        let path = rewind_path(&scratch.0);
+        let mut boot = Boot::default();
+        let (mut shell, _) = journal_shell(
+            &mut boot,
+            vec![text("One"), text(SUMMARY), text("Two"), text(SUMMARY)],
+            allow_bash(),
+            None,
+            &path,
+        );
+        shell.prompt("Before");
+        shell.prompt("/compact");
+        if restart {
+            drop(shell);
+            shell = journal_shell(
+                &mut boot,
+                vec![text("Two"), text(SUMMARY)],
+                allow_bash(),
+                None,
+                &path,
+            )
+            .0;
+        }
+        shell.prompt("After");
+        shell.enter("/rewind");
+        // Before and /compact both precede the retained prompt After.
+        shell.key(Key::Home);
+        shell.key(Key::Down);
+        shell.key(Key::Down);
+        assert!(shell.screen().iter().any(|r| r == "  ❯ After"));
+        shell.key(Key::Esc);
+        shell.enter("/rewind");
+        shell.key(Key::Up);
+        assert!(shell.screen().iter().any(|r| r == "  ❯ After"));
+        shell.key(Key::Enter);
+        for _ in 0..2 {
+            shell.key(Key::Up);
+        }
+        shell.key(Key::Enter);
+        shell.wait(|s| !s.conversation.busy());
+        assert!(!shell.conversation.rewind_open());
+    }
+}
+
+#[test]
+fn rewind_summary_local_checkpoint() {
+    let scratch = Scratch::new("summary-local");
+    let mut boot = Boot::default();
+    let (mut shell, record) = rewind_turns(
+        &mut boot,
+        &scratch,
+        0,
+        vec![text("One"), text(SUMMARY), text("Two")],
+    );
+    assert!(shell.clear("/clear".into()));
+    summary_at(&mut shell, 1, false);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("Nothing to summarize after")));
+    assert!(record.provider.requests().is_empty());
+    shell.key(Key::Esc);
+    shell.prompt("First");
+    summary_at(&mut shell, 2, true);
+    assert!(shell
+        .screen()
+        .iter()
+        .any(|r| r.contains("Nothing to summarize before")));
+    shell.key(Key::Esc);
+    summary_at(&mut shell, 2, false);
+    assert!(!shell.conversation.rewind_open());
+    shell.key(Key::CtrlU);
+    shell.prompt("Second");
+    assert!(matches!(
+        record.provider.requests()[2].messages.as_slice(),
+        [Message::UserBlocks(_), Message::User(_)]
+    ));
+}
+
+#[test]
+fn rewind_summary_two_restores_before_sending() {
+    let scratch = Scratch::new("summary-two-restores");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![
+            text("One"),
+            text("Two"),
+            text("Three"),
+            text(SUMMARY),
+            text("Four"),
+        ],
+        allow_bash(),
+        None,
+        &path,
+    );
+    for line in ["Alpha", "Bravo", "Charlie"] {
+        shell.prompt(line);
+    }
+    summary_at(&mut shell, 2, true);
+    for draft in ["Charlie", "Bravo"] {
+        shell.enter("/rewind");
+        for key in [Key::Up, Key::Enter, Key::Enter] {
+            shell.key(key);
+        }
+        assert_eq!(shell.composer.draft().text(), draft);
+        shell.key(Key::CtrlU);
+    }
+    shell.prompt("Delta");
+    let requests = record.provider.requests();
+    let live = &requests[4].messages;
+    assert!(matches!(
+        live.as_slice(),
+        [Message::UserBlocks(_), Message::User(_)]
+    ));
+    drop(shell);
+    let (mut shell, record) = journal_shell(&mut boot, vec![text("OK")], allow_bash(), None, &path);
+    shell.prompt("Echo");
+    assert_eq!(*live, record.provider.requests()[0].messages[..live.len()]);
+}
+
+fn failed_follow_up_shell<'a>(
+    boot: &'a mut Boot,
+    path: &Path,
+    workspace: &Path,
+) -> (Shell<'a>, Arc<Recording>) {
+    let (provider, release) = anthropic()
+        .turns(vec![select_tool("one", "WebFetch")])
+        .scripted(
+            vec![Delta::Text(SUMMARY.into())],
+            Some(answered(400, "failed")),
+        );
+    drop(release);
+    let provider = provider.shared();
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: Default::default(),
+        ended: Default::default(),
+    });
+    let actions = Actions::new(Policy::default(), read_places(), effects);
+    let conversation = talk(chat(std::slice::from_ref(&provider)))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut shell = shell(boot, conversation);
+    shell.enter("/login anthropic");
+    let writer = Writer::create(path.to_path_buf(), workspace, Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    (shell, provider)
+}
+
+fn withdrawn_shell<'a>(
+    boot: &'a mut Boot,
+    path: &Path,
+    workspace: &Path,
+) -> (Shell<'a>, Arc<Recording>, std::sync::mpsc::Sender<()>) {
+    let (provider, release) = anthropic().scripted(
+        vec![Delta::Text(SUMMARY.into())],
+        Some(TurnError::Interrupted),
+    );
+    let provider = provider.shared();
+    let effects: Box<dyn Effects + Send> = Box::new(MemoryEffects {
+        ran: Default::default(),
+        held: None,
+        files: Default::default(),
+        ended: Default::default(),
+    });
+    let actions = Actions::new(Policy::default(), read_places(), effects);
+    let conversation = talk(chat(std::slice::from_ref(&provider)))
+        .0
+        .with_actions(Arc::new(Mutex::new(actions)), Box::new(|_| {}));
+    let mut shell = shell(boot, conversation);
+    shell.enter("/login anthropic");
+    let writer = Writer::create(path.to_path_buf(), workspace, Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    (shell, provider, release)
+}
+
+fn reopen_shell<'a>(
+    boot: &'a mut Boot,
+    path: &Path,
+    workspace: &Path,
+    turns: Vec<Vec<Content>>,
+) -> (Shell<'a>, ToolRecord) {
+    let (mut shell, record) = tool_shell(boot, turns, allow_bash(), None);
+    let (writer, kept) = Writer::open(path.to_path_buf(), workspace, Entrypoint::Shell).unwrap();
+    let reopened = journal::reopen(kept);
+    let recorder = Recorder::reopened(Box::new(writer), &reopened);
+    shell.transcript = shell.conversation.open_journal(recorder, &reopened);
+    (shell, record)
+}
+
+#[test]
+#[ignore = "a Turn whose request failed is in the journal but not in the live history"]
+fn rewind_restore_after_failed_follow_up_without_summary() {
+    let scratch = Scratch::new("restore-failed-no-summary");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let (mut shell, provider) = failed_follow_up_shell(&mut boot, &path, &scratch.0);
+    for line in ["A", "B", "C"] {
+        shell.prompt(line);
+    }
+    assert_eq!(provider.requests()[2].messages, [user("B")]);
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    assert!(shell.screen().iter().any(|r| r == "  ❯ B"));
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    assert_eq!(shell.composer.draft().text(), "B");
+    shell.key(Key::CtrlU);
+    shell.prompt("D");
+    let live = provider.requests().last().unwrap().messages.clone();
+    assert_eq!(live, [user("D")]);
+    drop(shell);
+    let (mut shell, record) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("E reply")]);
+    shell.prompt("E");
+    let replay = &record.provider.requests()[0].messages;
+    assert_eq!(replay[..live.len()], live);
+}
+
+#[test]
+#[ignore = "a Turn whose request failed is in the journal but not in the live history"]
+fn rewind_restore_after_withdrawn_prompt_without_summary() {
+    let scratch = Scratch::new("restore-withdrawn-no-summary");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = withdrawn_shell(&mut boot, &path, &scratch.0);
+    shell.enter("A");
+    shell.wait(|_| provider.requests().len() == 1);
+    shell.key(Key::Esc);
+    assert_eq!(shell.composer.draft().text(), "A");
+    drop(release);
+    shell.key(Key::CtrlU);
+    for line in ["B", "C"] {
+        shell.prompt(line);
+    }
+    assert_eq!(provider.requests()[1].messages, [user("B")]);
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    assert!(shell.screen().iter().any(|r| r == "  ❯ B"));
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    assert_eq!(shell.composer.draft().text(), "B");
+    shell.key(Key::CtrlU);
+    shell.prompt("D");
+    let live = provider.requests().last().unwrap().messages.clone();
+    assert_eq!(live, [user("D")]);
+    drop(shell);
+    let (mut shell, record) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("E reply")]);
+    shell.prompt("E");
+    let replay = &record.provider.requests()[0].messages;
+    assert_eq!(replay[..live.len()], live);
+}
+
+/// MEASURED-failed-turns.md, t-rewind: restoring B keeps A's Read and error rows.
+#[test]
+fn rewind_summary_restore_after_failed_follow_up() {
+    let scratch = Scratch::new("summary-restore-failed");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let file = r"D:\p\ws\notes.txt";
+    let (provider, release) = anthropic()
+        .turns(vec![vec![read_call("read", file)]])
+        .scripted(
+            vec![Delta::Text(SUMMARY.into())],
+            Some(answered(400, "failed")),
+        );
+    drop(release);
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        allow_bash(),
+        None,
+        read_places(),
+        vec![(file.into(), b"notes".to_vec())],
+        true,
+    );
+    let provider = record.provider;
+    let writer = Writer::create(path.clone(), &scratch.0, Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.prompt("A");
+    let before_b = shell.transcript.clone();
+    let mut expected = provider.requests()[1].messages.clone();
+    expected.push(user("D"));
+    for line in ["B", "C"] {
+        shell.prompt(line);
+    }
+    summary_at(&mut shell, 1, false);
+    assert!(!shell.conversation.rewind_open());
+    shell.key(Key::CtrlU);
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    assert!(
+        shell.screen().iter().any(|r| r == "  ❯ B"),
+        "{:?}",
+        shell.screen()
+    );
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    assert_eq!(shell.composer.draft().text(), "B");
+    shell.key(Key::CtrlU);
+    assert_eq!(shell.transcript, before_b);
+    let rows = shell.screen();
+    assert!(rows.iter().any(|r| r == "❯ A"));
+    assert!(rows.iter().any(|r| r == "  Read 1 file"));
+    assert!(rows.iter().any(|r| r.contains("API Error: 400")));
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    assert!(shell.screen().iter().any(|r| r == "  ❯ A"));
+    shell.key(Key::Esc);
+    shell.prompt("D");
+    assert_eq!(provider.requests().last().unwrap().messages, expected);
+    // A later summary from E keeps the exchange live and on reopen.
+    shell.prompt("E");
+    summary_at(&mut shell, 1, false);
+    assert!(!shell.conversation.rewind_open());
+    shell.key(Key::CtrlU);
+    shell.prompt("F");
+    let live = provider.requests().last().unwrap().messages.clone();
+    assert_eq!(live[..expected.len()], expected);
+    drop(shell);
+    let (mut shell, record) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("G reply")]);
+    shell.enter("/rewind");
+    shell.key(Key::Home);
+    assert!(shell.screen().iter().any(|r| r == "  ❯ A"));
+    shell.key(Key::Esc);
+    shell.prompt("G");
+    let replay = &record.provider.requests()[0].messages;
+    // Rewinding to the end of A queues the branch's usual unanswered-Turn
+    // repair for the journal. The live request above has no such message.
+    let mut saved = live;
+    saved.insert(
+        expected.len() - 1,
+        Message::AssistantBlocks(text(NO_RESPONSE)),
+    );
+    assert_eq!(replay[..saved.len()], saved);
+}
+
+#[test]
+fn rewind_summary_restore_after_withdrawn_prompt() {
+    let scratch = Scratch::new("summary-restore-withdrawn");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let (mut shell, provider, release) = withdrawn_shell(&mut boot, &path, &scratch.0);
+    shell.enter("A");
+    shell.wait(|_| provider.requests().len() == 1);
+    shell.key(Key::Esc);
+    assert_eq!(shell.composer.draft().text(), "A");
+    drop(release);
+    shell.key(Key::CtrlU);
+    let before_b = shell.transcript.clone();
+    assert!(!before_b
+        .iter()
+        .any(|e| matches!(e, Entry::Submitted { line, .. } if line == "A")));
+    for line in ["B", "C"] {
+        shell.prompt(line);
+    }
+    summary_at(&mut shell, 1, false);
+    assert!(!shell.conversation.rewind_open());
+    shell.key(Key::CtrlU);
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    shell.key(Key::Up);
+    assert!(
+        shell.screen().iter().any(|r| r == "  ❯ B"),
+        "{:?}",
+        shell.screen()
+    );
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    assert_eq!(shell.composer.draft().text(), "B");
+    shell.key(Key::CtrlU);
+    // Live screen and rewind picker after restoring B do not resurrect withdrawn A.
+    assert_eq!(shell.transcript, before_b);
+    shell.enter("/rewind");
+    let picker = shell.screen();
+    assert!(
+        picker.iter().any(|r| r == "  Nothing to rewind to yet."),
+        "{picker:?}"
+    );
+    shell.key(Key::Esc);
+    shell.prompt("D");
+    assert_eq!(provider.requests().last().unwrap().messages, [user("D")]);
+    // A later summary after restoring B still omits withdrawn A on reopen.
+    shell.prompt("E");
+    summary_at(&mut shell, 1, false);
+    assert!(!shell.conversation.rewind_open());
+    shell.key(Key::CtrlU);
+    shell.prompt("F");
+    let live = provider.requests().last().unwrap().messages.clone();
+    drop(shell);
+    let (mut shell, record) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("G reply")]);
+    shell.prompt("G");
+    let replay = &record.provider.requests()[0].messages;
+    assert_eq!(replay[..live.len()], live);
+}
+
+#[test]
+fn rewind_summary_command_after_restore() {
+    let scratch = Scratch::new("summary-command-after-restore");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let (mut shell, _) = journal_shell(
+        &mut boot,
+        vec![text("One"), text("Two"), text("Three"), text(SUMMARY)],
+        allow_bash(),
+        None,
+        &path,
+    );
+    for line in ["Alpha", "Bravo", "Charlie"] {
+        shell.prompt(line);
+    }
+    summary_at(&mut shell, 2, true);
+    assert!(!shell.conversation.rewind_open());
+    shell.enter("/rewind");
+    shell.key(Key::Up);
+    assert!(shell.screen().iter().any(|r| r == "  ❯ Charlie"));
+    shell.key(Key::Enter);
+    shell.key(Key::Enter);
+    assert_eq!(shell.composer.draft().text(), "Charlie");
+    shell.key(Key::CtrlU);
+    shell.prompt("/context");
+    let live = shell.transcript.clone();
+    assert!(live.iter().any(|e| matches!(e, Entry::Summary(_))));
+    drop(shell);
+    let (shell, _) = journal_shell(&mut boot, vec![], allow_bash(), None, &path);
+    assert_eq!(shell.transcript, live);
+}
+
+#[test]
+fn rewind_summary_two_summaries_two_restores() {
+    let scratch = Scratch::new("summary-two-two-restores");
+    let path = rewind_path(&scratch.0);
+    let mut boot = Boot::default();
+    let (mut shell, record) = journal_shell(
+        &mut boot,
+        vec![
+            text("One"),
+            text("Two"),
+            text("Three"),
+            text("Four"),
+            text("<summary>First summary.</summary>"),
+            text("Five"),
+            text("<summary>Second summary.</summary>"),
+            text("Six"),
+        ],
+        allow_bash(),
+        None,
+        &path,
+    );
+    for line in ["A", "B", "C", "D"] {
+        shell.prompt(line);
+    }
+    shell.enter("/rewind");
+    for _ in 0..3 {
+        shell.key(Key::Up);
+    }
+    assert!(shell.screen().iter().any(|r| r == "  ❯ B"));
+    shell.key(Key::Enter);
+    for _ in 0..2 {
+        shell.key(Key::Up);
+    }
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(!shell.conversation.rewind_open());
+    shell.prompt("E");
+    shell.enter("/rewind");
+    for _ in 0..3 {
+        shell.key(Key::Up);
+    }
+    assert!(shell.screen().iter().any(|r| r == "  ❯ C"));
+    shell.key(Key::Enter);
+    for _ in 0..2 {
+        shell.key(Key::Up);
+    }
+    shell.key(Key::Enter);
+    shell.wait(|s| !s.conversation.busy());
+    assert!(!shell.conversation.rewind_open());
+    for expected in ["E", "D"] {
+        shell.enter("/rewind");
+        shell.key(Key::Up);
+        assert!(
+            shell
+                .screen()
+                .iter()
+                .any(|r| *r == format!("  ❯ {expected}")),
+            "{expected}: {:?}",
+            shell.screen()
+        );
+        shell.key(Key::Enter);
+        shell.key(Key::Enter);
+        assert_eq!(shell.composer.draft().text(), expected);
+        shell.key(Key::CtrlU);
+    }
+    shell.prompt("F");
+    let live_transcript = shell.transcript.clone();
+    let live_request = record.provider.requests().last().unwrap().messages.clone();
+    drop(shell);
+    let (mut shell, record) =
+        journal_shell(&mut boot, vec![text("Seven")], allow_bash(), None, &path);
+    assert_eq!(shell.transcript, live_transcript);
+    shell.prompt("G");
+    let replay = &record.provider.requests()[0].messages;
+    assert_eq!(replay[..live_request.len()], live_request);
+}

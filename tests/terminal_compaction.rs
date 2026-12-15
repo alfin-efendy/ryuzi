@@ -766,3 +766,354 @@ fn compact_before_the_first_reopened_prompt_closes_a_killed_action_once() {
     }
     assert!(!ws.join("marker").exists());
 }
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rewind_summarize_from_middle() {
+    replay_summary("sum-from-middle", false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rewind_failed_helper_keeps_history() {
+    replay_summary("sum-from-middle", true);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rewind_summarize_up_to_middle() {
+    replay_summary("sum-upto-middle", false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn rewind_summarize_up_to_first() {
+    replay_summary("sum-upto-first", false);
+}
+
+fn replay_summary(id: &str, fail: bool) {
+    use common::shell::{keys_apart, sleep, tree};
+    use serde_json::Value;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../fixtures/context/rewind-summarize-120x40.json"
+    ))
+    .unwrap();
+    let case = fixture["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap();
+    let seed = fixture["seed"].as_array().unwrap();
+    let mut probe = Probe::new();
+    probe.profile = probe.dir(r"home\profile");
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let file = ws.join("notes.txt");
+    fs::write(&file, "untouched").unwrap();
+    let from = id == "sum-from-middle";
+    let empty = case["helper"].is_null();
+    let mut responses = vec![
+        "--respond",
+        "reply:ALPHA_REPLY_ONE",
+        "--respond",
+        "reply:BRAVO_REPLY_TWO",
+        "--respond",
+        "reply:CHARLIE_REPLY_THREE",
+    ];
+    let helper;
+    if !empty {
+        let summary = case["summaryText"].as_str().unwrap();
+        helper = if fail {
+            "reply:Malformed summary.".to_owned()
+        } else {
+            format!("reply:<summary>{summary}</summary>")
+        };
+        responses.extend(["--respond", &helper]);
+    }
+    responses.extend([
+        "--respond",
+        "reply:DELTA_REPLY_FOUR",
+        "--respond",
+        "reply:ECHO_REPLY",
+    ]);
+    let mock = MockProvider::start_with(&probe.dir("mock"), &responses);
+    let env = [
+        ("ANTHROPIC_BASE_URL", mock.base_url()),
+        (
+            "ANTHROPIC_MODEL",
+            case["model"].as_str().unwrap().to_owned(),
+        ),
+    ];
+    let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
+    for i in [2, 4, 6] {
+        let prompt = seed[if i == 2 { 0 } else { i - 1 }]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_str()
+            .unwrap();
+        let reply = seed[i][1].as_str().unwrap();
+        steps.extend([
+            text(prompt, prompt),
+            keys("send", &["Enter"]),
+            wait_for(reply, reply),
+        ]);
+    }
+    steps.extend([
+        text("draft", "DRAFT_IN_COMPOSER"),
+        keys_apart("clear", &["Esc", "Esc"], 120),
+        keys_apart("rewind", &["Esc", "Esc"], 120),
+        wait_for("picker", "(current)"),
+        keys("select", &vec!["Up"; case["up"].as_u64().unwrap() as usize]),
+        wait_for(
+            "selected",
+            if empty {
+                "❯ ALPHA_PROMPT_ONE"
+            } else {
+                "❯ BRAVO_PROMPT_TWO"
+            },
+        ),
+        keys("confirm", &["Enter"]),
+        wait_for("choices", "Restore conversation"),
+    ]);
+    for _ in 0..case["down"].as_u64().unwrap() {
+        // An Enter read with Down predates the frame of the context field.
+        steps.push(if fail {
+            common::shell::raw("down", "\x1b[B\r")
+        } else {
+            keys("down", &["Down"])
+        });
+    }
+    steps.extend([
+        wait_for(
+            "focus",
+            if from {
+                "from here: add context"
+            } else {
+                "up to here: add context"
+            },
+        ),
+        text("context", case["context"].as_str().unwrap()),
+        wait_for("typed", case["context"].as_str().unwrap()),
+        keys("submit", &["Enter"]),
+    ]);
+    if fail {
+        steps.extend([
+            wait_for("failed", "No usable summary returned"),
+            keys("close", &["Esc"]),
+        ]);
+    } else if empty {
+        steps.extend([
+            wait_for("error", "Nothing to summarize before"),
+            keys("close", &["Esc"]),
+            sleep("done", 200),
+        ]);
+    } else {
+        steps.push(wait_for("done", "Summarized conversation"));
+    }
+    steps.push(keys("erase", &["Ctrl+U"]));
+    steps.extend([
+        text("delta", "DELTA_AFTER_SUM"),
+        keys("send", &["Enter"]),
+        wait_for("delta reply", "DELTA_REPLY_FOUR"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let first = probe.launch_with(&[], &ws, SIZE, &steps, &env);
+    assert_eq!(first.exit_code(), 0);
+    let root = probe.profile.join("projects");
+    let journal = root.join(
+        tree(&root)
+            .into_iter()
+            .find(|s| s.ends_with(".jsonl"))
+            .unwrap(),
+    );
+    let saved = fs::read_to_string(&journal).unwrap();
+    assert!(!saved.contains("Malformed summary."));
+    let boundaries: Vec<Value> = saved
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .filter(|r| r["subtype"] == "compact_boundary")
+        .collect();
+    assert_eq!(boundaries.len(), usize::from(!fail && !empty));
+    if let Some(boundary) = boundaries.first() {
+        let chain: Vec<Value> = saved
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|record| record["uuid"].is_string())
+            .take_while(|record| record["uuid"] != boundary["uuid"])
+            .collect();
+        let bravo = chain
+            .iter()
+            .find(|record| record["message"]["content"] == "BRAVO_PROMPT_TWO")
+            .unwrap();
+        assert_eq!(boundary["parentUuid"], chain.last().unwrap()["uuid"]);
+        assert_eq!(boundary["rewind"]["cutUuid"], bravo["uuid"]);
+        assert_eq!(boundary["trigger"], "manual");
+        assert_eq!(boundary["rewind"]["context"], case["context"]);
+        assert_eq!(boundary["rewind"]["before"], !from);
+        assert_eq!(boundary["rewind"]["count"], if from { 6 } else { 13 });
+        // As in compact-120x40.json, the bundled prose is Ryuzi's own (ADR 0026).
+        let summary = case["summaryText"].as_str().unwrap();
+        let path = journal.to_str().unwrap().replace('/', "\\");
+        assert_eq!(
+            boundary["summary"],
+            format!(
+                "Earlier turns were condensed to make room for the rest of this Session.\n\n\
+                 <system-reminder><tools-used-before-summary></tools-used-before-summary></system-reminder>\n\n\
+                 Summary:\n{summary}\n\nFull transcript: {path}\n\n\
+                 Continue the work without recapping."
+            )
+        );
+    }
+    assert_eq!(
+        saved.contains(case["context"].as_str().unwrap()),
+        !fail && !empty
+    );
+    let mut steps = vec![
+        wait_for("resume", "DELTA_REPLY_FOUR"),
+        text("echo", "ECHO_RESUME_PROBE"),
+        keys("send", &["Enter"]),
+        wait_for("reply", "ECHO_REPLY"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let second = probe.launch_with(
+        &["--resume", journal.file_stem().unwrap().to_str().unwrap()],
+        &ws,
+        SIZE,
+        &steps,
+        &env,
+    );
+    assert_eq!(second.exit_code(), 0);
+    assert_eq!(fs::read_to_string(file).unwrap(), "untouched");
+    let rows = |screen: &common::json::Json| {
+        (0..SIZE.1)
+            .map(|i| row(screen, i).replace('\u{a0}', " "))
+            .filter(|r| !r.trim().is_empty() && !r.contains(" ago)"))
+            .collect::<Vec<_>>()
+    };
+    for label in ["focus", "typed", "error"] {
+        if label == "error" && !empty {
+            continue;
+        }
+        let actual = rows(first.screen(label));
+        let expected = case[label].as_array().unwrap();
+        assert_eq!(&actual[actual.len() - expected.len()..], expected);
+    }
+    if !fail {
+        let done = rows(first.screen("done"));
+        assert!(
+            done.iter()
+                .any(|row| row.trim() == case["hint"].as_str().unwrap()),
+            "{done:?}"
+        );
+        assert_eq!(
+            done.iter()
+                .rev()
+                .find(|r| r.starts_with('❯'))
+                .unwrap()
+                .trim_end(),
+            case["composer"].as_str().unwrap()
+        );
+        for line in case["transcript"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|line| line.as_str().unwrap().contains("Summarized"))
+        {
+            assert!(done.iter().any(|r| r == line), "{line}: {done:?}");
+        }
+        let reopened = rows(second.screen("resume"));
+        // The fixture excludes the three header rows, completion times, the
+        // wrapped saved-transcript path and the composer.
+        let mut actual = Vec::new();
+        let mut path = String::new();
+        for line in reopened.iter().skip(3).take_while(|r| !r.starts_with("──")) {
+            if line.starts_with("✻ Worked for ") {
+                continue;
+            }
+            if line.starts_with("  Earlier messages are saved in ") || !path.is_empty() {
+                path.push_str(line.trim_start());
+                if path.ends_with(".jsonl") {
+                    path.clear();
+                }
+                continue;
+            }
+            actual.push(line.clone());
+        }
+        assert!(path.is_empty());
+        assert_eq!(
+            actual,
+            *case["transcript"].as_array().unwrap(),
+            "{reopened:?}"
+        );
+    }
+    let mut expected = [2, 4, 6].map(|n| seed[..n].to_vec()).to_vec();
+    if !empty {
+        // rewind-summarize-120x40.json records placement, ADRs 0025 and 0026 govern wording.
+        let mut helper = case["helper"].as_array().unwrap().clone();
+        let instructions = &mut helper.last_mut().unwrap()[1];
+        assert_eq!(instructions, "{instructions}");
+        let scope = if from {
+            "Condense the recent part of the conversation for the next turn: the messages after \
+             the earlier context. The earlier context stays as it is and needs no summary."
+        } else {
+            "Condense this earlier part of the conversation for the next turn. The messages \
+             after it are kept and will follow your summary."
+        };
+        let context = case["context"].as_str().unwrap();
+        *instructions = Value::String(format!(
+            "{scope} Preserve decisions, constraints, completed work and open requests. Do not call tools.\n\
+             Additional instructions:\n{context}\nReturn a concise <summary>...</summary> section."
+        ));
+        expected.push(helper);
+    }
+    if fail {
+        let mut next = seed.clone();
+        next.push(serde_json::json!(["user", "DELTA_AFTER_SUM"]));
+        expected.push(next.clone());
+        next.extend([
+            serde_json::json!(["assistant", "DELTA_REPLY_FOUR"]),
+            serde_json::json!(["user", "ECHO_RESUME_PROBE"]),
+        ]);
+        expected.push(next);
+    } else {
+        expected.extend(["next", "resume"].map(|k| case[k].as_array().unwrap().clone()));
+    }
+    let received = mock.finish();
+    assert_eq!(received.len(), expected.len());
+    for (request, want) in received.iter().zip(expected) {
+        let body: Value = serde_json::from_str(request["bodyUtf8"].str()).unwrap();
+        assert_eq!(body["model"], case["model"]);
+        let actual = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                let mut parts = vec![m["role"].clone()];
+                let blocks = match &m["content"] {
+                    Value::String(s) if s.is_empty() => vec![],
+                    Value::String(s) => vec![s.as_str()],
+                    Value::Array(a) => a.iter().map(|b| b["text"].as_str().unwrap()).collect(),
+                    _ => panic!(),
+                };
+                for block in blocks {
+                    parts.push(Value::String(if block.starts_with("# Environment") {
+                        "{environment}".into()
+                    } else if block.starts_with("The following deferred tools are now available") {
+                        "{deferred}".into()
+                    } else if block.starts_with("<system-reminder>") {
+                        "{reminder}".into()
+                    } else if boundaries.first().is_some_and(|b| b["summary"] == block) {
+                        "{summaryMessage}".into()
+                    } else {
+                        block.into()
+                    }));
+                }
+                Value::Array(parts)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(actual, want);
+    }
+}

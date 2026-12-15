@@ -452,6 +452,10 @@ impl Console {
         !self.queued() && self.held.is_none()
     }
 
+    pub fn holding_escape(&self) -> bool {
+        !self.before_prompt() && self.parser.holding() && !self.parser.in_sequence()
+    }
+
     pub fn progress_drawn(&mut self) -> io::Result<()> {
         self.publish(self.available, false)
     }
@@ -1068,6 +1072,77 @@ mod mode {
 
         fn step(shell: &mut Shell<'_>, console: &mut Console, screen: &mut Drawing<impl Backend>) {
             shell.read_effects(console, screen, &mut false).unwrap();
+        }
+
+        #[test]
+        fn rewind_summary_held_escape() {
+            use crate::adapters::input::tui::tests::summary_shell;
+            use crate::adapters::output::profile::tests::Scratch;
+
+            for arrow in [false, true] {
+                let scratch = Scratch::new("summary-held-escape");
+                let path = scratch.0.join("session.jsonl");
+                let mut boot = Boot::default();
+                let (mut shell, provider, release) = summary_shell(&mut boot, &path);
+                let before = std::fs::read(&path).unwrap();
+                let rows = shell.screen();
+                let mut console = console();
+                let mut screen = drawing(40);
+                deliver(&console, "/rewind\r");
+                for _ in "/rewind\r".chars() {
+                    step(&mut shell, &mut console, &mut screen);
+                }
+                for key in ["\x1b[A", "\r", "\x1b[B", "\r"] {
+                    if shell.conversation.undrawn_prompt() {
+                        shell.draw_prompt(&mut console, &mut screen).unwrap();
+                    }
+                    deliver(&console, key);
+                    step(&mut shell, &mut console, &mut screen);
+                }
+                shell.draw_prompt(&mut console, &mut screen).unwrap();
+                assert!(shell
+                    .screen()
+                    .join("\n")
+                    .contains("Compacting conversation"));
+
+                // The read has reached the decoder, but no key has been dispatched.
+                deliver(&console, "\x1b");
+                assert_eq!(console.next(Some(Instant::now())).unwrap(), None);
+                assert!(console.parser.holding());
+                drop(release);
+                shell.conversation.queue_completed_operation();
+                console.wake.send(Received::Wake).unwrap();
+                step(&mut shell, &mut console, &mut screen);
+                assert!(shell.conversation.busy());
+                assert_eq!(std::fs::read(&path).unwrap(), before);
+
+                if arrow {
+                    deliver(&console, "[D");
+                }
+                // A poll can come before the 50 ms hold expires.
+                for _ in 0..3 {
+                    step(&mut shell, &mut console, &mut screen);
+                    if !shell.conversation.busy() {
+                        break;
+                    }
+                }
+                assert!(!shell.conversation.busy());
+                assert!(!shell.conversation.rewind_open());
+                if arrow {
+                    assert_ne!(std::fs::read(&path).unwrap(), before);
+                    assert_eq!(shell.composer.draft().text(), "Alpha");
+                } else {
+                    assert_eq!(std::fs::read(&path).unwrap(), before);
+                    assert_eq!(shell.screen(), rows);
+                    deliver(&console, "B\r");
+                    step(&mut shell, &mut console, &mut screen);
+                    step(&mut shell, &mut console, &mut screen);
+                    shell.wait(|s| !s.conversation.busy());
+                    let requests = provider.requests();
+                    assert_eq!(requests[2].messages[..2], requests[1].messages[..2]);
+                    assert_eq!(requests[2].messages[2..], [user("B")]);
+                }
+            }
         }
 
         fn history_approval(shell: &mut Shell<'_>, line: &str, prefix: &str, focus: &str) {

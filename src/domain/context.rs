@@ -666,9 +666,20 @@ fn tools_used(history: &[Message]) -> String {
     names.into_iter().collect::<Vec<_>>().join(", ")
 }
 
+/// Full compaction always keeps recent messages after the summary.
+pub fn summary_message(
+    reply: &str,
+    transcript: Option<&Path>,
+    history: &[Message],
+) -> Option<String> {
+    let mut message = rewind_summary(reply, transcript, history)?;
+    message.push_str(" The most recent messages follow verbatim.");
+    Some(message)
+}
+
 /// Retain the visible prose and one complete summary. Strip private analysis
 /// outside that summary. Malformed or ambiguous replies cannot replace history.
-pub fn summary_message(
+pub fn rewind_summary(
     reply: &str,
     transcript: Option<&Path>,
     history: &[Message],
@@ -708,7 +719,7 @@ pub fn summary_message(
     Some(format!(
         "{SUMMARY_START}{tools}{TOOLS_END}\n\n\
          {prose}{location}\n\n\
-         Continue the work without recapping. The most recent messages follow verbatim."
+         Continue the work without recapping."
     ))
 }
 

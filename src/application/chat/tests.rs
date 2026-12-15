@@ -1523,6 +1523,27 @@ fn explicit_context_commands_can_start_before_a_prompt_without_unlocking_helpers
 }
 
 #[test]
+fn rewind_instructions_end_like_compaction_with_or_without_context() {
+    let mut f = fixture();
+    f.chat.login("anthropic").unwrap();
+    f.chat
+        .restore(vec![user("Earlier."), assistant("Previous reply.")]);
+    let ending = |request: &Outgoing| {
+        let Some(Message::User(prompt)) = request.messages().last() else {
+            panic!("missing instructions");
+        };
+        prompt.split_once('\n').unwrap().1.to_owned()
+    };
+    for context in ["", "Keep facts"] {
+        let expected = ending(&f.chat.compaction(context).unwrap().unwrap());
+        for before in [None, Some(2)] {
+            let request = f.chat.summarize(context, before).unwrap();
+            assert_eq!(ending(&request), expected);
+        }
+    }
+}
+
+#[test]
 fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
     use crate::application::combo::parse_combos;
     let mut f = fixture();
@@ -1549,4 +1570,21 @@ fn compaction_stays_with_the_responder_and_never_releases_a_transfer() {
         Denied::AwaitingPrompt
     );
     assert!(f.anthropic.requests().is_empty());
+}
+
+#[test]
+fn rewind_summary_empty_slot_is_not_a_boundary() {
+    let mut chat = Chat::new(vec![], Box::new(Memory::default()));
+    chat.set_context(Context {
+        environment: Some("workspace".into()),
+        ..Default::default()
+    });
+    chat.restore(vec![
+        Message::UserBlocks(vec![]),
+        Message::System(String::new()),
+    ]);
+    assert_eq!(
+        chat.request_context().environment.as_deref(),
+        Some("workspace")
+    );
 }

@@ -34,6 +34,7 @@ pub enum Key {
     /// Ctrl+O: the detailed transcript.
     CtrlO,
     CtrlP,
+    CtrlU,
     CtrlN,
     /// Ctrl+X followed by Ctrl+S.
     SendNow,
@@ -334,6 +335,7 @@ fn next(text: &str) -> Parsed {
         '\x04' => key(one, Key::CtrlD),
         '\x0f' => key(one, Key::CtrlO),
         '\x10' => key(one, Key::CtrlP),
+        '\x15' => key(one, Key::CtrlU),
         '\x0e' => key(one, Key::CtrlN),
         '\x7f' | '\x08' => key(one, Key::Backspace),
         '\t' => key(one, Key::Tab),

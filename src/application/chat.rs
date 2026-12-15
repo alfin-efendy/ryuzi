@@ -586,11 +586,16 @@ impl Chat {
 
     fn request_context(&self) -> Arc<Context> {
         let mut context = self.context.clone();
-        if let Some(text) = self
+        let announcement = self
             .inventory
             .as_ref()
-            .and_then(|i| tools::judged(&i.judgement).announcement())
-        {
+            .and_then(|i| tools::judged(&i.judgement).announcement());
+        // sum-upto-middle: DELTA gets the announcement in request 9.
+        // Request 10 replays it there, even after reopening. The adapter
+        // inserts it once at the first fresh prompt while that prefix survives.
+        if self.session.summarized_prefix {
+            Arc::make_mut(&mut context).environment = announcement;
+        } else if let Some(text) = announcement {
             if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
                 environment.push_str("\n\n");
                 environment.push_str(&text);
@@ -1213,22 +1218,65 @@ impl Chat {
         if self.history().is_empty() {
             return Ok(None);
         }
-        let mut outgoing = self.history_request(self.session.context_model()?)?;
-        let request = &mut outgoing.request;
-        request.tools = self.offered();
-        request.context = self.request_context();
-        Arc::make_mut(&mut request.context).compacting = true;
-        let mut prompt = String::from(
-            "Condense the conversation for the next turn. Preserve decisions, constraints, \
-             completed work and open requests. Do not call tools.",
+        self.summary_request(
+            "Condense the conversation for the next turn.",
+            instructions,
+            None,
+        )
+        .map(Some)
+    }
+
+    pub fn summarize(&self, context: &str, before: Option<usize>) -> Result<Outgoing, Denied> {
+        let scope = if before.is_some() {
+            "Condense this earlier part of the conversation for the next turn. The messages \
+             after it are kept and will follow your summary."
+        } else {
+            "Condense the recent part of the conversation for the next turn: the messages after \
+             the earlier context. The earlier context stays as it is and needs no summary."
+        };
+        self.summary_request(scope, context, before)
+    }
+
+    fn summary_request(
+        &self,
+        scope: &str,
+        instructions: &str,
+        before: Option<usize>,
+    ) -> Result<Outgoing, Denied> {
+        let mut prompt = format!(
+            "{scope} Preserve decisions, constraints, completed work and open requests. Do not call tools."
         );
         if !instructions.is_empty() {
             prompt.push_str("\nAdditional instructions:\n");
             prompt.push_str(instructions);
         }
         prompt.push_str("\nReturn a concise <summary>...</summary> section.");
+
+        let mut outgoing = self.history_request(self.session.context_model()?)?;
+        let request = &mut outgoing.request;
+        request.tools = self.offered();
+        request.context = self.request_context();
+        Arc::make_mut(&mut request.context).compacting = true;
+        if let Some(end) = before {
+            request.messages.truncate(end);
+        }
         request.messages.push(Message::User(prompt));
-        Ok(Some(outgoing))
+        Ok(outgoing)
+    }
+
+    pub fn apply_summary(
+        &mut self,
+        boundary: &crate::domain::journal::RewindSummary,
+        starts: &mut crate::domain::journal::Starts,
+    ) {
+        let mut history = self.history().to_vec();
+        boundary.apply(&mut history, starts);
+        self.restore_history(history, boundary.before || self.session.summarized_prefix);
+    }
+
+    pub fn restore_history(&mut self, history: Vec<Message>, summarized_prefix: bool) {
+        self.session.restore(history);
+        self.session.summarized_prefix = summarized_prefix;
     }
 
     /// Apply the same boundary live as a restart reads from the journal.
@@ -1298,16 +1346,19 @@ impl Chat {
     /// (ADR 0010, part 3), and nothing changes.
     pub fn reopen_headless(
         &mut self,
-        history: Vec<Message>,
-        route: Option<&str>,
+        reopened: &crate::domain::journal::Reopened,
     ) -> Result<(), Refused> {
-        self.session.reopen(history, route).map_err(|consent| {
-            let name = self.name(&consent.target.provider).unwrap_or_default();
-            Refused::Consent {
-                name: name.to_owned(),
-                model: consent.target,
-            }
-        })
+        self.session
+            .reopen(reopened.history.clone(), reopened.route.as_deref())
+            .map_err(|consent| {
+                let name = self.name(&consent.target.provider).unwrap_or_default();
+                Refused::Consent {
+                    name: name.to_owned(),
+                    model: consent.target,
+                }
+            })?;
+        self.session.summarized_prefix = reopened.summarized_prefix;
+        Ok(())
     }
 
     pub fn active(&self) -> Option<&ModelRef> {

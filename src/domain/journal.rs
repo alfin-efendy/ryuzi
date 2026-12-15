@@ -58,6 +58,92 @@ pub const NO_RESPONSE: &str = "No response requested.";
 /// The text that follows an interrupted tool call (ADR 0025).
 pub const INTERRUPTED: &str = "[Request interrupted by user for tool use]";
 
+/// A cut names the selected record on the current journal chain. The disk
+/// adapter translates record positions to UUIDs. A restored prefix can stand
+/// alone when the first retained Turn is itself rewound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RewindSummary {
+    pub cut: Option<usize>,
+    pub omitted: Vec<usize>,
+    pub before: bool,
+    pub count: Option<usize>,
+    pub context: String,
+    pub summary: String,
+}
+
+/// Start of each active Turn, keyed by its prompt record, including attachments.
+pub type Starts = std::collections::BTreeMap<usize, usize>;
+
+impl RewindSummary {
+    pub fn apply(&self, history: &mut Vec<Message>, starts: &mut Starts) {
+        // Failed and withdrawn Turns were recorded but never entered live
+        // history. Drop each as a unit before resolving the selected record.
+        for id in self.omitted.iter().rev() {
+            if let Some(start) = starts.remove(id) {
+                let end = starts
+                    .range(*id..)
+                    .next()
+                    .map_or(history.len(), |(_, &i)| i);
+                history.drain(start..end);
+                for (_, i) in starts.range_mut(*id..) {
+                    *i -= end - start;
+                }
+            }
+        }
+        let offset = match self.cut {
+            Some(id) => match starts.get(&id) {
+                Some(&at) => at,
+                None => return,
+            },
+            None => history.len(),
+        };
+        let summary = Message::UserBlocks(vec![Content::Text(self.summary.clone())]);
+        if !self.before {
+            history.truncate(offset);
+            history.push(summary);
+            starts.retain(|id, _| Some(*id) < self.cut);
+        } else {
+            history.splice(..offset, [summary]);
+            starts.retain(|id, _| self.cut.is_some_and(|cut| *id >= cut));
+            let mut first_prompt = None;
+            for start in starts.values_mut() {
+                *start = *start - offset + 1;
+                let i = *start + usize::from(matches!(history[*start], Message::Attached(_)));
+                first_prompt.get_or_insert(i);
+                let blocks = match &mut history[i] {
+                    Message::User(text) => vec![Content::Text(std::mem::take(text))],
+                    Message::ExpandedPrompt { metadata, body, .. } => {
+                        let mut blocks = vec![Content::Text(std::mem::take(metadata))];
+                        if !body.is_empty() {
+                            blocks.push(Content::Text(std::mem::take(body)));
+                        }
+                        blocks
+                    }
+                    Message::UserBlocks(_) => continue,
+                    _ => unreachable!("a Turn starts with its prompt"),
+                };
+                history[i] = Message::UserBlocks(blocks);
+            }
+            // A repeated cut at the same Turn already has a slot.
+            if let Some(i) = first_prompt {
+                if !matches!(history.get(i+1), Some(Message::System(s)) if s.is_empty()) {
+                    history.insert(i + 1, Message::System(String::new()));
+                    for later in starts.values_mut().skip(1) {
+                        *later += 1;
+                    }
+                }
+            }
+        }
+        // Plain live replies have the same representation as journal replies
+        // once they are retained across a boundary.
+        for message in history {
+            if let Message::Assistant(text) = message {
+                *message = Message::AssistantBlocks(vec![Content::Text(std::mem::take(text))]);
+            }
+        }
+    }
+}
+
 /// One record of a Session's journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Record {
@@ -80,6 +166,7 @@ pub enum Record {
     /// A separate tool interruption marker written at a permission question
     /// while a prompt was waiting. The marker alone also occurs after a running call.
     QueuedRefusal,
+    RewindSummary(RewindSummary),
     /// A saved message with non-boolean result flags. History treats them as absent.
     /// Keep the block indices so replay cannot infer a successful Action from them.
     InvalidResultFlags {
@@ -120,6 +207,8 @@ pub struct Reopened {
     pub records: Vec<Record>,
     /// The Conversation History to send: the kept messages, then the repairs'.
     pub history: Vec<Message>,
+    pub starts: Starts,
+    pub summarized_prefix: bool,
     /// What the reopened Session owes its journal, written before its next prompt or summary: a result for
     /// each Action whose start has none, then a reply for a Turn left on the user's side.
     pub repairs: Vec<Record>,
@@ -127,12 +216,46 @@ pub struct Reopened {
     pub route: Option<String>,
 }
 
+/// A restore inside the kept suffix keeps surviving prefix summaries. Each
+/// waits for the next prompt, command, or summary, just like repairs on reopen.
+pub fn restore_prefixes(mut records: Vec<Record>, prefixes: Vec<RewindSummary>) -> Reopened {
+    let base = records.len();
+    let mut owed = Vec::with_capacity(prefixes.len());
+    for mut prefix in prefixes {
+        prefix.cut = prefix.cut.filter(|&id| id < base);
+        prefix.omitted.retain(|&id| id < base);
+        records.push(Record::RewindSummary(prefix.clone()));
+        owed.push(Record::RewindSummary(prefix));
+    }
+    let mut reopened = reopen(records);
+    owed.extend(reopened.repairs);
+    reopened.repairs = owed;
+    reopened
+}
+
 /// Reads a Session back from the valid `records` of its journal.
 pub fn reopen(records: Vec<Record>) -> Reopened {
-    let kept = history(&records);
-    let repairs = repairs(&kept);
-    let mut all = records.clone();
-    all.extend(repairs.iter().cloned());
+    let (kept, starts, summarized_prefix) = project(&records);
+    // A summary waiting for the next prompt is not an unanswered Turn.
+    let last = records.iter().rev().find(|r| {
+        !matches!(
+            r,
+            Record::Command { .. } | Record::Title(_) | Record::TurnEnded { .. }
+        )
+    });
+    let repairs = if matches!(last, Some(Record::RewindSummary(boundary)) if !boundary.before || boundary.cut.is_none())
+    {
+        Vec::new()
+    } else {
+        repairs(&kept)
+    };
+    let history = if repairs.is_empty() {
+        kept
+    } else {
+        let mut all = records.clone();
+        all.extend(repairs.iter().cloned());
+        history(&all)
+    };
     let route = records.iter().rev().find_map(|record| match record {
         Record::Prompt { model, .. } => Some(model.clone()),
         _ => None,
@@ -140,7 +263,9 @@ pub fn reopen(records: Vec<Record>) -> Reopened {
     Reopened {
         recipient: None,
         id: None,
-        history: history(&all),
+        history,
+        starts,
+        summarized_prefix,
         records,
         repairs,
         route,
@@ -159,11 +284,24 @@ pub fn title(records: &[Record]) -> Option<&str> {
 /// each Action ended, and the interruption after them join into one user message, as the Turn
 /// kept them.
 pub fn history(records: &[Record]) -> Vec<Message> {
+    project(records).0
+}
+
+fn project(records: &[Record]) -> (Vec<Message>, Starts, bool) {
     let mut history: Vec<Message> = Vec::new();
-    for record in records {
+    let mut starts = Starts::new();
+    let mut prefix = false;
+    for (id, record) in records.iter().enumerate() {
         let message = match record {
+            Record::RewindSummary(boundary) => {
+                boundary.apply(&mut history, &mut starts);
+                prefix |= boundary.before;
+                continue;
+            }
             Record::Message(Message::Summary(summary)) => {
                 compact(&mut history, summary.clone());
+                starts.clear();
+                prefix = false;
                 continue;
             }
             // The record can remain after credential masking dropped its only thinking block.
@@ -192,16 +330,32 @@ pub fn history(records: &[Record]) -> Vec<Message> {
                 // A prompt submitted after a refused result closes that batch.
                 // At the end of the file, reopen still repairs outstanding calls.
                 discard_unanswered(&mut history);
-                super::session::push_prompt(&mut history, message.clone());
-                continue;
+                message.clone()
             }
             Record::QueuedRefusal => Message::UserBlocks(vec![Content::Text(INTERRUPTED.into())]),
             Record::NoResponse => Message::AssistantBlocks(vec![Content::Text(NO_RESPONSE.into())]),
+            // The opening /clear checkpoint refers to the start of the new
+            // Session. The command itself is never sent (ADR 0027).
+            Record::Command { line, .. } if id == 0 && line.starts_with("/clear") => {
+                starts.insert(id, 0);
+                continue;
+            }
             Record::TurnEnded { .. } | Record::Title(_) | Record::Command { .. } => continue,
         };
-        push_message(&mut history, message);
+        let prompt = matches!(record, Record::Prompt { .. });
+        if prompt || matches!(message, Message::User(_) | Message::ExpandedPrompt { .. }) {
+            starts.insert(
+                id,
+                history.len() - usize::from(matches!(history.last(), Some(Message::Attached(_)))),
+            );
+        }
+        if prompt {
+            super::session::push_prompt(&mut history, message);
+        } else {
+            push_message(&mut history, message);
+        }
     }
-    history
+    (history, starts, prefix)
 }
 
 /// Results and interruption text share a user message, live and on reopen.
@@ -339,6 +493,38 @@ mod tests {
 
     fn text(text: &str) -> Content {
         Content::Text(text.into())
+    }
+
+    #[test]
+    fn rewind_summary_waits_for_a_prompt_across_local_commands_and_reopen() {
+        let records = vec![
+            prompt("First"),
+            reply(vec![text("Kept")]),
+            prompt("Second"),
+            reply(vec![text("Condensed")]),
+            Record::RewindSummary(RewindSummary {
+                cut: Some(2),
+                omitted: Vec::new(),
+                before: false,
+                count: Some(3),
+                context: String::new(),
+                summary: "Summary".into(),
+            }),
+            Record::Command {
+                line: "/context".into(),
+                result: Vec::new(),
+            },
+        ];
+        let reopened = reopen(records);
+        assert!(reopened.repairs.is_empty());
+        assert_eq!(
+            reopened.history,
+            [
+                Message::User("First".into()),
+                Message::AssistantBlocks(vec![text("Kept")]),
+                Message::UserBlocks(vec![text("Summary")]),
+            ]
+        );
     }
 
     #[test]

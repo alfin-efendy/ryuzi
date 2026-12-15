@@ -1432,6 +1432,14 @@ impl<E: Effects> Actions<E> {
         judged.plan = Default::default();
     }
 
+    /// Compaction removes the Model's view while preserving the evidence
+    /// used by the read and change checks (clearForCompaction).
+    pub fn compact_reads(&mut self) {
+        for (_, file) in &mut self.read.0 {
+            file.in_context = false;
+        }
+    }
+
     /// Drops the read state that belonged to the previous Session. Its grants stay, as the
     /// comparator keeps them through /clear: the mode, the Session's allow rules and every
     /// working directory added at launch, by a prompt's choice or by /add-dir (measured on the

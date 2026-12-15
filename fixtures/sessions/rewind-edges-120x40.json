@@ -232,7 +232,7 @@
             "32": "● Charlie reply.",
             "34": "✻ {verb} for 0s · done {clock}"
           },
-          "requests": "the 'Charlie topic.' request starts with the summary message ('This session is being continued from a previous conversation that ran out of context. …') in place of the two earlier turns",
+          "requests": "the 'Charlie topic.' request starts with the summary message in place of the two earlier turns",
           "sessionFile": "78 records in one session file: the compaction writes a system compact_boundary record and the summary into the same file; file-history/{S1}/ holds {hashNotes}@v1 and @v2"
         },
         {

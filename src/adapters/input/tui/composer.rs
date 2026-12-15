@@ -558,6 +558,13 @@ impl Composer {
             Key::Enter => return self.enter(),
             Key::Newline => draft.insert("\n"),
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
+            Key::CtrlU => {
+                let start = draft.chars()[..draft.cursor()]
+                    .iter()
+                    .rposition(|&c| c == '\n')
+                    .map_or(0, |i| i + 1);
+                draft.replace_before_cursor(start, "");
+            }
             Key::Backspace => draft.backspace(),
             Key::Delete => draft.delete(),
             Key::Left => draft.left(),

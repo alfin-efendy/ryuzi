@@ -498,8 +498,12 @@ pub struct Writer {
     backups: backups::Backups,
     assistant: String,
     prompt_parents: Vec<Option<String>>,
-    /// Record positions on the reopened chain, in journal prompt order.
+    /// Record positions on the active chain, in checkpoint order.
     checkpoints: Vec<usize>,
+    /// UUIDs in decoded record order, excluding file snapshots and metadata.
+    ids: Vec<String>,
+    /// The next prompt's parent for restore precedes this attachment.
+    attached: bool,
     /// Relative tool paths refer to the working directory at the recorded prompt.
     checkpoint_dirs: Vec<PathBuf>,
     rewound: bool,
@@ -538,6 +542,8 @@ impl Writer {
             assistant: String::new(),
             prompt_parents: Vec::new(),
             checkpoints: Vec::new(),
+            ids: Vec::new(),
+            attached: false,
             checkpoint_dirs: Vec::new(),
             rewound: false,
             leaf: None,
@@ -559,7 +565,6 @@ impl Writer {
         writer.owned = true;
         let bytes = fs::read(&writer.journal).map_err(OpenError::Io)?;
         let mut prompts = Vec::new();
-        let mut at = 0;
         let (records, recipient, leaf) = decode_records(&bytes, |row| {
             if entrypoint != Entrypoint::Shell {
                 return;
@@ -570,12 +575,8 @@ impl Writer {
             if matches!(record, Record::Prompt { .. })
                 || row.get("checkpoint") == Some(&Value::Bool(true))
             {
-                writer.checkpoints.push(at);
-                writer.prompt_parents.push(
-                    row.get("parentUuid")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                );
+                writer.checkpoints.push(writer.ids.len());
+                writer.prompt_parents.push(writer.turn_parent());
                 prompts.push((
                     row["uuid"].as_str().unwrap().to_owned(),
                     row.get("cwd")
@@ -584,7 +585,8 @@ impl Writer {
                         .to_owned(),
                 ));
             }
-            at += 1;
+            writer.attached = matches!(record, Record::Message(Message::Attached(_)));
+            writer.ids.push(row["uuid"].as_str().unwrap().to_owned());
         });
         if !prompts.is_empty() {
             writer.backups.rebuild(&bytes, &prompts);
@@ -611,6 +613,9 @@ impl Writer {
             first.insert("forkCwd".into(), json!(self.cwd));
         }
         for record in &mut records {
+            if record_from(record).is_some() {
+                self.ids.push(record["uuid"].as_str().unwrap().to_owned());
+            }
             record.insert("sessionId".into(), json!(self.session));
             match record.get("type").and_then(Value::as_str) {
                 Some("user") => {
@@ -725,6 +730,24 @@ impl Writer {
         }
         let message = |role: &str, content: Value| json!({"role": role, "content": content});
         let (kind, members): (&str, Vec<(&str, Value)>) = match record {
+            Record::RewindSummary(boundary) => (
+                "system",
+                vec![
+                    ("subtype", json!("compact_boundary")),
+                    ("trigger", json!("manual")),
+                    ("summary", json!(boundary.summary)),
+                    (
+                        "rewind",
+                        json!({
+                            "cutUuid": boundary.cut.map(|at| &self.ids[at]),
+                            "omitted": boundary.omitted.iter().map(|&at| &self.ids[at]).collect::<Vec<_>>(),
+                            "before": boundary.before,
+                            "count": boundary.count,
+                            "context": boundary.context,
+                        }),
+                    ),
+                ],
+            ),
             Record::Title(title) => ("title", vec![("title", json!(title))]),
             Record::PermissionMode(mode) => (
                 "permission-mode",
@@ -924,6 +947,14 @@ impl Writer {
         with_checksum(object)
     }
 
+    fn turn_parent(&self) -> Option<String> {
+        self.ids
+            .iter()
+            .rev()
+            .nth(usize::from(self.attached))
+            .cloned()
+    }
+
     fn write(&mut self, record: &Record, checkpoint: bool) -> io::Result<()> {
         self.own_new()?;
         self.publish_fork()?;
@@ -967,7 +998,8 @@ impl Writer {
             return Err(error);
         }
         if prompt || checkpoint {
-            self.prompt_parents.push(self.leaf.clone());
+            self.checkpoints.push(self.ids.len());
+            self.prompt_parents.push(self.turn_parent());
         }
         if prompt {
             self.rewound = false;
@@ -978,6 +1010,8 @@ impl Writer {
         ) {
             self.assistant.clone_from(&uuid);
         }
+        self.attached = matches!(record, Record::Message(Message::Attached(_)));
+        self.ids.push(uuid.clone());
         self.leaf = Some(uuid);
         if matches!(record, Record::Prompt { .. }) {
             self.prompt_id = None;
@@ -1010,23 +1044,44 @@ impl Journal for Writer {
     /// rewind-conversation-120x40.json: the old branch stays in the journal.
     fn rewind(&mut self, index: usize) -> Option<Reopened> {
         let parent = self.prompt_parents.get(index)?.clone();
-        let records = match parent.as_deref() {
-            None => Vec::new(),
-            Some(id) => {
-                let bytes = fs::read(&self.journal).ok()?;
-                let (records, _, leaf) = decode_through(&bytes, Some(id), |_| {}, record_from);
-                if leaf.as_deref() != Some(id) {
-                    return None;
-                }
-                records
-            }
+        let bytes = fs::read(&self.journal).ok()?;
+        let (mut records, _, leaf) =
+            decode_through(&bytes, self.leaf.as_deref(), |_| {}, record_from);
+        if leaf != self.leaf {
+            return None;
+        }
+        let end = match &parent {
+            Some(id) => self.ids.iter().position(|p| p == id)? + 1,
+            None => 0,
         };
+        // Up to placed summaries *before* the retained Turn even though they
+        // were appended later. Carry them onto the branch at the next save.
+        let prefixes: Vec<_> = records
+            .get(end..)?
+            .iter()
+            .filter_map(|row| match row {
+                Record::RewindSummary(b)
+                    if b.before && b.cut.is_some_and(|at| at <= self.checkpoints[index]) =>
+                {
+                    Some(b.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        records.truncate(end);
+        self.ids.truncate(end);
+        self.checkpoints.truncate(index);
+        self.attached = false;
         self.leaf = parent;
         self.rewound = true;
         self.prompt_parents.truncate(index);
         self.checkpoint_dirs.truncate(index);
         self.backups.rewind(index);
-        Some(journal::reopen(records))
+        Some(if prefixes.is_empty() {
+            journal::reopen(records)
+        } else {
+            journal::restore_prefixes(records, prefixes)
+        })
     }
 
     fn checkpoints(&self) -> &[usize] {
@@ -1244,6 +1299,7 @@ fn decode_through(
         }
     }
     let read = on_chain(&objects);
+    let mut positions = std::collections::HashMap::new();
     for ((uuid, object), read) in objects.into_iter().zip(read) {
         if !read {
             continue;
@@ -1252,7 +1308,22 @@ fn decode_through(
             .get("recipient")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let record = decode(&object);
+        let mut record = decode(&object);
+        if let Some(Record::RewindSummary(boundary)) = &mut record {
+            let range = &object["rewind"];
+            if let Some(id) = range["cutUuid"].as_str() {
+                let Some(&cut) = positions.get(id) else {
+                    continue;
+                };
+                boundary.cut = Some(cut);
+            }
+            boundary.omitted = range["omitted"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| positions.get(id.as_str()?).copied())
+                .collect();
+        }
         copy(object);
         let Some(record) = record else {
             continue;
@@ -1262,6 +1333,7 @@ fn decode_through(
         } else if common != recipient {
             common = None;
         }
+        positions.insert(uuid.clone(), records.len());
         records.push(record);
         leaf = Some(uuid);
     }
@@ -1446,6 +1518,24 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
         "system" => match record.get("subtype")?.as_str()? {
             "message" => {
                 Record::Message(Message::System(record.get("content")?.as_str()?.to_owned()))
+            }
+            "compact_boundary" if record.get("rewind").is_some() => {
+                let range = record.get("rewind")?;
+                // decode_through resolves the UUID on the selected chain.
+                let before = range.get("before")?.as_bool()?;
+                match range.get("cutUuid")? {
+                    Value::String(_) => {}
+                    Value::Null if before => {}
+                    _ => return None,
+                }
+                Record::RewindSummary(crate::domain::journal::RewindSummary {
+                    cut: None,
+                    omitted: Vec::new(),
+                    before,
+                    count: range.get("count")?.as_u64().and_then(|n| n.try_into().ok()),
+                    context: range.get("context")?.as_str()?.to_owned(),
+                    summary: record.get("summary")?.as_str()?.to_owned(),
+                })
             }
             "compact_boundary" => Record::Message(Message::Summary(
                 record.get("summary")?.as_str()?.to_owned(),

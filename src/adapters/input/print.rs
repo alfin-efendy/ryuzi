@@ -508,8 +508,7 @@ pub fn run<P: FnOnce(), E: Effects>(
     let reopened = &session.reopened;
     actions.set_plan_profile(profile::data_dir());
     actions.reopen_tools(reopened);
-    let route = reopened.route.as_deref();
-    if let Err(refusal) = run.chat.reopen_headless(reopened.history.clone(), route) {
+    if let Err(refusal) = run.chat.reopen_headless(reopened) {
         cli::report(format_args!("Error: {}", selection::refused(&refusal)));
         return ExitCode::FAILURE;
     }

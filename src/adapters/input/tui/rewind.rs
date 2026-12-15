@@ -1,14 +1,17 @@
 //! The bottom-aligned picker of rewind-picker-open-cancel-120x40.json.
 use std::time::Instant;
 
+use super::draft::Draft;
 use super::keys::Key;
+use super::view::Entry as Transcript;
+use crate::domain::journal::RewindSummary;
 use crate::domain::rewind::Entry;
 
 /// Where the Session stood when a prompt was sent.
 pub struct Point {
     pub line: String,
     pub sent: Instant,
-    /// How many messages the history held before the prompt.
+    /// Offset in active history, or None to restore from the journal's original chain.
     pub history: Option<usize>,
     /// How many transcript entries stood above the prompt.
     pub transcript: usize,
@@ -21,6 +24,11 @@ pub enum Decision {
     Stay,
     Close,
     Previous(String),
+    Summarize {
+        at: usize,
+        context: String,
+        before: bool,
+    },
     Restore {
         at: usize,
         files: bool,
@@ -33,6 +41,10 @@ pub struct Picker {
     changes: Vec<Entry>,
     focus: usize,
     option: Option<usize>,
+    pub drawn: bool,
+    pub pending: bool,
+    context: Draft,
+    pub summary_error: bool,
     failed: Option<[String; 2]>,
 }
 
@@ -82,11 +94,13 @@ impl Picker {
         }
     }
 
-    /// The summarize actions have no measured behavior beyond their rows
-    /// (rewind-confirmation-120x40.json).
     fn choose(&mut self, action: Action) -> Decision {
         match action {
-            Cancel => self.option = None,
+            Cancel => {
+                self.option = None;
+                self.context.clear();
+                self.drawn = false;
+            }
             Conversation | Code | Both => {
                 return Decision::Restore {
                     at: self.focus - self.offset(),
@@ -94,16 +108,31 @@ impl Picker {
                     conversation: matches!(action, Conversation | Both),
                 }
             }
-            From | Until => {}
+            From | Until => {
+                return Decision::Summarize {
+                    before: matches!(action, Until),
+                    at: self.focus - self.offset(),
+                    context: self.context.text(),
+                }
+            }
         }
         Decision::Stay
     }
 
     pub fn cursor(&self) -> Option<(usize, usize)> {
+        if self.pending {
+            return None;
+        }
         let focus = self.option?;
         let action = self.options()[focus];
-        matches!(action, From | Until)
-            .then(|| (10 + focus, 7 + action.label().len() + CONTEXT.len()))
+        matches!(action, From | Until).then(|| {
+            let end = if self.context.is_empty() {
+                CONTEXT.len()
+            } else {
+                2 + self.context.position(&self.context.rows(usize::MAX / 2)).1
+            };
+            (10 + focus, 7 + action.label().len() + end)
+        })
     }
 
     /// rewind-confirmation-120x40.json. The one-line summaries move the top rule down.
@@ -143,9 +172,13 @@ impl Picker {
         for (i, action) in options.iter().enumerate() {
             let marker = if i == focus { '❯' } else { ' ' };
             let context = if i == focus && matches!(action, From | Until) {
-                CONTEXT
+                if self.context.is_empty() {
+                    CONTEXT.to_owned()
+                } else {
+                    format!(": {}", self.context.text())
+                }
             } else {
-                ""
+                String::new()
             };
             rows.push(format!("  {marker} {}. {}{context}", i + 1, action.label()));
         }
@@ -167,6 +200,10 @@ impl Picker {
             changes,
             option: None,
             failed: None,
+            context: Draft::default(),
+            drawn: false,
+            pending: false,
+            summary_error: false,
         }
     }
 
@@ -187,7 +224,28 @@ impl Picker {
         ]);
     }
 
+    pub fn summary_failure(&mut self, reason: String) {
+        self.pending = false;
+        self.drawn = false;
+        self.option = None;
+        self.summary_error = true;
+        self.failed = Some(["  ✘ Couldn't summarize:".into(), format!("    {reason}")]);
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        if !self.pending
+            && self
+                .option
+                .is_some_and(|i| matches!(self.options()[i], From | Until))
+        {
+            self.context.insert(&text.replace(['\r', '\n'], ""));
+        }
+    }
+
     pub fn key(&mut self, key: Key) -> Decision {
+        if self.pending {
+            return Decision::Stay;
+        }
         let count = self.changes.len() + self.offset();
         if self.failed.is_some() {
             return if key == Key::Esc {
@@ -199,17 +257,40 @@ impl Picker {
         if let Some(focus) = self.option {
             let options = self.options();
             let n = options.len();
+            if matches!(options[focus], From | Until) {
+                match key {
+                    Key::Char(c) => self.context.insert(c.encode_utf8(&mut [0; 4])),
+                    Key::Backspace => self.context.backspace(),
+                    Key::Delete => self.context.delete(),
+                    Key::Left => self.context.left(),
+                    Key::Right => self.context.right(),
+                    Key::Home => self.context.home(usize::MAX / 2),
+                    Key::End => self.context.end(usize::MAX / 2),
+                    _ => {}
+                }
+                if matches!(key, Key::Char(_)) {
+                    return Decision::Stay;
+                }
+            }
             match key {
-                Key::Esc => self.option = None,
+                Key::Esc => {
+                    self.option = None;
+                    self.context.clear();
+                }
                 Key::Up => self.option = Some((focus + n - 1) % n),
                 Key::Down => self.option = Some((focus + 1) % n),
                 Key::Enter => return self.choose(options[focus]),
                 Key::Char(digit @ '1'..='6') => {
                     if let Some(&action) = options.get(digit as usize - '1' as usize) {
-                        return self.choose(action);
+                        if !matches!(action, From | Until) {
+                            return self.choose(action);
+                        }
                     }
                 }
                 _ => {}
+            }
+            if self.option != Some(focus) {
+                self.drawn = false;
             }
             return Decision::Stay;
         }
@@ -218,7 +299,10 @@ impl Picker {
             Key::Enter if self.focus < self.offset() => {
                 return Decision::Previous(self.previous.take().unwrap())
             }
-            Key::Enter if self.focus < count => self.option = Some(0),
+            Key::Enter if self.focus < count => {
+                self.option = Some(0);
+                self.drawn = false;
+            }
             Key::Enter if count > 0 && self.focus == count => return Decision::Close,
             Key::Up | Key::CtrlP | Key::Char('k') => self.focus = self.focus.saturating_sub(1),
             Key::Down | Key::CtrlN | Key::Char('j') => self.focus = (self.focus + 1).min(count),
@@ -231,7 +315,22 @@ impl Picker {
 
     pub fn rows(&self, points: &[Point], width: usize) -> Vec<String> {
         let mut rows = vec!["▔".repeat(width), "  Rewind".into(), String::new()];
+        if self.pending {
+            rows.extend([
+                "  Compacting conversation…".into(),
+                String::new(),
+                "  Esc to cancel".into(),
+            ]);
+            return rows;
+        }
         if let Some(failed) = &self.failed {
+            if self.summary_error {
+                let label = " Error compacting conversation ▔";
+                rows[0] = format!(
+                    "{}{label}",
+                    "▔".repeat(width.saturating_sub(label.chars().count()))
+                );
+            }
             rows.extend(failed.iter().cloned());
             rows.extend([String::new(), "  Esc to cancel".into()]);
             return rows;
@@ -275,5 +374,80 @@ impl Picker {
         rows.extend([String::new(), String::new(), String::new()]);
         rows.push("  ↑/↓ to navigate · Enter to continue · Esc to cancel".into());
         rows
+    }
+}
+
+const COMPACTED_BANNER: &str = "∷ Conversation compacted (ctrl+o for the summary)";
+
+pub fn is_compacted_banner(entry: &Transcript) -> bool {
+    matches!(entry, Transcript::Rows(rows) if rows.first().is_some_and(|row| row == COMPACTED_BANNER))
+}
+
+/// Apply the same transcript edit live and while reading a journal.
+pub fn show_summary(
+    entries: &mut Vec<Transcript>,
+    points: &mut Vec<Point>,
+    boundary: &RewindSummary,
+    checkpoints: &[usize],
+    path: Option<&std::path::Path>,
+    home: Option<&std::path::Path>,
+) {
+    // Only failed or withdrawn Turns are absent from the picker on replay.
+    let record = |p: &Point| checkpoints.get(p.index).copied().unwrap_or(p.index);
+    points.retain(|p| !boundary.omitted.contains(&record(p)));
+    let at = match boundary.cut {
+        Some(cut) => {
+            let Some(at) = points.iter().position(|p| record(p) == cut) else {
+                return;
+            };
+            at
+        }
+        None => points.len(),
+    };
+    let direction = if boundary.before { "up to" } else { "from" };
+    let mut rows = vec![
+        "● Summarized conversation".into(),
+        match boundary.count {
+            Some(n) => format!("    ⎿  Summarized {n} messages {direction} this point"),
+            None => format!("    ⎿  Summarized {direction} this point"),
+        },
+    ];
+    if !boundary.context.is_empty() {
+        rows.push(format!("       Context: “{}”", boundary.context));
+    }
+    rows.push("       (ctrl+o to expand history)".into());
+    if boundary.before {
+        let start = points.get(at).map_or(entries.len(), |p| p.transcript);
+        entries.splice(
+            start..start,
+            [
+                Transcript::Rows(rows),
+                Transcript::Summary(boundary.summary.clone()),
+            ],
+        );
+        for point in &mut points[at..] {
+            point.transcript += 2;
+        }
+        return;
+    }
+    entries.truncate(points[at].transcript);
+    let mut banner = vec![COMPACTED_BANNER.into()];
+    if let Some(path) = path {
+        let location = super::view::shown_workspace(path, home);
+        let line = format!("Earlier messages are saved in {location}");
+        banner.extend(
+            super::wrap::graphemes(&line, 57)
+                .into_iter()
+                .map(|row| format!("  {row}")),
+        );
+    }
+    entries.insert(0, Transcript::Rows(banner));
+    for point in &mut points[..at] {
+        point.transcript += 1;
+    }
+    entries.push(Transcript::Rows(rows));
+    entries.push(Transcript::Summary(boundary.summary.clone()));
+    for point in &mut points[at..] {
+        point.transcript = entries.len();
     }
 }

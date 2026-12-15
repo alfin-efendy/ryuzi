@@ -120,6 +120,7 @@ enum PromptGate {
 #[derive(Debug, Clone)]
 pub struct Session {
     history: Vec<Message>,
+    pub summarized_prefix: bool,
     /// The prompt of the Turn being answered, with the files its mentions attached, which join
     /// the history before it with its reply.
     running: Option<(Vec<Attachment>, Message)>,
@@ -142,6 +143,7 @@ impl Default for Session {
     fn default() -> Session {
         Session {
             history: Vec::new(),
+            summarized_prefix: false,
             running: None,
             active: None,
             configured: None,
@@ -479,6 +481,7 @@ impl Session {
     /// changes the destination or releases the wait for a submitted prompt.
     pub fn compact(&mut self, summary: String) {
         super::journal::compact(&mut self.history, summary);
+        self.summarized_prefix = false;
         self.pending = None;
         self.revision += 1;
     }
@@ -498,6 +501,7 @@ impl Session {
             self.gate = PromptGate::Launch;
         }
         self.history = history;
+        self.summarized_prefix = false;
         self.running = None;
         self.pending = None;
         self.revision += 1;

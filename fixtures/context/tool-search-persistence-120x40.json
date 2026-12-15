@@ -23,6 +23,7 @@
   "{root} is the run folder (also HOME and USERPROFILE), {ws} its workspace, {profile} the configuration folder; 127.0.0.1:{mockPort} is the mock Provider.",
   "observed.launches[].requests lists the requests that carry a tool list (and any request answered with an error), in order. tools gives the names in the order sent; '(defer_loading)' marks an entry sent with defer_loading:true. newMessages holds the messages after the prefix shared with the request before (cache_control ignored in that comparison, shown where sent).",
   "A text longer than 700 characters is given as textStart, length, sha256 and keptParagraphs: the paragraphs (split at blank lines, numbered from 0) that name deferred tools, ToolSearch or the task and question tools, in full.",
+  "For the bundled compaction instructions and summary opening, textStart is a placeholder (ADR 0025 and ADR 0026).",
   "observed.definitions holds the complete entries, as sent, of ToolSearch, DeferredToolPlaceholder and every entry sent with defer_loading; the other entries are named with the sha256 of their JSON (sorted keys) under otherDefinitionsSha256.",
   "Interactive steps give the keys and text sent since the step before and the screen rows with trailing blanks and trailing empty rows removed. Clock times and the spinner verb on a 'done' row vary between runs."
  ],
@@ -1373,7 +1374,7 @@
           "index": 13,
           "role": "user",
           "content": {
-           "textStart": "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\n- Do NOT use Read, Bash, Grep, Glob, Edit, Write, or ANY other",
+           "textStart": "{compactionInstructions}",
            "length": 6912,
            "sha256": "fad126162ae3f5ba6fe5ecc212074e45c12f1a193af6565fe84e0f0a6b8f10f7",
            "paragraphs": 23
@@ -1404,7 +1405,7 @@
           "index": 0,
           "role": "user",
           "content": {
-           "textStart": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earli",
+           "textStart": "{summaryOpening}",
            "length": 1059,
            "sha256": "e58b78f1701bac551b733db680ebf0235b1813c3dce65896d08be1ef1abdeec1",
            "paragraphs": 4,

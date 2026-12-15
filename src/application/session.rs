@@ -461,6 +461,7 @@ impl Recorder {
 
     /// A local command's transcript entry, independent of Turns and their repairs.
     pub fn command(&mut self, line: &str, result: &[String]) -> Result<(), String> {
+        self.flush_summaries()?;
         self.append(Record::Command {
             line: line.to_owned(),
             result: result.to_vec(),
@@ -479,10 +480,38 @@ impl Recorder {
         Ok(())
     }
 
-    pub fn rewind(&mut self, index: usize) -> Option<(Vec<Message>, Vec<Record>)> {
-        let restored = self.journal.rewind(index)?;
-        self.owed = restored.repairs;
-        Some((restored.history, restored.records))
+    pub fn rewind(&mut self, index: usize) -> Option<Reopened> {
+        let checkpoint = self.journal.checkpoints().get(index).copied();
+        let mut restored = self.journal.rewind(index)?;
+        // A second restore can cross pending prefixes before their first write.
+        let pending: Vec<_> = self
+            .owed
+            .iter()
+            .filter_map(|record| match record {
+                Record::RewindSummary(prefix)
+                    if prefix.cut.is_some() && prefix.cut <= checkpoint =>
+                {
+                    Some(prefix.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        if !pending.is_empty() {
+            let mut carried: Vec<_> = restored
+                .repairs
+                .iter()
+                .filter_map(|record| match record {
+                    Record::RewindSummary(prefix) => Some(prefix.clone()),
+                    _ => None,
+                })
+                .collect();
+            let base = restored.records.len() - carried.len();
+            restored.records.truncate(base);
+            carried.extend(pending);
+            restored = journal::restore_prefixes(restored.records, carried);
+        }
+        self.owed = std::mem::take(&mut restored.repairs);
+        Some(restored)
     }
 
     pub fn checkpoints(&self) -> &[usize] {
@@ -523,6 +552,23 @@ impl Recorder {
 
     pub fn queued_refusal(&mut self) -> Result<(), String> {
         self.append(Record::QueuedRefusal)
+    }
+
+    pub fn rewind_summary(
+        &mut self,
+        boundary: &crate::domain::journal::RewindSummary,
+    ) -> Result<(), String> {
+        self.flush_owed(false)?;
+        self.append(Record::RewindSummary(boundary.clone()))
+    }
+
+    fn flush_summaries(&mut self) -> Result<(), String> {
+        while matches!(self.owed.first(), Some(Record::RewindSummary(_))) {
+            let record = self.owed[0].clone();
+            self.append(record)?;
+            self.owed.remove(0);
+        }
+        Ok(())
     }
 
     fn flush_owed(&mut self, include_titles: bool) -> Result<(), String> {
@@ -609,6 +655,10 @@ fn protect_record(record: &mut Record, mask: &CredentialMask) {
             redact(line);
             result.iter_mut().for_each(redact);
             return;
+        }
+        Record::RewindSummary(boundary) => {
+            redact(&mut boundary.context);
+            return redact(&mut boundary.summary);
         }
         Record::Title(title) => return redact(title),
         Record::TurnEnded { .. } | Record::NoResponse | Record::QueuedRefusal => return,

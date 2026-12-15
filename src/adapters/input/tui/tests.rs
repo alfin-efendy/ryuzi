@@ -6296,6 +6296,26 @@ fn ping_turns(after: &str) -> Vec<Vec<Content>> {
     vec![vec![ping], text(after)]
 }
 
+#[cfg(windows)]
+pub(super) fn summary_shell<'a>(
+    boot: &'a mut Boot,
+    path: &Path,
+) -> (Shell<'a>, Arc<Recording>, Sender<()>) {
+    let (provider, release) = anthropic()
+        .turns(vec![text("Reply.")])
+        .gated(&["<summary>Condensed.</summary>"]);
+    let provider = provider.shared();
+    let mut chat = chat(std::slice::from_ref(&provider));
+    chat.login("anthropic").unwrap();
+    let mut shell = shell(boot, talk(chat).0);
+    let writer = Writer::create(path.to_owned(), path.parent().unwrap(), Entrypoint::Shell);
+    shell
+        .conversation
+        .open_journal(Recorder::new(Box::new(writer)), &Reopened::default());
+    shell.prompt("Alpha");
+    (shell, provider, release)
+}
+
 pub(super) fn history_shell(boot: &mut Boot, combo: bool) -> (Shell<'_>, Arc<Recording>) {
     let recipient = openai().shared();
     let mut chat = chat(&[anthropic().shared(), recipient.clone()]);

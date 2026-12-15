@@ -1,0 +1,444 @@
+{
+  "case": "rewind-summarize-120x40",
+  "family": "F06",
+  "status": "characterized",
+  "evidenceId": "1d4361b7-caea-4ca9-91d6-70600bb87851",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (22c67de30d21ccd5)",
+  "host": "120x40 pseudo-console",
+  "conditions": [
+    "Trusted {run}\\ws, default mode, auto mode off. Three prompt and reply pairs, a draft cleared by double Escape, then double Escape to rewind. Submit DELTA after closing and clearing the composer, then ECHO after --resume."
+  ],
+  "normalizations": [
+    "Nonblank panel rows and selected transcript rows in order, NBSP as space, age and elapsed rows omitted. {transcript} is the journal under {run}\\profile\\projects.",
+    "Main Model only. Each message lists role then text blocks. Normalize run-specific environment, attribution reminder and deferred tool inventory by function. Seed requests are successive prefixes before each reply.",
+    "{instructions} stands for the bundled instructions in the final user message of the helper request. They ask for analysis and a summary of the recent messages (from) or the supplied earlier messages (up to). The case's context appears once after a label, before the final reminder.",
+    "{summaryMessage} stands for a bundled opening paragraph, a system-reminder with an empty tools-used-before-summary element, the case's summaryText from the reply's <summary> element without a heading, and a bundled line naming {transcript}. The same block appears in next and resume."
+  ],
+  "decided": [
+    "Ryuzi writes its own instructions and fixed summary wording (ADR 0025 and ADR 0026, deliberate difference). It requests only a <summary> section and uses /compact's context label and summary heading. The messages, the placement of the instructions and summary, and the summary text follow this fixture."
+  ],
+  "seed": [
+    [
+      "user",
+      "{reminder}",
+      "ALPHA_PROMPT_ONE"
+    ],
+    [
+      "system",
+      "{environment}"
+    ],
+    [
+      "assistant",
+      "ALPHA_REPLY_ONE"
+    ],
+    [
+      "user",
+      "BRAVO_PROMPT_TWO"
+    ],
+    [
+      "assistant",
+      "BRAVO_REPLY_TWO"
+    ],
+    [
+      "user",
+      "CHARLIE_PROMPT_THREE"
+    ],
+    [
+      "assistant",
+      "CHARLIE_REPLY_THREE"
+    ]
+  ],
+  "cases": [
+    {
+      "id": "sum-from-middle",
+      "up": 2,
+      "down": 1,
+      "context": "CTX_FROM_MIDDLE",
+      "summaryText": "DISTINCTIVE_SUMMARY_FROM_MIDDLE_XYZ",
+      "focus": [
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "  Rewind",
+        "  Restore to the point before you sent this message:",
+        "  │ BRAVO_PROMPT_TWO",
+        "  Messages after this point will be summarized.",
+        "    1. Restore conversation",
+        "  ❯ 2. Summarize from here: add context (optional)",
+        "    3. Summarize up to here",
+        "    4. Never mind"
+      ],
+      "typed": [
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "  Rewind",
+        "  Restore to the point before you sent this message:",
+        "  │ BRAVO_PROMPT_TWO",
+        "  Messages after this point will be summarized.",
+        "    1. Restore conversation",
+        "  ❯ 2. Summarize from here: CTX_FROM_MIDDLE",
+        "    3. Summarize up to here",
+        "    4. Never mind"
+      ],
+      "error": [],
+      "composer": "❯ BRAVO_PROMPT_TWO",
+      "hint": "Conversation summarized (ctrl+o for history)",
+      "model": "claude-opus-5-5",
+      "helper": [
+        [
+          "user",
+          "{reminder}",
+          "ALPHA_PROMPT_ONE"
+        ],
+        [
+          "system",
+          "{environment}"
+        ],
+        [
+          "assistant",
+          "ALPHA_REPLY_ONE"
+        ],
+        [
+          "user",
+          "BRAVO_PROMPT_TWO"
+        ],
+        [
+          "assistant",
+          "BRAVO_REPLY_TWO"
+        ],
+        [
+          "user",
+          "CHARLIE_PROMPT_THREE"
+        ],
+        [
+          "assistant",
+          "CHARLIE_REPLY_THREE"
+        ],
+        [
+          "user",
+          "{instructions}"
+        ]
+      ],
+      "next": [
+        [
+          "user",
+          "{reminder}",
+          "ALPHA_PROMPT_ONE"
+        ],
+        [
+          "system",
+          "{environment}"
+        ],
+        [
+          "assistant",
+          "ALPHA_REPLY_ONE"
+        ],
+        [
+          "user",
+          "{summaryMessage}",
+          "DELTA_AFTER_SUM"
+        ]
+      ],
+      "resume": [
+        [
+          "user",
+          "{reminder}",
+          "ALPHA_PROMPT_ONE"
+        ],
+        [
+          "system",
+          "{environment}"
+        ],
+        [
+          "assistant",
+          "ALPHA_REPLY_ONE"
+        ],
+        [
+          "user",
+          "{summaryMessage}",
+          "DELTA_AFTER_SUM"
+        ],
+        [
+          "assistant",
+          "DELTA_REPLY_FOUR"
+        ],
+        [
+          "user",
+          "ECHO_RESUME_PROBE"
+        ]
+      ],
+      "transcript": [
+        "∷ Conversation compacted (ctrl+o for the summary)",
+        "❯ ALPHA_PROMPT_ONE",
+        "● ALPHA_REPLY_ONE",
+        "● Summarized conversation",
+        "    ⎿  Summarized 6 messages from this point",
+        "       Context: “CTX_FROM_MIDDLE”",
+        "       (ctrl+o to expand history)",
+        "❯ DELTA_AFTER_SUM",
+        "● DELTA_REPLY_FOUR"
+      ]
+    },
+    {
+      "id": "sum-upto-middle",
+      "up": 2,
+      "down": 2,
+      "context": "CTX_UPTO_MIDDLE",
+      "summaryText": "DISTINCTIVE_SUMMARY_UPTO_MIDDLE_XYZ",
+      "focus": [
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "  Rewind",
+        "  Restore to the point before you sent this message:",
+        "  │ BRAVO_PROMPT_TWO",
+        "  Earlier messages will be summarized. This message and later ones stay as they are.",
+        "    1. Restore conversation",
+        "    2. Summarize from here",
+        "  ❯ 3. Summarize up to here: add context (optional)",
+        "    4. Never mind"
+      ],
+      "typed": [
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "  Rewind",
+        "  Restore to the point before you sent this message:",
+        "  │ BRAVO_PROMPT_TWO",
+        "  Earlier messages will be summarized. This message and later ones stay as they are.",
+        "    1. Restore conversation",
+        "    2. Summarize from here",
+        "  ❯ 3. Summarize up to here: CTX_UPTO_MIDDLE",
+        "    4. Never mind"
+      ],
+      "error": [],
+      "composer": "❯",
+      "hint": "Conversation summarized (ctrl+o for the summary)",
+      "model": "claude-opus-5-5",
+      "helper": [
+        [
+          "user",
+          "{reminder}",
+          "ALPHA_PROMPT_ONE"
+        ],
+        [
+          "system",
+          "{environment}"
+        ],
+        [
+          "assistant",
+          "ALPHA_REPLY_ONE"
+        ],
+        [
+          "user",
+          "{instructions}"
+        ]
+      ],
+      "next": [
+        [
+          "user",
+          "{summaryMessage}",
+          "BRAVO_PROMPT_TWO"
+        ],
+        [
+          "system"
+        ],
+        [
+          "assistant",
+          "BRAVO_REPLY_TWO"
+        ],
+        [
+          "user",
+          "CHARLIE_PROMPT_THREE"
+        ],
+        [
+          "assistant",
+          "CHARLIE_REPLY_THREE"
+        ],
+        [
+          "user",
+          "{reminder}",
+          "DELTA_AFTER_SUM"
+        ],
+        [
+          "system",
+          "{deferred}"
+        ]
+      ],
+      "resume": [
+        [
+          "user",
+          "{summaryMessage}",
+          "BRAVO_PROMPT_TWO"
+        ],
+        [
+          "system"
+        ],
+        [
+          "assistant",
+          "BRAVO_REPLY_TWO"
+        ],
+        [
+          "user",
+          "CHARLIE_PROMPT_THREE"
+        ],
+        [
+          "assistant",
+          "CHARLIE_REPLY_THREE"
+        ],
+        [
+          "user",
+          "{reminder}",
+          "DELTA_AFTER_SUM"
+        ],
+        [
+          "system",
+          "{deferred}"
+        ],
+        [
+          "assistant",
+          "DELTA_REPLY_FOUR"
+        ],
+        [
+          "user",
+          "ECHO_RESUME_PROBE"
+        ]
+      ],
+      "transcript": [
+        "❯ ALPHA_PROMPT_ONE",
+        "● ALPHA_REPLY_ONE",
+        "● Summarized conversation",
+        "    ⎿  Summarized 13 messages up to this point",
+        "       Context: “CTX_UPTO_MIDDLE”",
+        "       (ctrl+o to expand history)",
+        "❯ BRAVO_PROMPT_TWO",
+        "● BRAVO_REPLY_TWO",
+        "❯ CHARLIE_PROMPT_THREE",
+        "● CHARLIE_REPLY_THREE",
+        "❯ DELTA_AFTER_SUM",
+        "● DELTA_REPLY_FOUR"
+      ]
+    },
+    {
+      "id": "sum-upto-first",
+      "up": 3,
+      "down": 2,
+      "context": "CTX_UPTO_FIRST",
+      "focus": [
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "  Rewind",
+        "  Restore to the point before you sent this message:",
+        "  │ ALPHA_PROMPT_ONE",
+        "  Earlier messages will be summarized. This message and later ones stay as they are.",
+        "    1. Restore conversation",
+        "    2. Summarize from here",
+        "  ❯ 3. Summarize up to here: add context (optional)",
+        "    4. Never mind"
+      ],
+      "typed": [
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+        "  Rewind",
+        "  Restore to the point before you sent this message:",
+        "  │ ALPHA_PROMPT_ONE",
+        "  Earlier messages will be summarized. This message and later ones stay as they are.",
+        "    1. Restore conversation",
+        "    2. Summarize from here",
+        "  ❯ 3. Summarize up to here: CTX_UPTO_FIRST",
+        "    4. Never mind"
+      ],
+      "error": [
+        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ Error compacting conversation ▔",
+        "  Rewind",
+        "  ✘ Couldn't summarize:",
+        "    Nothing to summarize before the selected message.",
+        "  Esc to cancel"
+      ],
+      "composer": "❯",
+      "hint": "Error compacting conversation",
+      "model": "claude-opus-5-5",
+      "helper": null,
+      "next": [
+        [
+          "user",
+          "{reminder}",
+          "ALPHA_PROMPT_ONE"
+        ],
+        [
+          "system",
+          "{environment}"
+        ],
+        [
+          "assistant",
+          "ALPHA_REPLY_ONE"
+        ],
+        [
+          "user",
+          "BRAVO_PROMPT_TWO"
+        ],
+        [
+          "assistant",
+          "BRAVO_REPLY_TWO"
+        ],
+        [
+          "user",
+          "CHARLIE_PROMPT_THREE"
+        ],
+        [
+          "assistant",
+          "CHARLIE_REPLY_THREE"
+        ],
+        [
+          "user",
+          "DELTA_AFTER_SUM"
+        ]
+      ],
+      "resume": [
+        [
+          "user",
+          "{reminder}",
+          "ALPHA_PROMPT_ONE"
+        ],
+        [
+          "system",
+          "{environment}"
+        ],
+        [
+          "assistant",
+          "ALPHA_REPLY_ONE"
+        ],
+        [
+          "user",
+          "BRAVO_PROMPT_TWO"
+        ],
+        [
+          "assistant",
+          "BRAVO_REPLY_TWO"
+        ],
+        [
+          "user",
+          "CHARLIE_PROMPT_THREE"
+        ],
+        [
+          "assistant",
+          "CHARLIE_REPLY_THREE"
+        ],
+        [
+          "user",
+          "DELTA_AFTER_SUM"
+        ],
+        [
+          "assistant",
+          "DELTA_REPLY_FOUR"
+        ],
+        [
+          "user",
+          "ECHO_RESUME_PROBE"
+        ]
+      ],
+      "transcript": [
+        "❯ ALPHA_PROMPT_ONE",
+        "● ALPHA_REPLY_ONE",
+        "❯ BRAVO_PROMPT_TWO",
+        "● BRAVO_REPLY_TWO",
+        "❯ CHARLIE_PROMPT_THREE",
+        "● CHARLIE_REPLY_THREE",
+        "❯ DELTA_AFTER_SUM",
+        "● DELTA_REPLY_FOUR"
+      ]
+    }
+  ]
+}

@@ -1229,6 +1229,7 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
+        self.conversation.summary_notice = None;
         if self
             .conversation
             .dropping_page_input(before_prompt.is_some())
@@ -1744,6 +1745,10 @@ impl Shell<'_> {
         let took = self
             .conversation
             .poll(now, &mut self.transcript, &mut self.queue);
+        if let Some(prompt) = self.conversation.restored_prompt.take() {
+            self.composer.restore_prompt(&prompt);
+            self.scroll = 0;
+        }
         self.tick_skills(now);
         self.drain_queue(now);
         took
@@ -1829,6 +1834,18 @@ impl Shell<'_> {
         }
     }
 
+    fn input_step<T>(&mut self, now: Instant, dispatch: impl FnOnce(&mut Self) -> T) -> T {
+        // A key belongs to the pending screen that was drawn before next().
+        if self.conversation.rewind_open() && self.conversation.busy() {
+            let effects = dispatch(self);
+            self.tick(now);
+            effects
+        } else {
+            self.tick(now);
+            dispatch(self)
+        }
+    }
+
     fn console_input(
         &mut self,
         console: &Console,
@@ -1837,6 +1854,11 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Vec<Effect> {
+        if self.conversation.rewind_open()
+            && (console.before_prompt() || self.conversation.undrawn_prompt())
+        {
+            return Vec::new();
+        }
         if let Some(frame) = self.conversation.history_frame() {
             if console.before_prompt()
                 || frame == PromptFrame::Pending
@@ -1961,7 +1983,15 @@ impl Shell<'_> {
         .min();
         let event = self.boot.next(console, deadline)?;
         let now = Instant::now();
-        self.tick(now);
+        // A lone ESC can still cancel the summary, even if a wake or an
+        // earlier key in the same read reaches us before the hold expires.
+        let defer_summary = self.conversation.rewind_open()
+            && self.conversation.operation_pending()
+            && !self.conversation.undrawn_prompt()
+            && console.holding_escape();
+        if !defer_summary && !matches!(event, Some(Event::Input(_))) {
+            self.tick(now);
+        }
         match event {
             None => self.composer.expire(now),
             Some(Event::Resize) => {
@@ -1973,19 +2003,26 @@ impl Shell<'_> {
                 self.conversation.renderer_changed();
             }
             Some(Event::Input(input)) => {
-                let (width, height) = drawing.size()?;
-                if self.conversation.history_frame().is_some()
-                    && (console.take_resize()
-                        || drawing.shown.as_ref().map(|s| s.size) != Some((width, height)))
-                {
-                    drawing.invalidate()?;
-                    return Ok(None);
-                }
-                let effects = self.console_input(console, input, now, width, height);
-                if self.conversation.history_frame().is_none() {
-                    console.end_history();
-                }
-                return Ok(Some((width, effects)));
+                let dispatch = |shell: &mut Self| {
+                    let (width, height) = drawing.size()?;
+                    if shell.conversation.history_frame().is_some()
+                        && (console.take_resize()
+                            || drawing.shown.as_ref().map(|s| s.size) != Some((width, height)))
+                    {
+                        drawing.invalidate()?;
+                        return Ok(None);
+                    }
+                    let effects = shell.console_input(console, input, now, width, height);
+                    if shell.conversation.history_frame().is_none() {
+                        console.end_history();
+                    }
+                    Ok(Some((width, effects)))
+                };
+                return if defer_summary {
+                    dispatch(self)
+                } else {
+                    self.input_step(now, dispatch)
+                };
             }
         }
         Ok(None)
@@ -2009,6 +2046,7 @@ impl Shell<'_> {
         drawing.printed = 0;
         let mut first = picked;
         loop {
+            let rewinding = self.conversation.rewind_open();
             if let Some((width, effects)) = self.read_effects(console, &mut drawing, &mut first)? {
                 for effect in effects {
                     match effect {
@@ -2066,6 +2104,15 @@ impl Shell<'_> {
                         | Effect::AddDirectory { .. } => {}
                     }
                 }
+            }
+            // A completed summary replaces rows already printed above the inline frame.
+            if rewinding
+                && self.conversation.summary_notice.is_some()
+                && matches!(drawing.screen, Screen::Classic(_))
+            {
+                terminal::write("\x1b[2J\x1b[H")?;
+                drawing = self.open(console, Renderer::Classic, drawing.message)?;
+                drawing.printed = 0;
             }
             // Such as the @ list's notice that its index could not be read.
             self.transcript.extend(self.composer.take_notices());
@@ -2212,8 +2259,10 @@ impl Shell<'_> {
                 .with_placeholder(placeholder),
             menu: self.composer.menu(),
             notice: self
-                .composer
-                .notice()
+                .conversation
+                .summary_notice
+                .map(str::to_owned)
+                .or_else(|| self.composer.notice())
                 .or_else(|| self.conversation.dismissal()),
             footer: self
                 .composer
