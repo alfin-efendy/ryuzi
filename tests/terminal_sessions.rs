@@ -738,7 +738,7 @@ fn permission_mode_on_resume_and_continue() {
     }
 }
 
-// MEASURED-1 through MEASURED-4. Ryuzi's idle manual footer is blank (ADR 0025).
+// MEASURED-1 through MEASURED-4. The default mode shows its own footer row.
 fn check_resume_mode(case: &str, expected: &str) {
     use common::shell::raw;
     let probe = Probe::new();
@@ -883,6 +883,7 @@ macro_rules! resume_mode_case {
 
 const ACCEPT: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
 const PLAN: &str = "  ⏸ plan mode on (shift+tab to cycle)";
+const MANUAL: &str = common::shell::DEFAULT_FOOTER;
 resume_mode_case!(resume_mode_rm_key_accept, "rm-key-accept", ACCEPT);
 resume_mode_case!(resume_mode_rm_key_plan, "rm-key-plan", PLAN);
 resume_mode_case!(resume_mode_rm_continue, "rm-continue", PLAN);
@@ -895,7 +896,7 @@ resume_mode_case!(
 resume_mode_case!(
     resume_mode_rk_accept_then_default,
     "rk-accept-then-default",
-    ""
+    MANUAL
 );
 resume_mode_case!(
     resume_mode_rc_set_plan_saved_accept,
@@ -927,18 +928,18 @@ resume_mode_case!(
     "rp-default-saved-plan",
     PLAN
 );
-resume_mode_case!(resume_mode_rm_plan_left, "rm-plan-left", "");
-resume_mode_case!(resume_mode_rm_option_wins, "rm-option-wins", "");
+resume_mode_case!(resume_mode_rm_plan_left, "rm-plan-left", MANUAL);
+resume_mode_case!(resume_mode_rm_option_wins, "rm-option-wins", MANUAL);
 resume_mode_case!(
     resume_mode_rs_set_accept_saved_plan,
     "rs-set-accept-saved-plan",
     PLAN
 );
 resume_mode_case!(resume_mode_rf_fork_accept, "rf-fork-accept", ACCEPT);
-resume_mode_case!(resume_mode_rs_fork, "rs-fork", "");
+resume_mode_case!(resume_mode_rs_fork, "rs-fork", MANUAL);
 resume_mode_case!(resume_mode_rc_continue_accept, "rc-continue-accept", ACCEPT);
 resume_mode_case!(resume_mode_rs_picker_plan, "rs-picker-plan", PLAN);
-resume_mode_case!(resume_mode_rp_accept, "rp-accept", "");
+resume_mode_case!(resume_mode_rp_accept, "rp-accept", MANUAL);
 resume_mode_case!(
     resume_mode_rp_accept_saved_plan,
     "rp-accept-saved-plan",

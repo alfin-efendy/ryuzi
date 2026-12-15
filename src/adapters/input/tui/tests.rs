@@ -5094,7 +5094,7 @@ fn resume_mode_measurements() {
 #[test]
 fn resume_mode_picker_footer_and_first_request() {
     for (case, saved, option, footer) in [
-        ("rp-accept", Mode::AcceptEdits, None, ""),
+        ("rp-accept", Mode::AcceptEdits, None, DEFAULT_FOOTER),
         ("rs-picker-plan", Mode::Plan, None, PLAN_FOOTER),
         (
             "rp-accept-saved-plan",

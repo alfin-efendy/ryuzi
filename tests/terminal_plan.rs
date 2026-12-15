@@ -526,7 +526,7 @@ fn resume_mode_after_permission_switch() {
     for label in ["resume", "done"] {
         assert_eq!(
             row(second.screen(label), 39).trim_end_matches("  ← for agents"),
-            ""
+            common::shell::DEFAULT_FOOTER
         );
     }
     mock.finish();
@@ -621,7 +621,11 @@ fn resume_plan(approve: bool) {
     for label in ["resume", "done"] {
         assert_eq!(
             row(resumed.screen(label), 39).trim_end_matches("  ← for agents"),
-            if approve { "" } else { PLAN }
+            if approve {
+                common::shell::DEFAULT_FOOTER
+            } else {
+                PLAN
+            }
         );
     }
     if !approve {
