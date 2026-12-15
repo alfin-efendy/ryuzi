@@ -35,6 +35,7 @@ mod model_picker;
 mod panel;
 mod shortcuts;
 mod skill_panel;
+mod skill_tool;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -3349,7 +3350,7 @@ fn resume_keeps_approved_paths() {
         directories: Vec::new(),
         ..launch
     };
-    let actions = shell_actions(&root, &permissions, &added, &cli::Reopen::New, None);
+    let actions = shell_actions(&root, &permissions, &added, &cli::Reopen::New, None, None);
     let expected = [settings, b, a];
     assert_eq!(actions.lock().unwrap().places().additional(), expected);
     let (_, places, _) = shell_permissions(&root, &permissions, &added, None, ModeOpening::Picker);
@@ -5264,7 +5265,14 @@ fn resume_mode_picker_waits_for_consent() {
         mode: Some(Mode::AcceptEdits),
         ..Default::default()
     };
-    let actions = shell_actions(&store.workspace, &launch, &[], &cli::Reopen::New, None);
+    let actions = shell_actions(
+        &store.workspace,
+        &launch,
+        &[],
+        &cli::Reopen::New,
+        None,
+        None,
+    );
     let judgement = actions.lock().unwrap().judgement();
     let conversation = talk(chat(std::slice::from_ref(&target)))
         .0

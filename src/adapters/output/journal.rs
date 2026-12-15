@@ -25,7 +25,8 @@ mod backups;
 use super::{files, history, process};
 use crate::application::chat::CredentialMask;
 use crate::application::session::{
-    Choice, Journal, Opened, Recorder, Refusal, Saved, Store, ToolRecord, Unopened, Unsaved,
+    Choice, Journal, Opened, Recorder, Refusal, Saved, SkillDecision, Store, ToolRecord, Unopened,
+    Unsaved,
 };
 use crate::application::tools::Change;
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
@@ -33,7 +34,7 @@ use crate::domain::context::{Attachment, Count, Reading};
 use crate::domain::journal::{
     self, ModeOrigin, PlanDecision, PlanReview, Record, Reopened, SavedMode, NO_RESPONSE,
 };
-use crate::domain::permission::Mode;
+use crate::domain::permission::{Mode, Source};
 use crate::domain::session::Message;
 
 /// The Model a reply the reopened Session wrote itself names, as the comparator's synthetic reply
@@ -1580,6 +1581,28 @@ fn preview_record(record: &Map<String, Value>) -> Option<Record> {
     })
 }
 
+fn skill_decision(decision: SkillDecision) -> Value {
+    match decision {
+        SkillDecision::Config => json!({"decision":"accept","source":"config"}),
+        SkillDecision::Once => {
+            json!({"decision":"accept","source":"user_temporary","grantScope":"once","reasonCode":"unknown"})
+        }
+        SkillDecision::Saved => {
+            json!({"decision":"accept","source":"user_permanent","reasonCode":"unknown"})
+        }
+        SkillDecision::Rule(source) => {
+            let (source, rule) = match source {
+                Source::User => ("user_permanent", "userSettings"),
+                Source::Project => ("user_permanent", "projectSettings"),
+                Source::Local => ("user_permanent", "localSettings"),
+                Source::CliArg => ("user_temporary", "cliArg"),
+                Source::Session => ("user_temporary", "session"),
+            };
+            json!({"decision":"accept","source":source,"reasonType":"rule","ruleSource":rule})
+        }
+    }
+}
+
 // skill-tool-print.json. Keep these fields outside message.content so earlier readers
 // see ordinary results followed by user text. The checksum covers both.
 fn encode_tool(
@@ -1599,11 +1622,8 @@ fn encode_tool(
     };
     object.insert("sourceToolAssistantUUID".into(), json!(assistant));
     let value = match detail {
-        ToolRecord::Loaded(name) => {
-            object.insert(
-                "permissionDecision".into(),
-                json!({"decision":"accept","source":"config"}),
-            );
+        ToolRecord::Loaded(name, decision) => {
+            object.insert("permissionDecision".into(), skill_decision(decision));
             object.insert("toolResultScreened".into(), json!(false));
             json!({"success":true,"commandName":name})
         }

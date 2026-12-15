@@ -717,6 +717,163 @@ fn reload_reports_removal_and_excludes_user_only_skills_from_the_total() {
 
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn sk_tty_call() {
+    use common::shell::{row, tree};
+    use serde_json::{json, Value};
+
+    let fixture = common::fixture("extensions/skill-tool-and-slash-120x40.json");
+    let fixture: Value = serde_json::from_str(&fixture.to_text()).unwrap();
+    let case = &fixture["launches"][1];
+    assert_eq!(case["name"], "sk-tty-call");
+    let rows = &case["steps"][0]["rows"];
+    let expect = &case["expect"];
+    let mut pair = expect["secondRequestNewMessages"].clone();
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    for (path, body) in fixture["contributions"].as_object().unwrap() {
+        write(
+            &workspace.join(path.replace(".claude/", ".ryuzi/")),
+            body.as_str().unwrap(),
+        );
+    }
+    let body = &mut pair[1]["content"][1]["text"];
+    *body = json!(body
+        .as_str()
+        .unwrap()
+        .replace("{ws}", &workspace.to_string_lossy())
+        .replace(".claude", ".ryuzi"));
+    let call = &pair[0]["content"][0];
+    let events = probe.dir("harness").join("call.sse");
+    let done = probe.dir("harness").join("done.sse");
+    fs::write(
+        &events,
+        tool_use_script(
+            "msg_skill",
+            call["id"].as_str().unwrap(),
+            call["name"].as_str().unwrap(),
+            &call["input"].to_string(),
+        ),
+    )
+    .unwrap();
+    fs::write(
+        &done,
+        common::mock::text_script("msg_done", "TTY-CALL-DONE"),
+    )
+    .unwrap();
+    let mock = MockProvider::start_with(
+        &probe.dir("mock"),
+        &[
+            "--queue-events",
+            events.to_str().unwrap(),
+            "--queue-events",
+            done.to_str().unwrap(),
+        ],
+    );
+    let args = fixture["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|arg| arg.as_str().unwrap())
+        .collect::<Vec<_>>();
+    let prompt = rows["6"].as_str().unwrap().strip_prefix("❯ ").unwrap();
+    let capture = probe.launch_with(
+        &args,
+        &workspace,
+        (120, 40),
+        &[
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", prompt),
+            keys("submit", &["Enter"]),
+            wait_for("reply", "TTY-CALL-DONE"),
+            sleep("after-call", 1500),
+            keys("exit", &["Ctrl+C", "Ctrl+C"]),
+            wait_exit("exited"),
+        ],
+        &[("ANTHROPIC_BASE_URL", mock.base_url())],
+    );
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.waited("reply"));
+    let screen = capture.screen("after-call");
+    for index in [6, 8, 9, 11] {
+        assert_eq!(row(screen, index), rows[index.to_string()]);
+    }
+    assert!(!screen.to_text().contains("PROBE_SKILL_BODY"));
+
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 2);
+    let first: Value = serde_json::from_str(requests[0]["bodyUtf8"].str()).unwrap();
+    assert_eq!(first["messages"][0]["content"][1]["text"], prompt);
+    assert!(!first.to_string().contains("PROBE_SKILL_BODY"));
+    let environment = &first["messages"][1]["content"][0]["text"];
+    for marker in expect["prose"]["markers"].as_array().unwrap() {
+        assert!(environment
+            .as_str()
+            .unwrap()
+            .contains(marker.as_str().unwrap()));
+    }
+    let second: Value = serde_json::from_str(requests[1]["bodyUtf8"].str()).unwrap();
+    assert_eq!(&second["messages"][1]["content"], environment);
+    let mut sent = second["messages"].as_array().unwrap()[2..].to_vec();
+    for block in sent[1]["content"].as_array_mut().unwrap() {
+        block.as_object_mut().unwrap().remove("cache_control");
+    }
+    assert_eq!(json!(sent), pair);
+
+    let root = probe.profile.join("projects");
+    let path = tree(&root)
+        .into_iter()
+        .find(|p| p.ends_with(".jsonl"))
+        .unwrap();
+    let records: Vec<Value> = fs::read_to_string(root.join(path))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let assistant = records
+        .iter()
+        .position(|r| r["message"]["content"][0]["id"] == call["id"])
+        .unwrap();
+    let result = &records[assistant + 1];
+    let companion = &records[assistant + 2];
+    let expected = &expect["journalUserRecords"][0];
+    for (record, keys) in [
+        (result, &expected["keys"]),
+        (companion, &expect["journalBodyKeys"]),
+    ] {
+        for key in keys.as_str().unwrap().split(", ") {
+            // Same journal envelope as print. Only prompt records carry promptId.
+            if matches!(
+                key,
+                "isSidechain" | "promptId" | "session_id" | "userType" | "gitBranch"
+            ) {
+                continue;
+            }
+            assert!(record.get(key).is_some(), "missing {key} in {record}");
+        }
+    }
+    assert_eq!(
+        result["sourceToolAssistantUUID"],
+        records[assistant]["uuid"]
+    );
+    assert_eq!(result["toolUseResult"], expected["toolUseResult"]);
+    assert_eq!(result["permissionDecision"], expected["permissionDecision"]);
+    assert_eq!(result["toolResultScreened"], false);
+    let mut saved = pair[1]["content"][0].clone();
+    saved["outcome"] = json!("ran");
+    assert_eq!(result["message"]["content"], json!([saved]));
+    assert_eq!(companion["parentUuid"], result["uuid"]);
+    assert_eq!(companion["sourceToolUseID"], call["id"]);
+    assert_eq!(companion["isMeta"], true);
+    assert_eq!(companion["turnCompanion"], true);
+    assert_eq!(
+        companion["message"]["content"],
+        json!([pair[1]["content"][1]])
+    );
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn allowed_tools_front_matter_preserves_the_shells_permission_prompt() {
     let probe = Probe::new();
     let workspace = probe.dir("ws");

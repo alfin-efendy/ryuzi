@@ -334,6 +334,7 @@ fn shell_actions(
     approved: &[PathBuf],
     reopen: &cli::Reopen,
     saved: Option<SavedMode>,
+    skills: Option<&Skills>,
 ) -> SharedActions {
     let (policy, places, web_search) = shell_permissions(
         workspace,
@@ -345,12 +346,14 @@ fn shell_actions(
     let effects: Box<dyn Effects + Send> =
         Box::new(tools::Local::new(|name| std::env::var(name).ok(), false));
     let timeouts = Timeouts::from_env(|name| std::env::var(name).ok());
-    let actions = Actions::new(policy, places, effects)
+    let mut actions = Actions::new(policy, places, effects)
         .with_tool_search(|name| std::env::var(name).ok())
         .with_web_search(web_search)
-        .with_timeouts(timeouts)
-        .interactive();
-    Arc::new(Mutex::new(actions))
+        .with_timeouts(timeouts);
+    if let Some(skills) = skills {
+        actions = actions.with_skills(skills.catalog.clone(), commands::expand_skill);
+    }
+    Arc::new(Mutex::new(actions.interactive()))
 }
 
 /// The mode the shell starts in for the start mode `mode`: bypassPermissions needs the
@@ -613,6 +616,7 @@ fn session<P: Profile>(
         &added,
         &launch.reopen,
         opened.reopened.saved_mode,
+        skills.as_ref(),
     );
     let (additional, offers_bash) = actions
         .lock()
@@ -1876,6 +1880,7 @@ impl Shell<'_> {
         });
         if fresh != skills.catalog {
             self.composer.set_catalog(fresh.clone(), now);
+            self.conversation.refresh_skills(fresh.clone());
             skills.catalog = fresh;
         }
         self.transcript.extend(result);

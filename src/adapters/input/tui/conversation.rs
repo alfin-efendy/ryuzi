@@ -515,6 +515,12 @@ impl TurnLog {
         }
         let mut recorder = journal.map(|j| j.lock().unwrap_or_else(|p| p.into_inner()));
         let record = match detail {
+            Some(tools::RecordDetail::Tool(detail)) => {
+                if let Some(journal) = &mut recorder {
+                    journal.tool(&message, detail)?;
+                }
+                Record::Message(message)
+            }
             Some(tools::RecordDetail::Review(review)) => {
                 if let Some(journal) = &mut recorder {
                     journal.reviewed(&message, review.clone())?;
@@ -897,6 +903,7 @@ struct Call {
     move_pending: bool,
     id: String,
     tool: String,
+    skill: Option<String>,
     command: Option<String>,
     description: Option<String>,
     file: Option<String>,
@@ -977,6 +984,7 @@ impl Call {
             move_pending: false,
             id: String::new(),
             tool,
+            skill: None,
             command: None,
             description: None,
             file: None,
@@ -996,6 +1004,7 @@ impl Call {
     fn describe(&mut self, call: &ToolUse, places: Option<&Places>, mode: Mode) {
         self.id.clone_from(&call.id);
         self.tool.clone_from(&call.name);
+        self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
         self.description = call.text("description").map(str::to_owned);
         self.file = call.file_path().map(|path| shown_file(path, places));
@@ -1059,6 +1068,10 @@ impl Call {
                 ("Grep", false) => format!("Searching for {}", view::cut(pattern, 50)),
                 (_, false) => format!("Finding {}", view::cut(pattern, 50)),
             },
+            (Phase::Asking, ..) if self.tool == "Skill" => {
+                let name = web_permission_text(self.skill.as_deref().unwrap_or_default(), false);
+                format!("Skill({name})")
+            }
             (phase, ..) if tools::is_web_tool(&self.tool) && phase != Phase::Streaming => {
                 self.web_title()
             }
@@ -1283,7 +1296,12 @@ impl Call {
     /// Consecutive successful searches share a row both live and on reopening
     /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside).
     fn record_run(&self, transcript: &mut Vec<Entry>) {
-        if self.pattern.is_some() && !self.failed {
+        if let ("Skill", Some(name), false) = (self.tool.as_str(), &self.skill, self.failed) {
+            transcript.push(Entry::Rows(vec![
+                format!("● Skill({name})"),
+                "  ⎿ \u{a0}Loaded skill".into(),
+            ]));
+        } else if self.pattern.is_some() && !self.failed {
             match transcript.last_mut() {
                 Some(Entry::Searches(n)) => *n += 1,
                 _ => transcript.push(Entry::Searches(1)),
@@ -1802,6 +1820,11 @@ impl Prompt {
                 dir.display()
             )),
             Offer::Rule(rule) => Some(match &self.question.ask {
+                Ask::Skill { workspace, .. } => format!(
+                    "Yes, and don't ask again for {} in {}",
+                    web_permission_text(rule.content.as_deref().unwrap_or_default(), false),
+                    web_permission_text(&workspace.to_string_lossy(), false)
+                ),
                 Ask::ToolSearch { workspace, .. } => format!(
                     "Yes, and don't ask again for ToolSearch commands in {}",
                     web_permission_text(&workspace.to_string_lossy(), false)
@@ -2661,6 +2684,10 @@ impl Conversation {
     /// The permission mode the footer shows.
     pub fn mode(&self) -> Mode {
         tools::judged(&self.judgement).shell_mode()
+    }
+
+    pub(super) fn refresh_skills(&self, catalog: super::Catalog) {
+        tools::judged(&self.judgement).set_skills(catalog);
     }
 
     /// Shift+Tab in the composer: the default mode, acceptEdits and plan mode in turn, with no
@@ -6112,6 +6139,22 @@ fn permission_rows(prompt: &Prompt, width: usize, height: usize) -> Vec<String> 
     };
     let mut margin = true;
     let question = match tool {
+        "Skill" => {
+            let Ask::Skill { description, .. } = &prompt.question.ask else {
+                unreachable!("a Skill approval needs its description");
+            };
+            let skill = web_permission_text(text("skill"), false);
+            rows.extend(wrap::hard(&format!(" Use skill \"{skill}\"?"), width));
+            rows.extend(wrap::hard(
+                " Ryuzi may use instructions, code, or files from this Skill.",
+                width,
+            ));
+            rows.extend([String::new(), "╌".repeat(width)]);
+            let description = web_permission_text(description, false);
+            rows.extend(wrap::hard(&format!(" {description}"), width));
+            rows.push("╌".repeat(width));
+            "Do you want to proceed?".to_owned()
+        }
         "ToolSearch" => {
             let Ask::ToolSearch { rule, source, .. } = &prompt.question.ask else {
                 unreachable!("ToolSearch asks only under a rule");

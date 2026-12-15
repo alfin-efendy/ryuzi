@@ -306,6 +306,11 @@ pub enum Call<'a> {
     },
     /// A read of a file at a resolved path.
     Read(&'a Path),
+    Skill {
+        name: &'a str,
+        description: &'a str,
+        declares_tools: bool,
+    },
     /// A fetch of the named host.
     WebFetch(&'a str),
     WebSearch,
@@ -338,10 +343,14 @@ pub enum Grant {
 pub enum Denial {
     /// Loading a skill that declares tools needs a person's approval.
     Skill(String),
+    SkillRule,
     /// A deny rule matches a part of this command.
     Command(String),
     /// A file rule denies a redirection. Report the command and the rule's source.
-    Redirection { command: String, source: Source },
+    Redirection {
+        command: String,
+        source: Source,
+    },
     /// A deny rule matches the file.
     Path,
     /// A Read deny rule matches the file a Write or an Edit would change.
@@ -359,6 +368,11 @@ pub enum Denial {
 pub enum Ask {
     /// An ask rule matches.
     Rule,
+    Skill {
+        description: String,
+        workspace: PathBuf,
+        declares_tools: bool,
+    },
     ToolSearch {
         rule: Rule,
         source: Source,
@@ -506,6 +520,11 @@ impl Policy {
             .any(|(rule, _)| rule.tool == tool && rule.content.is_none())
     }
 
+    /// Match the listed name literally, including a plugin's namespace.
+    pub fn skill_rule(&self, kind: Kind, name: &str) -> Option<Source> {
+        find(self.rules(kind), &["Skill"], |content| content == name)
+    }
+
     /// The decision for `call`, made before any effect.
     pub fn decide(&self, call: Call<'_>, places: &Places) -> Decision {
         self.decide_with_paths(call, places, self.mode, |path, _| Some(path.to_owned()))
@@ -539,6 +558,31 @@ impl Policy {
             }
             Call::Edit { tool, path } => self.decide_edit(tool, path, places),
             Call::Read(path) => self.decide_read(path, places),
+            Call::Skill {
+                name,
+                description,
+                declares_tools,
+            } => {
+                if self.skill_rule(Kind::Deny, name).is_some() {
+                    return Decision::Deny(Denial::SkillRule);
+                }
+                if self.skill_rule(Kind::Ask, name).is_none() {
+                    if !declares_tools {
+                        return Decision::Allow(Grant::Workspace);
+                    }
+                    if let Some(source) = self.skill_rule(Kind::Allow, name) {
+                        return Decision::Allow(Grant::Rule(source));
+                    }
+                    if self.mode == Mode::BypassPermissions {
+                        return Decision::Allow(Grant::Mode);
+                    }
+                }
+                Decision::Ask(Ask::Skill {
+                    description: description.to_owned(),
+                    workspace: places.root().map(Path::to_owned).unwrap_or_default(),
+                    declares_tools,
+                })
+            }
             Call::WebFetch(host) => self.decide_web_fetch(host),
             Call::ToolSearch => {
                 if let Some((rule, source)) = self

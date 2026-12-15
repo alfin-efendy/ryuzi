@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use super::{files, front_matter, profile, settings};
-use crate::domain::command::{Command, Origin, PromptFile, SkillError};
+use crate::domain::command::{Command, Origin, PromptFile, SkillError, SkillPrompt};
 use crate::domain::plugin;
 
 const MAX_PROMPT_BYTES: u64 = 1024 * 1024;
@@ -201,17 +201,17 @@ pub fn expand(command: &Command, args: &str) -> Option<(String, String)> {
 }
 
 /// Check the same file snapshot that supplies the body, even if it changed after discovery.
-pub fn expand_skill(command: &Command, args: &str) -> Result<String, SkillError> {
+pub fn expand_skill(command: &Command, args: &str) -> Result<SkillPrompt, SkillError> {
     let file = command.file.as_ref().ok_or(SkillError::Unknown)?;
     let text = read_text(&file.path).ok_or(SkillError::Unknown)?;
     let front = front_matter::parse(&text);
     if front.get("disable-model-invocation") == Some("true") {
         return Err(SkillError::Disabled);
     }
-    if front.get("allowed-tools").is_some() {
-        return Err(SkillError::Approval);
-    }
-    expanded_body(file, front.body, args).ok_or(SkillError::Unknown)
+    Ok(SkillPrompt {
+        body: expanded_body(file, front.body, args).ok_or(SkillError::Unknown)?,
+        declares_tools: front.get("allowed-tools").is_some(),
+    })
 }
 
 fn expanded_body(file: &PromptFile, body: &str, args: &str) -> Option<String> {

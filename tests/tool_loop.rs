@@ -262,6 +262,82 @@ mod skill {
         recorded(5);
     }
 
+    #[test]
+    fn pm_skill_print() {
+        let fixture = fixture("skill-allowed-tools-print");
+        let files = &fixture["contributions"];
+        let expect = &fixture["cases"][0]["expect"];
+        let mut setup = Setup {
+            trusted: true,
+            settings: vec![("local", files[".claude/settings.local.json"].to_string())],
+            ..Setup::default()
+        };
+        let path = ".claude/skills/probe-skill/SKILL.md";
+        seed(&mut setup, "ws", &json!({(path): files[path]}));
+        let scripts = fixture["provider"]["scripts"].as_array().unwrap();
+        let args = fixture["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect::<Vec<_>>();
+        let run = ToolRun::new(&args, &setup, |_| {
+            scripts
+                .iter()
+                .map(|script| {
+                    let id = script["messageId"].as_str().unwrap();
+                    if let Some(call) = script.get("toolUse") {
+                        tool_use_script(
+                            id,
+                            call["id"].as_str().unwrap(),
+                            call["name"].as_str().unwrap(),
+                            &call["input"].to_string(),
+                        )
+                    } else {
+                        common::mock::text_script(id, script["text"].as_str().unwrap())
+                    }
+                })
+                .collect()
+        });
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        assert_eq!(run.requests.len(), 3);
+        let sent: Value = serde_json::from_str(run.requests[1]["bodyUtf8"].str()).unwrap();
+        let mut call = scripts[0]["toolUse"].clone();
+        call["type"] = json!("tool_use");
+        let mut messages = sent["messages"].as_array().unwrap()[2..].to_vec();
+        for block in messages[1]["content"].as_array_mut().unwrap() {
+            block.as_object_mut().unwrap().remove("cache_control");
+        }
+        let body = rooted("Base directory for this skill: {ws}\\.claude\\skills\\probe-skill\n\nPROBE_SKILL_BODY first line\n", &run.dirs);
+        assert_eq!(
+            json!(messages),
+            json!([
+                {"role":"assistant","content":[call]},
+                {"role":"user","content":[expect["secondRequestToolResult"],{"type":"text","text":body}]}
+            ])
+        );
+        let records = journal(&run.dirs);
+        let result = records
+            .iter()
+            .find(|r| r["message"]["content"][0]["tool_use_id"] == "toolu_pm_sp_1")
+            .unwrap();
+        assert_eq!(
+            result["permissionDecision"],
+            expect["transcriptDecisions"]["toolu_pm_sp_1"]
+        );
+        // ADR 0055 leaves mkdir subject to the ordinary workspace decision.
+        let bash = &run.tool_results(2)[0];
+        assert!(bash["is_error"].bool());
+        assert!(bash["content"].str().contains("needs approval"));
+        let output: Value = serde_json::from_str(run.stdout()).unwrap();
+        assert_eq!(output["permission_denials"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            output["permission_denials"][0]["tool_use_id"],
+            "toolu_pm_sp_2"
+        );
+        assert!(!run.dirs.workspace.join("probe-dir-2").exists());
+    }
+
     fn discovery(index: usize) {
         let fixture = fixture("skill-discovery-and-invocation-print");
         let case = &fixture["cases"][index];
@@ -364,18 +440,46 @@ mod skill {
     }
 
     #[test]
+    fn unavailable_skill_call_in_print() {
+        let mut setup = Setup::default();
+        seed(
+            &mut setup,
+            "ws",
+            &fixture("skill-tool-print")["contributions"],
+        );
+        for flags in [
+            &["--disable-slash-commands"][..],
+            &["--disallowedTools", "Skill"],
+        ] {
+            let mut argv = vec!["-p", "Load it."];
+            argv.extend(flags);
+            let run = ToolRun::new(&argv, &setup, |_| {
+                vec![tool_use_script(
+                    "msg_skill",
+                    "load",
+                    "Skill",
+                    r#"{"skill":"probe-skill"}"#,
+                )]
+            });
+            assert_eq!(run.code(), Some(0));
+            assert!(!run.offered()[0].iter().any(|name| name == "Skill"));
+            let result = &run.tool_results(1)[0];
+            assert!(result["is_error"].bool());
+            assert!(result["content"]
+                .str()
+                .contains("No such tool available: Skill"));
+        }
+    }
+
+    #[test]
     fn skill_input_and_approval_boundaries() {
         let mut setup = Setup::default();
         let fixture = fixture("skill-tool-print");
         seed(&mut setup, "ws", &fixture["cases"][5]["contributions"]);
+        // skill-allowed-tools-print.json now covers the matching grant. A different
+        // name must leave the valid call subject to the sk_allowed_tools denial.
         let run = ToolRun::new(
-            &[
-                "-p",
-                "Load it",
-                "--allowedTools",
-                "Skill",
-                "Skill(probe-skill)",
-            ],
+            &["-p", "Load it", "--allowedTools", "Skill(other)"],
             &setup,
             |_| {
                 [

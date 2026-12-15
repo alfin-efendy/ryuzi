@@ -52,7 +52,12 @@ pub struct PromptFile {
 pub enum SkillError {
     Unknown,
     Disabled,
-    Approval,
+}
+
+/// The instructions and declaration read from one snapshot of a contribution.
+pub struct SkillPrompt {
+    pub body: String,
+    pub declares_tools: bool,
 }
 
 /// How the menu lists a command.
