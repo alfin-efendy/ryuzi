@@ -81,6 +81,16 @@ fn open(shell: &mut Shell) {
 fn esc_returns_to_composer_after_help_model_and_effort() {
     let mut boot = Boot::default();
     let (mut shell, _, _) = picker(&mut boot);
+    check_panel_footers(&mut shell, DEFAULT_FOOTER);
+}
+
+pub(super) fn check_panel_footers(shell: &mut Shell, composer_footer: &str) {
+    // effort-command-120x40.json shows the level on the slider. Only Max has
+    // the session-only Enter hint used for all levels here.
+    let effort: Value = serde_json::from_str(include_str!(
+        "../../../../../fixtures/selection/effort-command-120x40.json"
+    ))
+    .unwrap();
     for (command, title, footer) in [
         ("/help", "Help  General", "  ←/→ to switch · Esc to close"),
         (
@@ -90,18 +100,18 @@ fn esc_returns_to_composer_after_help_model_and_effort() {
         ),
         (
             "/effort",
-            "Effort · medium",
-            " ←→ to move · Enter for this session · Esc to cancel",
+            effort["panel"]["rows"]["32"].as_str().unwrap(),
+            effort["panel"]["atMax"]["39"].as_str().unwrap(),
         ),
     ] {
         shell.enter(command);
         let screen = shell.screen();
         assert!(shell.conversation.modal());
         assert!(screen.iter().any(|row| row.contains(title)), "{command}");
-        assert_eq!(screen[39], footer);
+        assert_eq!(screen[39], footer, "{command}");
         shell.key(Key::Esc);
         assert!(!shell.conversation.modal());
-        assert_eq!(shell.screen()[39], DEFAULT_FOOTER);
+        assert_eq!(shell.screen()[39], composer_footer, "{command}");
         assert!(shell.composer.draft().is_empty());
         assert_eq!(shell.inverse(), [(37, 2)]);
     }

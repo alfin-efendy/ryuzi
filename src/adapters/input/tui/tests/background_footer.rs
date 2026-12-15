@@ -45,6 +45,21 @@ fn one_idle() {
 }
 
 #[test]
+fn one_shell_after_help_model_and_effort() {
+    use crate::adapters::output::catalog::Effort;
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = started(&mut boot, 1);
+    let config = serde_json::json!({"modelSettings": {"anthropic::anthropic-default": {
+        "effortLevels": ["low", "medium", "high"], "defaultEffort": "medium"
+    }}});
+    let effort = Effort::from_settings(&config);
+    shell.conversation = shell.conversation.with_effort(effort);
+    let row = footer(ONE, 0);
+    assert_eq!(shell.screen()[39], row);
+    model_picker::check_panel_footers(&mut shell, &row);
+}
+
+#[test]
 fn running_turn() {
     let mut boot = Boot::default();
     let (mut shell, record, _release) = started(&mut boot, 1);
