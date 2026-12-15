@@ -1300,6 +1300,327 @@ fn the_prompt_source_does_not_move_the_reminders() {
     }
 }
 
+/// fixtures/context/cache-fork-print.json: three launches share a trusted profile, an empty
+/// workspace and one mock: the parent turn, a `--resume ... --fork-session` turn with a fresh
+/// session id and the parent's prompt and reply in its request, and `-c` on the newest fork.
+/// Each request has the attribution reminder and its prompt, the environment message as a marked
+/// block only in the first request and a plain string afterwards, the recorded text turns, two
+/// system-field cache markers and exactly one message marker on the last block of the last
+/// message; the profile gains the parent's and the fork's journal and nothing functional else.
+#[test]
+#[cfg(windows)]
+fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
+    let fixture = common::fixture("context/cache-fork-print.json");
+    let steps = fixture["steps"].array();
+    let dirs = FreshDirs::new();
+    let config = dirs.dir("config").to_path_buf();
+    let ws = dirs.workspace.clone();
+    let key = forward(&ws);
+    let trust = format!("{{\"projects\": {{\"{key}\": {{\"hasTrustDialogAccepted\": true}}}}}}\n");
+    let settings = "{\"disableAutoMode\":\"disable\"}\n";
+    fs::write(config.join(".ryuzi.json"), &trust).unwrap();
+    fs::write(config.join("settings.json"), settings).unwrap();
+
+    let replies = fixture["provider"]["scriptedReplies"].array();
+    let mut mock_args = vec!["--target-model".to_owned(), "claude-opus-5-5".to_owned()];
+    for (index, reply) in replies.iter().enumerate() {
+        let queue = dirs.harness().join(format!("queue-{}.sse", index + 1));
+        fs::write(
+            &queue,
+            common::mock::text_script(reply["id"].str(), reply["text"].str()),
+        )
+        .unwrap();
+        mock_args.push("--queue-events".to_owned());
+        mock_args.push(queue.to_string_lossy().into_owned());
+    }
+    let mock_args: Vec<&str> = mock_args.iter().map(String::as_str).collect();
+    let mock = MockProvider::start_with(dirs.harness(), &mock_args);
+    let launch = |argv: &[String]| {
+        let mut command = dirs.command(argv);
+        command
+            .env("RYUZI_CONFIG_DIR", &config)
+            .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+            .env("ANTHROPIC_BASE_URL", mock.base_url())
+            .envs(dirs.git_guard());
+        feed(&mut command, "")
+    };
+    let is_uuid = |id: &str| {
+        let groups: Vec<&str> = id.split('-').collect();
+        let lengths: Vec<usize> = groups.iter().map(|group| group.len()).collect();
+        lengths == [8, 4, 4, 4, 12]
+            && id
+                .bytes()
+                .all(|byte| byte == b'-' || matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            && groups[2].starts_with('4')
+            && matches!(groups[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b')
+    };
+    let mut s1 = String::new();
+    let mut s2 = String::new();
+    let mut first_message = None;
+    let mut env_text: Option<String> = None;
+
+    for (index, step) in steps.iter().enumerate() {
+        let n = index + 1;
+        let context = format!("step {n}");
+        let argv: Vec<String> = step["argv"]
+            .strings()
+            .into_iter()
+            .map(|arg| arg.replace("{S1}", &s1))
+            .collect();
+        let output = launch(&argv);
+        assert_eq!(output.status.code(), Some(0), "{context}: {:?}", output);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            step["stderrUtf8"].str(),
+            "{context}"
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(!stdout.contains('\r'), "{context}: CR on stdout");
+        let line = stdout
+            .strip_suffix('\n')
+            .unwrap_or_else(|| panic!("{context}: no final LF: {stdout:?}"));
+        let result = Json::parse(line);
+        let expected = &step["stdoutJson"];
+        assert_eq!(result["type"].str(), "result", "{context}");
+        assert_eq!(result["subtype"].str(), "success", "{context}");
+        assert_eq!(result["is_error"], Json::Bool(false), "{context}");
+        assert_eq!(
+            result["result"].str(),
+            expected["result"].str(),
+            "{context}"
+        );
+        let id = result["session_id"].str().to_owned();
+        assert!(is_uuid(&id), "{context}: {id}");
+        match n {
+            1 => {
+                assert_eq!(expected["session_id"].str(), "{S1}", "{context}");
+                s1 = id;
+            }
+            2 => {
+                assert_ne!(id, s1, "{context}: the fork reuses the parent session id");
+                s2 = id;
+            }
+            3 => assert_eq!(id, s2, "{context}: -c continues the fork"),
+            _ => panic!("step {n}"),
+        }
+
+        let log = mock.log();
+        let requests: Vec<&Json> = log
+            .iter()
+            .filter(|record| record["type"].str() == "request")
+            .collect();
+        assert_eq!(requests.len(), n, "{context}: provider requests");
+        let request = requests[n - 1];
+        assert_eq!(request["seq"].integer(), n as i64, "{context}");
+        assert_eq!(request["method"].str(), "POST", "{context}");
+        assert_eq!(request["path"].str(), "/v1/messages", "{context}");
+        assert_eq!(
+            request["target"].str().split('?').next(),
+            Some("/v1/messages"),
+            "{context}"
+        );
+        let body = Json::parse(request["bodyUtf8"].str());
+        assert_eq!(
+            body["model"].str(),
+            step["request"]["model"].str(),
+            "{context}"
+        );
+
+        let system = body["system"].array();
+        assert_eq!(system.len(), 3, "{context}: three system blocks");
+        let system_markers: Vec<bool> = system
+            .iter()
+            .map(|block| block.get("cache_control").is_some())
+            .collect();
+        assert_eq!(system_markers, [false, true, true], "{context}");
+        for (block, marker) in system.iter().zip(system_markers) {
+            assert_eq!(block["type"].str(), "text", "{context}");
+            assert!(!block["text"].str().is_empty(), "{context}");
+            if marker {
+                assert_eq!(
+                    block["cache_control"].to_text(),
+                    r#"{"type":"ephemeral"}"#,
+                    "{context}"
+                );
+            }
+        }
+        assert!(body.get("cache_control").is_none(), "{context}");
+        for tool in body["tools"].array() {
+            assert!(
+                tool.get("cache_control").is_none(),
+                "{context}: tool marker"
+            );
+        }
+
+        let messages = body["messages"].array();
+        let expected_roles: &[&str] = match n {
+            1 => &["user", "system"],
+            2 => &["user", "system", "assistant", "user"],
+            3 => &["user", "system", "assistant", "user", "assistant", "user"],
+            _ => panic!("step {n}"),
+        };
+        assert_eq!(roles(&body), expected_roles, "{context}");
+        if let Some(first) = &first_message {
+            assert_eq!(&messages[0], first, "{context}: the first message changed");
+        } else {
+            first_message = Some(messages[0].clone());
+            assert_eq!(
+                kinds(&messages[0]),
+                vec!["attribution".to_owned(), step["argv"][1].str().to_owned()],
+                "{context}"
+            );
+        }
+        let environment_now = environment(&body);
+        if let Some(env) = &env_text {
+            assert_eq!(
+                &environment_now, env,
+                "{context}: the environment text changed"
+            );
+        } else {
+            env_text = Some(environment_now.clone());
+        }
+        match n {
+            1 => {
+                assert!(
+                    matches!(messages[1]["content"], Json::Array(_)),
+                    "{context}"
+                );
+                let env_blocks = blocks(&messages[1]);
+                assert_eq!(env_blocks.len(), 1, "{context}");
+                assert_eq!(env_blocks[0]["type"].str(), "text", "{context}");
+                assert_eq!(env_blocks[0]["text"].str(), environment_now, "{context}");
+                assert_eq!(
+                    env_blocks[0]["cache_control"].to_text(),
+                    r#"{"type":"ephemeral"}"#,
+                    "{context}"
+                );
+            }
+            2 => {
+                assert!(
+                    matches!(messages[1]["content"], Json::String(_)),
+                    "{context}"
+                );
+                assert_eq!(messages[1]["content"].str(), environment_now, "{context}");
+                let expected_messages =
+                    [("assistant", "CACHE_PARENT_DONE"), ("user", "CACHE_FORK")];
+                for (part, (role, text)) in expected_messages.iter().enumerate() {
+                    let message = &messages[part + 2];
+                    assert_eq!(message["role"].str(), *role, "{context}");
+                    let message_blocks = blocks(message);
+                    assert_eq!(message_blocks.len(), 1, "{context}");
+                    assert_eq!(message_blocks[0]["type"].str(), "text", "{context}");
+                    assert_eq!(message_blocks[0]["text"].str(), *text, "{context}");
+                }
+                assert!(
+                    matches!(messages[2]["content"], Json::Array(_)),
+                    "{context}"
+                );
+                assert!(
+                    matches!(messages[3]["content"], Json::Array(_)),
+                    "{context}"
+                );
+            }
+            3 => {
+                assert!(
+                    matches!(messages[1]["content"], Json::String(_)),
+                    "{context}"
+                );
+                assert_eq!(messages[1]["content"].str(), environment_now, "{context}");
+                assert_eq!(messages[2]["role"].str(), "assistant", "{context}");
+                assert_eq!(
+                    blocks(&messages[2])[0]["text"].str(),
+                    "CACHE_PARENT_DONE",
+                    "{context}"
+                );
+                assert_eq!(messages[3]["role"].str(), "user", "{context}");
+                assert_eq!(
+                    messages[3]["content"],
+                    Json::String("CACHE_FORK".into()),
+                    "{context}"
+                );
+                assert_eq!(messages[4]["role"].str(), "assistant", "{context}");
+                assert_eq!(
+                    blocks(&messages[4])[0]["text"].str(),
+                    "CACHE_FORK_DONE",
+                    "{context}"
+                );
+                assert_eq!(messages[5]["role"].str(), "user", "{context}");
+                let last = blocks(&messages[5]);
+                assert_eq!(last.len(), 1, "{context}");
+                assert_eq!(last[0]["type"].str(), "text", "{context}");
+                assert_eq!(last[0]["text"].str(), "CACHE_CONTINUE", "{context}");
+                assert!(
+                    matches!(messages[5]["content"], Json::Array(_)),
+                    "{context}"
+                );
+            }
+            _ => panic!("step {n}"),
+        }
+        assert_eq!(
+            environment_lines(&body),
+            plain_environment(&ws.display().to_string()),
+            "{context}"
+        );
+
+        let mut message_markers = Vec::new();
+        for (message_index, message) in messages.iter().enumerate() {
+            for (block_index, block) in blocks(message).iter().enumerate() {
+                if let Some(marker) = block.get("cache_control") {
+                    assert_eq!(marker.to_text(), r#"{"type":"ephemeral"}"#, "{context}");
+                    message_markers
+                        .push(format!("messages[{message_index}].content[{block_index}]"));
+                }
+            }
+        }
+        let expected_marker = format!("messages[{}].content[0]", 2 * n - 1);
+        assert_eq!(message_markers, [expected_marker], "{context}");
+    }
+
+    let log = mock.finish_log();
+    assert_eq!(
+        log.iter()
+            .filter(|record| record["type"].str() == "request")
+            .count(),
+        3
+    );
+    assert!(common::entries_of(&ws).is_empty(), "the workspace is empty");
+    assert_eq!(dirs.entries("temp"), ["ryuzi/"], "temporary directory");
+    assert_eq!(dirs.entries("home"), Vec::<String>::new(), "home");
+    assert_eq!(
+        dirs.entries("local"),
+        Vec::<String>::new(),
+        "local app data"
+    );
+    assert_eq!(
+        dirs.entries("roaming"),
+        Vec::<String>::new(),
+        "roaming app data"
+    );
+    let project_key: String = forward(&ws)
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let mut expected_entries = vec![
+        format!("{project_key}/"),
+        format!("{project_key}/{s1}.jsonl"),
+        format!("{project_key}/{s2}.jsonl"),
+    ];
+    expected_entries.sort();
+    assert_eq!(
+        common::entries_of(&config.join("projects")),
+        expected_entries,
+        "the parent and fork session files"
+    );
+    assert_eq!(
+        fs::read_to_string(config.join(".ryuzi.json")).unwrap(),
+        trust
+    );
+    assert_eq!(
+        fs::read_to_string(config.join("settings.json")).unwrap(),
+        settings
+    );
+}
+
 /// The git context reminder's recorded fields: each label of Ryuzi's own wording and its value.
 fn git_fields(body: &Json) -> Vec<(String, String)> {
     let block = opening(body, GIT_CONTEXT).expect("a git context reminder");

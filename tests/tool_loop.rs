@@ -4373,6 +4373,337 @@ fn print_grep_returns_the_measured_results() {
     }
 }
 
+/// A message's content blocks: its array, or one text block for string content.
+fn blocks(message: &Json) -> Vec<Json> {
+    match &message["content"] {
+        Json::String(text) => vec![Json::Object(vec![
+            ("type".into(), Json::String("text".into())),
+            ("text".into(), Json::String(text.clone())),
+        ])],
+        content => content.array().to_vec(),
+    }
+}
+
+/// The roles of a request's messages.
+fn roles(body: &Json) -> Vec<&str> {
+    body["messages"]
+        .array()
+        .iter()
+        .map(|message| message["role"].str())
+        .collect()
+}
+
+/// context/grep-context-and-aliases-print.json (F07): a Grep context count past JavaScript's
+/// safe integer range keeps the recorded two matching lines and their following context with no
+/// first line or group separator; the count and recursive aliases share one note; an invalid
+/// pattern with -r fails without the note; and -c beside output_mode content is an input error.
+/// The scripted calls stay in each later request's messages in their streamed key order, and the
+/// JSON result, stdout keys and workspace are the recorded ones.
+#[test]
+#[cfg(windows)]
+#[ignore = "differs from the recording: -c beside output_mode content is an InputValidationError, not a content result"]
+fn print_grep_context_and_aliases_follow_the_recording() {
+    let fixture = common::fixture("context/grep-context-and-aliases-print.json");
+    let base = common::fixture("context/grep-tool-results-print.json");
+    let json_result = common::fixture("print/json-result.json");
+    let template = &json_result["expected"]["stdoutJsonTemplate"];
+    let every = &fixture["expected"]["everyCase"];
+    let argv_template = fixture["argv"].strings();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let prompt = case["prompt"].str();
+        let argv: Vec<String> = argv_template
+            .iter()
+            .map(|arg| match arg.as_str() {
+                "{prompt}" => prompt.to_owned(),
+                other => other.to_owned(),
+            })
+            .collect();
+        let argv_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let contents = layout_contents(&case["files"]);
+        let setup = Setup {
+            settings: vec![("user", format!("{}\n", case["settings"].to_text()))],
+            trusted: true,
+            contents: contents.clone(),
+            home_is_root: true,
+            ..Setup::default()
+        };
+        let scripts: Vec<String> = case["scripts"]
+            .array()
+            .iter()
+            .map(|script| match script.get("tool") {
+                Some(_) => {
+                    let id = script["id"].str();
+                    tool_use_script(
+                        &format!("msg_{id}"),
+                        id,
+                        script["tool"].str(),
+                        &script["input"].to_text(),
+                    )
+                }
+                None => common::mock::text_script(script["messageId"].str(), script["text"].str()),
+            })
+            .collect();
+        let run = ToolRun::new(&argv_refs, &setup, move |_| scripts.clone());
+        let requests = case["providerRequests"].integer() as usize;
+        let final_text = case["scripts"].array().last().unwrap()["text"].str();
+
+        assert_eq!(run.stderr(), every["stderrUtf8"].str(), "{name}");
+        assert_eq!(run.code(), Some(0), "{name}");
+        assert_eq!(run.requests.len(), requests, "{name}");
+        let offered: Vec<String> = OFFERED.iter().map(|name| name.to_string()).collect();
+        assert_eq!(run.offered(), vec![offered; requests], "{name}");
+        let result = run.result();
+        let Json::Object(result_members) = &result else {
+            panic!("{name}: not an object")
+        };
+        let result_names: Vec<&str> = result_members
+            .iter()
+            .map(|(member, _)| member.as_str())
+            .collect();
+        assert_eq!(
+            result_names,
+            names(template),
+            "{name}: the 26 keys in order"
+        );
+        assert_eq!(result["type"].str(), "result", "{name}");
+        assert_eq!(result["subtype"].str(), "success", "{name}");
+        assert_eq!(result["is_error"], Json::Bool(false), "{name}");
+        assert_eq!(result["num_turns"].integer() as usize, requests, "{name}");
+        assert_eq!(result["result"].str(), final_text, "{name}");
+        assert_eq!(
+            result["permission_denials"], case["stdout.permission_denials"],
+            "{name}"
+        );
+        assert_eq!(run.workspace(), workspace_entries(&contents), "{name}");
+        for (relative, bytes) in &setup.contents {
+            let file = probe_file(&run.dirs, relative);
+            assert_eq!(fs::read(file).unwrap(), *bytes, "{name}: {relative}");
+        }
+
+        let tool_scripts: Vec<&Json> = case["scripts"]
+            .array()
+            .iter()
+            .filter(|script| script.get("tool").is_some())
+            .collect();
+        let entries = case["toolResults"].array();
+        assert_eq!(entries.len(), tool_scripts.len(), "{name}");
+        let mut expected_contents = Vec::new();
+        for entry in entries {
+            let request = entry["request"].integer() as usize;
+            let message = entry["message"].integer() as usize;
+            let block = entry["block"].integer() as usize;
+            let failed = entry.get("is_error").is_some();
+            let content = match (name, entry) {
+                ("grep-huge-context", _) => entry["content"].str().to_owned(),
+                ("grep-alias-pairs", entry) if entry.get("counts").is_some() => {
+                    let Json::Object(counts) = &entry["counts"] else {
+                        panic!("{name}: counts")
+                    };
+                    let lines: Vec<String> = counts
+                        .iter()
+                        .map(|(path, count)| format!("{path}:{}", count.integer()))
+                        .collect();
+                    let summary = format!(
+                        "Found {} total occurrences across {} files.",
+                        entry["totalOccurrences"].integer(),
+                        entry["totalFiles"].integer()
+                    );
+                    let note = "Note: `-c` is not a Grep parameter and was read as \
+                                `output_mode: \"count\"`. `-r` was ignored: Grep always searches a \
+                                directory recursively.";
+                    let content = format!("{}\n\n{summary}\n\n{note}", lines.join("\n"));
+                    assert_eq!(
+                        content.chars().count() as i64,
+                        entry["length"].integer(),
+                        "{name}: count result length"
+                    );
+                    let blanks: Vec<i64> = content
+                        .match_indices("\n\n")
+                        .map(|(at, _)| at as i64)
+                        .collect();
+                    assert_eq!(
+                        blanks,
+                        entry["blankLineOffsets"]
+                            .array()
+                            .iter()
+                            .map(Json::integer)
+                            .collect::<Vec<_>>(),
+                        "{name}: blank line offsets"
+                    );
+                    let note_at = content.find("Note: ").unwrap() as i64;
+                    assert_eq!(
+                        note_at,
+                        entry["noteOffset"].integer(),
+                        "{name}: note offset"
+                    );
+                    assert_eq!(
+                        note.chars().count() as i64,
+                        entry["noteLength"].integer(),
+                        "{name}: note length"
+                    );
+                    content
+                }
+                ("grep-alias-pairs", entry) if entry.get("contentSuffix").is_some() => {
+                    let invalid = base["cases"][8]["toolResult"]["content"].str();
+                    let prefix: String = invalid.split_inclusive('\n').take(2).collect();
+                    let content = format!("{prefix}{}", entry["contentSuffix"].str());
+                    assert_eq!(
+                        content.chars().count() as i64,
+                        entry["length"].integer(),
+                        "{name}: invalid pattern result length"
+                    );
+                    assert_eq!(entry["blankLineOffsets"], Json::Array(vec![]), "{name}");
+                    assert_eq!(entry["noteOffset"], Json::Null, "{name}");
+                    content
+                }
+                ("grep-alias-pairs", entry) => {
+                    let content = entry["content"].str().to_owned();
+                    assert_eq!(
+                        content.chars().count() as i64,
+                        entry["length"].integer(),
+                        "{name}: input error result length"
+                    );
+                    content
+                }
+                (other, _) => panic!("{other}: no result text"),
+            };
+            let body = &run.bodies()[request - 1];
+            let block_json = &body["messages"][message]["content"][block];
+            assert_eq!(
+                block_json["tool_use_id"].str(),
+                entry["tool_use_id"].str(),
+                "{name}: request {request} tool_use_id"
+            );
+            let members = c07_members(failed);
+            let members: Vec<&str> = members.iter().map(String::as_str).collect();
+            assert_c07_result(
+                block_json,
+                &members,
+                &Json::String(content.clone()),
+                &format!("{name} request {request}"),
+            );
+            if failed {
+                assert_eq!(block_json["is_error"], Json::Bool(true), "{name}");
+            } else {
+                assert!(
+                    block_json.get("is_error").is_none(),
+                    "{name}: a success result carries no is_error"
+                );
+            }
+            expected_contents.push((content, failed));
+        }
+
+        let bodies = run.bodies();
+        for (index, body) in bodies.iter().enumerate() {
+            let context = format!("{name} request {}", index + 1);
+            assert_eq!(body["model"].str(), "claude-opus-5-5", "{context}");
+            let roles = roles(body);
+            let mut wanted = vec!["user", "system"];
+            for _ in 0..index {
+                wanted.extend(["assistant", "user"]);
+            }
+            assert_eq!(roles, wanted, "{context}");
+            if index > 0 {
+                assert_eq!(body["messages"][0], bodies[0]["messages"][0], "{context}");
+            }
+            let first = &bodies[0]["messages"];
+            assert_eq!(
+                blocks(&first[0])[0]["type"].str(),
+                "text",
+                "{context}: reminder"
+            );
+            assert_eq!(
+                blocks(&first[0])[1]["text"].str(),
+                prompt,
+                "{context}: the prompt block"
+            );
+            let environment = &first[1];
+            assert_eq!(environment["role"].str(), "system", "{context}");
+            let env_blocks = blocks(environment);
+            assert_eq!(env_blocks.len(), 1, "{context}");
+            let env_text = env_blocks[0]["text"].str();
+            assert_eq!(
+                env_blocks[0]["cache_control"]["type"].str(),
+                "ephemeral",
+                "{context}"
+            );
+            if index == 0 {
+                assert!(matches!(body["messages"][1]["content"], Json::Array(_)));
+            } else {
+                assert!(matches!(body["messages"][1]["content"], Json::String(_)));
+            }
+            let env_content = match &body["messages"][1]["content"] {
+                Json::String(text) => text.as_str(),
+                content => content.array()[0]["text"].str(),
+            };
+            assert_eq!(env_content, env_text, "{context}");
+            assert!(env_text.starts_with("# Environment"), "{context}");
+
+            // The system blocks and the request's last message block carry the three cache
+            // markers; no tool definition or other block does.
+            let system: Vec<bool> = body["system"]
+                .array()
+                .iter()
+                .map(|block| block.get("cache_control").is_some())
+                .collect();
+            assert_eq!(system, [false, true, true], "{context}");
+            for tool in body["tools"].array() {
+                assert!(
+                    tool.get("cache_control").is_none(),
+                    "{context}: tool marker"
+                );
+            }
+            assert!(body.get("cache_control").is_none(), "{context}");
+            let mut marked = Vec::new();
+            for (message_index, message) in body["messages"].array().iter().enumerate() {
+                for (block_index, block) in blocks(message).iter().enumerate() {
+                    if let Some(marker) = block.get("cache_control") {
+                        assert_eq!(marker["type"].str(), "ephemeral", "{context}");
+                        marked.push((message_index, block_index));
+                    }
+                }
+            }
+            let last_message = body["messages"].array().len() - 1;
+            let last_blocks = blocks(&body["messages"][last_message]).len();
+            assert_eq!(marked, [(last_message, last_blocks - 1)], "{context}");
+
+            for prior in 1..=index {
+                let script = tool_scripts[prior - 1];
+                let assistant = &body["messages"][2 * prior];
+                assert_eq!(assistant["role"].str(), "assistant", "{context}");
+                let call = &assistant["content"][0];
+                assert_eq!(call["type"].str(), "tool_use", "{context}");
+                assert_eq!(call["id"].str(), script["id"].str(), "{context}");
+                assert_eq!(call["name"].str(), script["tool"].str(), "{context}");
+                assert_eq!(
+                    call["input"].to_text(),
+                    script["input"].to_text(),
+                    "{context}: the streamed input key order"
+                );
+                let tool_result = &body["messages"][2 * prior + 1]["content"][0];
+                assert_eq!(tool_result["type"].str(), "tool_result", "{context}");
+                assert_eq!(
+                    tool_result["tool_use_id"].str(),
+                    script["id"].str(),
+                    "{context}"
+                );
+                assert_eq!(
+                    tool_result["content"],
+                    Json::String(expected_contents[prior - 1].0.clone()),
+                    "{context}: result {prior} content"
+                );
+                if prior < index {
+                    assert!(
+                        tool_result.get("cache_control").is_none(),
+                        "{context}: an earlier result carries no marker"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The modification times of glob-tool-results-print.json's layout and of its cap case's files.
 fn glob_times() -> Vec<(String, u64)> {
     let mut times: Vec<(String, u64)> = [

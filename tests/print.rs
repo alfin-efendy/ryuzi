@@ -9,9 +9,11 @@ mod common;
 #[path = "print/hooks.rs"]
 mod hooks;
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use common::json::{quote, Json};
 use common::mock::MockProvider;
@@ -106,6 +108,40 @@ fn scripted_with_settings(
         output: feed(&mut command, stdin),
         port: mock.port(),
         requests: mock.finish(),
+        dirs,
+    }
+}
+
+/// Runs `argv` with `stdin` against a mock whose one queued reply is `text` with `message_id`;
+/// the mock's default reply is `ok` and its target model `claude-opus-5-5`, as the C04 fixtures
+/// that queue a text turn record it.
+fn run_queued(argv: &[String], stdin: &str, text: &str, message_id: &str) -> Run {
+    let dirs = FreshDirs::new();
+    let queue = dirs.harness().join("queue-1.sse");
+    std::fs::write(&queue, common::mock::text_script(message_id, text)).unwrap();
+    let mock = MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--reply",
+            "ok",
+            "--target-model",
+            "claude-opus-5-5",
+            "--queue-events",
+            queue.to_str().unwrap(),
+        ],
+    );
+    let mut command = dirs.command(argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    let output = feed(&mut command, stdin);
+    let port = mock.port();
+    let requests = mock.finish();
+    Run {
+        output,
+        requests,
+        port,
         dirs,
     }
 }
@@ -842,6 +878,136 @@ fn print_joins_the_argument_and_stdin() {
     }
 }
 
+/// fixtures/print/argument-and-stdin-join-crlf.json: the argument and stdin are joined with one LF
+/// between two nonempty parts, stdin's CRLF is kept unchanged, an empty part adds no separator, and
+/// the JSON result and request are the recorded ones.
+#[test]
+fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
+    let fixture = common::fixture("print/argument-and-stdin-join-crlf.json");
+    let shape = common::fixture("print/stdin-text.json");
+    let json = common::fixture("print/json-result.json");
+    let template = &json["expected"]["stdoutJsonTemplate"];
+    let forms = common::fixture("print/prompt-argument-and-text-formats.json");
+    let expected = &fixture["expected"];
+    let model = expected["request"]["model"].str();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let argv = case["argv"].strings();
+        let stdin = case["stdinUtf8"].str();
+        let expect = &case["expect"];
+        let prompt = match expect["promptBlockUtf8"].str() {
+            reference
+                if reference
+                    .starts_with("fixtures/print/prompt-argument-and-text-formats.json") =>
+            {
+                forms["cases"][0]["promptBlockUtf8"]
+                    .str()
+                    .replace("Reply with one line.", &argv[1])
+            }
+            text => text.to_owned(),
+        };
+        let run = run_queued(
+            &argv,
+            stdin,
+            fixture["provider"]["reply"].str(),
+            case["queuedReply"]["id"].str(),
+        );
+
+        run.assert_streams(expected);
+        assert_eq!(
+            run.requests.len() as i64,
+            expected["providerRequests"].integer(),
+            "{name}"
+        );
+        assert_recorded_json_result(run.stdout(), template, &expect["stdoutJson"], model);
+        run.assert_request_with(&shape, model, &prompt);
+        let body = Json::parse(run.requests[0]["bodyUtf8"].str());
+        assert_eq!(
+            body["messages"][0]["content"][1]["text"].str(),
+            prompt,
+            "{name}: the prompt block"
+        );
+        run.assert_entries(&shape["expected"]);
+    }
+}
+
+/// fixtures/print/input-limit.json: 2,250,000, 2,500,000 and 2,750,000 bytes of stdin reach the
+/// Provider unchanged as one prompt block, with the recorded result and prompt block offsets.
+#[test]
+fn print_input_limit_cases_reach_the_provider_unchanged() {
+    let fixture = common::fixture("print/input-limit.json");
+    let shape = common::fixture("print/stdin-text.json");
+    let json = common::fixture("print/json-result.json");
+    let template = &json["expected"]["stdoutJsonTemplate"];
+    let model = fixture["expected"]["request"]["model"].str();
+    for case in fixture["cases"].array() {
+        let name = case["name"].str();
+        let expect = &case["expect"];
+        let stdin = sized_stdin(case["stdinBytes"].integer() as usize);
+        let argv = fixture["argv"].strings();
+        let run = run_queued(&argv, &stdin, "SIZE_DONE", case["queuedReply"]["id"].str());
+
+        run.assert_streams(expect);
+        assert_eq!(
+            run.requests.len() as i64,
+            expect["providerRequests"].integer(),
+            "{name}"
+        );
+        assert_recorded_json_result(run.stdout(), template, &expect["stdoutJson"], model);
+        run.assert_request_with(&shape, model, &stdin);
+        let body = Json::parse(run.requests[0]["bodyUtf8"].str());
+        assert_eq!(
+            body["messages"][0]["content"][1]["text"].str(),
+            stdin,
+            "{name}: the prompt block matches stdin byte for byte"
+        );
+        let block = &expect["promptBlock"];
+        assert_eq!(
+            stdin.chars().count() as i64,
+            block["characters"].integer(),
+            "{name}: characters"
+        );
+        assert_eq!(
+            stdin.len() as i64,
+            block["bytes"].integer(),
+            "{name}: bytes"
+        );
+        assert_eq!(
+            stdin.find("SIZE_START").unwrap() as i64,
+            block["SIZE_START"].integer(),
+            "{name}: SIZE_START"
+        );
+        assert_eq!(
+            stdin.find("SIZE_END").unwrap() as i64,
+            block["SIZE_END"].integer(),
+            "{name}: SIZE_END"
+        );
+        let first60: String = stdin.chars().take(60).collect();
+        assert_eq!(first60, block["first60"].str(), "{name}: first60");
+        let chars: Vec<char> = stdin.chars().collect();
+        let last40: String = chars[chars.len() - 40..].iter().collect();
+        assert_eq!(last40, block["last40"].str(), "{name}: last40");
+    }
+}
+
+/// The recorded stdin content of `print/input-limit.json`: `SIZE_START` LF, the repeated line
+/// truncated to fill the size, and `SIZE_END` LF, in all `bytes` bytes.
+fn sized_stdin(bytes: usize) -> String {
+    let prefix = "SIZE_START\n";
+    let repeat = "alpha beta gamma delta\n";
+    let suffix = "SIZE_END\n";
+    let middle = bytes - prefix.len() - suffix.len();
+    let mut text = String::with_capacity(bytes);
+    text.push_str(prefix);
+    for _ in 0..middle / repeat.len() {
+        text.push_str(repeat);
+    }
+    text.push_str(&repeat[..middle % repeat.len()]);
+    text.push_str(suffix);
+    assert_eq!(text.len(), bytes);
+    text
+}
+
 /// The input and value errors C01 measured: `-p ""` and a whitespace argument with JSON get the
 /// input messages, a format option without its value the missing-value message, and the two
 /// stream-json formats their requirement errors, each with its measured effects and no request.
@@ -1286,6 +1452,285 @@ fn print_no_input_with_stderr_closed() {
                 dirs.entries(name)
             );
         }
+    }
+}
+
+/// fixtures/print/stdout-closed.json: with stdout's read end closed before the start, closed once
+/// the request reached the mock, or read to its end, in text, JSON and stream-json, the turn runs
+/// once, consumes the reply in full, records the prompt and reply, writes nothing on stderr and
+/// exits 0; closed before the start delivers nothing, and closed on request delivers only
+/// stream-json's system/init line.
+#[test]
+fn print_finishes_the_turn_when_stdout_is_closed() {
+    let fixture = common::fixture("print/stdout-closed.json");
+    let json = common::fixture("print/json-result.json");
+    let stream = common::fixture("print/stream-json-two-deltas.json");
+    let json_template = &json["expected"]["stdoutJsonTemplate"];
+    let init_template = &stream["expected"]["records"][0]["template"];
+    let assistant_template = &stream["expected"]["records"][1]["template"];
+    let result_template = &stream["expected"]["records"][2]["template"];
+    let expected = &fixture["expected"];
+    let stdin = "Reply with one line.\n";
+    let mut controls = Vec::new();
+
+    for case in fixture["cases"].array() {
+        let format = case["format"].str();
+        let argv = case["argv"].strings();
+        let context = format!("{format} {argv:?}");
+
+        // The control: stdout read to its end.
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+        let mut command = print_command(&dirs, &argv, &mock);
+        let output = feed(&mut command, stdin);
+        let log = mock.finish_log();
+        assert_eq!(log_requests(&log), 1, "{context}");
+        assert_eq!(
+            log_reply(&log),
+            7,
+            "{context}: the reply was not consumed in full"
+        );
+        assert_eq!(output.status.code(), Some(0), "{context}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{context}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        match format {
+            "text" => assert_eq!(stdout, "Mock reply.\n", "{context}"),
+            "json" => assert_json_result(&stdout, json_template, "claude-opus-5-5"),
+            "stream-json" => assert_stream_records(
+                &stdout,
+                init_template,
+                assistant_template,
+                result_template,
+                &dirs,
+                "Mock reply.",
+            ),
+            other => panic!("{context}: format {other}"),
+        }
+        let journal = journal_summaries(&dirs);
+        assert_eq!(
+            journal,
+            ["user: Reply with one line.\n", "assistant: Mock reply."],
+            "{context}: the journal"
+        );
+        assert_print_entries(&dirs, &context);
+        controls.push(journal);
+
+        // Closed before the process starts.
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+        let (read_end, write_end) = std::io::pipe().unwrap();
+        drop(read_end);
+        let mut command = print_command(&dirs, &argv, &mock);
+        command
+            .stdin(Stdio::piped())
+            .stdout(write_end)
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().expect("launch the packaged binary");
+        drop(command);
+        let mut pipe = child.stdin.take().unwrap();
+        pipe.write_all(stdin.as_bytes()).unwrap();
+        drop(pipe);
+        let output = child
+            .wait_with_output()
+            .expect("wait for the packaged binary");
+        let log = mock.finish_log();
+        assert_eq!(log_requests(&log), 1, "{context}: closedBefore");
+        assert_eq!(
+            log_reply(&log),
+            7,
+            "{context}: closedBefore: the reply was not consumed in full"
+        );
+        assert_eq!(
+            output.status.code().map(i64::from),
+            Some(expected["closedBefore"]["exitCode"].integer()),
+            "{context}: closedBefore"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            expected["closedBefore"]["stderrUtf8"].str(),
+            "{context}: closedBefore"
+        );
+        assert!(
+            output.stdout.is_empty(),
+            "{context}: closedBefore wrote {:?}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(
+            journal_summaries(&dirs),
+            controls[0],
+            "{context}: closedBefore journal"
+        );
+        assert_print_entries(&dirs, &format!("{context} closedBefore"));
+
+        // Closed once the request reaches the mock.
+        let dirs = FreshDirs::new();
+        let mock = MockProvider::start_with(
+            dirs.harness(),
+            &["--manual-ticks", "--reply", "Mock reply."],
+        );
+        let (read_end, write_end) = std::io::pipe().unwrap();
+        let mut command = print_command(&dirs, &argv, &mock);
+        command
+            .stdin(Stdio::piped())
+            .stdout(write_end)
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().expect("launch the packaged binary");
+        drop(command);
+        let mut pipe = child.stdin.take().unwrap();
+        pipe.write_all(stdin.as_bytes()).unwrap();
+        drop(pipe);
+        wait_for_mock_request(&mock, &format!("{context} closedOnRequest"));
+        let delivered = match format {
+            "stream-json" => {
+                let mut reader = BufReader::new(read_end);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                drop(reader);
+                line
+            }
+            _ => {
+                drop(read_end);
+                String::new()
+            }
+        };
+        mock.tick(100);
+        let mut stderr = Vec::new();
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_end(&mut stderr)
+            .unwrap();
+        let status = child.wait().unwrap();
+        let log = mock.finish_log();
+        assert_eq!(log_requests(&log), 1, "{context}: closedOnRequest");
+        assert_eq!(
+            log_reply(&log),
+            7,
+            "{context}: closedOnRequest: the reply was not consumed in full"
+        );
+        assert_eq!(
+            status.code().map(i64::from),
+            Some(expected["closedOnRequest"]["exitCode"].integer()),
+            "{context}: closedOnRequest"
+        );
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            expected["closedOnRequest"]["stderrUtf8"].str(),
+            "{context}: closedOnRequest"
+        );
+        match format {
+            "stream-json" => {
+                assert_eq!(delivered.lines().count(), 1, "{context}: init only");
+                let record = Json::parse(delivered.strip_suffix('\n').unwrap());
+                assert_stream_like(
+                    &record,
+                    init_template,
+                    "",
+                    &dirs.workspace.to_string_lossy(),
+                    "claude-opus-5-5",
+                );
+            }
+            _ => assert_eq!(delivered, "", "{context}: closedOnRequest"),
+        }
+        assert_eq!(
+            journal_summaries(&dirs),
+            controls[0],
+            "{context}: closedOnRequest journal"
+        );
+        assert_print_entries(&dirs, &format!("{context} closedOnRequest"));
+    }
+}
+
+/// The packaged binary for `argv` pointed at `mock`, with the dummy key and model.
+fn print_command(dirs: &FreshDirs, argv: &[String], mock: &MockProvider) -> Command {
+    let mut command = dirs.command(argv);
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    command
+}
+
+fn log_requests(log: &[Json]) -> usize {
+    log.iter()
+        .filter(|record| record["type"].str() == "request")
+        .count()
+}
+
+/// The events the mock wrote in `log`, after asserting the response completed with status 200.
+fn log_reply(log: &[Json]) -> i64 {
+    let events = log
+        .iter()
+        .filter(|record| record["type"].str() == "event")
+        .count();
+    let response = log
+        .iter()
+        .find(|record| record["type"].str() == "response")
+        .expect("a response");
+    assert_eq!(response["status"].integer(), 200);
+    assert!(response["completed"].bool());
+    assert_eq!(response["eventsWritten"].integer(), events as i64);
+    events as i64
+}
+
+fn wait_for_mock_request(mock: &MockProvider, context: &str) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while log_requests(&mock.log()) == 0 {
+        assert!(Instant::now() < until, "{context}: no request arrived");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The journal's user and assistant summaries, with the context reminders left out.
+fn journal_summaries(dirs: &FreshDirs) -> Vec<String> {
+    let config = dirs.dir("config");
+    let journal = dirs
+        .entries("config")
+        .into_iter()
+        .find(|entry| entry.ends_with(".jsonl"))
+        .expect("a journal");
+    let text = std::fs::read_to_string(config.join(journal)).unwrap();
+    let mut summaries = Vec::new();
+    for line in text.lines() {
+        let record = Json::parse(line);
+        let kind = record["type"].str();
+        if kind != "user" && kind != "assistant" {
+            continue;
+        }
+        let message = &record["message"];
+        let blocks: Vec<String> = match &message["content"] {
+            Json::String(text) => vec![text.clone()],
+            content => content
+                .array()
+                .iter()
+                .filter(|block| block["type"].str() == "text")
+                .map(|block| block["text"].str().to_owned())
+                .collect(),
+        };
+        let blocks: Vec<String> = blocks
+            .into_iter()
+            .filter(|text| {
+                !text.starts_with("<system-reminder>\nCommit and pull request attribution:")
+                    && !text.starts_with("# Environment")
+            })
+            .collect();
+        summaries.push(format!("{kind}: {}", blocks.join(" | ")));
+    }
+    summaries
+}
+
+/// The entries a print run leaves in Ryuzi's names: the profile's journal, an empty `ryuzi/` in
+/// the temporary directory, and the other directories empty.
+fn assert_print_entries(dirs: &FreshDirs, context: &str) {
+    assert_eq!(dirs.entries("temp"), ["ryuzi/"], "{context}: temp");
+    for name in ["workspace", "home", "config", "local", "roaming"] {
+        assert!(
+            dirs.entries_but_journal(name).is_empty(),
+            "{context}: {name}: {:?}",
+            dirs.entries(name)
+        );
     }
 }
 
@@ -3161,6 +3606,188 @@ fn no_model_line() -> String {
         .nth(1)
         .expect("ADR 0020 quotes the line");
     quoted[..quoted.find('`').expect("the closing backquote")].to_owned()
+}
+
+/// One compact JSON result and LF on stdout whose members are the recorded `stdoutJson` fields
+/// exactly, and whose keys and other values match `template` for a reply from `model` with the
+/// recorded result text.
+fn assert_recorded_json_result(stdout: &str, template: &Json, recorded: &Json, model: &str) {
+    let mut expected = template.clone();
+    let Json::Object(members) = &mut expected else {
+        panic!("not an object: {template:?}")
+    };
+    let (_, result) = members
+        .iter_mut()
+        .find(|(name, _)| name == "result")
+        .expect("the template's result");
+    *result = recorded["result"].clone();
+    assert_json_result(stdout, &expected, model);
+    let actual = Json::parse(stdout.strip_suffix('\n').unwrap_or(stdout));
+    let Json::Object(fields) = recorded else {
+        panic!("not an object: {recorded:?}")
+    };
+    for (name, value) in fields {
+        assert_eq!(&actual[name.as_str()], value, "{name}");
+    }
+}
+
+fn is_iso_time(text: &str) -> bool {
+    let digits = |range: std::ops::Range<usize>| {
+        text.get(range)
+            .is_some_and(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    text.len() == 24
+        && digits(0..4)
+        && digits(5..7)
+        && digits(8..10)
+        && digits(11..13)
+        && digits(14..16)
+        && digits(17..19)
+        && digits(20..23)
+        && text.as_bytes()[4] == b'-'
+        && text.as_bytes()[7] == b'-'
+        && &text[10..11] == "T"
+        && &text[19..20] == "."
+        && text.ends_with('Z')
+}
+
+/// The three stream-json records of a successful text reply, each checked against its template
+/// with the fixture's placeholders and ADR 0020's values masked.
+fn assert_stream_records(
+    stdout: &str,
+    init: &Json,
+    assistant: &Json,
+    result: &Json,
+    dirs: &FreshDirs,
+    reply: &str,
+) {
+    assert!(!stdout.contains('\r'), "CR on stdout: {stdout:?}");
+    let body = stdout
+        .strip_suffix('\n')
+        .unwrap_or_else(|| panic!("no final LF: {stdout:?}"));
+    let lines: Vec<&str> = body.split('\n').collect();
+    assert_eq!(lines.len(), 3, "{stdout:?}");
+    for line in &lines {
+        assert_compact(line);
+    }
+    let records: Vec<Json> = lines.iter().map(|line| Json::parse(line)).collect();
+    let workspace = dirs.workspace.to_string_lossy();
+    let assistant = replace_string(assistant, "Hello world.", reply);
+    let result = replace_string(result, "Hello world.", reply);
+    assert_stream_like(&records[0], init, "", &workspace, "claude-opus-5-5");
+    assert_stream_like(&records[1], &assistant, "", &workspace, "claude-opus-5-5");
+    assert_stream_like(&records[2], &result, "", &workspace, "claude-opus-5-5");
+    let session = records[0]["session_id"].str();
+    assert!(is_uuid_v4(session), "{session:?}");
+    let mut uuids = Vec::new();
+    for record in &records {
+        assert_eq!(record["session_id"].str(), session);
+        let uuid = record["uuid"].str();
+        assert!(is_uuid_v4(uuid) && !uuids.contains(&uuid) && uuid != session);
+        uuids.push(uuid);
+    }
+}
+
+/// `json` with every string equal to `old` replaced by `new`.
+fn replace_string(json: &Json, old: &str, new: &str) -> Json {
+    match json {
+        Json::String(text) if text == old => Json::String(new.to_owned()),
+        Json::String(_) | Json::Null | Json::Bool(_) | Json::Number(_) => json.clone(),
+        Json::Array(items) => Json::Array(
+            items
+                .iter()
+                .map(|item| replace_string(item, old, new))
+                .collect(),
+        ),
+        Json::Object(members) => Json::Object(
+            members
+                .iter()
+                .map(|(name, value)| (name.clone(), replace_string(value, old, new)))
+                .collect(),
+        ),
+    }
+}
+
+/// Compares a stream-json record with its fixture template: keys in order, values equal after
+/// the fixture's placeholders and the values ADR 0020 settles are masked.
+fn assert_stream_like(actual: &Json, template: &Json, path: &str, workspace: &str, model: &str) {
+    let decided = if path == "total_cost_usd" {
+        Some(Json::Number(0.0))
+    } else {
+        let usage = ["modelUsage.", "model_usage_since_last_result."]
+            .iter()
+            .find_map(|prefix| path.strip_prefix(prefix))
+            .and_then(|rest| rest.strip_prefix(model))
+            .and_then(|rest| rest.strip_prefix('.'));
+        let text = |value: &str| Some(Json::String(value.to_owned()));
+        match (path, usage) {
+            (_, Some("costUSD" | "contextWindow" | "maxOutputTokens")) => Some(Json::Number(0.0)),
+            (_, Some("canonicalModel")) => text(model),
+            (_, Some("provider")) => text("anthropic"),
+            (_, Some("costBasis")) => text("unknown"),
+            ("memory_paths.auto" | "messaging_socket_path" | "powershell_path", _) => text(""),
+            ("per_turn_effort_active", _) => Some(Json::Bool(false)),
+            _ => None,
+        }
+    };
+    if let Some(value) = decided {
+        assert_eq!(actual, &value, "{path} (decided)");
+        return;
+    }
+    match (actual, template) {
+        (actual, Json::String(placeholder)) if placeholder.starts_with('{') => {
+            match placeholder.as_str() {
+                "{ms}" => assert!(
+                    matches!(actual, Json::Number(ms) if *ms >= 0.0 && ms.fract() == 0.0),
+                    "{path}: {actual:?} is not ms"
+                ),
+                "{sessionId}" => assert!(is_uuid_v4(actual.str()), "{path}: {actual:?}"),
+                "{uuid}" | "{uuid1}" | "{uuid2}" => {
+                    assert!(is_uuid_v4(actual.str()), "{path}: {actual:?}")
+                }
+                "{isoTime}" => assert!(is_iso_time(actual.str()), "{path}: {actual:?}"),
+                "{workspace}" => assert_eq!(actual.str(), workspace, "{path}"),
+                "{packageVersion}" => {
+                    assert_eq!(actual.str(), env!("CARGO_PKG_VERSION"), "{path}")
+                }
+                "{builtInInventory}" if path == "tools" => {
+                    let tools = common::OFFERED.map(|name| Json::String(name.to_owned()));
+                    assert_eq!(actual, &Json::Array(tools.to_vec()), "{path}")
+                }
+                "{builtInInventory}" => assert_eq!(actual, &Json::Array(vec![]), "{path}"),
+                other => panic!("{path}: no rule for {other}"),
+            }
+        }
+        (Json::Object(members), Json::Object(expected)) => {
+            let keyed_by_model = matches!(path, "modelUsage" | "model_usage_since_last_result");
+            let expected_names: Vec<&str> = match keyed_by_model {
+                true => vec![model; expected.len()],
+                false => expected.iter().map(|(name, _)| name.as_str()).collect(),
+            };
+            let actual_names: Vec<&str> = members.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(actual_names, expected_names, "keys of {path:?}");
+            for ((name, actual), (_, template)) in members.iter().zip(expected) {
+                let inner = match path {
+                    "" => name.clone(),
+                    _ => format!("{path}.{name}"),
+                };
+                assert_stream_like(actual, template, &inner, workspace, model);
+            }
+        }
+        (Json::Array(actual), Json::Array(expected)) => {
+            assert_eq!(actual.len(), expected.len(), "length of {path}");
+            for (index, (actual, template)) in actual.iter().zip(expected).enumerate() {
+                assert_stream_like(
+                    actual,
+                    template,
+                    &format!("{path}[{index}]"),
+                    workspace,
+                    model,
+                );
+            }
+        }
+        (actual, template) => assert_eq!(actual, template, "{path}"),
+    }
 }
 
 /// One compact JSON result and LF on stdout, like the fixture's template for a reply from
