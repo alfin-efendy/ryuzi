@@ -124,7 +124,12 @@ enum Skip<'a> {
     Command(&'a str),
 }
 
-fn arguments<'a>(wrapper: &str, args: &[&'a str], wide: bool) -> Option<Skip<'a>> {
+fn arguments<'a>(
+    wrapper: &str,
+    args: &[&'a str],
+    wide: bool,
+    chdir: &mut Option<String>,
+) -> Option<Skip<'a>> {
     let mut i = 0;
     match wrapper {
         "time" | "nohup" => {
@@ -157,7 +162,7 @@ fn arguments<'a>(wrapper: &str, args: &[&'a str], wide: bool) -> Option<Skip<'a>
             }
         }
         "xargs" => return Some(Skip::Words(0)),
-        _ => return general_arguments(wrapper, args, wide),
+        _ => return general_arguments(wrapper, args, wide, chdir),
     }
     Some(Skip::Words(i + usize::from(args.get(i) == Some(&"--"))))
 }
@@ -181,7 +186,12 @@ fn takes_value(flags: &str, arg: &str, wide: bool) -> bool {
         .is_some_and(|at| at + 1 == letters.len())
 }
 
-fn general_arguments<'a>(wrapper: &str, args: &[&'a str], wide: bool) -> Option<Skip<'a>> {
+fn general_arguments<'a>(
+    wrapper: &str,
+    args: &[&'a str],
+    wide: bool,
+    chdir: &mut Option<String>,
+) -> Option<Skip<'a>> {
     let flags = options(wrapper)?;
     let embedded: &[&str] = match wrapper {
         "env" => &["-S", "--split-string"],
@@ -218,6 +228,14 @@ fn general_arguments<'a>(wrapper: &str, args: &[&'a str], wide: bool) -> Option<
             && !(arg == "-" && matches!(wrapper, "chrt" | "taskset" | "flock" | "script"))
         {
             let letters = &arg[1..];
+            // FBr's directory options. Qce names the option as written.
+            // Keep unwrapping for deny and ask rules on the inner command.
+            if wrapper == "env"
+                && chdir.is_none()
+                && (arg == "--chdir" || arg.starts_with("--chdir=") || arg.starts_with("-C"))
+            {
+                *chdir = Some(arg.into());
+            }
             if wrapper == "command"
                 && letters.contains(['v', 'V'])
                 && letters.chars().all(|c| matches!(c, 'p' | 'v' | 'V'))
@@ -242,8 +260,26 @@ fn general_arguments<'a>(wrapper: &str, args: &[&'a str], wide: bool) -> Option<
 }
 
 fn bare(words: &[String], wide: bool) -> Option<String> {
+    let command = unwrapped(words, wide)?;
+    let mut text = command.name;
+    for word in command.args {
+        text.push(' ');
+        text.push_str(&word);
+    }
+    Some(text)
+}
+
+pub(super) struct Command {
+    pub name: String,
+    pub args: Vec<String>,
+    pub env_chdir: Option<String>,
+}
+
+/// Keep argument boundaries when checking paths through a wrapper.
+pub(super) fn unwrapped(words: &[String], wide: bool) -> Option<Command> {
     let mut argv: Vec<_> = words.iter().map(String::as_str).collect();
     let mut rest = argv.as_slice();
+    let mut chdir = None;
     loop {
         let (&first, args) = rest.split_first()?;
         if assignment(first) {
@@ -251,19 +287,18 @@ fn bare(words: &[String], wide: bool) -> Option<String> {
             continue;
         }
         let command = name(first);
-        match arguments(command, args, wide) {
+        match arguments(command, args, wide, &mut chdir) {
             Some(Skip::Words(n)) if n < args.len() => rest = &args[n..],
             Some(Skip::Command(text)) => {
                 argv = text.split_whitespace().collect();
                 rest = &argv;
             }
             _ => {
-                let mut text = command.to_owned();
-                for word in args {
-                    text.push(' ');
-                    text.push_str(word);
-                }
-                return Some(text);
+                return Some(Command {
+                    name: command.into(),
+                    args: args.iter().map(|s| (*s).to_owned()).collect(),
+                    env_chdir: chdir,
+                });
             }
         }
     }

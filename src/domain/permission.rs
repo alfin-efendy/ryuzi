@@ -5,6 +5,9 @@
 //! (fixtures/settings/permission-rule-forms-print.json).
 
 mod certain;
+mod operands;
+mod outside;
+pub(crate) use operands::action as bash_action;
 mod wrappers;
 
 use self::certain::certain_reading;
@@ -375,6 +378,12 @@ pub enum Ask {
         shown: String,
         working: Vec<PathBuf>,
     },
+    /// A path traverses a component that may be a link.
+    ShellTraversal,
+    /// The first part of a pipeline that reads outside the working directories.
+    OutsidePipe(String),
+    EnvChdir(String),
+    FindAction(String),
     /// A `cp` or `mv` (the name is given) with an option: an option may name a path the path
     /// check does not see, so the command is asked about whatever its paths are.
     ShellFlags(String),
@@ -497,22 +506,34 @@ impl Policy {
 
     /// The decision for `call`, made before any effect.
     pub fn decide(&self, call: Call<'_>, places: &Places) -> Decision {
-        self.decide_with_direct_reads(call, places, |_| true)
+        self.decide_with_paths(call, places, self.mode, |path, _| Some(path.to_owned()))
     }
 
-    /// The application can distinguish a direct print-mode read from a path through a link.
-    pub fn decide_with_direct_reads(
+    /// Resolve each Bash path through the application's filesystem adapter.
+    /// Working directories must exist. An operand may have a missing suffix.
+    pub fn decide_with_paths(
         &self,
         call: Call<'_>,
         places: &Places,
-        direct: impl FnOnce(&Path) -> bool,
+        shell_mode: Mode,
+        resolve: impl Fn(&Path, bool) -> Option<PathBuf>,
     ) -> Decision {
         let decision = match call {
             Call::Bash(command) => {
-                if let Some(ask) = self.outside_read(command, places, direct) {
-                    return Decision::Ask(ask);
+                let prior = self.decide_bash(command, places);
+                // Resolving a path inside the Workspace never supplies a grant.
+                // Interactive Plan uses Default for the original evaluator only.
+                if matches!(shell_mode, Mode::Default | Mode::AcceptEdits)
+                    && !self
+                        .allow
+                        .iter()
+                        .any(|(r, _)| r.tool == "Bash" && r.content.is_none())
+                {
+                    if let Some(ask) = outside::check(self, command, &prior, places, &resolve) {
+                        return Decision::Ask(ask);
+                    }
                 }
-                self.decide_bash(command, places)
+                prior
             }
             Call::Edit { tool, path } => self.decide_edit(tool, path, places),
             Call::Read(path) => self.decide_read(path, places),
@@ -553,47 +574,6 @@ impl Policy {
             Decision::Ask(_) if self.mode == Mode::DontAsk => Decision::Deny(Denial::DontAsk),
             decision => decision,
         }
-    }
-
-    /// Ticket 34, 2026-12-14: one literal sibling, with no rule or the first-word allow.
-    /// Inspect only the original command, never a part or a rewritten reading.
-    fn outside_read(
-        &self,
-        command: &str,
-        places: &Places,
-        direct: impl FnOnce(&Path) -> bool,
-    ) -> Option<Ask> {
-        if self.mode != Mode::Default {
-            return None;
-        }
-        let (name, file) = command.split_once(" ../")?;
-        if !matches!(name, "cat" | "ls")
-            || matches!(file, "" | "." | "..")
-            || !file
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        {
-            return None;
-        }
-        let path = places.root()?.parent()?.join(file);
-        if places.holding(&path).is_some() {
-            return None;
-        }
-        let matches = |pattern: &str| bash_matches(pattern, command);
-        let prefix = format!("{name} *");
-        if find(&self.deny, &["Bash"], matches).is_some()
-            || find(&self.ask, &["Bash"], matches).is_some()
-            || find(&self.allow, &["Bash"], |p| p != prefix && matches(p)).is_some()
-            || !direct(&path)
-        {
-            return None;
-        }
-        Some(Ask::ShellOutside {
-            command: name.into(),
-            shown: path.display().to_string(),
-            path,
-            working: places.working.clone(),
-        })
     }
 
     /// The decision for a Bash command: the one of its readings ([`Policy::decide_readings`]),
@@ -1803,8 +1783,17 @@ fn path_needs_approval(read: &[(char, Read)]) -> bool {
 /// that the shell reads as operators (outside quotes and not escaped), each trimmed; empty parts
 /// are left out. The `&` of a redirection (`2>&1`, `&>file`) does not split.
 pub fn split_command(command: &str) -> Vec<String> {
+    command_parts(command)
+        .into_iter()
+        .map(|(part, _)| part)
+        .collect()
+}
+
+/// Whether each part has a pipe on either side, excluding logical OR.
+fn command_parts(command: &str) -> Vec<(String, bool)> {
     let (read, _) = lex(command);
     let mut parts = Vec::new();
+    let mut piped = false;
     let mut current = String::new();
     let mut at = 0;
     while at < read.len() {
@@ -1823,7 +1812,9 @@ pub fn split_command(command: &str) -> Vec<String> {
         };
         match operator {
             Some(width) => {
-                parts.push(std::mem::take(&mut current));
+                let pipe = c == '|' && !bare(next, '|');
+                parts.push((std::mem::take(&mut current), piped || pipe));
+                piped = pipe;
                 at += width;
             }
             None => {
@@ -1832,12 +1823,24 @@ pub fn split_command(command: &str) -> Vec<String> {
             }
         }
     }
-    parts.push(current);
+    parts.push((current, piped));
     parts
         .into_iter()
-        .map(|part| part.trim().to_owned())
-        .filter(|part| !part.is_empty())
+        .map(|(part, pipe)| (part.trim().to_owned(), pipe))
+        .filter(|(part, _)| !part.is_empty())
         .collect()
+}
+
+/// Only an expanding dollar followed by a single opening parenthesis starts
+/// command substitution. Arithmetic expansion has two opening parentheses.
+pub fn command_substitution(part: &str) -> bool {
+    let (read, _) = lex(&without_comments(&joined_lines(part)));
+    read.iter().enumerate().any(|(i, &(c, kind))| {
+        c == '$'
+            && matches!(kind, Read::Bare | Read::Double)
+            && read.get(i + 1) == Some(&('(', kind))
+            && read.get(i + 2) != Some(&('(', kind))
+    })
 }
 
 /// Whether one part of a command does something its text does not show, so that no wildcard rule
@@ -4958,34 +4961,57 @@ mod tests {
     }
 
     #[test]
-    fn bash_direct_reads_leave_other_forms_alone() {
+    fn bash_outside_deny_without_ask() {
+        let places = Places {
+            working: vec![PathBuf::from("project/ws")],
+            home: None,
+        };
+        let command = "cat ../note.txt";
+        let mut policy = bash_allow(&["Bash(cat *)"]);
+        policy.add(Kind::Deny, rule("Bash(cat *)"), Source::Local);
+        assert_eq!(
+            policy.decide(Call::Bash(command), &places),
+            Decision::Deny(Denial::Command(command.into()))
+        );
+    }
+
+    #[test]
+    fn bash_outside_rules_and_other_forms() {
         let mut places = Places {
             working: vec![PathBuf::from("project/ws")],
             home: None,
         };
         let prefix = bash_allow(&["Bash(cat *)", "Bash(ls *)", "Bash(head *)"]);
         let granted = Decision::Allow(Grant::Rule(Source::User));
+        // MEASURED/outside-reach.md: head-plain, and-then, single-q,
+        // other-flag and rule-dotdot; outside-forms.md: two.
         for command in [
             "head ../note.txt",
             "cat ../note.txt && echo done",
             "cat ../note.txt > /dev/null",
             "cat '../note.txt'",
-            "cat -n ../note.txt",
+            "cat -v ../note.txt",
             "cat ../note.txt other",
-            "cat note.txt",
         ] {
-            assert_eq!(
-                prefix.decide(Call::Bash(command), &places),
-                granted,
+            assert!(
+                matches!(
+                    prefix.decide(Call::Bash(command), &places),
+                    Decision::Ask(Ask::ShellOutside { .. })
+                ),
                 "{command}"
             );
         }
+        assert_eq!(prefix.decide(Call::Bash("cat note.txt"), &places), granted);
         let expansion = "cat $file";
         assert_eq!(
             prefix.decide(Call::Bash(expansion), &places),
             Decision::Ask(Ask::Command(expansion.into()))
         );
-        for rule in ["Bash", "Bash(cat ../note.txt)", "Bash(cat:*)"] {
+        assert!(matches!(
+            bash_allow(&["Bash(cat ../*)"]).decide(Call::Bash("cat ../note.txt"), &places),
+            Decision::Ask(Ask::ShellOutside { .. })
+        ));
+        for rule in ["Bash", "Bash(*)"] {
             assert_eq!(
                 bash_allow(&[rule]).decide(Call::Bash("cat ../note.txt"), &places),
                 granted

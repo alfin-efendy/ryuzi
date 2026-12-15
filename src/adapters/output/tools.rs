@@ -580,6 +580,23 @@ fn plan_identity(file: &fs::File, meta: &fs::Metadata) -> Option<PlanFileId> {
     None
 }
 
+fn direct_path(path: &Path, plain: &Path, is_link: bool) -> bool {
+    !is_link && path == plain
+}
+
+fn canonical_path(path: &Path) -> Option<PathBuf> {
+    let resolved = fs::canonicalize(path).ok()?;
+    let text = resolved.to_str()?;
+    #[cfg(windows)]
+    if let Some(suffix) = text.strip_prefix(r"\\?\") {
+        return Some(match suffix.strip_prefix(r"UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(suffix),
+        });
+    }
+    Some(PathBuf::from(text))
+}
+
 impl Effects for Local {
     fn shell_home(&self) -> Option<&str> {
         self.shell_home.as_deref()
@@ -876,6 +893,36 @@ impl Effects for Local {
         };
         let same = plain.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
         (!same).then_some(plain)
+    }
+
+    fn bash_path(&self, path: &Path, directory: bool) -> Option<PathBuf> {
+        path.to_str()?;
+        // Walk up only while entries are absent. A dangling link has its own
+        // metadata, so a failed canonicalization never looks like a missing file.
+        for ancestor in path.ancestors() {
+            let entry = match fs::symlink_metadata(ancestor) {
+                Ok(entry) => entry,
+                Err(e) if !directory && e.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if (directory || ancestor != path) && !fs::metadata(ancestor).ok()?.is_dir() {
+                return None;
+            }
+            let link = redirected(&entry);
+            if link {
+                fs::read_link(ancestor).ok()?.to_str()?;
+            }
+            let target = canonical_path(ancestor)?;
+            if direct_path(ancestor, &target, link) {
+                return Some(path.to_owned());
+            }
+            return Some(if path == ancestor {
+                target
+            } else {
+                target.join(path.strip_prefix(ancestor).ok()?)
+            });
+        }
+        None
     }
 
     fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String> {
@@ -1369,6 +1416,61 @@ mod tests {
             b"draft"
         );
         assert!(local.read_plan(&path, owner).is_none());
+    }
+
+    #[test]
+    fn bash_outside_case_only_link() {
+        let name = Path::new("note.txt");
+        let target = Path::new("Note.txt");
+        assert!(!direct_path(name, target, true));
+        assert!(!direct_path(name, name, true));
+        assert!(direct_path(name, name, false));
+    }
+
+    #[test]
+    fn bash_outside_missing_suffix_and_invalid_root() {
+        let local = Local::new(|_| None, false);
+        let root = Scratch::new("outside-suffix");
+        let dir = canonical_path(&root.0).unwrap();
+        let path = dir.join("missing").join("file");
+        assert_eq!(local.bash_path(&path, false), Some(path.clone()));
+        assert_eq!(local.bash_path(&path, true), None);
+        fs::write(dir.join("file"), b"").unwrap();
+        assert_eq!(local.bash_path(&dir.join("file"), true), None);
+        assert_eq!(
+            local.bash_path(&dir.join("file").join("child"), false),
+            None
+        );
+    }
+
+    #[test]
+    fn bash_outside_invalid_unicode() {
+        #[cfg(windows)]
+        let name = {
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(&[0xd800])
+        };
+        #[cfg(unix)]
+        let name = {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(vec![0xff])
+        };
+        let local = Local::new(|_| None, false);
+        let root = Scratch::new("outside-invalid");
+        let path = root.0.join(name);
+        assert_eq!(local.bash_path(&path, false), None);
+        assert_eq!(local.bash_path(&path, true), None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn bash_outside_broken_link_is_not_a_missing_file() {
+        let local = Local::new(|_| None, false);
+        let root = Scratch::new("outside-broken");
+        let path = root.0.join("link");
+        std::os::unix::fs::symlink(root.0.join("gone"), &path).unwrap();
+        assert_eq!(local.bash_path(&path, false), None);
+        assert_eq!(local.bash_path(&path.join("child"), false), None);
     }
 
     #[test]

@@ -3865,6 +3865,10 @@ impl Effects for MemoryEffects {
         None
     }
 
+    fn bash_path(&self, path: &Path, _: bool) -> Option<PathBuf> {
+        Some(path.to_owned())
+    }
+
     fn find_files(
         &mut self,
         _query: &crate::application::tools::search::FileQuery,
@@ -5632,6 +5636,45 @@ fn prompt_choice_wrap_cases_derive_the_two_word_rule_in_the_shell() {
         }
         shell.key_at(Key::Esc, width, height);
         shell.wait(|shell| !shell.conversation.busy());
+    }
+}
+
+/// fixtures/authorization/grant-outside-and-repeat-120x40.json, first prompt,
+/// with the hosted auto-mode choice omitted per ADR 0025.
+#[test]
+#[cfg(windows)]
+fn bash_outside_reads_wait_for_the_shell_answer() {
+    for mode in [Mode::Default, Mode::AcceptEdits] {
+        let mut boot = Boot::default();
+        let launch = permission::Launch {
+            mode: Some(mode),
+            allow: Rule::list("Bash(cat *)"),
+            ..permission::Launch::default()
+        };
+        let turns = vec![
+            vec![bash_call("t1", "cat ../note.txt", "Read a note")],
+            text("Done."),
+        ];
+        let (mut shell, record) =
+            tool_shell(&mut boot, turns, Policy::new(&launch, &[], true), None);
+        shell.enter("Read.");
+        shell.wait(|shell| {
+            shell.conversation.panel_at(WIDTH, HEIGHT).is_some() || !shell.conversation.busy()
+        });
+        assert!(record.ran().is_empty());
+        let screen = shell.screen();
+        for row in [
+            " cat ../note.txt",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            r"   2. Yes, and always allow access to D:\p from this project",
+            "   3. No",
+        ] {
+            assert!(screen.iter().any(|s| s == row), "{row}: {screen:?}");
+        }
+        shell.key(Key::Esc);
+        shell.wait(|shell| !shell.conversation.busy());
+        assert!(record.ran().is_empty());
     }
 }
 

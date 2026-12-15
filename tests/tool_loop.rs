@@ -1491,6 +1491,196 @@ fn print_bash_direct_reads_outside_the_working_directories() {
     assert_eq!(actual, expected);
 }
 
+/// MEASURED/outside-forms.md, quoted, and outside-links.md, junction-norule
+/// and norule-outside-head. With or without the grant, name the outside file.
+#[test]
+#[cfg(windows)]
+fn print_bash_outside_quoted_with_and_without_a_rule() {
+    let setup = Setup {
+        files: vec![("root/outside-note.txt", "amber")],
+        ..Setup::default()
+    };
+    let input = bash_input(r#"cat "../outside-note.txt""#, "Read outside");
+    for allowed in [false, true] {
+        let mut argv = vec!["-p", "Run the command.", "--output-format", "json"];
+        if allowed {
+            argv.extend(["--allowedTools", "Bash(cat *)"]);
+        }
+        let run = ToolRun::new(&argv, &setup, |_| one_call("toolu_read", "Bash", &input));
+        assert_eq!(run.code(), Some(0), "{}", run.stderr());
+        let ws = &run.dirs.workspace;
+        assert_eq!(
+            run.result()["permission_denials"],
+            Json::Array(vec![denial("Bash", "toolu_read", &input, ws)])
+        );
+        let text = format!(
+            "cat in '{}' was blocked. For security, Ryuzi may only concatenate files from \
+                 the allowed working directories for this session: '{}'.",
+            run.dirs.harness().join("outside-note.txt").display(),
+            ws.display()
+        );
+        assert_eq!(run.tool_results(1), [failed_result("toolu_read", &text)]);
+    }
+}
+
+/// MEASURED/outside-links.md: exercise the adapter with actual junctions
+/// both in the workspace and in the command-line directory list.
+#[test]
+#[cfg(windows)]
+fn print_bash_outside_junctions() {
+    use std::os::windows::process::CommandExt;
+
+    let setup = Setup {
+        files: vec![("root/added/f.txt", "added amber\n")],
+        ..Setup::default()
+    };
+    for (dir, command) in [
+        ("", "cat jout/f.txt"),
+        ("../added", "cat ../added/f.txt"),
+        ("../alias", "cat ../added/f.txt"),
+        ("../alias", "cat ../alias/f.txt"),
+        ("../added", "cat ../alias/f.txt"),
+    ] {
+        let mut argv = vec![
+            "-p",
+            "Read.",
+            "--output-format",
+            "json",
+            "--allowedTools",
+            "Bash(cat *)",
+        ];
+        if !dir.is_empty() {
+            argv.extend(["--add-dir", dir]);
+        }
+        let input = bash_input(command, "Read a file");
+        let run = ToolRun::new(&argv, &setup, |ws| {
+            let root = ws.parent().unwrap();
+            for link in [ws.join("jout"), root.join("alias")] {
+                let status = Command::new("cmd")
+                    .args(["/D", "/C", "mklink", "/J"])
+                    .arg(link)
+                    .arg(root.join("added"))
+                    .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                    .stdout(Stdio::null())
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+            }
+            one_call("toolu_read", "Bash", &input)
+        });
+        assert_eq!(run.code(), Some(0), "{command}: {}", run.stderr());
+        let denied = run.result()["permission_denials"].array().len();
+        if dir.is_empty() {
+            let text = format!(
+                "cat in '{}' was blocked. For security, Ryuzi may only concatenate files from \
+                 the allowed working directories for this session: '{}'.",
+                run.dirs.harness().join("added").join("f.txt").display(),
+                run.dirs.workspace.display()
+            );
+            assert_eq!(denied, 1);
+            assert_eq!(run.tool_results(1), [failed_result("toolu_read", &text)]);
+        } else {
+            assert_eq!(denied, 0, "{dir} {command}");
+            let results = run.tool_results(1);
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0]["tool_use_id"].str(), "toolu_read");
+            assert!(!results[0]["is_error"].bool(), "{dir} {command}");
+            assert_eq!(
+                results[0]["content"].str(),
+                "added amber",
+                "{dir} {command}"
+            );
+        }
+    }
+}
+
+/// MEASURED/outside-reach.md: refusal must leave every target untouched.
+#[test]
+#[cfg(windows)]
+fn print_bash_outside_writes_leave_files_unchanged() {
+    let setup = Setup {
+        files: vec![
+            ("ws/inside.txt", "inside"),
+            ("ws/sub/keep.txt", "keep"),
+            ("root/outdir/deep.txt", "deep"),
+        ],
+        ..Setup::default()
+    };
+    let argv = ["-p", "Run.", "--output-format", "json", "--allowedTools",
+        "Bash(touch *), Bash(mkdir *), Bash(cp *), Bash(mv *), Bash(rm *), Bash(echo *), Bash(tee *), Bash(sort *)"];
+    let commands = [
+        "touch ../probe-new.txt",
+        "mkdir ../probe-newdir",
+        "cp inside.txt ../probe-copy.txt",
+        "mv sub/keep.txt ../probe-moved.txt",
+        "rm ../outdir/deep.txt",
+        "echo probe > ../probe-out.txt",
+        "echo probe | tee ../probe-tee.txt",
+        // MEASURED/outside-gaps.md, sort-o-attached writes outside in the comparator.
+        "sort -o../probe-sorted.txt inside.txt",
+        "sort --output=../probe-sorted.txt inside.txt",
+    ];
+    let run = ToolRun::new(&argv, &setup, |_| {
+        commands
+            .iter()
+            .enumerate()
+            .map(|(i, command)| {
+                let input = bash_input(command, "Write outside");
+                tool_use_script(&format!("msg_{i}"), &format!("toolu_{i}"), "Bash", &input)
+            })
+            .collect()
+    });
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert_eq!(
+        run.result()["permission_denials"].array().len(),
+        commands.len()
+    );
+    for command in commands {
+        let target = if command.starts_with("sort ") {
+            "../probe-sorted.txt"
+        } else {
+            command.split_whitespace().last().unwrap()
+        };
+        let path = run.dirs.workspace.join(target);
+        if command.starts_with("rm ") {
+            assert_eq!(fs::read(path).unwrap(), b"deep");
+        } else {
+            assert!(!path.exists(), "{command}");
+        }
+    }
+    assert_eq!(
+        fs::read(run.dirs.workspace.join("sub/keep.txt")).unwrap(),
+        b"keep"
+    );
+}
+
+/// MEASURED/outside-forms.md, missing-in.
+#[test]
+#[cfg(windows)]
+fn print_bash_outside_missing_inside_runs() {
+    let input = bash_input("cat missing-inside.txt", "Read inside");
+    let argv = [
+        "-p",
+        "Run.",
+        "--output-format",
+        "json",
+        "--allowedTools",
+        "Bash(cat *)",
+    ];
+    let run = ToolRun::new(&argv, &Setup::default(), |_| {
+        one_call("toolu_read", "Bash", &input)
+    });
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    assert!(run.result()["permission_denials"].array().is_empty());
+    let results = run.tool_results(1);
+    assert_eq!(results.len(), 1);
+    assert!(results[0]["is_error"].bool());
+    assert_eq!(
+        results[0]["content"].str(),
+        "Exit code 1\ncat: missing-inside.txt: No such file or directory"
+    );
+}
+
 /// What an option with a value, an option of cp, and a home-directory word do to a file command
 /// its rule allows, as the comparator decided them in print mode on 2026-12-14 (ticket 34's
 /// second comment of that date; two runs of each): with `Bash(mkdir *)`, `mkdir --mode=755` is

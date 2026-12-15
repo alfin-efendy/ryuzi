@@ -385,6 +385,11 @@ pub trait Effects {
     fn is_dir(&self, path: &Path) -> bool;
     /// The place an existing `path` leads to through links and junctions, when it differs.
     fn resolved(&self, path: &Path) -> Option<PathBuf>;
+    /// Resolve an operand, including its existing ancestors. A working
+    /// directory must exist. None means the path cannot be judged safely.
+    fn bash_path(&self, _path: &Path, _directory: bool) -> Option<PathBuf> {
+        None
+    }
     /// The files a Glob listing finds, or the search program's message when it refuses.
     fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String>;
     /// What a Grep search finds, or the search program's message when it refuses.
@@ -740,6 +745,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn resolved(&self, path: &Path) -> Option<PathBuf> {
         (**self).resolved(path)
+    }
+
+    fn bash_path(&self, path: &Path, directory: bool) -> Option<PathBuf> {
+        (**self).bash_path(path, directory)
     }
 
     fn find_files(&mut self, query: &FileQuery) -> Result<Vec<Found>, String> {
@@ -1995,18 +2004,11 @@ impl<E: Effects> Actions<E> {
                 decide(Call::ToolSearch)
             }
             ("Bash", Some(command), _) => {
-                let decision = judged.policy.decide_with_direct_reads(
+                let decision = judged.policy.decide_with_paths(
                     Call::Bash(command),
                     &judged.places,
-                    |path| {
-                        !judged.interactive
-                            && self.effects.exists(path)
-                            && self.effects.resolved(path).is_none()
-                            && judged
-                                .places
-                                .root()
-                                .is_some_and(|root| self.effects.resolved(root).is_none())
-                    },
+                    judged.shell_mode(),
+                    |path, directory| self.effects.bash_path(path, directory),
                 );
                 if decision == Decision::Allow(Grant::Workspace)
                     && permission::echoes_home(command)
@@ -2926,22 +2928,34 @@ pub fn unanswered_text(tool: &str, ask: &Ask) -> String {
             working,
             ..
         } => {
-            let action = match command.as_str() {
-                "cat" => "concatenate files from",
-                "ls" => "list files in",
-                _ => {
-                    return format!(
-                        "{command} in '{shown}' needs approval. The path is outside the working \
-                         directories for this session ({}). Allowing runs the command as written.",
-                        listed(working)
-                    );
-                }
+            let preposition = match command.as_str() {
+                "Input redirection" => "from",
+                "Output redirection" => "to",
+                _ => "in",
             };
+            let subject = format!("{command} {preposition} '{shown}'");
+            if matches!(command.as_str(), "mkdir" | "touch" | "rm" | "rmdir" | "mv" | "cp" | "tee" | "Output redirection") {
+                return format!(
+                    "{subject} needs approval. The path is outside the working directories for this session ({}). Allowing runs the command as written.",
+                    listed(working)
+                );
+            }
+            let action = permission::bash_action(command).unwrap_or("read files in");
             format!(
-                "{command} in '{shown}' was blocked. For security, Ryuzi may only {action} the \
-                 allowed working directories for this session: {}.",
+                "{subject} was blocked. For security, Ryuzi may only {action} the allowed working directories for this session: {}.",
                 listed(working)
             )
+        }
+        Ask::ShellTraversal => "Path contains '..' traversal after a directory segment, which may follow a symlink outside the working directory".into(),
+        Ask::OutsidePipe(first) => format!(
+            "This Bash command contains multiple operations. The following part requires approval: {first}"
+        ),
+        Ask::EnvChdir(option) => format!("'env {option}' can't be checked before it runs"),
+        Ask::FindAction(option) => format!(
+            "find with '{option}' executes commands or modifies files — cannot be auto-allowed by a Bash(find:*) prefix rule"
+        ),
+        Ask::Command(part) if permission::command_substitution(part) => {
+            "A nested command in this command can't be checked before it runs".into()
         }
         Ask::ShellFlags(command) => format!(
             "{command} with flags requires manual approval to ensure path safety. For security, \
@@ -4536,6 +4550,8 @@ mod tests {
     /// while the next command runs.
     #[derive(Default)]
     struct Memory {
+        shell_result: Option<ShellRun>,
+        unreadable: Option<PathBuf>,
         during_bash: Option<Box<dyn FnOnce()>>,
         leave_on_probe: std::cell::Cell<Option<SharedJudgement>>,
         files: HashMap<PathBuf, Vec<u8>>,
@@ -4562,6 +4578,9 @@ mod tests {
                 change();
             }
             self.ended.extend(self.running.drain(..));
+            if let Some(result) = self.shell_result.take() {
+                return Ok(result);
+            }
             Ok(ShellRun {
                 code: Some(0),
                 interrupted: cancel.is_cancelled(),
@@ -4649,6 +4668,19 @@ mod tests {
                 let rest = path.strip_prefix(link).ok()?;
                 Some(target.join(rest))
             })
+        }
+
+        fn bash_path(&self, path: &Path, directory: bool) -> Option<PathBuf> {
+            if self.unreadable.as_deref() == Some(path) {
+                return None;
+            }
+            let target = self
+                .resolved(path)
+                .map_or_else(|| path.to_owned(), |p| p.components().collect());
+            // The standard test Session starts in this directory even when
+            // no file or folder has been added to Memory.
+            (!directory || target == Path::new(r"D:\p\ws") || self.is_dir(&target))
+                .then_some(target)
         }
 
         fn find_files(&mut self, _: &FileQuery) -> Result<Vec<Found>, String> {
@@ -5620,21 +5652,325 @@ mod tests {
         assert!(matches!(actions.check(&cp), Check::Ask(_)));
     }
 
+    // MEASURED/outside-forms.md, print mode on 2026-12-15.
+    #[cfg(windows)]
+    mod bash_outside {
+        use super::*;
+
+        mod measured;
+
+        fn memory() -> Memory {
+            Memory {
+                files: HashMap::from([
+                    (PathBuf::from(r"D:\p\outside-note.txt"), b"amber".to_vec()),
+                    (PathBuf::from(r"D:\p\ws\inside.txt"), Vec::new()),
+                ]),
+                folders: vec![PathBuf::from(r"D:\p"), PathBuf::from(r"D:\p\ws")],
+                ..Memory::default()
+            }
+        }
+
+        fn check(
+            command: &str,
+            rules: &str,
+            mode: Mode,
+            places: Places,
+            memory: &mut Memory,
+        ) -> Check {
+            let launch = Launch {
+                mode: Some(mode),
+                allow: Rule::list(rules),
+                ..Launch::default()
+            };
+            let mut actions = Actions::new(Policy::new(&launch, &[], true), places, memory);
+            let input = serde_json::json!({"command": command});
+            actions.check(&call("t1", "Bash", &input.to_string()))
+        }
+
+        fn refused(command: &str, rules: &str, text: &str) {
+            refused_in(command, rules, Mode::Default, text);
+        }
+
+        fn refused_in(command: &str, rules: &str, mode: Mode, text: &str) {
+            let decision = check(command, rules, mode, places(), &mut memory());
+            let Check::Ask(question) = decision else {
+                panic!("{command}: {decision:?}");
+            };
+            assert_eq!(unanswered_text("Bash", &question.ask), text);
+        }
+
+        fn blocked(subject: &str, action: &str) -> String {
+            format!(
+                "{subject} was blocked. For security, Ryuzi may only {action} the allowed working \
+                 directories for this session: 'D:\\p\\ws'."
+            )
+        }
+
+        fn cat_text() -> String {
+            blocked(r"cat in 'D:\p\outside-note.txt'", "concatenate files from")
+        }
+
+        #[test]
+        fn control() {
+            refused("cat ../outside-note.txt", "Bash(cat *)", &cat_text());
+        }
+
+        #[test]
+        fn missing() {
+            refused(
+                "cat ../missing-note.txt",
+                "Bash(cat *)",
+                &blocked(r"cat in 'D:\p\missing-note.txt'", "concatenate files from"),
+            );
+        }
+
+        #[test]
+        fn quoted() {
+            refused("cat \"../outside-note.txt\"", "Bash(cat *)", &cat_text());
+        }
+
+        #[test]
+        fn absolute() {
+            refused(
+                "cat /d/p/outside-note.txt",
+                "Bash(cat *)",
+                &blocked(r"cat in '/d/p/outside-note.txt'", "concatenate files from"),
+            );
+        }
+
+        #[test]
+        fn flag() {
+            refused("cat -n ../outside-note.txt", "Bash(cat *)", &cat_text());
+        }
+
+        #[test]
+        fn two() {
+            refused(
+                "cat inside.txt ../outside-note.txt",
+                "Bash(cat *)",
+                &cat_text(),
+            );
+        }
+
+        #[test]
+        fn head() {
+            refused(
+                "head -n 1 ../outside-note.txt",
+                "Bash(head *)",
+                &blocked(
+                    r"head in 'D:\p\outside-note.txt'",
+                    "read the beginning of files from",
+                ),
+            );
+        }
+
+        #[test]
+        fn tail() {
+            refused(
+                "tail -n 1 ../outside-note.txt",
+                "Bash(tail *)",
+                &blocked(
+                    r"tail in 'D:\p\outside-note.txt'",
+                    "read the end of files from",
+                ),
+            );
+        }
+
+        #[test]
+        fn grep() {
+            refused(
+                "grep amber ../outside-note.txt",
+                "Bash(grep *)",
+                &blocked(
+                    r"grep in 'D:\p\outside-note.txt'",
+                    "search for patterns in files from",
+                ),
+            );
+        }
+
+        #[test]
+        fn wc() {
+            refused(
+                "wc -l ../outside-note.txt",
+                "Bash(wc *)",
+                &blocked(
+                    r"wc in 'D:\p\outside-note.txt'",
+                    "count lines/words/bytes in files from",
+                ),
+            );
+        }
+
+        #[test]
+        fn lsdir() {
+            refused(
+                "ls ..",
+                "Bash(ls *)",
+                &blocked(r"ls in 'D:\p'", "list files in"),
+            );
+        }
+
+        #[test]
+        fn pipe() {
+            refused(
+                "cat ../outside-note.txt | head -n 1",
+                "Bash(cat *), Bash(head *)",
+                "This Bash command contains multiple operations. The following part requires \
+                 approval: cat ../outside-note.txt",
+            );
+        }
+
+        #[test]
+        fn redirect() {
+            refused(
+                "cat < ../outside-note.txt",
+                "Bash(cat *)",
+                &blocked(
+                    r"Input redirection from 'D:\p\outside-note.txt'",
+                    "read files in",
+                ),
+            );
+        }
+
+        #[test]
+        fn cd() {
+            refused(
+                "cd .. && cat outside-note.txt",
+                "Bash(cd *), Bash(cat *)",
+                &blocked(r"cd in 'D:\p'", "change directories to"),
+            );
+        }
+
+        #[test]
+        fn exact() {
+            refused(
+                "cat ../outside-note.txt",
+                "Bash(cat ../outside-note.txt)",
+                &cat_text(),
+            );
+        }
+
+        #[test]
+        fn legacy() {
+            refused("cat ../outside-note.txt", "Bash(cat:*)", &cat_text());
+        }
+
+        #[test]
+        fn accept() {
+            refused_in(
+                "cat ../outside-note.txt",
+                "Bash(cat *)",
+                Mode::AcceptEdits,
+                &cat_text(),
+            );
+        }
+
+        #[test]
+        fn added_alias() {
+            let mut memory = memory();
+            let added = PathBuf::from(r"D:\p\added");
+            let alias = PathBuf::from(r"D:\p\alias");
+            memory.folders.extend([alias.clone(), added.clone()]);
+            memory.links.push((alias.clone(), added));
+            let mut dirs = places();
+            dirs.add(alias);
+            assert_eq!(
+                check(
+                    "ls ../added",
+                    "Bash(ls *)",
+                    Mode::Default,
+                    dirs,
+                    &mut memory
+                ),
+                Check::Run(Grant::Rule(Source::CliArg))
+            );
+        }
+
+        #[test]
+        fn unresolved_directory() {
+            // REVIEW-2.md, unresolved additional directory. Rule 4 explicitly
+            // withdraws round 2's grant even for an unrelated invalid root.
+            let mut dirs = places();
+            dirs.add(PathBuf::from(r"D:\gone"));
+            assert!(matches!(
+                check(
+                    "cat ../outside-note.txt",
+                    "Bash(cat *)",
+                    Mode::Default,
+                    dirs,
+                    &mut memory()
+                ),
+                Check::Ask(Question {
+                    ask: Ask::ShellOutside { .. },
+                    ..
+                })
+            ));
+        }
+
+        #[test]
+        fn missing_without_rule() {
+            // MEASURED/outside-forms.md (missing) and outside-links.md
+            // (norule-outside-head): absence of a grant does not skip the check.
+            refused(
+                "cat ../missing-note.txt",
+                "",
+                &blocked(r"cat in 'D:\p\missing-note.txt'", "concatenate files from"),
+            );
+        }
+
+        #[test]
+        fn linked_root() {
+            // MEASURED/outside-links.md: resolve both sides of the check.
+            let mut memory = memory();
+            memory.folders.push(PathBuf::from(r"D:\q\ws"));
+            memory
+                .links
+                .push((PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\q\ws")));
+            assert!(matches!(
+                check(
+                    "cat ../outside-note.txt",
+                    "Bash(cat *)",
+                    Mode::Default,
+                    places(),
+                    &mut memory
+                ),
+                Check::Ask(Question { ask: Ask::ShellOutside { shown, .. }, .. }) if shown == r"D:\q\outside-note.txt"
+            ));
+        }
+
+        #[test]
+        fn plan_mode() {
+            assert_eq!(
+                check(
+                    "cat ../outside-note.txt",
+                    "Bash(cat *)",
+                    Mode::Plan,
+                    places(),
+                    &mut memory()
+                ),
+                Check::Run(Grant::Rule(Source::CliArg))
+            );
+        }
+    }
+
     #[test]
     #[cfg(windows)]
-    fn bash_direct_reads_keep_the_grant_for_links_and_interactive_calls() {
+    fn bash_outside_links_and_interactive_calls_ask() {
+        // MEASURED/outside-links.md (junction-cat) and
+        // fixtures/authorization/grant-outside-and-repeat-120x40.json.
         let mut policy = Policy::default();
         policy.allow(Rule::parse("Bash(cat *)").unwrap(), Source::Local);
         let file = PathBuf::from(r"D:\p\note.txt");
         let mut memory = Memory {
             files: HashMap::from([(file.clone(), b"outside".to_vec())]),
+            folders: places().working,
             links: vec![(file, PathBuf::from(r"D:\q\other.txt"))],
             ..Memory::default()
         };
         let mut actions = Actions::new(policy, places(), &mut memory);
         let bash = call("t1", "Bash", r#"{"command":"cat ../note.txt"}"#);
-        let grant = Check::Run(Grant::Rule(Source::Local));
-        assert_eq!(actions.check(&bash), grant);
+        assert!(matches!(actions.check(&bash), Check::Ask(Question {
+            ask: Ask::ShellOutside { shown, .. }, ..
+        }) if shown == r"D:\q\other.txt"));
         actions.effects.links.clear();
         assert!(matches!(
             actions.check(&bash),
@@ -5643,7 +5979,13 @@ mod tests {
                 ..
             })
         ));
-        assert_eq!(actions.interactive().check(&bash), grant);
+        assert!(matches!(
+            actions.interactive().check(&bash),
+            Check::Ask(Question {
+                ask: Ask::ShellOutside { .. },
+                ..
+            })
+        ));
     }
 
     /// An allowed call runs, a disabled tool is refused without a denial, and an interrupted call
