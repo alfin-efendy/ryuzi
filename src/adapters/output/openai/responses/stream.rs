@@ -92,6 +92,10 @@ impl<'a> Stream<'a> {
         }
     }
 
+    pub(super) fn has_output(&self) -> bool {
+        self.active.is_some() || !self.parts.is_empty() || !self.calls.is_empty()
+    }
+
     pub(super) fn apply(&mut self, data: &str, sinks: &mut Sinks<'_>) -> Result<bool, TurnError> {
         self.first_event.get_or_insert_with(Instant::now);
         if data == "[DONE]" {

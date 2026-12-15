@@ -177,6 +177,52 @@ pub(super) fn parse(data: &Value, codex: bool) -> (Value, String) {
                 text += &line(&format!("Claude 7 day {model}"), &window(v));
             }
         }
+        if let Some(limits) = data["limits"].as_array() {
+            for limit in limits {
+                if limit["kind"].as_str() != Some("weekly_scoped") {
+                    continue;
+                }
+                let Some(model) = limit["scope"]["model"]["display_name"]
+                    .as_str()
+                    .or_else(|| limit["name"].as_str())
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_ascii_lowercase)
+                else {
+                    continue;
+                };
+                let Some(percent) = limit["percent"]
+                    .as_f64()
+                    .filter(|percent| (0.0..=100.0).contains(percent))
+                else {
+                    continue;
+                };
+                let reset = ["resets_at", "reset_at"]
+                    .iter()
+                    .find_map(|key| timestamp(&limit[*key]));
+                text += &line(
+                    &format!("Claude 7 day {model}"),
+                    &json!({"used": percent, "reset": reset}),
+                );
+            }
+        }
+        if data["cedar_ember"]["eligible"].as_bool() == Some(true) {
+            let available: u64 = data["cedar_ember"]["grants"]
+                .as_array()
+                .map(|grants| {
+                    grants
+                        .iter()
+                        .filter(|grant| {
+                            grant["paused"] != true
+                                && grant["id"].as_str().is_some_and(|id| !id.trim().is_empty())
+                        })
+                        .filter_map(|grant| grant["resets_left"].as_u64())
+                        .filter(|&left| left > 0)
+                        .sum()
+                })
+                .unwrap_or(0);
+            text += &format!("Reset credits available: {available}\n");
+        }
         if data["extra_usage"]["is_enabled"] == true {
             text.push_str("Extra usage enabled. Additional charges may apply.\n");
         }

@@ -1,3 +1,4 @@
+use super::super::valid_codex_version;
 use super::*;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -84,25 +85,48 @@ fn a_compacted_history_opens_with_the_summary_and_keeps_the_environment_after_th
         Message::User("Next prompt.".into()),
     ];
     let credential = Credential::api_key(TOKEN);
-    for (access, environment_role) in [
-        (Access::Zen, "system"),
-        (Access::Codex(&credential, None), "developer"),
+    for (access, environment_role, codex) in [
+        (Access::Zen, "system", false),
+        (Access::Codex(&credential, None), "developer", true),
     ] {
         let body: Value =
-            serde_json::from_str(&input::body(&request, None, true, access).unwrap()).unwrap();
+            serde_json::from_str(&input::body(&request, None, true, access, None).unwrap())
+                .unwrap();
         let items = body["input"].as_array().unwrap();
-        assert_eq!(items.len(), 4, "{body}");
-        assert_eq!(items[0]["role"], "user", "{body}");
-        assert_eq!(
-            items[0]["content"], "Earlier turns were condensed.",
-            "{body}"
-        );
-        assert_eq!(items[1]["role"], "assistant", "{body}");
-        assert_eq!(items[1]["content"], "Reply two.", "{body}");
-        assert_eq!(items[2]["role"], "user", "{body}");
-        assert_eq!(items[2]["content"], "A reminder.\n\nNext prompt.", "{body}");
-        assert_eq!(items[3]["role"], environment_role, "{body}");
-        assert_eq!(items[3]["content"], "Environment facts.", "{body}");
+        if codex {
+            assert_eq!(items.len(), 5, "{body}");
+            assert_eq!(items[0]["role"], "developer", "{body}");
+            assert_eq!(
+                items[0]["content"][0]["text"], "Local instructions.",
+                "{body}"
+            );
+            let items = &items[1..];
+            assert_eq!(
+                items[0]["content"][0]["text"],
+                "Earlier turns were condensed."
+            );
+            assert_eq!(items[1]["content"][0]["text"], "Reply two.");
+            assert_eq!(items[1]["content"][0]["type"], "output_text");
+            assert_eq!(
+                items[2]["content"][0]["text"],
+                "A reminder.\n\nNext prompt."
+            );
+            assert_eq!(items[3]["role"], environment_role);
+            assert_eq!(items[3]["content"][0]["text"], "Environment facts.");
+        } else {
+            assert_eq!(items.len(), 4, "{body}");
+            assert_eq!(items[0]["role"], "user", "{body}");
+            assert_eq!(
+                items[0]["content"], "Earlier turns were condensed.",
+                "{body}"
+            );
+            assert_eq!(items[1]["role"], "assistant", "{body}");
+            assert_eq!(items[1]["content"], "Reply two.", "{body}");
+            assert_eq!(items[2]["role"], "user", "{body}");
+            assert_eq!(items[2]["content"], "A reminder.\n\nNext prompt.", "{body}");
+            assert_eq!(items[3]["role"], environment_role, "{body}");
+            assert_eq!(items[3]["content"], "Environment facts.", "{body}");
+        }
     }
 }
 
@@ -316,15 +340,34 @@ fn registered_codex_stream_uses_native_tools_and_codex_identity() {
     assert!(req
         .head
         .contains("Authorization: Bearer synthetic-plan\r\n"));
-    assert!(req.head.contains("User-Agent: codex_cli_rs/0.167.1 ("));
+    assert!(req.head.contains("User-Agent: codex_cli_rs/0.177.4 ("));
     assert!(req.head.contains("originator: codex_cli_rs\r\n"));
+    assert!(req.head.contains("version: 0.177.4\r\n"));
     assert!(req.head.contains("chatgpt-account-id: acct-9\r\n"));
     assert!(req.head.contains("session_id: "));
+    assert!(req.head.contains("thread-id: "));
+    assert!(req.head.contains("x-client-request-id: "));
+    assert!(req.head.contains("x-codex-installation-id: "));
+    assert!(req.head.contains("x-codex-window-id: "));
+    assert!(req.head.contains("x-codex-turn-metadata: "));
     assert!(!req.head.contains("local-only"));
     assert_eq!(req.json["tools"][0]["name"], "Read");
-    assert_eq!(req.json["input"][0]["role"], "user");
+    assert_eq!(req.json["input"][0]["role"], "developer");
+    assert_eq!(
+        req.json["input"][0]["content"][0]["text"],
+        "Local instructions."
+    );
+    assert_eq!(req.json["input"][1]["role"], "user");
+    assert_eq!(req.json["input"][1]["type"], "message");
+    assert_eq!(req.json["input"][1]["content"][0]["type"], "input_text");
     assert_eq!(req.json["reasoning"]["effort"], "medium");
-    assert_eq!(req.json["instructions"], "Local instructions.");
+    assert_eq!(req.json["reasoning"]["summary"], "auto");
+    assert_eq!(req.json["instructions"], "You are a ChatGPT agent.");
+    assert!(req.json["prompt_cache_key"].as_str().is_some());
+    assert!(req.json["client_metadata"]["x-codex-installation-id"]
+        .as_str()
+        .is_some());
+    assert!(req.json["client_metadata"]["session_id"].as_str().is_some());
     assert_eq!(req.json["store"], false);
     assert_eq!(req.json["stream"], true);
 }
@@ -368,6 +411,185 @@ fn a_malformed_tool_call_prevents_publication_of_the_entire_batch() {
         matches!(stream.finish(&mut sinks), Err(TurnError::Failed(reason)) if reason.contains("JSON object"))
     );
     assert!(!deltas.iter().any(|d| matches!(d, Delta::ToolUse(_))));
+}
+
+#[test]
+fn codex_lite_moves_tools_and_instructions_into_the_input_prefix() {
+    let mut key = Credential::api_key("synthetic-plan");
+    key.account_id = Some("local-only".into());
+    let mut request = request();
+    request.model = "gpt-6.2-sol".into();
+    let identity = CodexIdentity::for_request(&key, &request);
+    assert!(identity.lite);
+    let body: Value = serde_json::from_str(
+        &input::body(
+            &request,
+            None,
+            true,
+            Access::Codex(&key, None),
+            Some(&identity),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["instructions"], "");
+    assert!(body["tools"].is_null());
+    assert_eq!(body["parallel_tool_calls"], false);
+    assert_eq!(body["tool_choice"], "auto");
+    assert_eq!(body["reasoning"]["effort"], "medium");
+    assert_eq!(body["reasoning"]["context"], "all_turns");
+    assert!(body["reasoning"].get("summary").is_none());
+    let input = body["input"].as_array().unwrap();
+    assert_eq!(input[0]["type"], "additional_tools");
+    assert_eq!(input[0]["role"], "developer");
+    assert_eq!(input[0]["tools"][0]["name"], "Read");
+    assert_eq!(input[1]["type"], "message");
+    assert_eq!(input[1]["role"], "developer");
+    assert_eq!(input[1]["content"][0]["text"], "Local instructions.");
+    assert_eq!(body["prompt_cache_key"], identity.session_id);
+    assert_eq!(
+        body["client_metadata"]["x-codex-installation-id"],
+        identity.installation_id
+    );
+}
+
+#[test]
+fn codex_lite_sends_the_lite_header_and_identity_headers() {
+    let mut key = Credential::api_key("synthetic-plan");
+    key.account_id = Some("local-only".into());
+    key.authorization = Some(std::sync::Arc::new(
+        serde_json::json!({"chatgpt_account_id": "acct-9"}),
+    ));
+    let mut request = request();
+    request.model = "gpt-6.2-sol".into();
+    let (endpoint, worker) = mock(vec![sse(&[final_text("OK")])]);
+    let endpoint = Endpoint::parse(&format!(
+        "http://{}/backend-api/codex",
+        endpoint.host_header()
+    ))
+    .unwrap();
+    send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, Some("none")),
+        },
+        &request,
+        &mut |_| {},
+        &mut |_| {},
+        &Interrupt::default(),
+    )
+    .unwrap();
+    let req = worker.join().unwrap().pop().unwrap();
+    assert!(req
+        .head
+        .contains("x-openai-internal-codex-responses-lite: true\r\n"));
+    assert!(req
+        .head
+        .contains("OpenAI-Beta: responses_websockets=2026-02-06\r\n"));
+    assert!(req.head.contains("session-id: "));
+    assert!(req.head.contains("x-codex-installation-id: "));
+    assert!(req.head.contains("thread-id: "));
+    assert!(req.head.contains("x-codex-window-id: "));
+    assert_eq!(req.json["reasoning"]["effort"], "low");
+    assert_eq!(req.json["include"], json!(["reasoning.encrypted_content"]));
+}
+
+#[test]
+fn codex_identity_is_stable_per_conversation_and_turn_ids_rotate() {
+    let mut key = Credential::api_key("synthetic-plan");
+    key.account_id = Some("local-only".into());
+    let request = request();
+    let first = CodexIdentity::for_request(&key, &request);
+    let second = CodexIdentity::for_request(&key, &request);
+    assert_eq!(first.installation_id, second.installation_id);
+    assert_eq!(first.session_id, second.session_id);
+    assert_eq!(first.thread_id, second.thread_id);
+    assert_ne!(first.turn_id, second.turn_id);
+
+    let mut other = request.clone();
+    other.messages = vec![Message::User("Another conversation.".into())];
+    let next = CodexIdentity::for_request(&key, &other);
+    assert_eq!(first.installation_id, next.installation_id);
+    assert_ne!(first.session_id, next.session_id);
+}
+
+#[test]
+fn codex_transient_stream_errors_are_retryable_only_before_output() {
+    let mut key = Credential::api_key("synthetic-plan");
+    key.account_id = Some("local-only".into());
+    let access = Access::Codex(&key, None);
+    let overloaded = json!({"type": "response.failed", "response": {"error": {
+        "code": "server_is_overloaded", "message": "busy"
+    }}})
+    .to_string();
+    let error = transient_codex_error(&overloaded, access, false).unwrap();
+    assert!(matches!(&error, TurnError::Answered(answer)
+        if answer.status == 503
+            && answer.should_retry.as_deref() == Some("true")));
+    assert!(transient_codex_error(&overloaded, access, true).is_none());
+
+    let rate = json!({"type": "error", "error": {
+        "type": "rate_limit_error", "message": "slow down"
+    }})
+    .to_string();
+    assert!(matches!(
+        transient_codex_error(&rate, access, false),
+        Some(TurnError::Answered(answer)) if answer.status == 429
+    ));
+    let terminal = json!({"type": "response.failed", "response": {"error": {
+        "code": "invalid_request_error", "message": "bad"
+    }}})
+    .to_string();
+    assert!(transient_codex_error(&terminal, access, false).is_none());
+}
+
+#[test]
+fn codex_transient_sse_error_retries_before_output() {
+    let mut key = Credential::api_key("synthetic-plan");
+    key.account_id = Some("local-only".into());
+    let error = json!({"type": "response.failed", "response": {"error": {
+        "code": "server_is_overloaded", "message": "busy"
+    }}});
+    let (endpoint, worker) = mock(vec![sse(&[error]), sse(&[final_text("OK")])]);
+    let mut retries = 0;
+    let reply = send_to(
+        Target {
+            endpoint: &endpoint,
+            access: Access::Codex(&key, None),
+        },
+        &request(),
+        &mut |_| {},
+        &mut |event| {
+            if matches!(event, Event::Retry(_)) {
+                retries += 1;
+            }
+        },
+        &Interrupt::default(),
+    )
+    .unwrap();
+    assert_eq!(reply.text, "OK");
+    assert_eq!(retries, 1);
+    assert_eq!(worker.join().unwrap().len(), 2);
+}
+
+#[test]
+fn codex_version_override_is_a_safe_dotted_triple() {
+    assert!(valid_codex_version("0.177.4"));
+    assert!(valid_codex_version("1.0.0"));
+    assert!(!valid_codex_version("0.177"));
+    assert!(!valid_codex_version("0.177.4-rc1"));
+    assert!(!valid_codex_version(" 0.177.4"));
+    assert!(!valid_codex_version("9999999999.0.0"));
+}
+
+#[test]
+fn codex_turn_state_round_trips_per_thread() {
+    remember_turn_state("thread-turn-state-test", "opaque-state");
+    assert_eq!(
+        cached_turn_state("thread-turn-state-test").as_deref(),
+        Some("opaque-state")
+    );
+    assert!(cached_turn_state("thread-turn-state-other").is_none());
 }
 
 #[test]
@@ -436,8 +658,9 @@ fn codex_replays_each_reasoning_item_once_even_without_summary_text() {
     let reply = stream.finish(&mut sinks).unwrap();
     request.messages = vec![Message::AssistantBlocks(reply.content)];
     let body: Value =
-        serde_json::from_str(&input::body(&request, None, true, access).unwrap()).unwrap();
-    assert_eq!(body["input"], items);
+        serde_json::from_str(&input::body(&request, None, true, access, None).unwrap()).unwrap();
+    let input: &[Value] = body["input"].as_array().unwrap();
+    assert_eq!(&input[1..], items.as_array().unwrap().as_slice());
     assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
 }
 
