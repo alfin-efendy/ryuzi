@@ -17,7 +17,7 @@
   "narrowed": {
     "repository": "the tests make the workspace a repository with an empty .git folder, which is what ripgrep's ignore rules look for; the comparator's runs used 'git init' and a commit. The differential uses git init.",
     "workspaceName": "the 'last two folders' rewrite case names the workspace folder 'ws' as the fixture's {ws} does; the test names the run's workspace folder in its place.",
-    "unmeasured": "an alias with an error result (where the note goes), -c beside another output_mode (the comparator's schema then refuses the call), a relative path to a denied folder, a Glob pattern starting with '/' on Windows, and a symbolic link in the repeated folders are not measured; Ryuzi's behavior there is its own."
+    "unmeasured": "A relative path to a denied folder, a Glob pattern starting with '/' on Windows, and a symbolic link in the repeated folders are not measured; Ryuzi's behavior there is its own. Grep refuses -c alongside output_mode content. The recorded alias error results and that refusal are covered by fixtures/context/grep-context-and-aliases-print.json (grep-alias-pairs, evidence f425ae3e-ad14-468c-bc54-0aee5d11ce19)."
   },
   "unverified": {
     "notesJoinedBySpaces": "the sentence that several alias notes are joined by spaces rests on case grep-alias-c-r (-c with -r) of evidence 3d4d0480-2279-45a1-add2-346642fc1ecb, which no fixture records (grep-tool-results-more-print.json has single-alias cases only); queued as an open Measurement item of C07. Cited 2026-12-14: the independent parity checks 68193c8e-ecf8-4329-a664-9b024f4e4597 and b7eced1e-9157-439a-97eb-f3e45fb420e1 at 3812e7f each ran -c with -r as an extra case and found both sides equal; still no fixture records it.",
