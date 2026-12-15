@@ -77,8 +77,8 @@ pub enum Suggestion {
 impl Suggestion {
     fn agent(agent: &Agent) -> Suggestion {
         Suggestion::Agent(Agent {
-            name: agent.name.clone(),
             description: cut(&agent.description, AGENT_DESCRIPTION),
+            ..agent.clone()
         })
     }
 
@@ -276,6 +276,7 @@ fn score(path: &str, query: &[char], exact: bool) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::agent::agent;
 
     fn index(paths: &[&str]) -> Index {
         Index::new(paths.iter().map(|path| path.to_string()).collect())
@@ -334,13 +335,6 @@ mod tests {
         assert_eq!(kinds.search("ign"), ["ignored.log", ".gitignore"]);
         let sub = index(&["..\\notes.txt", "sub-notes.txt"]);
         assert_eq!(sub.search("notes"), ["..\\notes.txt", "sub-notes.txt"]);
-    }
-
-    fn agent(name: &str, description: &str) -> Agent {
-        Agent {
-            name: name.into(),
-            description: description.into(),
-        }
     }
 
     #[test]

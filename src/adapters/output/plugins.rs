@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 
 use super::settings::{self, Unloadable};
 use super::{agents, commands, digest, instructions, process, profile};
+use crate::domain::agent;
 use crate::domain::command::{Command, Origin};
 use crate::domain::plugin::market::{self, EntrySource};
 use crate::domain::plugin::name::{self, Operand, Unbacked};
@@ -174,7 +175,7 @@ fn read(root: &Path, source: Source, id: String, read_extensions: bool) -> Resul
     );
     let (agents, hooks, servers) = if read_extensions {
         (
-            agents::read_folder(&root.join("agents"))
+            agents::read_folder(&root.join("agents"), agent::Source::Plugin)
                 .into_iter()
                 .map(|agent| plugin::agent(&name, agent))
                 .collect(),

@@ -183,13 +183,9 @@ fn fitting(text: &str, room: usize, from_end: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::agent::Agent;
 
     fn agent(name: &str, description: &str) -> Suggestion {
-        Suggestion::Agent(Agent {
-            name: name.into(),
-            description: description.into(),
-        })
+        Suggestion::Agent(crate::domain::agent::agent(name, description))
     }
 
     #[test]

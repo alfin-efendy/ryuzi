@@ -235,7 +235,7 @@ pub fn expand_skill(command: &Command, args: &str) -> Result<SkillPrompt, SkillE
     }
     Ok(SkillPrompt {
         body: expanded_body(file, front.body, args).ok_or(SkillError::Unknown)?,
-        declares_tools: front.get("allowed-tools").is_some(),
+        declares_tools: front.tool_list("allowed-tools").is_some(),
     })
 }
 

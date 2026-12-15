@@ -8,11 +8,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::{files, front_matter, profile};
-use crate::domain::agent::Agent;
+use crate::domain::agent::{Agent, Source};
 
 /// The user's agents.
 pub fn user() -> Vec<Agent> {
-    user_folder().map_or_else(Vec::new, |folder| read_folder(&folder))
+    user_folder().map_or_else(Vec::new, |folder| read_folder(&folder, Source::User))
 }
 
 /// The project's agents for `workspace`: its own folder first, then those above it up to the
@@ -20,7 +20,7 @@ pub fn user() -> Vec<Agent> {
 pub fn project(workspace: &Path) -> Vec<Agent> {
     files::project_folders(workspace, "agents")
         .iter()
-        .flat_map(|folder| read_folder(folder))
+        .flat_map(|folder| read_folder(folder, Source::Project))
         .collect()
 }
 
@@ -39,27 +39,121 @@ fn user_folder() -> Option<PathBuf> {
     profile::profile_dir().map(|dir| dir.join("agents"))
 }
 
-pub(super) fn read_folder(folder: &Path) -> Vec<Agent> {
+pub(super) fn read_folder(folder: &Path, source: Source) -> Vec<Agent> {
     files::markdown_files(folder)
         .iter()
-        .filter_map(|(_, path)| agent(&fs::read_to_string(path).ok()?))
+        .filter_map(|(_, path)| agent(&fs::read_to_string(path).ok()?, source))
         .collect()
 }
 
-/// The agent a file's text holds: the name and the description of its front matter.
-fn agent(text: &str) -> Option<Agent> {
+/// The instructions start at offset zero of the system block and lose the final newline
+/// (fixtures/background/subagent-custom-print.json, request 2).
+fn agent(text: &str, source: Source) -> Option<Agent> {
     let text = text.replace("\r\n", "\n");
     let front = front_matter::parse(&text);
     let field = |key| front.get(key).filter(|value| !value.is_empty());
     Some(Agent {
         name: field("name")?.to_owned(),
         description: field("description")?.to_owned(),
+        instructions: front.body.trim().to_owned(),
+        tools: front.tool_list("tools"),
+        source,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn agent(text: &str) -> Option<Agent> {
+        super::agent(text, Source::User)
+    }
+
+    #[test]
+    fn probe_agent_keeps_the_recorded_instructions_and_tools() {
+        // fixtures/background/subagent-custom-print.json, contributions and request 2.
+        let text = "---\nname: probe-agent\ndescription: PROBE_AGENT_DESC\ntools: Read\n\
+                    ---\nPROBE_AGENT_BODY\n";
+        let probe = super::agent(text, Source::Project).unwrap();
+        assert_eq!(probe.name, "probe-agent");
+        assert_eq!(probe.description, "PROBE_AGENT_DESC");
+        assert_eq!(probe.instructions, "PROBE_AGENT_BODY");
+        assert_eq!(probe.tools.unwrap(), ["Read"]);
+    }
+
+    #[test]
+    fn reader_keeps_the_recorded_instructions_and_tools() {
+        // fixtures/background/subagent-tools-print.json, pm-agent-custom-tools.
+        let text = "---\nname: reader\ndescription: READER_AGENT_DESC\ntools: Read\n\
+                    ---\nREADER_AGENT_BODY\n";
+        let reader = super::agent(text, Source::Project).unwrap();
+        assert_eq!(reader.name, "reader");
+        assert_eq!(reader.description, "READER_AGENT_DESC");
+        assert_eq!(reader.instructions, "READER_AGENT_BODY");
+        assert_eq!(reader.tools.unwrap(), ["Read"]);
+    }
+
+    #[test]
+    fn a_file_without_tools_leaves_the_user_agent_unrestricted() {
+        let user = agent("---\nname: helper\ndescription: Help\n---\nHelp out.\n").unwrap();
+        assert_eq!(user.tools, None);
+        assert_eq!(user.source, Source::User);
+        assert_eq!(user.instructions, "Help out.");
+    }
+
+    fn tools(value: &str) -> Option<Vec<String>> {
+        let text = format!("---\nname: helper\ndescription: Help\ntools:{value}\n---\nHelp out.");
+        agent(&text).unwrap().tools
+    }
+
+    #[test]
+    fn tools_on_one_line_keep_their_order() {
+        assert_eq!(tools(" Read, Grep,Glob").unwrap(), ["Read", "Grep", "Glob"]);
+    }
+
+    #[test]
+    fn tools_in_a_yaml_list_keep_their_order() {
+        assert_eq!(tools("\n  - Read\n  - 'Grep'").unwrap(), ["Read", "Grep"]);
+        assert_eq!(tools(" [Read, Grep]").unwrap(), ["Read", "Grep"]);
+    }
+
+    #[test]
+    fn unreadable_tools_allow_nothing() {
+        for value in [
+            "",
+            " [Read, Grep",
+            " {name: Read}",
+            "\n  - Read\n  - name: Grep",
+        ] {
+            assert_eq!(tools(value), Some(vec![]), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn instructions_lose_only_outer_whitespace_after_normalizing_line_endings() {
+        let text = "---\nname: helper\ndescription: Help\n---\n\n  First.\n\n  Next.  \n\n\n";
+        let helper = agent(&text.replace('\n', "\r\n")).unwrap();
+        assert_eq!(helper.instructions, "First.\n\n  Next.");
+    }
+
+    #[test]
+    fn a_project_agent_keeps_its_own_instructions_tools_and_source_when_merged() {
+        let scratch = profile::tests::Scratch::new("agent-source");
+        let folder = scratch.0.join(".ryuzi/agents");
+        fs::create_dir_all(&folder).unwrap();
+        let header = "---\nname: shared-agent\ndescription: Shared agent\n";
+        let user = agent(&format!("{header}---\nUser copy.")).unwrap();
+        fs::write(
+            folder.join("shared-agent.md"),
+            format!("{header}tools: Read\n---\nProject copy."),
+        )
+        .unwrap();
+        let agents = crate::domain::agent::merged(vec![user], project(&scratch.0));
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].source, Source::Project);
+        assert_eq!(agents[0].instructions, "Project copy.");
+        assert_eq!(agents[0].tools, Some(vec!["Read".to_owned()]));
+    }
 
     #[test]
     fn an_agent_needs_a_name_and_a_description() {
@@ -70,6 +164,9 @@ mod tests {
             Some(Agent {
                 name: "probe-agent".into(),
                 description: "Probe agent for mention tests".into(),
+                instructions: "Hi.".into(),
+                tools: None,
+                source: Source::User,
             })
         );
         assert_eq!(agent("---\nname: no-description-agent\n---\nHi.\n"), None);

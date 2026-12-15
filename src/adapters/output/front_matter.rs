@@ -8,10 +8,19 @@
 //! not parse turns it. A line indented further belongs to a key with no value, or continues a
 //! plain value; under any other value, it makes the whole front matter fail.
 
+use crate::domain::permission::Rule;
+
+#[derive(Debug, PartialEq, Eq)]
+struct Field<'a> {
+    key: &'a str,
+    value: String,
+    block: Vec<&'a str>,
+}
+
 /// The fields of a file's front matter and the body after it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct FrontMatter<'a> {
-    fields: Vec<(&'a str, String)>,
+    fields: Vec<Field<'a>>,
     pub body: &'a str,
 }
 
@@ -20,9 +29,45 @@ impl FrontMatter<'_> {
     pub fn get(&self, key: &str) -> Option<&str> {
         self.fields
             .iter()
-            .find(|(name, _)| *name == key)
-            .map(|(_, value)| value.as_str())
+            .find(|field| field.key == key)
+            .map(|field| field.value.as_str())
     }
+
+    /// Only an absent key means no declaration. A malformed entry invalidates the whole list.
+    pub fn tool_list(&self, key: &str) -> Option<Vec<String>> {
+        let field = self.fields.iter().find(|field| field.key == key)?;
+        let tools: Option<Vec<String>> = if field.value.is_empty() {
+            field
+                .block
+                .iter()
+                .map(|line| tool(line.strip_prefix("- ")?))
+                .collect()
+        } else {
+            let value = field.value.trim();
+            let items = value
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .unwrap_or(value);
+            items.split(',').map(tool).collect()
+        };
+        Some(tools.unwrap_or_default())
+    }
+}
+
+/// Keep skill rules such as Bash(mkdir *) intact. A mapping or a non-string scalar
+/// cannot name a tool.
+fn tool(item: &str) -> Option<String> {
+    let item = item.trim();
+    if matches!(
+        item.to_ascii_lowercase().as_str(),
+        "null" | "true" | "false"
+    ) || item.parse::<f64>().is_ok()
+    {
+        return None;
+    }
+    let name = unquote(item)?;
+    Rule::parse(&name)?;
+    Some(name)
 }
 
 /// The front matter of `text`, whose lines end with '\n'.
@@ -47,7 +92,7 @@ pub fn parse(text: &str) -> FrontMatter<'_> {
 /// What the last top-level key holds, which decides what a line indented under it means.
 enum Last {
     /// No value: a nested block, whose lines are not fields.
-    Open,
+    Open(usize),
     /// The plain value of field `index`, which a further-indented line without a key continues.
     Plain(usize),
     /// A quoted value, which nothing may follow at a deeper indentation.
@@ -55,8 +100,8 @@ enum Last {
 }
 
 /// The top-level fields of a front matter `block`; `None` when it does not parse.
-fn fields(block: &str) -> Option<Vec<(&str, String)>> {
-    let mut fields: Vec<(&str, String)> = Vec::new();
+fn fields(block: &str) -> Option<Vec<Field<'_>>> {
+    let mut fields: Vec<Field<'_>> = Vec::new();
     let mut base = None;
     let mut last = None;
     for line in block.lines() {
@@ -72,11 +117,14 @@ fn fields(block: &str) -> Option<Vec<(&str, String)>> {
         if indent < base {
             return None;
         }
-        if indent > base {
+        if indent > base || (matches!(last, Some(Last::Open(_))) && content.starts_with("- ")) {
             match last {
-                Some(Last::Open) => continue,
+                Some(Last::Open(index)) => {
+                    fields[index].block.push(content.trim_end());
+                    continue;
+                }
                 Some(Last::Plain(index)) if !is_key(content) => {
-                    let (_, value) = &mut fields[index];
+                    let value = &mut fields[index].value;
                     value.push(' ');
                     value.push_str(content.trim_end());
                     continue;
@@ -91,11 +139,15 @@ fn fields(block: &str) -> Option<Vec<(&str, String)>> {
         let value = value.trim();
         let unquoted = unquote(value)?;
         last = Some(match value {
-            "" => Last::Open,
+            "" => Last::Open(fields.len()),
             _ if unquoted.as_str() == value => Last::Plain(fields.len()),
             _ => Last::Quoted,
         });
-        fields.push((key.trim(), unquoted));
+        fields.push(Field {
+            key: key.trim(),
+            value: unquoted,
+            block: Vec::new(),
+        });
     }
     Some(fields)
 }
@@ -118,6 +170,20 @@ fn unquote(value: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skill_and_agent_tool_lists_use_the_same_forms_and_only_top_level_keys() {
+        for key in ["allowed-tools", "tools"] {
+            for value in [" Read, Grep", " [Read, Grep]", "\n- Read\n- Grep"] {
+                let text = format!("---\n{key}:{value}\ndescription: Demo\n---\n");
+                assert_eq!(parse(&text).tool_list(key).unwrap(), ["Read", "Grep"]);
+            }
+            let nested = format!("---\nmetadata:\n  {key}: Read\n---\n");
+            assert_eq!(parse(&nested).tool_list(key), None);
+        }
+        let skill = parse("---\nallowed-tools: Bash(mkdir *)\n---\n");
+        assert_eq!(skill.tool_list("allowed-tools").unwrap(), ["Bash(mkdir *)"]);
+    }
 
     #[test]
     fn fields_lose_their_quotes_and_the_body_follows_the_fence() {

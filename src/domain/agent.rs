@@ -4,10 +4,21 @@
 
 use std::collections::HashSet;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    User,
+    Project,
+    Plugin,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Agent {
     pub name: String,
     pub description: String,
+    pub instructions: String,
+    /// No declaration leaves tools unrestricted. An empty list permits none.
+    pub tools: Option<Vec<String>>,
+    pub source: Source,
 }
 
 impl Agent {
@@ -31,15 +42,19 @@ pub fn merged(user: Vec<Agent>, project: Vec<Agent>) -> Vec<Agent> {
 }
 
 #[cfg(test)]
+pub fn agent(name: &str, description: &str) -> Agent {
+    Agent {
+        name: name.into(),
+        description: description.into(),
+        instructions: String::new(),
+        tools: None,
+        source: Source::User,
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    fn agent(name: &str, description: &str) -> Agent {
-        Agent {
-            name: name.into(),
-            description: description.into(),
-        }
-    }
 
     #[test]
     fn a_project_agent_hides_the_users_of_its_name_and_names_sort_ignoring_case() {
