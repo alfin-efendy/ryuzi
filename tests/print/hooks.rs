@@ -79,6 +79,37 @@ fn replay(dirs: &FreshDirs) -> Value {
 }
 
 #[test]
+fn settings_option_is_unsupported_and_starts_no_hook() {
+    let dirs = FreshDirs::new();
+    let path = dirs.harness().join("c10-settings.json");
+    fs::write(
+        &path,
+        settings(json!([script(
+            &dirs,
+            "settings-option",
+            "echo ran > settings-hook-ran"
+        )]))
+        .to_string(),
+    )
+    .unwrap();
+    let mock = MockProvider::start(dirs.harness(), "Mock reply.");
+    let mut cmd = dirs.command(&["-p", "--settings", path.to_str().unwrap(), "hello"]);
+    cmd.env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    let output = feed(&mut cmd, "");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "ryuzi: unsupported invocation\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(!dirs.workspace.join("settings-hook-ran").exists());
+    requests(mock, 0);
+}
+
+#[test]
 fn print_hook_plain_stdin_environment_and_resume() {
     // session-start-and-prompt-submit-hooks-print.json, expected.hookRuns[1].
     let dirs = FreshDirs::new();
@@ -188,33 +219,69 @@ fn print_hook_user_untrusted_two_requests() {
 }
 
 #[test]
-fn print_hook_project_and_local_never_run() {
-    for trusted in [false, true] {
+fn trusted_settings_merge() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../fixtures/settings/settings-merge-print.json"
+    ))
+    .unwrap();
+    let case = &fixture["cases"][1];
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    user(&dirs, &case["userSettings"]);
+    let project = dirs.workspace.join(".ryuzi");
+    fs::create_dir(&project).unwrap();
+    fs::write(
+        project.join("settings.json"),
+        case["projectSettings"].to_string(),
+    )
+    .unwrap();
+    // The recording's local command is on Stop, outside print's supported
+    // events. Keep its file and command and exercise it on submit.
+    let local = json!({"hooks":{"UserPromptSubmit":case["localSettings"]["hooks"]["Stop"]}});
+    fs::write(project.join("settings.local.json"), local.to_string()).unwrap();
+    replay(&dirs);
+    for marker in ["c09-hook-user", "c09-hook-project", "c09-hook-local"] {
+        assert!(dirs.workspace.join(marker).is_dir(), "{marker}");
+    }
+}
+
+#[test]
+fn trusted_project_start_and_prompt() {
+    // session-start-and-prompt-submit-hooks-print.json and the project false
+    // override in enabled-plugins-and-disable-all-hooks-print.json case 4.
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../fixtures/extensions/session-start-and-prompt-submit-hooks-print.json"
+    ))
+    .unwrap();
+    let workspace = &fixture["contributions"]["workspace"];
+    for override_user in [false, true] {
         let dirs = FreshDirs::new();
-        if trusted {
-            fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
-        }
+        fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
         let project = dirs.workspace.join(".ryuzi");
-        fs::create_dir(&project).unwrap();
-        let other = script(&dirs, "other", "echo unexpected >> ran");
-        let mut settings = settings(json!([other]));
-        settings["hooks"]["SessionStart"] = settings["hooks"]["UserPromptSubmit"].clone();
-        for file in ["settings.json", "settings.local.json"] {
-            fs::write(project.join(file), settings.to_string()).unwrap();
+        fs::create_dir_all(project.join("hooks")).unwrap();
+        fs::write(
+            project.join("hooks/c10-hook.sh"),
+            workspace[".claude/hooks/c10-hook.sh"].as_str().unwrap(),
+        )
+        .unwrap();
+        let mut settings: Value = serde_json::from_str(
+            &workspace[".claude/settings.json"]
+                .as_str()
+                .unwrap()
+                .replace(".claude/", ".ryuzi/"),
+        )
+        .unwrap();
+        if override_user {
+            user(&dirs, &json!({"disableAllHooks":true}));
+            settings["disableAllHooks"] = json!(false);
         }
-        settings["hooks"]["SessionStart"][0]["hooks"] =
-            json!([script(&dirs, "start", "echo startup > started")]);
-        settings["hooks"]["UserPromptSubmit"][0]["hooks"] = json!([
-            {"type":"prompt","command":other["command"]},script(&dirs,"own","echo user >> ran")]);
-        user(&dirs, &settings);
-        replay(&dirs);
-        assert_eq!(
-            fs::read_to_string(dirs.workspace.join("started")).unwrap(),
-            "startup\n"
-        );
-        assert_eq!(
-            fs::read_to_string(dirs.workspace.join("ran")).unwrap(),
-            "user\n"
+        fs::write(project.join("settings.json"), settings.to_string()).unwrap();
+        let body = replay(&dirs);
+        assert_start(&body, "c10 SessionStart stdout line");
+        check(
+            &body,
+            PROMPT,
+            "\n\nUserPromptSubmit hook success: c10 UserPromptSubmit stdout line",
         );
     }
 }

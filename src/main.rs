@@ -35,7 +35,8 @@ use domain::workspace::{ProjectValues, TrustRoot};
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    match cli::parse(&args) {
+    let invocation = cli::parse(&args);
+    match invocation {
         Ok(Invocation::Mcp(command)) => match command.run() {
             Ok(message) => cli::answer(&message),
             Err(message) => cli::refuse(&message, 1),
@@ -174,6 +175,16 @@ fn main() -> ExitCode {
                 local.filter(|_| !options.permissions.accepts_grants(Source::Local, trusted));
             let (project_env, mut notices) =
                 print_settings(&workspace, &key, trusted, ignored_local);
+            let (hooks, withheld) =
+                adapters::output::hooks::Commands::for_print(&workspace, trusted);
+            for (file, count) in withheld {
+                notices.push(print::withheld_hooks(
+                    file,
+                    count,
+                    &profile::project_key(&key),
+                    &state_file().display().to_string(),
+                ));
+            }
             // The plugins are read without running anything; an untrusted Workspace's own
             // settings do not start the hooks and servers of a plugin only they enable (ADR 0052).
             let plugins = plugins::load(&workspace, &options.plugin_dirs);
@@ -403,7 +414,7 @@ fn main() -> ExitCode {
                                     process::interrupt_on_console_events(console);
                                 };
                                 Ok(print::Configured {
-                                    hooks: Box::new(adapters::output::hooks::Commands::user()),
+                                    hooks: Box::new(hooks),
                                     tool_context: None,
                                     recipient: session::recipient(&chat, &provider, var, false),
                                     key_source,

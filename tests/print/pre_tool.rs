@@ -1,5 +1,5 @@
-//! User-file replays of fixtures/extensions/*-print.json. The exit and rule
-//! captures used project hooks, so install their scripts in the user's file here.
+//! PreToolUse replays of fixtures/extensions/*-print.json. The original exit
+//! and rule replays still install their project scripts in the user's file.
 use super::*;
 use crate::common::mock::tool_use_script;
 #[path = "../common/mcp_peer.rs"]
@@ -877,6 +877,221 @@ fn no_hooks_no_allow_rule() {
     assert!(!dirs.workspace.join("marker").exists());
 }
 
+const PROJECT: &str = ".ryuzi/settings.json";
+const LOCAL: &str = ".ryuzi/settings.local.json";
+
+fn workspace_settings(dirs: &FreshDirs, file: &str, settings: &Value) {
+    fs::create_dir_all(dirs.workspace.join(".ryuzi")).unwrap();
+    fs::write(dirs.workspace.join(file), settings.to_string()).unwrap();
+}
+
+fn notice(dirs: &FreshDirs, count: usize, file: &str) -> String {
+    let noun = if count == 1 { "hook" } else { "hooks" };
+    format!(
+        "Ignoring {count} {noun} from {file}: this workspace has not been trusted. Run Ryuzi \
+         interactively here once and accept the trust dialog, or set projects[{}].\
+         hasTrustDialogAccepted: true in {}.\n",
+        json!(forward(&dirs.workspace)),
+        state_file(dirs).display()
+    )
+}
+
+// ADR 0052 deliberately differs from print-untrusted. Queue a real tool turn so
+// PreToolUse has the same opportunity to start as the two prompt events.
+fn withheld(file: &str, event: &str) {
+    let dirs = FreshDirs::new();
+    let handler = json!({"type":"command","command":"echo ran > hook-ran"});
+    workspace_settings(&dirs, file, &json!({"hooks":{event:[{"hooks":[handler]}]}}));
+    let replay = run(&dirs, &json!({}), &[]);
+    assert!(!dirs.workspace.join("hook-ran").exists());
+    assert!(!replay
+        .records
+        .iter()
+        .any(|record| record["subtype"] == "hook_started"));
+    assert!(!state_file(&dirs).exists());
+    assert_eq!(replay.result()["result"], "Mock reply.");
+    assert_eq!(replay.result()["subtype"], "success");
+    assert_eq!(replay.tool()["content"], baseline(&dirs));
+    assert_eq!(replay.stderr, notice(&dirs, 1, file));
+}
+
+#[test]
+fn untrusted_project_start() {
+    withheld(PROJECT, "SessionStart");
+}
+#[test]
+fn untrusted_project_prompt() {
+    withheld(PROJECT, "UserPromptSubmit");
+}
+#[test]
+fn untrusted_project_pre() {
+    withheld(PROJECT, "PreToolUse");
+}
+#[test]
+fn untrusted_local_start() {
+    withheld(LOCAL, "SessionStart");
+}
+#[test]
+fn untrusted_local_prompt() {
+    withheld(LOCAL, "UserPromptSubmit");
+}
+#[test]
+fn untrusted_local_pre() {
+    withheld(LOCAL, "PreToolUse");
+}
+
+const EVENTS: [&str; 3] = ["SessionStart", "UserPromptSubmit", "PreToolUse"];
+
+fn markers(source: &str) -> Value {
+    let mut settings = json!({"hooks":{}});
+    for event in EVENTS {
+        let command = format!("echo {source}-{event} >> ran");
+        settings["hooks"][event] = json!([{"hooks":[{"type":"command","command":command}]}]);
+    }
+    settings
+}
+
+#[test]
+fn trusted_sources_in_order() {
+    // settings-merge-print.json records both submit hooks but no order. Its
+    // only local event is Stop, so use the three supported events here.
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    workspace_settings(&dirs, PROJECT, &markers("project"));
+    workspace_settings(&dirs, LOCAL, &markers("local"));
+    let mut user = markers("user");
+    user["hooks"]["UserPromptSubmit"][0]["hooks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"prompt","command":"echo unexpected >> ran"}));
+    let replay = run(&dirs, &user, &[]);
+    assert_eq!(replay.stderr, "");
+    let log = fs::read_to_string(dirs.workspace.join("ran")).unwrap();
+    let expected: Vec<_> = EVENTS
+        .into_iter()
+        .flat_map(|event| ["user", "project", "local"].map(|source| format!("{source}-{event}")))
+        .collect();
+    assert_eq!(log.lines().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn untrusted_files_cannot_disable_user() {
+    let dirs = FreshDirs::new();
+    for file in [PROJECT, LOCAL] {
+        let mut settings = markers("unexpected");
+        settings["disableAllHooks"] = json!(true);
+        // Count commands, not events, groups or other handler kinds.
+        settings["hooks"]["UserPromptSubmit"][0]["hooks"] = json!([
+            {"type":"prompt","command":"echo unexpected >> ran"},
+            {"type":"command","command":"echo one >> ran"},
+            {"type":"command","command":"echo two >> ran"}
+        ]);
+        workspace_settings(&dirs, file, &settings);
+    }
+    let replay = run(&dirs, &markers("user"), &[]);
+    assert_eq!(
+        replay.stderr,
+        notice(&dirs, 4, PROJECT) + &notice(&dirs, 4, LOCAL)
+    );
+    assert!(!state_file(&dirs).exists());
+    assert_eq!(
+        fs::read_to_string(dirs.workspace.join("ran")).unwrap(),
+        "user-SessionStart\nuser-UserPromptSubmit\nuser-PreToolUse\n"
+    );
+}
+
+#[test]
+fn disabled_sources_never_start() {
+    // enabled-plugins-and-disable-all-hooks-print.json cases 0..3. Exercise
+    // every switch with commands in all three sources, including PreToolUse.
+    for switch in 0..3 {
+        let dirs = FreshDirs::new();
+        fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+        let mut sources = ["user", "project", "local"].map(markers);
+        sources[switch]["disableAllHooks"] = json!(true);
+        let [user, project, local] = sources;
+        workspace_settings(&dirs, PROJECT, &project);
+        workspace_settings(&dirs, LOCAL, &local);
+        let replay = run(&dirs, &user, &[]);
+        replay.check(&mkdir(), ID, true);
+        assert!(!dirs.workspace.join("ran").exists());
+    }
+}
+
+#[test]
+fn untrusted_files_cannot_reenable_hooks() {
+    let dirs = FreshDirs::new();
+    let mut user = markers("user");
+    user["disableAllHooks"] = json!(true);
+    for file in [PROJECT, LOCAL] {
+        workspace_settings(&dirs, file, &json!({"disableAllHooks":false}));
+    }
+    let replay = run(&dirs, &user, &[]);
+    replay.check(&mkdir(), ID, true);
+    assert!(!dirs.workspace.join("ran").exists());
+}
+
+#[test]
+fn trusted_project_pre_tool() {
+    // tool-use-hooks-print.json case 0, with only the supported event.
+    let dirs = FreshDirs::new();
+    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+    let settings = config(
+        &dirs,
+        "echo 'c10 PreToolUse stdout line'\necho 'c10 PreToolUse stderr line' >&2",
+    );
+    workspace_settings(&dirs, PROJECT, &settings);
+    let replay = execute(&dirs, &json!({}), &[("Bash", ID, mkdir())], ALLOWED, "json");
+    stdin(&dirs, &replay, ID, &mkdir());
+    replay.check(&mkdir(), ID, false);
+    let fixture: Value = serde_json::from_str(TOOL_HOOKS).unwrap();
+    for (key, value) in fixture["cases"][0]["expect"]["stdoutJson"]
+        .as_object()
+        .unwrap()
+    {
+        assert_eq!(&replay.result()[key], value);
+    }
+    assert!(dirs.workspace.join("marker").is_dir());
+}
+
+#[test]
+fn user_hook_events() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../fixtures/extensions/user-and-flag-hooks-untrusted-120x40-and-print.json"
+    ))
+    .unwrap();
+    for source in fixture["print"]["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|source| source.as_str() == Some("user"))
+    {
+        let source = source.as_str().unwrap();
+        let tag = fixture["sources"][source]["tag"].as_str().unwrap();
+        for trusted in [false, true] {
+            let dirs = FreshDirs::new();
+            if trusted {
+                fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
+            }
+            let mut settings = json!({"hooks":{}});
+            for event in EVENTS {
+                let handler = script(&dirs, event, &format!(
+                    "echo 'c10 {tag}-{event} stdout line'\necho 'c10 {tag}-{event} stderr line' >&2"));
+                settings["hooks"][event] = json!([{"hooks":[handler]}]);
+            }
+            settings["hooks"]["PreToolUse"][0]["matcher"] = json!("Bash");
+            let replay = run(&dirs, &settings, &[]);
+            assert_eq!(replay.stderr, "");
+            for (event, index) in EVENTS.into_iter().zip([0, 2, 6]) {
+                successful_pair(&replay.records[index..], event, &format!("{tag}-"));
+            }
+            assert_eq!(replay.tool()["content"], baseline(&dirs));
+            assert_eq!(replay.result()["result"], "Mock reply.");
+            assert_eq!(state_file(&dirs).exists(), trusted);
+        }
+    }
+}
+
 fn typed_case(action: &str) {
     let dirs = FreshDirs::new();
     let ok = matches!(action, "allow" | "update");
@@ -1298,6 +1513,7 @@ fn disable_and_project() {
     )
     .unwrap();
     let enabled = run(&dirs, &config(&dirs, "echo user"), &[]);
+    assert_eq!(enabled.stderr, notice(&dirs, 1, PROJECT));
     stdin(&dirs, &enabled, ID, &mkdir());
     assert!(!dirs.workspace.join("project-ran").exists());
     assert_eq!(enabled.tool()["content"], baseline(&dirs));

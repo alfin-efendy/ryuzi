@@ -1,7 +1,8 @@
-//! Print mode's user settings command hooks (ADRs 0046 and 0052).
+//! Print mode's settings command hooks (ADRs 0046 and 0052).
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::thread;
@@ -34,23 +35,79 @@ pub struct Commands {
     bash: Option<std::path::PathBuf>,
 }
 
+#[derive(Clone, Copy)]
+enum Source {
+    User,
+    Workspace(&'static str),
+}
+
+fn may_run_hooks(source: Source, trusted: bool) -> bool {
+    match source {
+        Source::User => true,
+        Source::Workspace(_) => trusted,
+    }
+}
+
+impl Source {
+    fn read(self, workspace: &Path) -> Option<Value> {
+        let file = match self {
+            Self::User => settings::user_settings_file()?,
+            Self::Workspace(file) => workspace.join(file),
+        };
+        serde_json::from_slice(&fs::read(file).ok()?).ok()
+    }
+}
+
 impl Commands {
-    /// Never use merged settings here. Only the user's own file can start a process.
-    pub fn user() -> Self {
-        settings::user_settings_file()
-            .and_then(|file| fs::read(file).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .map_or_else(Self::default, |settings| Self::from_settings(&settings))
+    pub fn for_print(workspace: &Path, trusted: bool) -> (Self, Vec<(&'static str, usize)>) {
+        // settings-merge-print.json records both submit hooks but no source order.
+        let files = [
+            Source::User,
+            Source::Workspace(settings::PROJECT_FILE),
+            Source::Workspace(settings::LOCAL_FILE),
+        ];
+        let mut withheld = Vec::new();
+        let mut commands = Self::default();
+        let mut disabled = false;
+        for source in files {
+            let Some(settings) = source.read(workspace) else {
+                continue;
+            };
+            if !may_run_hooks(source, trusted) {
+                if let Source::Workspace(file) = source {
+                    let count = ["SessionStart", "UserPromptSubmit", "PreToolUse"]
+                        .into_iter()
+                        .filter_map(|event| settings["hooks"][event].as_array())
+                        .flatten()
+                        .flat_map(command_handlers)
+                        .count();
+                    if count > 0 {
+                        withheld.push((file, count));
+                    }
+                }
+                continue;
+            }
+            // Inferred from ADR 0052, not recorded: an untrusted file cannot
+            // disable or re-enable the user's hooks either.
+            if let Some(value) = settings["disableAllHooks"].as_bool() {
+                disabled = value;
+            }
+            commands.append(&settings);
+        }
+        if disabled {
+            return (Self::default(), withheld);
+        }
+        commands.resolve_shell();
+        (commands, withheld)
     }
 
-    fn from_settings(settings: &Value) -> Self {
-        if settings["disableAllHooks"] == true {
-            return Self::default();
-        }
-        let startup = handlers(&settings["hooks"]["SessionStart"], true);
-        let prompt = handlers(&settings["hooks"]["UserPromptSubmit"], false);
-        let mut pre = Vec::new();
-        let mut invalid = Vec::new();
+    fn append(&mut self, settings: &Value) {
+        add_groups(&mut self.startup, &settings["hooks"]["SessionStart"], true);
+        add_groups(
+            &mut self.prompt,
+            &settings["hooks"]["UserPromptSubmit"],
+            false,
+        );
         for group in settings["hooks"]["PreToolUse"]
             .as_array()
             .into_iter()
@@ -60,7 +117,7 @@ impl Commands {
                 None => "",
                 Some(Value::String(text)) => text,
                 Some(other) => {
-                    invalid.push(other.to_string());
+                    self.invalid.push(other.to_string());
                     continue;
                 }
             };
@@ -72,28 +129,21 @@ impl Commands {
                             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
                 })
             {
-                invalid.push(matcher.to_owned());
+                self.invalid.push(matcher.to_owned());
                 continue;
             }
-            add_handlers(&mut pre, group, matcher);
+            add_handlers(&mut self.pre, group, matcher);
         }
-        let bash = if startup.is_empty() && prompt.is_empty() && pre.is_empty() {
-            None
-        } else {
-            tools::find_bash(|key| env::var(key).ok())
-        };
-        Self {
-            startup,
-            prompt,
-            pre,
-            invalid,
-            bash,
+    }
+
+    fn resolve_shell(&mut self) {
+        if !(self.startup.is_empty() && self.prompt.is_empty() && self.pre.is_empty()) {
+            self.bash = tools::find_bash(|key| env::var(key).ok());
         }
     }
 }
 
-fn handlers(groups: &Value, startup: bool) -> Vec<Handler> {
-    let mut commands = Vec::new();
+fn add_groups(commands: &mut Vec<Handler>, groups: &Value, startup: bool) {
     for group in groups.as_array().into_iter().flatten() {
         if startup
             && group
@@ -102,27 +152,30 @@ fn handlers(groups: &Value, startup: bool) -> Vec<Handler> {
         {
             continue;
         }
-        add_handlers(&mut commands, group, "");
+        add_handlers(commands, group, "");
     }
-    commands
+}
+
+fn command_handlers(group: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    group["hooks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|handler| handler["type"] == "command")
+        .filter_map(|handler| Some((handler["command"].as_str()?, handler)))
 }
 
 fn add_handlers(commands: &mut Vec<Handler>, group: &Value, matcher: &str) {
-    for handler in group["hooks"].as_array().into_iter().flatten() {
-        if handler["type"] != "command" {
-            continue;
-        }
-        if let Some(command) = handler["command"].as_str() {
-            let timeout = handler["timeout"]
-                .as_f64()
-                .and_then(|s| Duration::try_from_secs_f64(s).ok())
-                .unwrap_or(Duration::from_secs(600));
-            commands.push(Handler {
-                matcher: matcher.to_owned(),
-                command: command.to_owned(),
-                timeout,
-            });
-        }
+    for (command, handler) in command_handlers(group) {
+        let timeout = handler["timeout"]
+            .as_f64()
+            .and_then(|s| Duration::try_from_secs_f64(s).ok())
+            .unwrap_or(Duration::from_secs(600));
+        commands.push(Handler {
+            matcher: matcher.to_owned(),
+            command: command.to_owned(),
+            timeout,
+        });
     }
 }
 
@@ -633,6 +686,69 @@ mod tests {
     use crate::domain::permission::Mode;
     use serde_json::json;
     use std::{fs, thread, time::Instant};
+
+    impl Commands {
+        fn from_settings(settings: &Value) -> Self {
+            let mut commands = Self::default();
+            commands.append(settings);
+            commands.resolve_shell();
+            commands
+        }
+    }
+
+    #[test]
+    fn hook_source_trust() {
+        use crate::adapters::output::profile::project_key;
+        use std::process::Command;
+
+        // Exercise the real print trust lookup with an isolated profile. Never
+        // change RYUZI_CONFIG_DIR in the process running the other unit tests.
+        const EXPECTED: &str = "RYUZI_TEST_HOOK_TRUST";
+        if let Ok(expected) = env::var(EXPECTED) {
+            let workspace = env::current_dir().unwrap();
+            let check = |path: &Path, expected: bool| {
+                let (_, trusted) = crate::print_trust(path);
+                assert!(may_run_hooks(Source::User, trusted));
+                for file in [settings::PROJECT_FILE, settings::LOCAL_FILE] {
+                    assert_eq!(may_run_hooks(Source::Workspace(file), trusted), expected);
+                }
+            };
+            check(&workspace, expected == "true");
+            // Forward slashes name the same key. A spelling that changes the
+            // print key must not broaden trust, even for the same directory.
+            check(Path::new(&project_key(&workspace)), expected == "true");
+            check(&workspace.join("child").join(".."), false);
+            return;
+        }
+        let scratch = Scratch::new("hook-trust");
+        let workspace = scratch.0.join("workspace");
+        fs::create_dir_all(workspace.join("child")).unwrap();
+        let state = scratch.0.join(".ryuzi.json");
+        let check = |expected: bool| {
+            let output = Command::new(env::current_exe().unwrap())
+                .args(["--exact", thread::current().name().unwrap()])
+                .current_dir(&workspace)
+                .env("RYUZI_CONFIG_DIR", &scratch.0)
+                .env(EXPECTED, expected.to_string())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        };
+        check(false); // no state file
+        fs::create_dir(&state).unwrap();
+        check(false); // cannot read a directory as a file
+        fs::remove_dir(&state).unwrap();
+        for (folder, accepted) in [(&workspace, false), (&scratch.0, true), (&workspace, true)] {
+            let record =
+                json!({"projects":{(project_key(folder)):{"hasTrustDialogAccepted":accepted}}});
+            fs::write(&state, record.to_string()).unwrap();
+            check(accepted && folder == &workspace);
+        }
+    }
 
     #[test]
     fn hook_pairs() {

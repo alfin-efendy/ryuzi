@@ -1297,6 +1297,14 @@ pub fn untrusted_notices(
     notices
 }
 
+pub fn withheld_hooks(file: &str, count: usize, key: &str, state_file: &str) -> String {
+    let noun = if count == 1 { "hook" } else { "hooks" };
+    format!(
+        "Ignoring {count} {noun} from {file}: {}",
+        remedy(key, state_file)
+    )
+}
+
 pub fn withheld_project_servers(count: usize, key: &str, state_file: &str) -> String {
     let noun = if count == 1 { "server" } else { "servers" };
     format!(
