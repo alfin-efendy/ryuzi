@@ -1060,8 +1060,22 @@ pub(super) mod job {
     impl Job {
         /// A new job that ends its processes when it is closed; empty when it cannot be made.
         pub fn new() -> Job {
+            Self::open().0
+        }
+
+        /// A job as [`Job::new`] makes it, or none when it could not be made or could not be told
+        /// to end its processes when it is closed: for a child that must not outlive Ryuzi.
+        pub fn strict() -> Option<Job> {
+            let (job, closes) = Self::open();
+            // A job that is not returned is closed as it is dropped.
+            closes.then_some(job)
+        }
+
+        /// The job, and whether it ends its processes when it is closed.
+        fn open() -> (Job, bool) {
             // SAFETY: null attributes and name ask for an unnamed job with default security.
             let job = unsafe { CreateJobObjectW(ptr::null_mut(), ptr::null()) };
+            let mut closes = false;
             if !job.is_null() {
                 let limits = ExtendedLimits {
                     basic: BasicLimits {
@@ -1071,16 +1085,16 @@ pub(super) mod job {
                     ..ExtendedLimits::default()
                 };
                 // SAFETY: the job is open and `limits` is the documented structure for its class.
-                unsafe {
+                closes = unsafe {
                     SetInformationJobObject(
                         job,
                         JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
                         (&raw const limits).cast(),
                         mem::size_of::<ExtendedLimits>() as u32,
                     )
-                };
+                } != 0;
             }
-            Job(job)
+            (Job(job), closes)
         }
 
         /// The job's handle, for ending it from a console handler.

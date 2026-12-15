@@ -26,6 +26,7 @@ use super::session::{self, Opened, Opener};
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{journal, profile, temporary};
 use crate::application::chat::{Chat, Delta, Outgoing, Refused};
+use crate::application::hooks::{self, Blocked, PromptHooks, UserPromptSubmit};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{Recorder, ToolRecord};
 use crate::application::tools::Notification;
@@ -93,6 +94,7 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<String>, S
 /// ID as requests name it with the registry ID of the Provider they go to, the housekeeping to do
 /// once, before the run's first request, and what interrupts the running Turn.
 pub struct Configured<P> {
+    pub hooks: Box<dyn PromptHooks>,
     pub key_source: &'static str,
     pub recipient: Option<String>,
     pub max_turns: Option<usize>,
@@ -104,21 +106,64 @@ pub struct Configured<P> {
 }
 
 impl<P: FnOnce()> Configured<P> {
+    /// Only user submissions run hooks. Background notifications, retries and
+    /// tool results keep their existing dispatch path.
+    fn user_prompt<E: Effects>(
+        &mut self,
+        session: &mut Opened,
+        actions: &Actions<E>,
+        prompt: &str,
+        attached: &[Attachment],
+        output: OutputFormat,
+        started: Instant,
+    ) -> Result<Outgoing, ExitCode> {
+        if let Some(prepare) = self.prepare.take() {
+            prepare();
+        }
+        let places = actions.places();
+        let note = if let (Some(cwd), Some(data)) = (places.root(), profile::data_dir()) {
+            let event = UserPromptSubmit {
+                session_id: &session.id,
+                transcript_path: &session
+                    .recorder
+                    .transcript_path()
+                    .unwrap_or_else(|| journal::path(&data, cwd, &session.id)),
+                cwd,
+                prompt_id: &uuid_v4(),
+                mode: actions.mode(),
+                prompt,
+            };
+            hooks::check(self.hooks.as_ref(), &event, &self.interrupt)
+                .map_err(|reason| blocked(reason, prompt, output, &session.id, started))?
+        } else {
+            None
+        };
+        if self.interrupt.is_set() {
+            return Err(cli::answer(EXECUTION_ERROR));
+        }
+        if let Some(message) = &note {
+            self.chat.note_prompt_context(message.clone());
+        }
+        let outgoing = self
+            .submit(prompt, attached.to_vec())
+            .map_err(|denied| refused(&denied, output))?;
+        record_prompt(session, attached, prompt, &outgoing)?;
+        if let Some(message) = note {
+            session.recorder.message(&message).map_err(record_failure)?;
+        }
+        Ok(outgoing)
+    }
+
     /// Submits `prompt` through the chat's dispatch check, which starts its Turn and builds the
     /// request from the Session's history, the files the prompt's mentions `attached` and the
     /// prompt; the files join the history with it, so a later request of the run carries them
-    /// too (measured with two stream-json user records 2026-12-14; ticket 30). The housekeeping
-    /// runs before the first request.
+    /// too (measured with two stream-json user records 2026-12-14; ticket 30).
     fn submit(&mut self, prompt: &str, attached: Vec<Attachment>) -> Result<Outgoing, Denied> {
         let mentioned = Mentioned {
             attached,
             ..Mentioned::default()
         };
-        let outgoing = self.chat.submit_with(prompt, &mentioned)?;
-        if let Some(prepare) = self.prepare.take() {
-            prepare();
-        }
-        Ok(outgoing)
+        self.chat.submit_with(prompt, &mentioned)
     }
 
     /// Both output paths use the same tool loop. A round ends with a reply, regardless of
@@ -551,15 +596,19 @@ pub fn run<P: FnOnce(), E: Effects>(
         );
     }
     let mentioned = attach(prompt);
-    let (attached, oversized) = (mentioned.attached.clone(), mentioned.notices.clone());
-    run.chat.set_context(context.with_notices(&oversized));
-    let outgoing = match run.submit(prompt, attached) {
+    run.chat
+        .set_context(context.with_notices(&mentioned.notices));
+    let outgoing = match run.user_prompt(
+        &mut session,
+        &actions,
+        prompt,
+        &mentioned.attached,
+        options.output,
+        started,
+    ) {
         Ok(outgoing) => outgoing,
-        Err(denied) => return refused(&denied, options.output),
+        Err(code) => return code,
     };
-    if let Err(code) = record_prompt(&mut session, &mentioned.attached, prompt, &outgoing) {
-        return code;
-    }
     if options.output == OutputFormat::StreamJson {
         let mut records = Records::new(
             run.model.clone(),
@@ -929,13 +978,17 @@ fn answer_records<P: FnOnce(), E: Effects>(
             run.chat
                 .set_context(context.clone().with_notices(&mentioned.notices));
         }
-        let outgoing = match run.submit(&prompt, mentioned.attached.clone()) {
+        let outgoing = match run.user_prompt(
+            &mut session,
+            &actions,
+            &prompt,
+            &mentioned.attached,
+            OutputFormat::StreamJson,
+            started,
+        ) {
             Ok(outgoing) => outgoing,
-            Err(denied) => return refused(&denied, OutputFormat::StreamJson),
+            Err(code) => return code,
         };
-        if let Err(code) = record_prompt(&mut session, &mentioned.attached, &prompt, &outgoing) {
-            return code;
-        }
         records.init(&actions, run.key_source);
         if let Err(code) = records.turn(
             &mut run,
@@ -987,11 +1040,53 @@ fn record_prompt(
     let recorded = session
         .recorder
         .prompt_message(attached, &prompt, &outgoing.model(), None);
-    recorded.map_err(|why| {
-        fail(&TurnError::Failed(format!(
-            "the Session could not be recorded: {why}"
-        )))
-    })
+    recorded.map_err(record_failure)
+}
+
+fn record_failure(why: String) -> ExitCode {
+    fail(&TurnError::Failed(format!(
+        "the Session could not be recorded: {why}"
+    )))
+}
+
+/// hk-prompt-block has no request, API timings or terminal reason. Keep
+/// the command's stderr verbatim, including its original line ending.
+fn blocked(
+    reason: Blocked,
+    prompt: &str,
+    output: OutputFormat,
+    session: &str,
+    started: Instant,
+) -> ExitCode {
+    let result = format!(
+        "UserPromptSubmit operation blocked by hook:\n[{}]: {}\n\nOriginal prompt: {prompt}",
+        reason.command, reason.stderr
+    );
+    if output == OutputFormat::Text {
+        return cli::answer(&format!("{result}\n"));
+    }
+    cli::answer(&json_line(&object(&[
+        ("is_error", "false".into()),
+        ("duration_api_ms", "0".into()),
+        ("num_turns", "0".into()),
+        ("stop_reason", "null".into()),
+        ("session_id", string(session)),
+        ("total_cost_usd", "0".into()),
+        ("usage", failure_usage()),
+        ("modelUsage", "{}".into()),
+        ("permission_denials", "[]".into()),
+        ("fast_mode_state", string("off")),
+        ("fast_mode_disabled_reason", string("sdk_opt_in_required")),
+        ("subagent_stats", subagent_stats()),
+        ("safety_stops", "0".into()),
+        ("subtype", string("success")),
+        ("result", string(&result)),
+        ("type", string("result")),
+        ("duration_ms", ms(started, Instant::now())),
+        ("uuid", string(&uuid_v4())),
+        ("queued_turn_count", "0".into()),
+        ("result_index", "0".into()),
+    ])))
 }
 
 /// The configured Model, after setting up the temporary directory and writing `notices`; `None`

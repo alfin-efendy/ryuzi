@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod combo;
+pub mod hooks;
 pub mod model;
 pub mod policy;
 pub mod retry;

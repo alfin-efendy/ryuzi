@@ -6,6 +6,8 @@
 //! against `tools/mock-provider` (ADR 0008).
 
 mod common;
+#[path = "print/hooks.rs"]
+mod hooks;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;

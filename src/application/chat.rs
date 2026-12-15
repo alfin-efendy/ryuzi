@@ -658,6 +658,10 @@ impl Chat {
         self.context = Arc::new(context);
     }
 
+    pub fn note_prompt_context(&mut self, message: Message) {
+        self.session.note(message);
+    }
+
     /// Preserve the instruction and git reminders while restoring the tool list.
     pub fn refresh_tool_reminders(&mut self) {
         let offers_bash = self.offered().iter().any(|tool| tool.name == "Bash");
@@ -1180,6 +1184,9 @@ impl Chat {
         crate::domain::session::push_prompt(&mut messages, prompt);
         messages.extend(self.session.carried().iter().cloned());
         let mut context = self.request_context();
+        if let Some(environment) = &mut Arc::make_mut(&mut context).environment {
+            super::hooks::in_environment(&mut messages, environment);
+        }
         if !mentioned.notices.is_empty() {
             context = Arc::new(context.as_ref().clone().with_notices(&mentioned.notices));
         }

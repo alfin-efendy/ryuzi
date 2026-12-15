@@ -18,6 +18,7 @@ mod front_matter;
 pub mod git;
 pub mod git_ignore;
 pub mod history;
+pub mod hooks;
 mod http;
 pub mod instructions;
 pub mod journal;
