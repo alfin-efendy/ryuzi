@@ -39,7 +39,7 @@ use crate::application::tools::{
 };
 use crate::domain::action::{Content, Outcome, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Mentioned};
-use crate::domain::journal::{self, Record, Reopened, RewindSummary};
+use crate::domain::journal::{self, ModeOrigin, Record, Reopened, RewindSummary};
 use crate::domain::model::ModelRef;
 use crate::domain::notebook;
 use crate::domain::patch::{self, Hunk, Kind};
@@ -2672,13 +2672,13 @@ impl Conversation {
         if let Some(running) = &mut self.running {
             let _ = running.recorded();
         }
-        self.record_mode(mode, true);
+        self.record_mode(mode, ModeOrigin::Key);
     }
 
-    fn record_mode(&self, mode: Mode, by_key: bool) {
+    fn record_mode(&self, mode: Mode, origin: ModeOrigin) {
         self.record(|journal| {
             if journal.kept() {
-                journal.append(Record::PermissionMode { mode, by_key })?;
+                journal.append(Record::PermissionMode { mode, origin })?;
             }
             Ok(())
         });
@@ -3471,7 +3471,7 @@ impl Conversation {
                     self.panel = None;
                     let mode = self.mode();
                     if mode != before {
-                        self.record_mode(mode, false);
+                        self.record_mode(mode, ModeOrigin::Unmarked);
                     }
                 }
             }
@@ -3768,9 +3768,25 @@ impl Conversation {
             {
                 save(rule);
             }
-            let (grant, added) = tools::judged(&self.judgement).accept(&prompt.question.offer);
+            let mut judged = tools::judged(&self.judgement);
+            // Edit has Write's second choice in fixtures/authorization/edit-prompt-120x40.json,
+            // steps[0].rows["36"]. Other offers can also grant the mode.
+            let switch = prompt.question.mode_revision == judged.mode_revision
+                && judged.shell_mode() == Mode::Default
+                && prompt.question.offer == Offer::AcceptEdits
+                && matches!(prompt.call.name.as_str(), "Write" | "Edit")
+                && matches!(&prompt.question.ask,
+                    Ask::Edit(path) if judged.places.holding(path).is_some());
+            let (grant, added) = judged.accept(&prompt.question.offer);
+            let mode = judged.shell_mode();
+            drop(judged);
             if grant == permission::Grant::Mode {
-                self.record_mode(self.mode(), false);
+                let origin = if switch && added.is_none() {
+                    ModeOrigin::QuestionSwitch
+                } else {
+                    ModeOrigin::Unmarked
+                };
+                self.record_mode(mode, origin);
             }
             Answer::Granted(grant, added)
         };

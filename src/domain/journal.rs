@@ -146,6 +146,22 @@ pub fn expand_replies(history: &mut [Message]) {
     }
 }
 
+/// What set the mode on a permission-mode row. Plan approvals and legacy
+/// question switches are indistinguishable and carry no mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeOrigin {
+    Key,
+    QuestionSwitch,
+    Unmarked,
+}
+
+/// The shell can restore a question switch in fewer cases than a prompt or key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavedMode {
+    PromptOrKey(Mode),
+    QuestionSwitch,
+}
+
 /// One record of a Session's journal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Record {
@@ -166,7 +182,7 @@ pub enum Record {
     },
     PermissionMode {
         mode: Mode,
-        by_key: bool,
+        origin: ModeOrigin,
     },
     /// A separate tool interruption marker written at a permission question
     /// while a prompt was waiting. The marker alone also occurs after a running call.
@@ -210,8 +226,8 @@ pub enum Record {
 /// A Session read back from its journal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reopened {
-    /// Mode of the last shell prompt or mode key, if still current on the selected chain.
-    pub saved_mode: Option<Mode>,
+    /// Mode of the last eligible shell row, only if still current on the selected chain.
+    pub saved_mode: Option<SavedMode>,
     /// Recipient binding shared by all records, absent for mixed or unbound histories.
     pub recipient: Option<String>,
     /// The Session ID that scopes the recipient binding.

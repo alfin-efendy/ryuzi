@@ -482,11 +482,44 @@ fn plan_probe() -> (Probe, std::path::PathBuf) {
     (probe, ws)
 }
 
+const SWITCH_ID: &str = "11111111-1111-4111-8111-111111111111";
+const ACCEPT: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
+
+/// MEASURED-5.md, r5-question-switch.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn resume_mode_after_permission_switch() {
+    permission_switch(&["--resume", SWITCH_ID], false, ACCEPT);
+}
+
+/// MEASURED-6.md, r6-q-dontask.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_mode_after_permission_switch_dontask() {
+    permission_switch(&["--resume", SWITCH_ID], true, ACCEPT);
+}
+
+/// MEASURED-6.md, r6-q-continue.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_mode_after_permission_switch_continue() {
+    permission_switch(&["--continue"], false, ACCEPT);
+}
+
+/// MEASURED-6.md, r6-q-picker.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn resume_mode_after_permission_switch_picker() {
+    permission_switch(&[], false, common::shell::DEFAULT_FOOTER);
+}
+
+fn permission_switch(second: &[&str], dont_ask: bool, expected: &str) {
     let (probe, ws) = plan_probe();
-    let id = "11111111-1111-4111-8111-111111111111";
+    let mut first = vec!["--session-id", SWITCH_ID];
+    if dont_ask {
+        probe.write_settings(r#"{"permissions":{"defaultMode":"dontAsk"}}"#);
+        first.extend(["--permission-mode", "default"]);
+    }
     let note = ws.join("note.txt");
     let mock = PlanMock::start(vec![
         Script::WriteFile {
@@ -501,6 +534,17 @@ fn resume_mode_after_permission_switch() {
         ("ANTHROPIC_BASE_URL", mock.base_url()),
         ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
     ];
+    if dont_ask {
+        // permission-default-mode-first-prompt-120x40.json, user-dontAsk.
+        let mut steps = vec![wait_for("composer", "claude-opus-5-5")];
+        steps.extend(exit_by_ctrl_c_twice());
+        let fresh = probe.launch_with(&[], &ws, (120, 40), &steps, &env);
+        assert_eq!(fresh.exit_code(), 0);
+        assert_eq!(
+            row(fresh.screen("composer"), 39).trim_end_matches("  ← for agents"),
+            "  ⏵⏵ don't ask on (shift+tab to cycle)"
+        );
+    }
     let mut steps = vec![
         wait_for("composer", "claude-opus-5-5"),
         text("prompt", "Write a note."),
@@ -510,23 +554,33 @@ fn resume_mode_after_permission_switch() {
         wait_for("saved", "Saved reply."),
     ];
     steps.extend(exit_by_ctrl_c_twice());
-    let first = probe.launch_with(&["--session-id", id], &ws, (120, 40), &steps, &env);
+    let first = probe.launch_with(&first, &ws, (120, 40), &steps, &env);
     assert_eq!(first.exit_code(), 0);
     assert!(row(first.screen("saved"), 39).contains("accept edits on"));
     assert!(note.exists());
-    let mut steps = vec![
+    let mut steps = Vec::new();
+    if second.is_empty() {
+        steps.extend([
+            wait_for("composer", "claude-opus-5-5"),
+            text("list", "/resume"),
+            keys("open", &["Enter"]),
+            keys("choose", &["Enter"]),
+        ]);
+    }
+    steps.extend([
         wait_for("resume", "Saved reply."),
         text("next", "Next."),
         keys("submit", &["Enter"]),
         wait_for("done", "Second reply."),
-    ];
+    ]);
     steps.extend(exit_by_ctrl_c_twice());
-    let second = probe.launch_with(&["--resume", id], &ws, (120, 40), &steps, &env);
+    let second = probe.launch_with(second, &ws, (120, 40), &steps, &env);
     assert_eq!(second.exit_code(), 0);
     for label in ["resume", "done"] {
         assert_eq!(
             row(second.screen(label), 39).trim_end_matches("  ← for agents"),
-            common::shell::DEFAULT_FOOTER
+            expected,
+            "{label}"
         );
     }
     mock.finish();

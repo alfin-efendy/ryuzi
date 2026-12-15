@@ -30,7 +30,9 @@ use crate::application::session::{
 use crate::application::tools::Change;
 use crate::domain::action::{Content, Image, Outcome, ToolResult, ToolUse};
 use crate::domain::context::{Attachment, Count, Reading};
-use crate::domain::journal::{self, PlanDecision, PlanReview, Record, Reopened, NO_RESPONSE};
+use crate::domain::journal::{
+    self, ModeOrigin, PlanDecision, PlanReview, Record, Reopened, SavedMode, NO_RESPONSE,
+};
 use crate::domain::permission::Mode;
 use crate::domain::session::Message;
 
@@ -414,8 +416,9 @@ impl Store for Projects {
             if persist {
                 // The child inherits the conversation, not the parent's mode or plan grant.
                 object.remove("planFileIdentity");
-                // Keep transition UUIDs for ancestry, but only the parent's key had authority.
+                // Keep transition UUIDs for ancestry. Both marks belong to the parent.
                 object.remove("modeKey");
+                object.remove("questionSwitch");
                 if object.get("type").is_some_and(|t| t == "user") {
                     object.remove("permissionMode");
                 }
@@ -492,9 +495,9 @@ fn entrypoint(journal: &Path) -> Option<Entrypoint> {
 
 /// The writer of one Session's journal.
 pub struct Writer {
-    saved_mode: Option<Mode>,
-    /// Includes transitions that prevent restoring the last prompt's mode.
-    last_mode: Option<Mode>,
+    saved_mode: Option<SavedMode>,
+    /// Last value and journal mark, including transitions that cannot restore.
+    last_mode: Option<(Mode, ModeOrigin)>,
     /// Common recipient of every valid record. A mixed or unbound history has none.
     pub recipient: Option<String>,
     journal: PathBuf,
@@ -773,9 +776,15 @@ impl Writer {
                     ("errorType", json!(kind)),
                 ],
             ),
-            Record::PermissionMode { mode, by_key } => {
-                if *by_key {
-                    object.insert("modeKey".into(), Value::Bool(true));
+            Record::PermissionMode { mode, origin } => {
+                match origin {
+                    ModeOrigin::Key => {
+                        object.insert("modeKey".into(), Value::Bool(true));
+                    }
+                    ModeOrigin::QuestionSwitch => {
+                        object.insert("questionSwitch".into(), Value::Bool(true));
+                    }
+                    ModeOrigin::Unmarked => {}
                 }
                 (
                     "permission-mode",
@@ -988,8 +997,13 @@ impl Writer {
     }
 
     fn write(&mut self, record: &Record, checkpoint: bool, mode: Option<Mode>) -> io::Result<()> {
-        if let Record::PermissionMode { mode: next, .. } = record {
-            if self.entrypoint == Entrypoint::Shell && self.last_mode == Some(*next) {
+        if let Record::PermissionMode { mode: next, origin } = record {
+            // An equal-valued key can replace a question switch after a picker resume.
+            if self.entrypoint == Entrypoint::Shell
+                && self.last_mode.is_some_and(|(last, mark)| {
+                    last == *next && (*origin != ModeOrigin::Key || mark == ModeOrigin::Key)
+                })
+            {
                 return Ok(());
             }
         }
@@ -1040,9 +1054,9 @@ impl Writer {
         }
         if prompt {
             self.rewound = false;
-            self.last_mode = mode;
-        } else if let Record::PermissionMode { mode, .. } = record {
-            self.last_mode = Some(*mode);
+            self.last_mode = mode.map(|mode| (mode, ModeOrigin::Unmarked));
+        } else if let Record::PermissionMode { mode, origin } = record {
+            self.last_mode = Some((*mode, *origin));
         }
         if matches!(
             record,
@@ -1333,8 +1347,8 @@ struct Decoded {
     records: Vec<Record>,
     recipient: Option<String>,
     leaf: Option<String>,
-    mode: Option<Mode>,
-    last_mode: Option<Mode>,
+    mode: Option<SavedMode>,
+    last_mode: Option<(Mode, ModeOrigin)>,
 }
 
 /// Read the recipient and mode from the same bytes as the history.
@@ -1357,7 +1371,7 @@ fn decode_records(
 fn decode_through(
     bytes: &[u8],
     through: Option<&str>,
-    mut copy: impl FnMut(Map<String, Value>, Option<Mode>),
+    mut copy: impl FnMut(Map<String, Value>, Option<(Mode, ModeOrigin)>),
     decode: fn(&Map<String, Value>) -> Option<Record>,
     scope: Option<(&str, &Path)>,
 ) -> Decoded {
@@ -1368,14 +1382,14 @@ fn decode_through(
     // cannot safely be treated as the Session's final mode.
     let mut mode = None;
     let mut last_mode = None;
-    let mut valid_since = 0;
+    let mut valid_since = None;
     let mut objects = Vec::new();
     for line in bytes
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
     {
         let Some(object) = checked_object(line) else {
-            valid_since = objects.len();
+            valid_since = Some(objects.len());
             continue;
         };
         if let Some(uuid) = object.get("uuid").and_then(Value::as_str) {
@@ -1383,7 +1397,7 @@ fn decode_through(
         } else if object.contains_key("permissionMode")
             || object.get("type").is_some_and(|t| t == "permission-mode")
         {
-            valid_since = objects.len();
+            valid_since = Some(objects.len());
         }
     }
     if let Some(id) = through {
@@ -1392,6 +1406,7 @@ fn decode_through(
         }
     }
     let read = on_chain(&objects, &mut valid_since);
+    let mut local_prefix = true;
     let mut positions = std::collections::HashMap::new();
     for (index, ((uuid, object), read)) in objects.into_iter().zip(read).enumerate() {
         if !read {
@@ -1404,6 +1419,13 @@ fn decode_through(
         let mut record = decode(&object);
         if let Some((session, workspace)) = scope {
             let local = object.get("sessionId").and_then(Value::as_str) == Some(session);
+            let local_shell = object.get("entrypoint").is_some_and(|v| v == "cli")
+                && object
+                    .get("cwd")
+                    .and_then(Value::as_str)
+                    .is_some_and(|cwd| same_folder(cwd, workspace));
+            // Only a question switch depends on every record leading up to it.
+            local_prefix &= local && local_shell && record.is_some();
             if !local || record.is_none() {
                 last_mode = None;
                 mode = None;
@@ -1411,16 +1433,28 @@ fn decode_through(
                 record,
                 Some(Record::Prompt { .. } | Record::PermissionMode { .. })
             ) {
-                last_mode = recorded_mode(&object);
-                mode = last_mode.filter(|_| {
-                    index >= valid_since
-                        && !matches!(record, Some(Record::PermissionMode { by_key: false, .. }))
-                        && object.get("entrypoint").is_some_and(|v| v == "cli")
-                        && object
-                            .get("cwd")
-                            .and_then(Value::as_str)
-                            .is_some_and(|cwd| same_folder(cwd, workspace))
-                });
+                let mark = match &record {
+                    Some(Record::PermissionMode { origin, .. }) => *origin,
+                    _ => ModeOrigin::Unmarked,
+                };
+                let value = recorded_mode(&object);
+                last_mode = value.map(|mode| (mode, mark));
+                mode = match record {
+                    Some(Record::PermissionMode {
+                        origin: ModeOrigin::QuestionSwitch,
+                        mode: Mode::AcceptEdits,
+                    }) if local_prefix && valid_since.is_none() => Some(SavedMode::QuestionSwitch),
+                    Some(
+                        Record::Prompt { .. }
+                        | Record::PermissionMode {
+                            origin: ModeOrigin::Key,
+                            ..
+                        },
+                    ) if local_shell && index >= valid_since.unwrap_or(0) => {
+                        value.map(SavedMode::PromptOrKey)
+                    }
+                    _ => None,
+                };
             } else if object.contains_key("permissionMode") {
                 last_mode = None;
                 mode = None;
@@ -1430,6 +1464,7 @@ fn decode_through(
             let range = &object["rewind"];
             if let Some(id) = range["cutUuid"].as_str() {
                 let Some(&cut) = positions.get(id) else {
+                    local_prefix = false;
                     continue;
                 };
                 boundary.cut = Some(cut);
@@ -1468,7 +1503,10 @@ fn decode_through(
 /// (fixtures/sessions/rewind-conversation-120x40.json): the records between the two are not
 /// read. A record whose parent is no earlier record of the file follows the one before it, as
 /// every record did before the parents were read.
-fn on_chain(objects: &[(String, Map<String, Value>)], valid_since: &mut usize) -> Vec<bool> {
+fn on_chain(
+    objects: &[(String, Map<String, Value>)],
+    valid_since: &mut Option<usize>,
+) -> Vec<bool> {
     let places: std::collections::HashMap<&str, usize> = objects
         .iter()
         .enumerate()
@@ -1487,7 +1525,7 @@ fn on_chain(objects: &[(String, Map<String, Value>)], valid_since: &mut usize) -
             .filter(|parent| *parent < at)
             .or_else(|| {
                 // Keep the history fallback, but it cannot establish mode ancestry.
-                *valid_since = (*valid_since).max(at);
+                *valid_since = (*valid_since).max(Some(at));
                 at.checked_sub(1)
             });
     }
@@ -1696,7 +1734,11 @@ fn record_from(record: &Map<String, Value>) -> Option<Record> {
         },
         "permission-mode" => Record::PermissionMode {
             mode: recorded_mode(record)?,
-            by_key: record.get("modeKey") == Some(&Value::Bool(true)),
+            origin: match (record.get("modeKey"), record.get("questionSwitch")) {
+                (Some(Value::Bool(true)), None) => ModeOrigin::Key,
+                (None, Some(Value::Bool(true))) => ModeOrigin::QuestionSwitch,
+                _ => ModeOrigin::Unmarked,
+            },
         },
         "attachment"
             if record
@@ -1881,6 +1923,7 @@ fn blocks_from(blocks: &[Value]) -> Option<Vec<Content>> {
 mod tests {
     use super::*;
     use crate::adapters::output::profile::tests::Scratch;
+    use SavedMode::PromptOrKey;
 
     fn mode_store(scratch: &Scratch) -> Projects {
         Projects {
@@ -1964,7 +2007,10 @@ mod tests {
         let store = mode_store(&scratch);
         let saved = save_accept(&store, "parent");
         let mut child = store.fork(&saved, "child", true).unwrap();
-        assert_eq!(child.reopened.saved_mode, Some(Mode::AcceptEdits));
+        assert_eq!(
+            child.reopened.saved_mode,
+            Some(PromptOrKey(Mode::AcceptEdits))
+        );
         child.recorder.command("/help", &[]).unwrap();
         drop(child);
         let child = store.find("child").unwrap();
@@ -1982,15 +2028,125 @@ mod tests {
             .0
             .append(&Record::PermissionMode {
                 mode: Mode::Plan,
-                by_key: true,
+                origin: ModeOrigin::Key,
             })
             .unwrap();
         let mut child = store.fork(&saved, "child", true).unwrap();
-        assert_eq!(child.reopened.saved_mode, Some(Mode::Plan));
+        assert_eq!(child.reopened.saved_mode, Some(PromptOrKey(Mode::Plan)));
         child.recorder.command("/help", &[]).unwrap();
         drop(child);
         let child = store.find("child").unwrap();
         assert_eq!(store.open(&child).unwrap().1.saved_mode, None);
+    }
+
+    #[test]
+    fn resume_mode_question_switch_prefix() {
+        let scratch = Scratch::new("switch-prefix");
+        let workspace = &scratch.0;
+        let line = |v: &Value| with_checksum(v.as_object().unwrap().clone());
+        let local = json!({"uuid":"a","parentUuid":null,"type":"title","title":"Here",
+            "sessionId":"s","cwd":workspace,"entrypoint":"cli"});
+        let switch = json!({"uuid":"b","parentUuid":"a","type":"permission-mode",
+            "sessionId":"s","cwd":workspace,"entrypoint":"cli",
+            "permissionMode":"acceptEdits","questionSwitch":true});
+        let key = json!({"uuid":"k","parentUuid":"b","type":"permission-mode",
+            "sessionId":"s","cwd":workspace,"entrypoint":"cli",
+            "permissionMode":"plan","modeKey":true});
+        let prompt = json!({"uuid":"p","parentUuid":"b","type":"user",
+            "sessionId":"s","cwd":workspace,"entrypoint":"cli","model":"p::m",
+            "message":{"content":"Next."},"permissionMode":"plan"});
+        let read = |rows: &[&Value]| {
+            let bytes = rows
+                .iter()
+                .map(|row| line(row))
+                .collect::<Vec<_>>()
+                .join("\n");
+            decode_records(bytes.as_bytes(), "s", workspace, |_| {}).mode
+        };
+        let switched = Some(SavedMode::QuestionSwitch);
+        assert_eq!(read(&[&local, &switch]), switched);
+        for (field, value, after) in [
+            ("sessionId", json!("other"), None),
+            ("entrypoint", json!("print"), switched),
+            ("cwd", json!(workspace.join("other")), switched),
+            ("type", json!("unknown"), None),
+        ] {
+            let mut bad = local.clone();
+            bad[field] = value;
+            assert_eq!(read(&[&bad, &switch]), None, "{field}");
+            for next in [&key, &prompt] {
+                assert_eq!(read(&[&bad, &switch, next]), Some(PromptOrKey(Mode::Plan)));
+            }
+            bad["uuid"] = json!("c");
+            bad["parentUuid"] = json!("b");
+            assert_eq!(read(&[&local, &switch, &bad]), after, "{field}");
+            bad["parentUuid"] = json!("a");
+            assert_eq!(read(&[&local, &bad, &switch]), switched, "{field}");
+        }
+    }
+
+    #[test]
+    fn resume_mode_question_switch_then_equal_key() {
+        let scratch = Scratch::new("switch-key");
+        let store = mode_store(&scratch);
+        let mut writer = store.create("session");
+        writer
+            .append_prompt(
+                &Record::Prompt {
+                    message: Message::User("Write.".into()),
+                    model: "p::m".into(),
+                },
+                Some(Mode::Default),
+            )
+            .unwrap();
+        writer
+            .append(&Record::PermissionMode {
+                mode: Mode::AcceptEdits,
+                origin: ModeOrigin::QuestionSwitch,
+            })
+            .unwrap();
+        drop(writer);
+        let saved = store.find("session").unwrap();
+        let key = Record::PermissionMode {
+            mode: Mode::AcceptEdits,
+            origin: ModeOrigin::Key,
+        };
+        let (mut writer, reopened) = store.open(&saved).unwrap();
+        assert_eq!(reopened.saved_mode, Some(SavedMode::QuestionSwitch));
+        writer.append(&key).unwrap();
+        writer.append(&key).unwrap();
+        drop(writer);
+        let reopened = store.read(&saved);
+        assert_eq!(reopened.saved_mode, Some(PromptOrKey(Mode::AcceptEdits)));
+        assert_eq!(reopened.records.last(), Some(&key));
+        assert_eq!(reopened.records.len(), 3);
+    }
+
+    #[test]
+    fn resume_mode_copied_question_switch() {
+        let scratch = Scratch::new("copied-switch");
+        let store = mode_store(&scratch);
+        let saved = save_accept(&store, "parent");
+        let prompt = json!({"uuid":"a","parentUuid":null,"type":"user","model":"p::m",
+            "message":{"content":"Write."},"permissionMode":"default"});
+        let switch = json!({"uuid":"b","parentUuid":"a","type":"permission-mode",
+            "permissionMode":"acceptEdits","questionSwitch":true});
+        let line = |mut row: Value| {
+            row["sessionId"] = json!("parent");
+            row["cwd"] = json!(store.workspace);
+            row["entrypoint"] = json!("cli");
+            with_checksum(row.as_object().unwrap().clone())
+        };
+        std::fs::write(&saved.location, [line(prompt), line(switch)].join("\n")).unwrap();
+        let mut child = store.fork(&saved, "child", true).unwrap();
+        assert_eq!(child.reopened.saved_mode, Some(SavedMode::QuestionSwitch));
+        child.recorder.command("/help", &[]).unwrap();
+        drop(child);
+        let child = store.find("child").unwrap();
+        assert_eq!(store.open(&child).unwrap().1.saved_mode, None);
+        let copy = fs::read_to_string(child.location).unwrap();
+        assert!(copy.contains("permission-mode"));
+        assert!(!copy.contains("questionSwitch"));
     }
 
     #[test]
@@ -2013,7 +2169,7 @@ mod tests {
         writer
             .append(&Record::PermissionMode {
                 mode: Mode::AcceptEdits,
-                by_key: false,
+                origin: ModeOrigin::Unmarked,
             })
             .unwrap();
         drop(writer);
@@ -2026,12 +2182,12 @@ mod tests {
         let store = mode_store(&scratch);
         let saved = save_accept(&store, "parent");
         let (mut writer, reopened) = store.open(&saved).unwrap();
-        assert_eq!(reopened.saved_mode, Some(Mode::AcceptEdits));
+        assert_eq!(reopened.saved_mode, Some(PromptOrKey(Mode::AcceptEdits)));
         let before = reopened.history;
         writer
             .append(&Record::PermissionMode {
                 mode: Mode::Plan,
-                by_key: false,
+                origin: ModeOrigin::Unmarked,
             })
             .unwrap();
         drop(writer);
@@ -2041,7 +2197,7 @@ mod tests {
             reopened.records.last(),
             Some(Record::PermissionMode {
                 mode: Mode::Plan,
-                by_key: false
+                origin: ModeOrigin::Unmarked
             })
         ));
         assert_eq!(reopened.history, before);
@@ -2068,7 +2224,7 @@ mod tests {
         writer
             .append(&Record::PermissionMode {
                 mode: Mode::Plan,
-                by_key: true,
+                origin: ModeOrigin::Key,
             })
             .unwrap();
         drop(writer);
@@ -2077,10 +2233,10 @@ mod tests {
             reopened.records.last(),
             Some(Record::PermissionMode {
                 mode: Mode::Plan,
-                by_key: true
+                origin: ModeOrigin::Key
             })
         ));
-        assert_eq!(reopened.saved_mode, Some(Mode::Plan));
+        assert_eq!(reopened.saved_mode, Some(PromptOrKey(Mode::Plan)));
         assert_eq!(reopened.records.len(), 2);
     }
 
@@ -2101,7 +2257,7 @@ mod tests {
                 row(mode.name()),
                 Some(Record::PermissionMode {
                     mode,
-                    by_key: false
+                    origin: ModeOrigin::Unmarked
                 })
             );
         }
@@ -2134,13 +2290,29 @@ mod tests {
             fs::write(&path, lines.join("\n")).unwrap();
             store.open(&saved(&path).unwrap()).unwrap().1.saved_mode
         };
-        assert_eq!(read(&[&accept]), Some(Mode::AcceptEdits));
+        assert_eq!(read(&[&accept]), Some(PromptOrKey(Mode::AcceptEdits)));
         assert_eq!(
             read(&[&accept, &plan, &abandoned, &branch]),
-            Some(Mode::Plan)
+            Some(PromptOrKey(Mode::Plan))
         );
-        assert_eq!(read(&[&accept, &plan, &abandoned]), Some(Mode::AcceptEdits));
+        assert_eq!(
+            read(&[&accept, &plan, &abandoned]),
+            Some(PromptOrKey(Mode::AcceptEdits))
+        );
         for bad in [
+            // A legacy question switch and a plan approval are indistinguishable.
+            line(
+                json!({"uuid":"b","parentUuid":"a","type":"permission-mode","permissionMode":"acceptEdits"}),
+            ),
+            line(
+                json!({"uuid":"b","parentUuid":"a","type":"permission-mode","permissionMode":"acceptEdits","questionSwitch":"true"}),
+            ),
+            line(
+                json!({"uuid":"b","parentUuid":"a","type":"permission-mode","permissionMode":"acceptEdits","questionSwitch":true,"modeKey":true}),
+            ),
+            line(
+                json!({"uuid":"b","parentUuid":"a","type":"permission-mode","permissionMode":"plan","questionSwitch":true}),
+            ),
             line(
                 json!({"uuid":"b","parentUuid":"a","type":"permission-mode","permissionMode":"future"}),
             ),

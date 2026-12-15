@@ -630,7 +630,7 @@ impl Recorder {
         })?;
         self.append(Record::PermissionMode {
             mode,
-            by_key: false,
+            origin: journal::ModeOrigin::Unmarked,
         })
     }
 

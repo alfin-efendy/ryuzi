@@ -54,6 +54,7 @@ use crate::application::workspace::{Opening, Profile};
 use crate::domain::agent;
 use crate::domain::command::Catalog;
 use crate::domain::context::SystemOptions;
+use crate::domain::journal::SavedMode;
 use crate::domain::mention;
 use crate::domain::permission::{self, Kind, Mode, Places, Policy, Rule, Source};
 use crate::domain::renderer::{self, Launch, Pending, Renderer, Verdict, HEALTHY_AFTER};
@@ -230,7 +231,7 @@ fn shell_permissions(
     workspace: &Path,
     launch: &permission::Launch,
     approved: &[PathBuf],
-    saved: Option<Mode>,
+    saved: Option<SavedMode>,
     opening: ModeOpening<'_>,
 ) -> (Policy, Places, Service) {
     let (web_search, sources) = settings::tool_settings(workspace);
@@ -264,19 +265,39 @@ enum ModeOpening<'a> {
 
 fn resumed_mode(
     start: Mode,
-    saved: Option<Mode>,
+    saved: Option<SavedMode>,
     launch: &permission::Launch,
     opening: ModeOpening<'_>,
 ) -> Mode {
     use cli::Reopen::{Continue, Fork, Resume};
     use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
     use ModeOpening::{Launch, Picker};
-    let Some(mode @ (Plan | AcceptEdits)) = saved else {
-        return start;
-    };
     if launch.skip || start == BypassPermissions {
         return start;
     }
+    // MEASURED-5 and MEASURED-6. Only a direct resume also overrides dontAsk.
+    if saved == Some(SavedMode::QuestionSwitch) {
+        return match opening {
+            _ if launch.mode.is_some() => start,
+            Launch(Opener::Shell, Resume(id))
+                if sessions::is_uuid(id) && matches!(start, Default | DontAsk) =>
+            {
+                AcceptEdits
+            }
+            Launch(Opener::Shell, Continue) if start == Default => AcceptEdits,
+            Launch(Opener::Shell, Fork { source, id: None }) if start == Default => {
+                match source.as_ref() {
+                    Resume(id) if sessions::is_uuid(id) => AcceptEdits,
+                    Continue => AcceptEdits,
+                    _ => start,
+                }
+            }
+            _ => start,
+        };
+    }
+    let Some(SavedMode::PromptOrKey(mode @ (Plan | AcceptEdits))) = saved else {
+        return start;
+    };
     // MEASURED-1 through MEASURED-4. The in-shell picker can override an option.
     match opening {
         Picker if mode == Plan => Plan,
@@ -307,7 +328,7 @@ fn shell_actions(
     launch: &permission::Launch,
     approved: &[PathBuf],
     reopen: &cli::Reopen,
-    saved: Option<Mode>,
+    saved: Option<SavedMode>,
 ) -> SharedActions {
     let (policy, places, web_search) = shell_permissions(
         workspace,
