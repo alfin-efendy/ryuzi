@@ -100,11 +100,27 @@ pub struct Client {
     peers: BTreeMap<String, Peer>,
 }
 
+/// The names a started server finds beside the inherited environment (ADR 0046, and ADR 0037 as
+/// amended there): Ryuzi's counterparts of three names the comparator sets
+/// (fixtures/protocols/mcp-client-lifecycle-print.json lists them). A value the configuration
+/// gives under one of these names stays.
+fn session_names(env: &mut BTreeMap<String, String>, workspace: &Path, entrypoint: &str) {
+    for (name, value) in [
+        ("RYUZI", "1".to_owned()),
+        ("RYUZI_ENTRYPOINT", entrypoint.to_owned()),
+        ("RYUZI_PROJECT_DIR", workspace.display().to_string()),
+    ] {
+        env.entry(name.to_owned()).or_insert(value);
+    }
+}
+
 impl Client {
-    pub fn start(configs: Vec<(String, StdioConfig)>, workspace: &Path) -> Self {
+    /// `entrypoint` is the launch's entry point as the journal names it.
+    pub fn start(configs: Vec<(String, StdioConfig)>, workspace: &Path, entrypoint: &str) -> Self {
         let mut peers = BTreeMap::new();
         let mut servers = Vec::new();
-        for (name, config) in configs {
+        for (name, mut config) in configs {
+            session_names(&mut config.env, workspace, entrypoint);
             let mut server = Server {
                 name,
                 display_name: None,
@@ -369,6 +385,16 @@ impl<R: BufRead, W: Write> Protocol<R, W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_started_server_gets_the_session_names() {
+        let mut env = BTreeMap::from([("RYUZI_PROJECT_DIR".to_owned(), "given".to_owned())]);
+        session_names(&mut env, Path::new("ws"), "sdk-cli");
+        assert_eq!(env["RYUZI"], "1");
+        assert_eq!(env["RYUZI_ENTRYPOINT"], "sdk-cli");
+        assert_eq!(env["RYUZI_PROJECT_DIR"], "given");
+        assert_eq!(env.len(), 3);
+    }
 
     fn transcript() -> Vec<Value> {
         let fixture: Value = serde_json::from_str(include_str!(

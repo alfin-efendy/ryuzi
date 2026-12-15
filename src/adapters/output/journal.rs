@@ -57,7 +57,7 @@ pub enum Entrypoint {
 }
 
 impl Entrypoint {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Entrypoint::Print => "sdk-cli",
             Entrypoint::Shell => "cli",

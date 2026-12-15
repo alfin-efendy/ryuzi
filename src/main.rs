@@ -222,7 +222,8 @@ fn main() -> ExitCode {
             )
             .with_web_search(web_search);
             if let Some(servers) = servers {
-                actions = actions.with_mcp(mcp::Client::start(servers, &workspace));
+                let entrypoint = adapters::output::journal::Entrypoint::Print.name();
+                actions = actions.with_mcp(mcp::Client::start(servers, &workspace, entrypoint));
             }
             if options.slash_commands {
                 let (user, project) =
