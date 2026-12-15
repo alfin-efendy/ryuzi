@@ -25,6 +25,7 @@ use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
+mod default_footer;
 mod escape;
 mod panel;
 mod shortcuts;
@@ -3452,6 +3453,9 @@ fn slash_resume_waits_for_the_interrupted_worker() {
     deliver(&mut shell, &release);
     shell.key(Key::Esc);
     assert!(!shell.conversation.busy());
+    // The worker is still held, but the empty composer is idle again
+    // (fixtures/authorization/turn-keys-120x40.json, k-early-enter, cancel).
+    assert_eq!(shell.screen()[39], DEFAULT_FOOTER);
     assert_resume_refused(&mut shell);
     release.send(()).unwrap();
     let until = Instant::now() + Duration::from_secs(5);
@@ -3937,7 +3941,8 @@ fn esc_before_the_first_event_withdraws_the_turn() {
 /// fixtures/terminal/draft-during-retry-wait-120x40.json (evidence
 /// 36de7fbc-56ff-44aa-9bb8-747f13438027): text typed during a wait goes to the composer while the
 /// countdown goes on; the footer shows 'esc to interrupt' only while the draft is empty; after
-/// the reply the draft stays, neither sent nor cleared.
+/// the reply the draft stays, neither sent nor cleared. Default-mode rows follow
+/// fixtures/authorization/turn-keys-120x40.json (k-early-enter and k-early-1).
 #[test]
 fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
     let deltas = vec![
@@ -3950,13 +3955,13 @@ fn a_draft_typed_during_a_retry_wait_stays_in_the_composer() {
     let (mut shell, release) = scripted(&mut boot, deltas, None);
     shell.enter("Say hello.");
     deliver(&mut shell, &release);
-    assert_eq!(shell.screen()[39], "  esc to interrupt");
+    assert_eq!(shell.screen()[39], "  ⏸ manual mode on · esc to interrupt");
     for c in "Draft text".chars() {
         shell.key(Key::Char(c));
     }
     assert_eq!(composer_row(&shell), "❯\u{a0}Draft text");
     assert!(shell.screen()[34].starts_with("✻ 500 Internal server error · retrying in"));
-    assert_eq!(shell.screen()[39], "");
+    assert_eq!(shell.screen()[39], "  ⏸ manual mode on");
     for _ in 0..4 {
         release.send(()).unwrap();
     }
@@ -4953,6 +4958,7 @@ fn esc_inside_an_input_is_a_plain_no() {
     }
 }
 
+const DEFAULT_FOOTER: &str = "  ⏸ manual mode on · ? for shortcuts";
 const ACCEPT_EDITS_FOOTER: &str = "  ⏵⏵ accept edits on (shift+tab to cycle)";
 const PLAN_FOOTER: &str = "  ⏸ plan mode on (shift+tab to cycle)";
 
@@ -6500,17 +6506,22 @@ fn plan_reminder_after_reentry_with_file() {
 
 /// fixtures/authorization/mode-cycle-no-auto-120x40.json: without auto mode, Shift+Tab in the
 /// composer cycles the default mode, acceptEdits and plan mode, each with its footer, and nothing
-/// is drawn on row 35 on the way back to the default mode (ADR 0041's owner edit, D53). Ryuzi's
-/// default footer stays as it was. The mode the cycle reaches decides the next prompt's calls:
-/// acceptEdits runs a mkdir in the workspace without asking.
+/// is drawn on row 35 on the way back to the default mode (ADR 0041's owner edit, D53).
+/// The mode the cycle reaches decides the next prompt's calls. In acceptEdits a mkdir in
+/// the workspace runs without asking.
 #[test]
 fn shift_tab_cycles_the_modes_without_auto_mode() {
     let mut boot = Boot::default();
     let call = bash_call("t1", "mkdir marker", "Create a marker directory");
     let turns = vec![vec![call], text("Done.")];
     let (mut shell, record) = tool_shell(&mut boot, turns, Policy::default(), None);
-    assert_eq!(shell.screen()[39], "");
-    for footer in [ACCEPT_EDITS_FOOTER, PLAN_FOOTER, "", ACCEPT_EDITS_FOOTER] {
+    assert_eq!(shell.screen()[39], DEFAULT_FOOTER);
+    for footer in [
+        ACCEPT_EDITS_FOOTER,
+        PLAN_FOOTER,
+        DEFAULT_FOOTER,
+        ACCEPT_EDITS_FOOTER,
+    ] {
         shell.key(Key::BackTab);
         let screen = shell.screen();
         assert_eq!(screen[39], footer);
@@ -6538,7 +6549,12 @@ fn the_shell_starts_in_its_settings_mode_and_the_cycle_leaves_dont_ask() {
         let (mut shell, _) = tool_shell(&mut boot, Vec::new(), policy, None);
         assert_eq!(shell.screen()[39], footer, "{mode:?}");
         if mode == Mode::DontAsk {
-            for footer in ["", ACCEPT_EDITS_FOOTER, PLAN_FOOTER, ""] {
+            for footer in [
+                DEFAULT_FOOTER,
+                ACCEPT_EDITS_FOOTER,
+                PLAN_FOOTER,
+                DEFAULT_FOOTER,
+            ] {
                 shell.key(Key::BackTab);
                 assert_eq!(shell.screen()[39], footer);
             }
@@ -11329,6 +11345,7 @@ fn waiting_transfer_delivers_once_after_consent() {
     shell.wait(|s| s.conversation.modal());
     assert!(second.requests().is_empty());
     assert_eq!(shell.queue.len(), 1);
+    assert_eq!(shell.screen()[39], " Enter to select · Esc to cancel");
     shell.key(Key::Up);
     shell.key(Key::Enter);
     shell.wait(|s| !s.conversation.busy());

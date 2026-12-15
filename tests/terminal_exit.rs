@@ -103,7 +103,7 @@ fn assert_switched_from_classic(
         "❯\u{a0}".into(),
         rule(),
     ]);
-    // The footer row is blank until M2 and M4 (ADR 0018), so the transcript ends at the rule.
+    expected.push(common::shell::DEFAULT_FOOTER.into());
     let rows = after_shell(capture);
     assert_eq!(rows.len(), expected.len(), "{context}: {rows:?}");
     for (index, (got, want)) in rows.iter().zip(&expected).enumerate() {
@@ -198,7 +198,11 @@ fn exit_paths_under_cmd() {
         "{context}: the Ctrl-C hint lasted {} ms",
         expiry - ctrl_c
     );
-    assert_eq!(row(capture.screen("idle"), 39), "", "{context}");
+    assert_eq!(
+        row(capture.screen("idle"), 39),
+        common::shell::DEFAULT_FOOTER,
+        "{context}"
+    );
     let ctrl_d = capture.input_times("ctrl-d-1")[0];
     assert!(ctrl_d - ctrl_c > 5000, "the test's own pacing");
     assert!(
@@ -232,7 +236,10 @@ fn exit_paths_under_cmd() {
     assert_drawn_cursor(capture.screen("home"), 37, 2, context);
     assert_rows(
         capture.screen("ctrl-d"),
-        &[(37, "❯\u{a0}raft text".into()), (39, String::new())],
+        &[
+            (37, "❯\u{a0}raft text".into()),
+            (39, common::shell::DRAFT_FOOTER.into()),
+        ],
         context,
     );
     assert_rows(
@@ -328,7 +335,7 @@ fn exit_paths_under_cmd() {
     let mut expected = composer_header(1, SIZE.0, &shown);
     expected.push((5, substitute(expect["5"].str(), SIZE.0, &shown)));
     expected.push((37, "❯\u{a0}".into()));
-    expected.push((39, String::new()));
+    expected.push((39, common::shell::DEFAULT_FOOTER.into()));
     assert_rows(switched, &expected, context);
     assert_eq!(capture.exit_code(), 0, "{context}");
     let after = capture.screen("exit");
@@ -481,6 +488,8 @@ fn forced_termination_strikes_and_fallback() {
     assert_shell_modes(kill, false, context);
     let mut expected = notice_1.clone();
     expected.extend(classic_top(&shown));
+    // forced-kill-second-strike.json, launch 3, with mode-cycle-no-auto-120x40.json row 39.
+    expected.push(common::shell::DEFAULT_FOOTER.into());
     assert_eq!(after_shell(&capture), expected, "{context}");
     assert!(pending(&probe).is_empty(), "{context}: pending");
     assert_eq!(strikes(&probe), Some(one_strike.clone()), "{context}");

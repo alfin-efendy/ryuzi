@@ -1685,11 +1685,8 @@ fn notebook_edit_preview_reject_retry_and_accept_edits() {
                 .replace("{dashedRuleFullWidth}", &"╌".repeat(SIZE.0));
             if expected.contains("{pastVerb}") {
                 assert!(actual.contains(" · done "), "{actual}");
-            } else if expected.contains("manual mode on") {
-                // The default mode's footer names the '?' shortcuts, which Ryuzi does not have
-                // (P22 clearance): the row is not compared.
             } else if let Some(prefix) = expected.strip_suffix("{agentsSuffix}") {
-                assert!(actual.starts_with(prefix), "{label}: {actual:?}");
+                assert_eq!(actual, prefix, "{label} row {at}");
             } else if expected.starts_with("● Edit Notebook")
                 && (label == &"replace" || label == &"insert")
             {
@@ -1775,8 +1772,8 @@ fn matches_with_cell_ids(actual: &str, expected: &str) -> bool {
 /// Runs one case of fixtures/authorization/notebook-edit-more-120x40.json on a pseudo console and
 /// compares each step's settled screen with its rows: from the first row listed to the last row
 /// of the screen every listed row, and every other row blank. The rows the fixture's
-/// normalizations name are compared as far as they hold: the footer of the default mode is not
-/// compared (P22 clearance), the row of a call whose prompt is open without its blinking mark,
+/// normalizations name are compared as far as they hold: the footer without the timed agents suffix,
+/// the row of a call whose prompt is open without its blinking mark,
 /// a timed row by its ' · done '. A step marked `"compare": "sequence"` holds a row that wraps
 /// with the workspace's length, so its rows that are not blank are compared in order, a row
 /// that continues an error joined to it. The files are compared with the fixture's
@@ -1861,10 +1858,8 @@ fn notebook_more_case(fixture: &Json, case: &Json) {
     let same = |actual: &str, expected: &str, asking: bool| {
         if expected.contains("{pastVerb}") {
             actual.contains(" · done ")
-        } else if expected.contains("manual mode on") {
-            true
         } else if let Some(prefix) = expected.strip_suffix("{agentsSuffix}") {
-            actual.starts_with(prefix)
+            actual == prefix
         } else if asking && expected.starts_with("● Edit Notebook") {
             actual.ends_with(&expected['●'.len_utf8()..])
         } else {
@@ -2208,10 +2203,8 @@ fn bash_shapes_questions_and_escape() {
         for label in ["question", "afterEscape"] {
             let screen = capture.screen(label);
             for (at, expected) in fixture_rows(&case[label], SIZE.0, "") {
-                // ADR 0025 leaves the default shortcuts footer blank. ADR 0003
-                // shortens the first reason by six cells at 120 columns.
+                // ADR 0003 shortens the first reason by six cells at 120 columns.
                 let expected = expected
-                    .replace("  ⏸ manual mode on · ? for shortcuts", "")
                     .replace("dangerous removal.", "dangerous removal. Read the")
                     .replace("│ Read the command,", "│ command,")
                     .replace("{ws}", &ws.display().to_string())
@@ -2480,9 +2473,7 @@ fn assert_bash_row(step: usize, index: usize, template: &str, actual: &str) {
             "{actual}"
         ),
         (1, 37) => assert_eq!(actual.replace('\u{a0}', " "), template),
-        // Ryuzi has no shortcuts footer (Shell::mode_footer). Check the entire
-        // empty row after the last shell leaves, including any stale management hint.
-        (5, 39) => assert_eq!(actual, ""),
+        (5, 39) => assert_eq!(actual, template.trim_end_matches("{agentsSuffix}")),
         _ => {
             let pattern = regex::escape(template)
                 .replace(r"\{pastVerb\}", "Worked")

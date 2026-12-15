@@ -471,11 +471,7 @@ fn assert_step_rows(
             .replace("Claude Code", PRODUCT)
             .replace("Claude", PRODUCT);
         if i == 39 {
-            // ADR 0025 omits shortcuts, agents view and default-mode manual indicator.
-            want = want
-                .replace(" · ← for agents", "")
-                .replace("  ⏸ manual mode on · ? for shortcuts", "")
-                .replace("  ⏸ manual mode on", "");
+            want = want.replace(" · ← for agents", "");
         }
         // ADR 0025 omits the comparator's effort-level hint above the composer rule on s6-invalid.
         if i == 35 && want.trim() == "◐ medium · /effort" && actual.is_empty() {

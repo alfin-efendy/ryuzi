@@ -146,19 +146,13 @@ fn replay(id: &str) {
     let check = |label: &str, rows: &Json| {
         let screen = capture.screen(label);
         for (at, expected) in fixture_rows(rows, 120, "") {
-            // ADR 0025 omits shortcuts and the agents view in the footer.
+            // Only the timed agents suffix is omitted (ADR 0025).
             let expected = expected
                 .replace("{home}", &home)
                 .replace("{homePosix}", &posix)
                 .replace("{dashedRuleFullWidth}", &"╌".repeat(120))
                 .replace("{upperRuleFullWidth}", &"▔".repeat(120))
-                .replace(" · ← for agents", "")
-                .replace("  ⏸ manual mode on · ? for shortcuts", "")
-                .replace(
-                    "  ⏸ manual mode on · esc to interrupt",
-                    "  esc to interrupt",
-                )
-                .replace("  ⏸ manual mode on", "");
+                .replace(" · ← for agents", "");
             let actual = row(screen, at).replace('\u{a0}', " ");
             let unblink = |s: &str| s.trim_end().replacen('●', " ", 1);
             assert_eq!(

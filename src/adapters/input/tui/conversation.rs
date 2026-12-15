@@ -4409,17 +4409,17 @@ impl Conversation {
         }
     }
 
-    pub fn shell_footer(&self) -> Option<String> {
-        if let Some(running) = &self.running {
-            if running.cancel.foreground().is_some() {
-                return Some("  ⏸ manual mode on · esc to interrupt".into());
-            }
+    pub fn shell_footer(&self) -> String {
+        let mode = view::MANUAL_MODE;
+        if self.busy() {
+            format!("{mode} · esc to interrupt")
         } else if let Some(count @ 1..) = self.background_count() {
             // chunk-jg1bzv5f.js, LAn (local_bash).
             let noun = if count == 1 { "shell" } else { "shells" };
-            return Some(format!("  ⏸ manual mode on · {count} {noun} · ↓ to manage"));
+            format!("{mode} · {count} {noun} · ↓ to manage")
+        } else {
+            format!("{mode} · ? for shortcuts")
         }
-        None
     }
 
     /// Stop worker appends before signalling cancellation. The initial

@@ -427,9 +427,21 @@ fn draft_area(height: usize) -> usize {
     (height / 2).saturating_sub(5).max(3)
 }
 
+pub(super) const MANUAL_MODE: &str = "  ⏸ manual mode on";
+
+/// The manual footer stays on one line. Below 80 columns its clipping is not measured.
+fn manual_row(footer: &str, width: usize) -> Option<String> {
+    footer
+        .starts_with(MANUAL_MODE)
+        .then(|| footer.chars().take(width).collect())
+}
+
 /// The footer row's hint wrapped at spaces to the draft's text width, two cells in: two rows
 /// below 30 columns for the Ctrl+C hint (fixtures/terminal/ctrl-c-hint-narrow-widths.json).
 fn footer_rows(footer: &str, width: usize) -> Vec<String> {
+    if let Some(row) = manual_row(footer, width) {
+        return vec![row];
+    }
     wrap::words(footer.trim_start(), text_width(width))
         .into_iter()
         .map(|row| format!("  {row}"))
@@ -1221,15 +1233,16 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         return rows;
     }
     let left = frame.footer.as_deref().unwrap_or_default();
+    let left_only = || manual_row(left, width).unwrap_or_else(|| left.to_owned());
     let footer = match &frame.notice {
         Some(notice) => {
             let used = wrap::cells(left) + wrap::cells(notice);
             match width.saturating_sub(2).checked_sub(used) {
                 Some(pad) => format!("{left}{}{notice}", " ".repeat(pad)),
-                None => left.to_owned(),
+                None => left_only(),
             }
         }
-        None => left.to_owned(),
+        None => left_only(),
     };
     rows.push(footer);
     rows

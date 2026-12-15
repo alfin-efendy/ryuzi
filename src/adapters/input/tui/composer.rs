@@ -272,7 +272,7 @@ pub struct Composer {
     esc: Option<Instant>,
     empty_esc: Option<Instant>,
     editor_hint: Option<Instant>,
-    picker_hints: Option<(Instant, Option<String>)>,
+    picker_effort: Option<(Instant, String)>,
     /// The placeholder of the last long paste, and when it was pasted.
     paste_hint: Option<(String, Instant)>,
     pastes: usize,
@@ -1297,11 +1297,11 @@ impl Composer {
         self.empty_esc = over(self.empty_esc, ESC_WINDOW);
         self.editor_hint = over(self.editor_hint, EDITOR_HINT);
         if self
-            .picker_hints
+            .picker_effort
             .as_ref()
             .is_some_and(|(end, _)| now >= *end)
         {
-            self.picker_hints = None;
+            self.picker_effort = None;
         }
         self.paste_hint = self
             .paste_hint
@@ -1321,7 +1321,7 @@ impl Composer {
             self.exit.map(|(_, since)| since + EXIT_WINDOW),
             self.esc.map(|since| since + ESC_WINDOW),
             self.editor_hint.map(|since| since + EDITOR_HINT),
-            self.picker_hints.as_ref().map(|(end, _)| *end),
+            self.picker_effort.as_ref().map(|(end, _)| *end),
             self.paste_hint
                 .as_ref()
                 .map(|(_, since)| *since + PASTE_HINT),
@@ -1332,14 +1332,9 @@ impl Composer {
         .min()
     }
 
-    /// Launches 5 and 6: /resume keeps the first composer's clock.
-    pub fn after_picker(&mut self, started: Instant, effort: Option<String>) {
-        let end = started + Duration::from_secs(10);
-        self.picker_hints = (Instant::now() < end).then_some((end, effort));
-    }
-
-    pub fn agents_hint(&self) -> Option<&'static str> {
-        (self.picker_hints.is_some() && self.draft.is_empty()).then_some("  ← for agents")
+    /// Only the launch picker shows a timed effort notice. /resume clears it.
+    pub fn after_picker(&mut self, effort: Option<String>) {
+        self.picker_effort = effort.map(|text| (Instant::now() + Duration::from_secs(10), text));
     }
 
     /// The hint on the left of the footer row.
@@ -1359,7 +1354,7 @@ impl Composer {
         }
         self.editor_hint
             .map(|_| format!("ctrl+g to edit in {}", editor_name()))
-            .or_else(|| self.picker_hints.as_ref()?.1.clone())
+            .or_else(|| self.picker_effort.as_ref().map(|(_, text)| text.clone()))
     }
 }
 

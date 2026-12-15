@@ -22,6 +22,11 @@ use super::json::{quote, Json};
 /// fixtures/terminal/first-run-120x40.json, the header text starts in column 12.
 pub const LOGO: [&str; 3] = [" ▀▀▀▀▀▜█▌ ", "   ▜▄▄▛▘  ", "    ▝▜▖   "];
 
+/// Default-mode row 39 in authorization/mode-cycle-no-auto-120x40.json (12 s later)
+/// and authorization/turn-keys-120x40.json (k-early-1, with a draft).
+pub const DEFAULT_FOOTER: &str = "  ⏸ manual mode on · ? for shortcuts";
+pub const DRAFT_FOOTER: &str = "  ⏸ manual mode on";
+
 /// The product identity that replaces the comparator's in fixture rows (ADR 0001).
 pub const PRODUCT: &str = "Ryuzi";
 pub const COMMAND: &str = "ryuzi";

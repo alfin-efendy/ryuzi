@@ -20,9 +20,7 @@ use std::thread;
 const PLAN: &str = "  ⏸ plan mode on (shift+tab to cycle)";
 
 fn footer(text: &str) -> &str {
-    // ADR 0025 and terminal_shell: the shortcuts and agents views are not offered.
     text.trim_end_matches("{agentsSuffix}")
-        .trim_end_matches("  ⏸ manual mode on · ? for shortcuts")
 }
 
 /// plan-mode-120x40.expected.planFile and plan-ctrlg-and-names-120x40, w9-e2-names.
@@ -669,13 +667,7 @@ fn plan_substitute(raw: &str, shown_path: &str, columns: usize) -> String {
     s
 }
 
-fn assert_plan_rows(
-    screen: &Json,
-    rows: &Json,
-    shown_path: &str,
-    skip_default_footer: bool,
-    context: &str,
-) {
+fn assert_plan_rows(screen: &Json, rows: &Json, shown_path: &str, context: &str) {
     for (i, raw) in fixture_rows(rows, 120, "") {
         if raw.contains("{pastVerb}")
             || raw.contains("{logo}")
@@ -690,10 +682,6 @@ fn assert_plan_rows(
             continue;
         }
         let expected = plan_substitute(&raw, shown_path, 120);
-        if skip_default_footer && i == 39 && expected.contains("manual mode on") {
-            assert_eq!(row(screen, i), "", "{context} row {i}");
-            continue;
-        }
         let actual = row(screen, i).replace('\u{a0}', " ");
         assert_eq!(actual, expected, "{context} row {i}");
     }
@@ -779,7 +767,6 @@ fn plan_dialog_no_auto() {
             cap.screen("dialog"),
             &steps_spec[0]["rows"],
             &shown,
-            false,
             "w9-e1-accept dialog",
         );
         assert!(
@@ -790,14 +777,12 @@ fn plan_dialog_no_auto() {
             cap.screen("arrows"),
             &steps_spec[1]["rows"],
             &shown,
-            false,
             "w9-e1-accept arrows",
         );
         assert_plan_rows(
             cap.screen("done"),
             &steps_spec[2]["rows"],
             &shown,
-            false,
             "w9-e1-accept done",
         );
         // The draft spacer is NBSP. row() removes ASCII padding only.
@@ -876,19 +861,12 @@ fn plan_dialog_no_auto() {
         let plan_file = plan_file_in(&probe.profile);
         let shown = plan_shown(&probe.home, &plan_file);
         if !nav.is_empty() {
-            assert_plan_rows(
-                cap.screen("nav"),
-                &case["rows"]["after Down"],
-                &shown,
-                false,
-                name,
-            );
+            assert_plan_rows(cap.screen("nav"), &case["rows"]["after Down"], &shown, name);
         }
         assert_plan_rows(
             cap.screen("done"),
             &case["rows"]["after Shift+Tab"],
             &shown,
-            false,
             name,
         );
         let requests = mock.finish();
@@ -951,14 +929,12 @@ fn plan_dialog_no_auto() {
             cap.screen("typed"),
             &case["rows"]["after typing"],
             &shown,
-            false,
             "w9-e1-feedback typed",
         );
         assert_plan_rows(
             cap.screen("done"),
             &case["rows"]["after Shift+Tab"],
             &shown,
-            false,
             "w9-e1-feedback done",
         );
         let requests = mock.finish();
@@ -1037,7 +1013,6 @@ fn plan_dialog_no_auto() {
                 cap.screen(label),
                 &case["rows"][key],
                 &shown,
-                true,
                 &format!("w9-e1-tall {label}"),
             );
         }
@@ -1105,7 +1080,6 @@ fn plan_dialog_empty_shift_tab() {
         cap.screen("done"),
         &case["rows"]["after Shift+Tab"],
         &shown,
-        false,
         "w10-e4-shifttab3",
     );
     let requests = mock.finish();
@@ -1190,14 +1164,12 @@ fn plan_dialog_no_auto_outcomes() {
             cap.screen("dialog1"),
             &steps_spec[0]["rows"],
             &shown,
-            false,
             "w10-e4-enter3 dialog1",
         );
         assert_plan_rows(
             cap.screen("focus3"),
             &steps_spec[1]["rows"],
             &shown,
-            false,
             "w10-e4-enter3 focus3",
         );
         assert_drawn_cursor(cap.screen("focus3"), 36, 8, "w10-e4-enter3 focus3 cursor");
@@ -1205,7 +1177,6 @@ fn plan_dialog_no_auto_outcomes() {
             cap.screen("typed"),
             &steps_spec[2]["rows"],
             &shown,
-            false,
             "w10-e4-enter3 typed",
         );
         assert_drawn_cursor(cap.screen("typed"), 36, 24, "w10-e4-enter3 typed cursor");
@@ -1213,14 +1184,12 @@ fn plan_dialog_no_auto_outcomes() {
             cap.screen("dialog2"),
             &steps_spec[3]["rows"],
             &shown,
-            false,
             "w10-e4-enter3 dialog2",
         );
         assert_plan_rows(
             cap.screen("done"),
             &steps_spec[4]["rows"],
             &shown,
-            false,
             "w10-e4-enter3 done",
         );
         let requests = mock.finish();
@@ -1308,7 +1277,6 @@ fn plan_dialog_no_auto_outcomes() {
             cap.screen("stopped"),
             &case["rows"]["after Enter"],
             &shown,
-            false,
             label,
         );
         let requests = mock.finish();
@@ -1386,7 +1354,6 @@ fn plan_dialog_no_auto_outcomes() {
             cap.screen("done"),
             &case["rows"]["after Enter"],
             &shown,
-            true,
             "w10-e4-choice2",
         );
         assert!(!note.exists(), "default mode must ask before Write");
@@ -1483,12 +1450,11 @@ fn plan_dialog_without_plan_file() {
             cap.screen("dialog"),
             &empty_yes["rows"]["dialog"],
             "",
-            true,
             "e12-empty-yes dialog",
         );
         assert_eq!(row(cap.screen("done"), 8), "● Exited plan mode");
         assert_eq!(row(cap.screen("done"), 10), "● Coding done.");
-        assert_eq!(row(cap.screen("done"), 39), "");
+        assert_eq!(row(cap.screen("done"), 39), common::shell::DEFAULT_FOOTER);
         let requests = mock.finish();
         assert_eq!(requests.len(), 2);
         let msgs = requests[1]["messages"].as_array().unwrap();

@@ -4,7 +4,7 @@
 //! substitutions (ADR 0001, ADR 0005, ADR 0018). Header row 2 shows the Active Model's ID and the
 //! billing label of its credential; the notice under the header names the project settings file
 //! only when that file supplied the Model, and Ctrl+O shows it in the detailed transcript. The
-//! comparator's auto-mode notice, effort row and mode footer are other entries' (ADR 0018), so the
+//! comparator's auto-mode notice and effort row are other entries' (ADR 0018), so the
 //! origin notice is the only one and takes row 5, as on the comparator when it is the only one
 //! (evidence 9073b279-a8ab-44a8-8a15-b92411b8c6d4, a-project-haiku). No launch sends a request.
 //!
@@ -63,6 +63,7 @@ fn composer(workspace: &str, model: &str, notice: Option<&str>) -> Vec<(usize, S
         rows.push((5, format!("▎ {notice}")));
     }
     rows.extend([(36, rule()), (37, "❯\u{a0}".to_owned()), (38, rule())]);
+    rows.push((39, common::shell::DEFAULT_FOOTER.into()));
     rows
 }
 
@@ -204,6 +205,7 @@ fn a_model_option_on_an_unknown_provider_opens_the_shell_and_refuses_a_prompt() 
         (36, rule()),
         (37, "❯\u{a0}".to_owned()),
         (38, rule()),
+        (39, common::shell::DEFAULT_FOOTER.into()),
     ]);
     assert_screen(capture.screen("refused"), &rows, "refused");
     assert_eq!(capture.exit_code(), 0);

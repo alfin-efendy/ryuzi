@@ -239,13 +239,7 @@ fn replay(id: &str) {
                 .replace("{dashedRuleFullWidth}", &"╌".repeat(120))
                 // Ryuzi has no switchable tabs in the q-slash Usage panel.
                 .replace("←/→ to switch · ", "")
-                .replace(" · ← for agents", "")
-                .replace("  ⏸ manual mode on · ? for shortcuts", "")
-                .replace(
-                    "  ⏸ manual mode on · esc to interrupt",
-                    "  esc to interrupt",
-                )
-                .replace("  ⏸ manual mode on", "");
+                .replace(" · ← for agents", "");
             if ran {
                 expected = expected.replace(" · 1 failed", "");
             }

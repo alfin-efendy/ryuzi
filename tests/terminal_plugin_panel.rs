@@ -40,7 +40,8 @@ fn expected(step: usize, header: &Json, panel: &Json) -> Vec<(usize, String)> {
         0 => {
             // The menu lacks /plugin-authoring and /doctor. Its two remaining
             // entries end at row 35 and descriptions start in column 23.
-            for i in [32, 34, 35, 39] {
+            rows[39] = common::shell::DRAFT_FOOTER.into();
+            for i in [32, 34, 35] {
                 rows[i].clear();
             }
             rows[34] = std::mem::take(&mut rows[31]).replace(
@@ -96,7 +97,7 @@ fn expected(step: usize, header: &Json, panel: &Json) -> Vec<(usize, String)> {
             // retains its non-breaking spacer, distinct from ASCII padding.
             rows[6] = std::mem::take(&mut rows[10]);
             rows[37].push('\u{a0}');
-            rows[39].clear();
+            rows[39] = common::shell::DEFAULT_FOOTER.into();
         }
         _ => unreachable!(),
     }

@@ -3,8 +3,8 @@
 //! substitutions (seams S2 and S4): editing in the fullscreen and the classic renderer at 120x40
 //! and 80x24, resizing with a draft, and the lone-Esc hold with its Esc-key pairs.
 //!
-//! Rows that depend on an Active Model (header row 2's labels, the effort notice, the mode footer
-//! and its agents suffix, the auto-mode notice) wait for M2 and M4 (ADR 0018) and are blank here.
+//! Default-mode footers follow authorization/mode-cycle-no-auto-120x40.json and
+//! authorization/turn-keys-120x40.json. The timed agents suffix is omitted (ADR 0025).
 //! Enter submits a draft that is not a command (P06); the probe's profile selects no Model, so the
 //! prompt is echoed with the no-model row and nothing is sent (ADR 0010 part 2).
 //!
@@ -23,6 +23,7 @@ use common::shell::{
     composer_header, ending_at, inverse_cells, keys, keys_apart, paste, raw, resize, row, sleep,
     substitute, text, tree, wait_exit, wait_for, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
 };
+use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
 const EDITOR_HINT: &str = "ctrl+g to edit in Notepad";
 const ESC_HINT: &str = "esc again to clear";
@@ -275,7 +276,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
         assert_shell_modes(first, true, &context);
         assert_screen(
             first,
-            &fullscreen_rows(size, &shown, &["❯\u{a0}".into()], None, ""),
+            &fullscreen_rows(size, &shown, &["❯\u{a0}".into()], None, DEFAULT_FOOTER),
             &context,
         );
         assert_drawn_cursor(first, size.1 - 3, 2, &context);
@@ -293,7 +294,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
             };
             let footer = match edit.label.as_str() {
                 "s12" => PASTE_HINT,
-                _ => "",
+                _ => DRAFT_FOOTER,
             };
             let expected = |hint: bool| {
                 fullscreen_rows(
@@ -326,7 +327,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
         assert!(capture.snapshot_time("paste-hint-over") - block > 8300);
         assert_screen(
             over,
-            &fullscreen_rows(size, &shown, &last.draft, None, ""),
+            &fullscreen_rows(size, &shown, &last.draft, None, DRAFT_FOOTER),
             &format!("{context}: after the paste hint"),
         );
 
@@ -339,7 +340,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
         );
         assert_screen(
             capture.screen("window-1"),
-            &fullscreen_rows(size, &shown, &empty, None, ""),
+            &fullscreen_rows(size, &shown, &empty, None, DEFAULT_FOOTER),
             &format!("{context}: hint window over"),
         );
 
@@ -351,7 +352,7 @@ fn composer_editing_in_the_fullscreen_renderer() {
         };
         assert_screen(
             capture.screen("shift-enter"),
-            &submitted(fullscreen_rows(size, &shown, &empty, None, "")),
+            &submitted(fullscreen_rows(size, &shown, &empty, None, DEFAULT_FOOTER)),
             &format!("{context}: Shift+Enter"),
         );
         assert_drawn_cursor(capture.screen("shift-enter"), size.1 - 3, 2, &context);
@@ -360,7 +361,13 @@ fn composer_editing_in_the_fullscreen_renderer() {
         let kitty = vec!["❯\u{a0}kitty".to_string(), String::new()];
         assert_screen(
             capture.screen("kitty-newline"),
-            &submitted(fullscreen_rows(size, &shown, &kitty, Some(EDITOR_HINT), "")),
+            &submitted(fullscreen_rows(
+                size,
+                &shown,
+                &kitty,
+                Some(EDITOR_HINT),
+                DRAFT_FOOTER,
+            )),
             &format!("{context}: CSI 13;2u"),
         );
         assert_drawn_cursor(capture.screen("kitty-newline"), size.1 - 3, 2, &context);
@@ -434,10 +441,14 @@ fn composer_hints_last_their_periods() {
     // The draft has two rows, so the indicator row is 34.
     let indicator = |label: &str| row(capture.screen(label), 34);
     assert_eq!(indicator("editor-hint"), "", "editor hint gone");
-    assert_eq!(row(capture.screen("paste-hint"), 39), "", "paste hint gone");
+    assert_eq!(
+        row(capture.screen("paste-hint"), 39),
+        DRAFT_FOOTER,
+        "paste hint gone"
+    );
     assert_eq!(
         row(capture.screen("ctrl-c-hint"), 39),
-        "",
+        DEFAULT_FOOTER,
         "Ctrl-C hint gone"
     );
     assert_eq!(capture.exit_code(), 0);
@@ -466,7 +477,7 @@ fn composer_pastes_up_to_800_characters_inline() {
         wait_exit("exit"),
     ];
     let capture = probe.launch(&workspace, size, &steps);
-    for (index, label, footer) in [(0, "800", ""), (1, "801", PASTE_HINT)] {
+    for (index, label, footer) in [(0, "800", DRAFT_FOOTER), (1, "801", PASTE_HINT)] {
         let step = &limit[index];
         let draft: Vec<String> = step["draftRows"]
             .strings()
@@ -530,7 +541,7 @@ fn composer_editing_in_the_classic_renderer() {
         let empty = vec!["❯\u{a0}".to_string()];
         assert_screen(
             first,
-            &classic_rows(columns, 0, &shown, &empty, "", None),
+            &classic_rows(columns, 0, &shown, &empty, DEFAULT_FOOTER, None),
             &context,
         );
         let start = &fixture["steps"][0]["drawnCursor"];
@@ -549,7 +560,7 @@ fn composer_editing_in_the_classic_renderer() {
             let multiline = edit.draft.len() > 1;
             let left = match edit.label.as_str() {
                 "s12" => PASTE_HINT,
-                _ => "",
+                _ => DRAFT_FOOTER,
             };
             let right = match multiline {
                 true => timed(ctrl_j, 5000, at),
@@ -585,7 +596,7 @@ fn composer_editing_in_the_classic_renderer() {
         let kitty = vec!["❯\u{a0}kitty".to_string(), String::new()];
         assert_screen(
             capture.screen("kitty-newline"),
-            &classic_rows(columns, 0, &shown, &kitty, "", Some(EDITOR_HINT)),
+            &classic_rows(columns, 0, &shown, &kitty, DRAFT_FOOTER, Some(EDITOR_HINT)),
             &format!("{context}: CSI 13;2u"),
         );
         assert_drawn_cursor(capture.screen("kitty-newline"), 7, 2, &context);
@@ -649,7 +660,7 @@ fn resize_with_a_draft_under_cmd() {
         let check_wide = |label: &str, column: usize| {
             let screen = capture.screen(label);
             let hint = timed(ctrl_j, 5000, at(label));
-            let rows = fullscreen_rows((120, 40), &shown, &before, None, "");
+            let rows = fullscreen_rows((120, 40), &shown, &before, None, DRAFT_FOOTER);
             assert_rows(screen, &rows, &format!("{context}: {label}"));
             if let Some(hint) = hint {
                 let indicator = if hint {
@@ -673,7 +684,7 @@ fn resize_with_a_draft_under_cmd() {
             indicator.is_empty() || indicator == ending_at(EDITOR_HINT, 78),
             "{context}: indicator {indicator:?}"
         );
-        assert_eq!(row(narrow, 23), "", "{context}: footer");
+        assert_eq!(row(narrow, 23), DRAFT_FOOTER, "{context}: footer");
         assert_drawn_cursor(narrow, 21, 50, &format!("{context}: at 80x24"));
 
         check_wide("wide", 10);
@@ -780,11 +791,15 @@ fn lone_esc_hold_and_meta_pairs() {
         let context = format!("{renderer}: Esc with a draft");
         assert_screen(
             capture.screen("esc-1"),
-            &frame(&draft, Some(ESC_HINT), ""),
+            &frame(&draft, Some(ESC_HINT), DRAFT_FOOTER),
             &context,
         );
         assert_drawn_cursor(capture.screen("esc-1"), prompt_row, 12, &context);
-        assert_screen(capture.screen("esc-2"), &frame(&empty, None, ""), &context);
+        assert_screen(
+            capture.screen("esc-2"),
+            &frame(&empty, None, DEFAULT_FOOTER),
+            &context,
+        );
         assert_drawn_cursor(capture.screen("esc-2"), prompt_row, 2, &context);
         assert_held(&capture, "esc-1", &["draft"], &context);
         assert_held(&capture, "esc-2", &[], &context);

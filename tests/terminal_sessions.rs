@@ -617,7 +617,10 @@ fn permission_mode_dont_ask_on_launch() {
         &permission_mode_rows(start),
         "dontAsk",
     );
-    assert_eq!(row(capture.screen("cycled"), 39), "");
+    assert_eq!(
+        row(capture.screen("cycled"), 39),
+        common::shell::DEFAULT_FOOTER
+    );
     assert_eq!(fs::read_to_string(note).unwrap(), "alpha\n");
     let requests = mock.finish();
     assert_eq!(requests.len(), 2);
@@ -682,7 +685,10 @@ fn permission_mode_plan_over_user_settings_on_launch() {
         );
     }
     assert_eq!(row(capture.screen("returned"), 39), expected[3].1);
-    assert_eq!(row(capture.screen("cycled"), 39), "");
+    assert_eq!(
+        row(capture.screen("cycled"), 39),
+        common::shell::DEFAULT_FOOTER
+    );
     assert!(!note.exists());
     assert_eq!(mock.finish().len(), 1);
 }
@@ -1327,6 +1333,7 @@ fn previous_session_asks_before_sending_history_to_another_provider() {
         post("before yes", &url),
         keys("yes", &["Up", "Enter"]),
         post("after yes", &url),
+        sleep("after ten seconds", 10600),
         raw("follow up", "Follow up.\r"),
         wait_for("finished", "Follow-up reply."),
     ];
@@ -1360,7 +1367,13 @@ fn previous_session_asks_before_sending_history_to_another_provider() {
     };
     question("question");
     assert_eq!(counts[0], 0);
-    for i in 0..39 {
+    // The declined transfer restores the whole composer, including the idle
+    // row from authorization/mode-cycle-no-auto-120x40.json.
+    assert_eq!(
+        row(capture.screen("current"), 39),
+        common::shell::DEFAULT_FOOTER
+    );
+    for i in 0..SIZE.1 {
         assert_eq!(
             row(capture.screen("no"), i),
             row(capture.screen("current"), i),
@@ -1371,6 +1384,11 @@ fn previous_session_asks_before_sending_history_to_another_provider() {
     question("question again");
     assert_eq!(counts[2], 0);
     let restored = capture.screen("yes");
+    assert_eq!(row(restored, 39), common::shell::DEFAULT_FOOTER);
+    assert_eq!(
+        row(capture.screen("after ten seconds"), 39),
+        common::shell::DEFAULT_FOOTER
+    );
     for line in ["Original prompt.", "Original reply."] {
         assert!((0..36).any(|i| row(restored, i).contains(line)));
     }
@@ -2335,6 +2353,39 @@ fn checked_journal_record(line: &str) -> serde_json::Value {
     serde_json::from_str(&body).unwrap()
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn slash_resume_clears_launch_effort() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mock = MockProvider::start(&probe.dir("mock"), "Reply.");
+    let env = environment(&mock);
+    for prompt in ["Alpha topic.", "Bravo topic."] {
+        probe.launch_with(&[], &ws, SIZE, &prompt_steps(prompt, "Reply."), &env);
+    }
+    let mut steps = vec![
+        wait_for("list", "Bravo topic."),
+        keys("launch", &["Enter"]),
+        wait_for("effort", "◐ medium · /effort"),
+        common::shell::raw("again", "/resume\r"),
+        wait_for("picker", "Resume session"),
+        keys("selected", &["Enter"]),
+        wait_for("switched", "❯ Alpha topic."),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(&["--resume"], &ws, SIZE, &steps, &env);
+    assert_eq!(capture.exit_code(), 0);
+    assert!(capture.snapshot_time("switched") - capture.input_times("launch")[0] < 10000);
+    assert_eq!(row(capture.screen("switched"), 35), "");
+    for label in ["effort", "selected", "switched"] {
+        assert_eq!(
+            row(capture.screen(label), 39),
+            common::shell::DEFAULT_FOOTER
+        );
+    }
+}
+
 /// sessions/resume-picker-and-continue-120x40.json, launches 6 and 7.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
@@ -2407,19 +2458,25 @@ fn slash_resume_cancels_then_replaces_the_transcript_in_place() {
             }
         }
     }
-    for label in ["cancel", "selected"] {
-        assert_eq!(row(capture.screen(label), 39), "  ← for agents");
-    }
-    assert!(!row(capture.screen("again"), 39).contains("← for agents"));
+    assert_eq!(
+        row(capture.screen("cancel"), 39),
+        common::shell::DEFAULT_FOOTER
+    );
+    assert_eq!(
+        row(capture.screen("again"), 39),
+        common::shell::DRAFT_FOOTER
+    );
     assert_eq!(row(capture.screen("expired"), 35), "");
-    assert_eq!(row(capture.screen("expired"), 39), "");
-    let start = capture.output_time_of(MODEL, 0).unwrap();
-    let expiry = capture
-        .output_times()
-        .into_iter()
-        .find(|&at| at > capture.snapshot_time("selected"))
-        .unwrap();
-    assert!((9500..=10500).contains(&(expiry - start)));
+    assert_eq!(
+        row(capture.screen("expired"), 39),
+        common::shell::DEFAULT_FOOTER
+    );
+    // Without the timed agents suffix, /resume has no ten-second footer change.
+    assert!(capture.snapshot_time("expired") - capture.snapshot_time("selected") >= 10000);
+    assert_eq!(
+        row(capture.screen("selected"), 39),
+        row(capture.screen("expired"), 39)
+    );
     assert_screen(capture.screen("after-exit"), &hint_rows(U), "selected");
     assert_eq!(requested(&mock), [MODEL; 3]);
     let history = probe.history();
@@ -2680,14 +2737,14 @@ fn bare_resume_lists_previews_and_reopens_only_shell_sessions_in_this_project() 
     let resumed = probe.launch_with(&args, &a, SIZE, &steps, &env);
     assert_eq!(resumed.exit_code(), 0);
     let start = resumed.screen("composer");
-    // ADR 0025 leaves the default footer blank instead of advertising auto mode.
+    // authorization/mode-cycle-no-auto-120x40.json without the timed agents suffix.
     for label in ["select", "before expiry"] {
         let screen = resumed.screen(label);
         assert_eq!(row(screen, 35), format!("{:>118}", "◐ medium · /effort"));
-        assert_eq!(row(screen, 39), "  ← for agents");
+        assert_eq!(row(screen, 39), common::shell::DEFAULT_FOOTER);
     }
     assert_eq!(row(start, 35), "");
-    assert_eq!(row(start, 39), "");
+    assert_eq!(row(start, 39), common::shell::DEFAULT_FOOTER);
     // The terminal diff can position the cursor between words of the same line.
     let first = resumed
         .output_time_of("/effort", resumed.input_times("select")[0])

@@ -2166,10 +2166,9 @@ impl Shell<'_> {
         picked: bool,
     ) -> io::Result<Ending> {
         let mut drawing = self.open(console, renderer, None)?;
-        let started = Instant::now();
         if picked && renderer == Renderer::Fullscreen {
             self.composer
-                .after_picker(started, self.conversation.effort_notice());
+                .after_picker(self.conversation.effort_notice());
         }
         // On launch the restored entries have never been printed on the classic
         // screen. Switching renderers later keeps the current transcript position.
@@ -2194,7 +2193,7 @@ impl Shell<'_> {
                                 drawing.shown = None;
                                 first = picker || !switched;
                                 if picker && matches!(drawing.screen, Screen::Fullscreen(_)) {
-                                    self.composer.after_picker(started, None);
+                                    self.composer.after_picker(None);
                                 }
                                 if !switched {
                                     continue;
@@ -2400,8 +2399,7 @@ impl Shell<'_> {
                 .footer()
                 .map(str::to_owned)
                 .or_else(|| self.mode_footer())
-                .or_else(|| self.interrupt_hint().map(str::to_owned))
-                .or_else(|| self.composer.agents_hint().map(str::to_owned)),
+                .or_else(|| self.interrupt_hint().map(str::to_owned)),
             shortcuts: self.composer.shortcuts,
             model: self.conversation.model_label(),
             startup: self.conversation.startup(),
@@ -2445,17 +2443,19 @@ impl Shell<'_> {
             .then_some("  esc to interrupt")
     }
 
-    /// The footer of a mode other than the default one, with the interrupt hint while a Turn runs
-    /// with an empty draft (fixtures/authorization/mode-cycle-no-auto-120x40.json,
+    /// The mode label stays with a draft (fixtures/authorization/turn-keys-120x40.json,
+    /// k-early-1). Only an empty draft shows hints, with Esc while a Turn runs
+    /// (fixtures/authorization/mode-cycle-no-auto-120x40.json,
     /// settings/permission-default-mode-and-bypass-120x40.json,
     /// terminal/classic-stream-and-esc-120x40.json).
     fn mode_footer(&self) -> Option<String> {
         let busy = self.conversation.busy() && self.composer.draft().is_empty();
         let footer = match (self.conversation.mode(), busy) {
             (Mode::Default, _) if self.composer.draft().is_empty() => {
-                return self.conversation.shell_footer();
+                return Some(self.conversation.shell_footer());
             }
-            (Mode::Default | Mode::BypassPermissions, _) => return None,
+            (Mode::Default, _) => view::MANUAL_MODE,
+            (Mode::BypassPermissions, _) => return None,
             (Mode::AcceptEdits, false) => "  ⏵⏵ accept edits on (shift+tab to cycle)",
             (Mode::AcceptEdits, true) => {
                 "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt"

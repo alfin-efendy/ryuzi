@@ -10,9 +10,9 @@
 //! reply frame writes whole. Every launch ends with Ctrl+C twice, written again when the harness
 //! stalled between the two presses (`exit_by_ctrl_c_twice_apart`).
 //!
-//! Rows that depend on an Active Model (header row 2's labels, the effort notice, the mode footer
-//! and its agents suffix, the auto-mode notice) wait for M2 and M4 (ADR 0018) and are blank here;
-//! submitting a draft waits for M2 (ADR 0007). The pseudo-console tests run only when asked for:
+//! Default-mode footers follow authorization/mode-cycle-no-auto-120x40.json and
+//! authorization/turn-keys-120x40.json. The timed agents suffix is omitted (ADR 0025).
+//! The pseudo-console tests run only when asked for:
 //! `cargo test -- --ignored`.
 
 #![cfg(windows)]
@@ -29,6 +29,7 @@ use common::shell::{
     exit_by_ctrl_c_twice_apart, forward, inverse_cells, keys, keys_apart, paste, quick, raw, row,
     sleep, text, wait_exit, wait_for, Capture, Probe, Step, LOGO, PRODUCT, VERSION,
 };
+use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
 const PROMPT: &str = "❯\u{a0}";
 const EDITOR_HINT: &str = "ctrl+g to edit in Notepad";
@@ -36,6 +37,16 @@ const ESC_HINT: &str = "esc again to clear";
 const CTRL_C_HINT: &str = "  Press Ctrl-C again to exit";
 const PASTE_HINT: &str = "  paste again to expand";
 const SIZE: (usize, usize) = (120, 40);
+
+// Unmeasured below 80 columns. The manual footer uses one cell per character.
+fn clipped(footer: &str, columns: usize) -> String {
+    footer
+        .chars()
+        .take(columns)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
 
 fn composer() -> Step {
     wait_for("composer", &format!("{PRODUCT} v{VERSION}"))
@@ -125,12 +136,17 @@ fn fill(text: &str, columns: usize, workspace: &str) -> String {
 
 /// The fullscreen frame's bottom five rows on a screen `rows` high: the indicator row, a rule,
 /// the one-row draft, a rule and the footer row.
-fn frame_rows(columns: usize, rows: usize, draft: &str, footer: &str) -> Vec<(usize, String)> {
+fn frame_rows(columns: usize, rows: usize, draft: &str) -> Vec<(usize, String)> {
+    let footer = if draft == PROMPT {
+        DEFAULT_FOOTER
+    } else {
+        DRAFT_FOOTER
+    };
     vec![
         (rows - 4, rule(columns)),
         (rows - 3, draft.to_owned()),
         (rows - 2, rule(columns)),
-        (rows - 1, footer.to_owned()),
+        (rows - 1, clipped(footer, columns)),
     ]
 }
 
@@ -661,7 +677,7 @@ fn the_header_and_frame_at_narrow_widths() {
             .into_iter()
             .filter_map(|(index, text)| Some((index.checked_sub(skipped)?, text)))
             .collect();
-        expected.extend(frame_rows(columns, rows, PROMPT, ""));
+        expected.extend(frame_rows(columns, rows, PROMPT));
         for label in ["composer", "idle", "late"] {
             let screen = capture.screen(label);
             assert_eq!(screen["buffer"].str(), "alternate", "{context}");
@@ -673,8 +689,8 @@ fn the_header_and_frame_at_narrow_widths() {
 }
 
 /// The rows of the one-row draft `text` at 120x40, with `indicator` ending at cell 118.
-fn draft_at_120(text: &str, indicator: Option<&str>, footer: &str) -> Vec<(usize, String)> {
-    let mut rows = frame_rows(SIZE.0, SIZE.1, &format!("{PROMPT}{text}"), footer);
+fn draft_at_120(text: &str, indicator: Option<&str>) -> Vec<(usize, String)> {
+    let mut rows = frame_rows(SIZE.0, SIZE.1, &format!("{PROMPT}{text}"));
     rows.push((35, indicator.map_or(String::new(), |i| ending_at(i, 118))));
     rows
 }
@@ -731,9 +747,9 @@ fn esc_pairs_and_the_keys_after_esc() {
         let screen = capture.screen(&label);
         let hint = Some(ESC_HINT);
         let (rows, cursor) = match (*key, joined) {
-            ("b", true) => (draft_at_120("hello world", None, ""), 8),
-            ("f" | "d" | "p", true) => (draft_at_120("hello world", None, ""), 13),
-            ("Backspace", true) => (draft_at_120("hello", None, ""), 8),
+            ("b", true) => (draft_at_120("hello world", None), 8),
+            ("f" | "d" | "p", true) => (draft_at_120("hello world", None), 13),
+            ("Backspace", true) => (draft_at_120("hello", None), 8),
             ("Enter", true) => {
                 let rows = vec![
                     (34, ending_at(EDITOR_HINT, 118)),
@@ -751,11 +767,11 @@ fn esc_pairs_and_the_keys_after_esc() {
                 assert_rows(screen, &[(35, ending_at(ESC_HINT, 118))], &context);
                 continue;
             }
-            ("Backspace", false) => (draft_at_120("hello worl", hint, ""), 12),
-            ("Esc", _) => (draft_at_120("", None, ""), 2),
-            ("Left", _) => (draft_at_120("hello world", hint, ""), 12),
-            (".", _) => (draft_at_120("hello world.", hint, ""), 14),
-            (other, false) => (draft_at_120(&format!("hello world{other}"), hint, ""), 14),
+            ("Backspace", false) => (draft_at_120("hello worl", hint), 12),
+            ("Esc", _) => (draft_at_120("", None), 2),
+            ("Left", _) => (draft_at_120("hello world", hint), 12),
+            (".", _) => (draft_at_120("hello world.", hint), 14),
+            (other, false) => (draft_at_120(&format!("hello world{other}"), hint), 14),
             (other, true) => panic!("{other} joined"),
         };
         assert_rows(screen, &rows, &context);
@@ -885,7 +901,11 @@ fn keys_edit() {
     }
     for label in ["empty-backspace", "empty-delete"] {
         assert_draft(&capture, label, Some(""), 2);
-        assert_eq!(row(capture.screen(label), 39), "", "{label}: footer");
+        assert_eq!(
+            row(capture.screen(label), 39),
+            DEFAULT_FOOTER,
+            "{label}: footer"
+        );
     }
     assert_eq!(capture.exit_code(), 0);
 }
@@ -1007,7 +1027,7 @@ fn placeholder_edges() {
     steps.extend(exit_steps());
     let capture = probe.launch(&workspace, SIZE, &steps);
     let footer = |text: &str| match text.starts_with("  ⏵⏵") {
-        true => String::new(),
+        true => DRAFT_FOOTER.to_owned(),
         false => text.to_owned(),
     };
     for (number, (case, _, _)) in cases.iter().enumerate() {
@@ -1107,12 +1127,17 @@ fn paste_hint_endings() {
         }
         let after = &endings[*case]["afterKey"];
         let kept = after["row37"].str().replace("❯ ", PROMPT);
+        let footer = if kept == PROMPT {
+            DEFAULT_FOOTER
+        } else {
+            DRAFT_FOOTER
+        };
         for label in ["key", "1s", "3s"] {
             let context = format!("{case}: {label}");
             let screen = capture.screen(&format!("{case}-{label}"));
             assert_rows(
                 screen,
-                &[(35, String::new()), (37, kept.clone()), (39, String::new())],
+                &[(35, String::new()), (37, kept.clone()), (39, footer.into())],
                 &context,
             );
             if let Some(column) = after.get("drawnCursor") {
@@ -1180,7 +1205,7 @@ fn esc_window_after_ctrl_c() {
         steps.extend(exit_steps());
         let capture = probe.launch(&workspace, SIZE, &steps);
         let context = format!("Esc window after Ctrl+C, new draft {new_draft}");
-        let mut expected = vec![[hint.clone(), draft("draft one"), String::new()]];
+        let mut expected = vec![[hint.clone(), draft("draft one"), DRAFT_FOOTER.into()]];
         expected.push([hint.clone(), draft(""), CTRL_C_HINT.into()]);
         if new_draft {
             expected.push([hint.clone(), draft("two"), CTRL_C_HINT.into()]);
@@ -1188,7 +1213,7 @@ fn esc_window_after_ctrl_c() {
         } else {
             expected.push([String::new(), draft(""), CTRL_C_HINT.into()]);
         }
-        expected.push([String::new(), draft(""), String::new()]);
+        expected.push([String::new(), draft(""), DEFAULT_FOOTER.into()]);
         assert_eq!(states(&capture, &labels), expected, "{context}");
         if new_draft {
             let third = *capture.input_times("esc-3").last().unwrap();
@@ -1297,7 +1322,7 @@ fn paste_threshold_on_short_screens() {
                             _ => format!("  {line}"),
                         })
                         .collect();
-                    (draft, String::new())
+                    (draft, DRAFT_FOOTER.into())
                 }
                 false => {
                     placeholders += 1;
@@ -1555,7 +1580,7 @@ fn the_ctrl_c_hint_wraps_at_narrow_widths() {
             let screen = capture.screen(label);
             assert_rows(
                 screen,
-                &frame(&[String::new()]),
+                &frame(&[clipped(DEFAULT_FOOTER, columns)]),
                 &format!("{context}: {label}"),
             );
         }
@@ -1636,14 +1661,14 @@ fn a_tall_draft_keeps_the_footer_row() {
                     lower,
                     below.map_or_else(|| rule(columns), |b| labelled_rule(columns, &b)),
                 ),
-                (rows - 1, String::new()),
+                (rows - 1, DRAFT_FOOTER.into()),
             ];
             expected.extend((upper + 1..).zip(shown));
             let screen = capture.screen(&label);
             assert_rows(screen, &expected, &context);
             assert_drawn_cursor(screen, upper + 1 + line - first, 9, &context);
         }
-        let cleared = frame_rows(columns, rows, PROMPT, "");
+        let cleared = frame_rows(columns, rows, PROMPT);
         assert_rows(
             capture.screen("cleared"),
             &cleared,
@@ -1658,7 +1683,7 @@ fn a_tall_draft_keeps_the_footer_row() {
 fn the_tall_draft_scrolls_around_its_middle_row() {
     // tall-draft-middle-row.json at both sizes: Up from the last line, then Down as often, each
     // key followed by 0.2 s and a snapshot. The row above the upper rule changes on a timer and
-    // is not compared; the footer row, whose mode text waits for M2 and M4 (ADR 0018), is blank.
+    // is not compared.
     let fixture = common::fixture("terminal/tall-draft-middle-row.json");
     for (columns, rows, lines, key) in [(80, 24, 12, "steps80x24"), (120, 40, 20, "steps120x40")] {
         let probe = Probe::new();
@@ -1697,7 +1722,7 @@ fn the_tall_draft_scrolls_around_its_middle_row() {
             let mut expected = vec![
                 (upper, ruled(step["upperRule"].str())),
                 (lower, ruled(step["lowerRule"].str())),
-                (rows - 1, String::new()),
+                (rows - 1, DRAFT_FOOTER.into()),
             ];
             expected.extend((upper + 1..).zip(tall_rows(first, last)));
             assert_eq!(expected.len(), lower - upper + 2, "{context}");
@@ -1709,7 +1734,7 @@ fn the_tall_draft_scrolls_around_its_middle_row() {
         }
         assert_rows(
             capture.screen("cleared"),
-            &frame_rows(columns, rows, PROMPT, ""),
+            &frame_rows(columns, rows, PROMPT),
             &format!("{columns}x{rows}: cleared"),
         );
         assert_drawn_cursor(capture.screen("cleared"), rows - 3, 2, "cleared");
@@ -1728,12 +1753,12 @@ fn lines_of(prefix: &str, count: usize) -> String {
 }
 
 /// The rows of a fixture's `{"row": "text"}` object, with the prompt's U+00A0 and the comparator's
-/// mode footer, which waits for M2 and M4 (ADR 0018), blank.
+/// auto-mode label replaced by the default mode's label for a nonempty draft.
 fn measured_rows(rows: &Json) -> Vec<(usize, String)> {
     common::shell::fixture_rows(rows, SIZE.0, "")
         .into_iter()
         .map(|(index, text)| match text.starts_with("  ⏵⏵") {
-            true => (index, String::new()),
+            true => (index, DRAFT_FOOTER.into()),
             false => (index, text.replacen("❯ ", PROMPT, 1)),
         })
         .collect()
@@ -1837,8 +1862,7 @@ fn a_second_paste_expands_the_last_placeholder() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn esc_on_a_typed_draft_after_an_armed_exit() {
-    // esc-after-armed-exit-120x40.json. Rows 35 and 39 hold the effort notice and the mode
-    // footer in the comparator once the hints end; both wait for M2 and M4 (ADR 0018).
+    // esc-after-armed-exit-120x40.json. The effort notice on row 35 is omitted.
     let fixture = common::fixture("terminal/esc-after-armed-exit-120x40.json");
     assert!(fixture["expected"]["escOnTypedDraft"]
         .str()
@@ -1899,16 +1923,16 @@ fn esc_on_a_typed_draft_after_an_armed_exit() {
                     typed,
                     both,
                     state("", "", &exit_hint),
-                    state("", "", ""),
+                    state("", "", DEFAULT_FOOTER),
                 ],
                 "again" | "none" if !exits => vec![
                     armed,
                     typed,
                     both,
-                    state(&esc_hint, "abc", ""),
-                    state("", "abc", ""),
+                    state(&esc_hint, "abc", DRAFT_FOOTER),
+                    state("", "abc", DRAFT_FOOTER),
                 ],
-                "noesc" if !exits => vec![armed, typed, state("", "abc", "")],
+                "noesc" if !exits => vec![armed, typed, state("", "abc", DRAFT_FOOTER)],
                 "again" => vec![armed, typed, both],
                 _ => vec![armed, typed],
             };
@@ -2005,10 +2029,10 @@ fn more_keys_after_esc() {
             };
             let context = format!("Esc and {key} {gap} ms apart");
             let (rows, cursor) = match (joined, *key) {
-                (true, _) => (draft_at_120("hello world", None, ""), 13),
-                (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT), ""), 13),
+                (true, _) => (draft_at_120("hello world", None), 13),
+                (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT)), 13),
                 (false, key) => (
-                    draft_at_120(&format!("hello world{key}"), Some(ESC_HINT), ""),
+                    draft_at_120(&format!("hello world{key}"), Some(ESC_HINT)),
                     14,
                 ),
             };
@@ -2076,7 +2100,7 @@ fn more_keys_after_esc() {
         let context = format!("kp-mid {name}");
         let screen = capture.screen(&format!("post-{name}"));
         let draft = measured["37"].str().replacen("❯ ", "", 1);
-        assert_rows(screen, &draft_at_120(&draft, None, ""), &context);
+        assert_rows(screen, &draft_at_120(&draft, None), &context);
         let column = measured["drawnCursor"].integer() as usize;
         assert_drawn_cursor(screen, 37, column, &context);
     }

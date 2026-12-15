@@ -1945,10 +1945,11 @@ fn the_menu_and_mention_list_in_the_classic_renderer() {
     up.push((27, "    ↑ 42 more".into()));
     assert_rows(capture.screen("up"), &up, "classic up");
     assert_rows(capture.screen("down"), &open, "classic down");
+    // Esc restores the draft footer (authorization/turn-keys-120x40.json, k-early-1).
     let closed = [
         (6, "❯\u{a0}/".to_string()),
         (7, rule(120)),
-        (8, String::new()),
+        (8, common::shell::DRAFT_FOOTER.into()),
     ];
     assert_rows(capture.screen("esc"), &closed, "classic esc");
     let at = [
@@ -1969,7 +1970,7 @@ fn the_menu_and_mention_list_in_the_classic_renderer() {
     assert_drawn_cursor(capture.screen("tab"), 6, 15, "classic tab");
     assert_rows(
         capture.screen("tab esc"),
-        &[(8, String::new())],
+        &[(8, common::shell::DRAFT_FOOTER.into())],
         "classic tab esc",
     );
 
