@@ -4393,12 +4393,13 @@ fn roles(body: &Json) -> Vec<&str> {
         .collect()
 }
 
-/// context/grep-context-and-aliases-print.json (F07): a Grep context count past JavaScript's
-/// safe integer range keeps the recorded two matching lines and their following context with no
-/// first line or group separator; the count and recursive aliases share one note; an invalid
-/// pattern with -r fails without the note; and -c beside output_mode content is an input error.
-/// The scripted calls stay in each later request's messages in their streamed key order, and the
-/// JSON result, stdout keys and workspace are the recorded ones.
+/// context/grep-context-and-aliases-print.json (F07): a Grep context count of 9007199254740991,
+/// JavaScript's largest safe integer, keeps the recorded two matching lines and their following
+/// context with no first line or group separator; the count and recursive aliases share one note;
+/// an invalid pattern with -r fails without the note; and -c beside output_mode content is an
+/// input error. The scripted calls stay in each later request's messages in their streamed key
+/// order, each cache marker is compared by value, and the result's keys in order, its recorded
+/// fields and the workspace are the recorded ones.
 #[test]
 #[cfg(windows)]
 fn print_grep_context_and_aliases_follow_the_recording() {
@@ -4408,7 +4409,9 @@ fn print_grep_context_and_aliases_follow_the_recording() {
     let template = &json_result["expected"]["stdoutJsonTemplate"];
     let every = &fixture["expected"]["everyCase"];
     let argv_template = fixture["argv"].strings();
-    for case in fixture["cases"].array() {
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 2, "the fixture's cases");
+    for case in cases {
         let name = case["name"].str();
         let prompt = case["prompt"].str();
         let argv: Vec<String> = argv_template
@@ -4623,8 +4626,8 @@ fn print_grep_context_and_aliases_follow_the_recording() {
             assert_eq!(env_blocks.len(), 1, "{context}");
             let env_text = env_blocks[0]["text"].str();
             assert_eq!(
-                env_blocks[0]["cache_control"]["type"].str(),
-                "ephemeral",
+                env_blocks[0]["cache_control"].to_text(),
+                r#"{"type":"ephemeral"}"#,
                 "{context}"
             );
             if index == 0 {
@@ -4644,7 +4647,17 @@ fn print_grep_context_and_aliases_follow_the_recording() {
             let system: Vec<bool> = body["system"]
                 .array()
                 .iter()
-                .map(|block| block.get("cache_control").is_some())
+                .map(|block| match block.get("cache_control") {
+                    Some(marker) => {
+                        assert_eq!(
+                            marker.to_text(),
+                            r#"{"type":"ephemeral"}"#,
+                            "{context}: system marker"
+                        );
+                        true
+                    }
+                    None => false,
+                })
                 .collect();
             assert_eq!(system, [false, true, true], "{context}");
             for tool in body["tools"].array() {
@@ -4658,7 +4671,7 @@ fn print_grep_context_and_aliases_follow_the_recording() {
             for (message_index, message) in body["messages"].array().iter().enumerate() {
                 for (block_index, block) in blocks(message).iter().enumerate() {
                     if let Some(marker) = block.get("cache_control") {
-                        assert_eq!(marker["type"].str(), "ephemeral", "{context}");
+                        assert_eq!(marker.to_text(), r#"{"type":"ephemeral"}"#, "{context}");
                         marked.push((message_index, block_index));
                     }
                 }

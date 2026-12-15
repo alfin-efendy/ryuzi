@@ -9,7 +9,7 @@ mod common;
 #[path = "print/hooks.rs"]
 mod hooks;
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::thread;
@@ -880,7 +880,11 @@ fn print_joins_the_argument_and_stdin() {
 
 /// fixtures/print/argument-and-stdin-join-crlf.json: the argument and stdin are joined with one LF
 /// between two nonempty parts, stdin's CRLF is kept unchanged, an empty part adds no separator, and
-/// the JSON result and request are the recorded ones.
+/// the streams, JSON result's recorded fields and key order, headers, model, prompt block and
+/// entries are compared with the recording. The recording's `toolsOffered` names 14 tools; Ryuzi
+/// offers 9 in the same relative order (Agent, Bash, Edit, Glob, Grep, Read, Skill, ToolSearch,
+/// Write), omitting ListAgents, ReportFindings, ScheduleWakeup, Workflow and DeferredToolPlaceholder,
+/// so the tool names are not compared.
 #[test]
 fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
     let fixture = common::fixture("print/argument-and-stdin-join-crlf.json");
@@ -890,7 +894,9 @@ fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
     let forms = common::fixture("print/prompt-argument-and-text-formats.json");
     let expected = &fixture["expected"];
     let model = expected["request"]["model"].str();
-    for case in fixture["cases"].array() {
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 3, "the fixture's cases");
+    for case in cases {
         let name = case["name"].str();
         let argv = case["argv"].strings();
         let stdin = case["stdinUtf8"].str();
@@ -931,8 +937,12 @@ fn print_joins_the_argument_and_stdin_keeping_crlf_and_empty_parts() {
     }
 }
 
-/// fixtures/print/input-limit.json: 2,250,000, 2,500,000 and 2,750,000 bytes of stdin reach the
-/// Provider unchanged as one prompt block, with the recorded result and prompt block offsets.
+/// fixtures/print/input-limit.json: the recorded prefix, repeated line and suffix make 2,250,000,
+/// 2,500,000 and 2,750,000 bytes of stdin that reach the Provider unchanged as one prompt block,
+/// with the recorded reply, result and prompt block offsets. The recording's `toolsOffered` names
+/// 14 tools; Ryuzi offers 9 in the same relative order (Agent, Bash, Edit, Glob, Grep, Read,
+/// Skill, ToolSearch, Write), omitting ListAgents, ReportFindings, ScheduleWakeup, Workflow and
+/// DeferredToolPlaceholder, so the tool names are not compared.
 #[test]
 fn print_input_limit_cases_reach_the_provider_unchanged() {
     let fixture = common::fixture("print/input-limit.json");
@@ -940,12 +950,16 @@ fn print_input_limit_cases_reach_the_provider_unchanged() {
     let json = common::fixture("print/json-result.json");
     let template = &json["expected"]["stdoutJsonTemplate"];
     let model = fixture["expected"]["request"]["model"].str();
-    for case in fixture["cases"].array() {
+    let recorded_stdin = &fixture["stdinContent"];
+    let reply = fixture["provider"]["reply"].str();
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 3, "the fixture's cases");
+    for case in cases {
         let name = case["name"].str();
         let expect = &case["expect"];
-        let stdin = sized_stdin(case["stdinBytes"].integer() as usize);
+        let stdin = recorded_stdin_text(recorded_stdin, case["stdinBytes"].integer() as usize);
         let argv = fixture["argv"].strings();
-        let run = run_queued(&argv, &stdin, "SIZE_DONE", case["queuedReply"]["id"].str());
+        let run = run_queued(&argv, &stdin, reply, case["queuedReply"]["id"].str());
 
         run.assert_streams(expect);
         assert_eq!(
@@ -972,15 +986,17 @@ fn print_input_limit_cases_reach_the_provider_unchanged() {
             block["bytes"].integer(),
             "{name}: bytes"
         );
+        let start = recorded_stdin["prefix"].str().trim_end_matches('\n');
+        let end = recorded_stdin["suffix"].str().trim_end_matches('\n');
         assert_eq!(
-            stdin.find("SIZE_START").unwrap() as i64,
-            block["SIZE_START"].integer(),
-            "{name}: SIZE_START"
+            stdin.find(start).unwrap() as i64,
+            block[start].integer(),
+            "{name}: {start}"
         );
         assert_eq!(
-            stdin.find("SIZE_END").unwrap() as i64,
-            block["SIZE_END"].integer(),
-            "{name}: SIZE_END"
+            stdin.find(end).unwrap() as i64,
+            block[end].integer(),
+            "{name}: {end}"
         );
         let first60: String = stdin.chars().take(60).collect();
         assert_eq!(first60, block["first60"].str(), "{name}: first60");
@@ -990,12 +1006,12 @@ fn print_input_limit_cases_reach_the_provider_unchanged() {
     }
 }
 
-/// The recorded stdin content of `print/input-limit.json`: `SIZE_START` LF, the repeated line
-/// truncated to fill the size, and `SIZE_END` LF, in all `bytes` bytes.
-fn sized_stdin(bytes: usize) -> String {
-    let prefix = "SIZE_START\n";
-    let repeat = "alpha beta gamma delta\n";
-    let suffix = "SIZE_END\n";
+/// Builds the recorded stdin content of `print/input-limit.json` from its `prefix`, repeated
+/// `repeat` truncated to fill `bytes` between the two ends, and `suffix`.
+fn recorded_stdin_text(content: &Json, bytes: usize) -> String {
+    let prefix = content["prefix"].str();
+    let repeat = content["repeat"].str();
+    let suffix = content["suffix"].str();
     let middle = bytes - prefix.len() - suffix.len();
     let mut text = String::with_capacity(bytes);
     text.push_str(prefix);
@@ -1458,8 +1474,8 @@ fn print_no_input_with_stderr_closed() {
 /// fixtures/print/stdout-closed.json: with stdout's read end closed before the start, closed once
 /// the request reached the mock, or read to its end, in text, JSON and stream-json, the turn runs
 /// once, consumes the reply in full, records the prompt and reply, writes nothing on stderr and
-/// exits 0; closed before the start delivers nothing, and closed on request delivers only
-/// stream-json's system/init line.
+/// exits 0; closed before the start has no captured stdout, and closed on request delivers no
+/// bytes in text and JSON and only the stream-json system/init line, read to the close.
 #[test]
 fn print_finishes_the_turn_when_stdout_is_closed() {
     let fixture = common::fixture("print/stdout-closed.json");
@@ -1472,8 +1488,10 @@ fn print_finishes_the_turn_when_stdout_is_closed() {
     let expected = &fixture["expected"];
     let stdin = "Reply with one line.\n";
     let mut controls = Vec::new();
+    let cases = fixture["cases"].array();
+    assert_eq!(cases.len(), 3, "the fixture's cases");
 
-    for case in fixture["cases"].array() {
+    for case in cases {
         let format = case["format"].str();
         let argv = case["argv"].strings();
         let context = format!("{format} {argv:?}");
@@ -1550,11 +1568,6 @@ fn print_finishes_the_turn_when_stdout_is_closed() {
             expected["closedBefore"]["stderrUtf8"].str(),
             "{context}: closedBefore"
         );
-        assert!(
-            output.stdout.is_empty(),
-            "{context}: closedBefore wrote {:?}",
-            String::from_utf8_lossy(&output.stdout)
-        );
         assert_eq!(
             journal_summaries(&dirs),
             controls[0],
@@ -1568,7 +1581,7 @@ fn print_finishes_the_turn_when_stdout_is_closed() {
             dirs.harness(),
             &["--manual-ticks", "--reply", "Mock reply."],
         );
-        let (read_end, write_end) = std::io::pipe().unwrap();
+        let (mut read_end, write_end) = std::io::pipe().unwrap();
         let mut command = print_command(&dirs, &argv, &mock);
         command
             .stdin(Stdio::piped())
@@ -1580,19 +1593,17 @@ fn print_finishes_the_turn_when_stdout_is_closed() {
         pipe.write_all(stdin.as_bytes()).unwrap();
         drop(pipe);
         wait_for_mock_request(&mock, &format!("{context} closedOnRequest"));
-        let delivered = match format {
-            "stream-json" => {
-                let mut reader = BufReader::new(read_end);
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                drop(reader);
-                line
+        let until = Instant::now() + Duration::from_secs(20);
+        let mut delivered = Vec::new();
+        loop {
+            delivered.extend(read_available(&mut read_end));
+            if format != "stream-json" || delivered.contains(&b'\n') || Instant::now() >= until {
+                break;
             }
-            _ => {
-                drop(read_end);
-                String::new()
-            }
-        };
+            thread::sleep(Duration::from_millis(10));
+        }
+        drop(read_end);
+        let delivered = String::from_utf8(delivered).expect("UTF-8 stdout");
         mock.tick(100);
         let mut stderr = Vec::new();
         child
@@ -1621,8 +1632,15 @@ fn print_finishes_the_turn_when_stdout_is_closed() {
         );
         match format {
             "stream-json" => {
-                assert_eq!(delivered.lines().count(), 1, "{context}: init only");
-                let record = Json::parse(delivered.strip_suffix('\n').unwrap());
+                let line = delivered
+                    .strip_suffix('\n')
+                    .unwrap_or_else(|| panic!("{context}: no final LF: {delivered:?}"));
+                assert!(
+                    !line.contains(['\r', '\n']),
+                    "{context}: more than the init line: {delivered:?}"
+                );
+                assert_compact(line);
+                let record = Json::parse(line);
                 assert_stream_like(
                     &record,
                     init_template,
@@ -1680,6 +1698,64 @@ fn wait_for_mock_request(mock: &MockProvider, context: &str) {
     while log_requests(&mock.log()) == 0 {
         assert!(Instant::now() < until, "{context}: no request arrived");
         thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Every byte already written to `reader`, without waiting for more.
+#[cfg(windows)]
+fn read_available(reader: &mut std::io::PipeReader) -> Vec<u8> {
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn PeekNamedPipe(
+            pipe: *mut std::ffi::c_void,
+            buffer: *mut std::ffi::c_void,
+            buffer_size: u32,
+            bytes_read: *mut u32,
+            total_available: *mut u32,
+            bytes_left: *mut u32,
+        ) -> i32;
+    }
+    let mut out = Vec::new();
+    loop {
+        let mut available = 0u32;
+        let ok = unsafe {
+            PeekNamedPipe(
+                reader.as_raw_handle(),
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                &mut available,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(ok, 0, "PeekNamedPipe: {}", std::io::Error::last_os_error());
+        if available == 0 {
+            return out;
+        }
+        let start = out.len();
+        out.resize(start + available as usize, 0);
+        reader.read_exact(&mut out[start..]).unwrap();
+    }
+}
+
+/// Every byte already written to `reader`, without waiting for more.
+#[cfg(unix)]
+fn read_available(reader: &mut std::io::PipeReader) -> Vec<u8> {
+    use std::os::unix::io::AsRawFd;
+
+    let mut out = Vec::new();
+    loop {
+        let mut available = 0 as libc::c_int;
+        let code = unsafe { libc::ioctl(reader.as_raw_fd(), libc::FIONREAD, &mut available) };
+        assert_eq!(code, 0, "FIONREAD: {}", std::io::Error::last_os_error());
+        if available <= 0 {
+            return out;
+        }
+        let start = out.len();
+        out.resize(start + available as usize, 0);
+        reader.read_exact(&mut out[start..]).unwrap();
     }
 }
 

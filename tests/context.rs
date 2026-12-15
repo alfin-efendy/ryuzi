@@ -270,6 +270,28 @@ fn blocks(message: &Json) -> Vec<Json> {
     }
 }
 
+/// The blocks of an array `content`, each without its `cache_control` member: the recording lists
+/// a message's blocks and its cache markers separately.
+fn blocks_without_markers(content: &Json) -> Json {
+    let blocks = content
+        .array()
+        .iter()
+        .map(|block| {
+            let Json::Object(members) = block else {
+                panic!("not an object: {block:?}")
+            };
+            Json::Object(
+                members
+                    .iter()
+                    .filter(|(name, _)| name != "cache_control")
+                    .cloned()
+                    .collect(),
+            )
+        })
+        .collect();
+    Json::Array(blocks)
+}
+
 /// What each block of `message` is: `instructions`, `git`, `attribution`, `read result`, or the
 /// text itself.
 fn kinds(message: &Json) -> Vec<String> {
@@ -1306,12 +1328,15 @@ fn the_prompt_source_does_not_move_the_reminders() {
 /// Each request has the attribution reminder and its prompt, the environment message as a marked
 /// block only in the first request and a plain string afterwards, the recorded text turns, two
 /// system-field cache markers and exactly one message marker on the last block of the last
-/// message; the profile gains the parent's and the fork's journal and nothing functional else.
+/// message. A message the recording calls unchanged equals the earlier request's whole message,
+/// a message whose blocks are recorded is compared whole, and the profile holds only the seeded
+/// trust record and settings, the session binding key and the projects folder with both journals.
 #[test]
 #[cfg(windows)]
 fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
     let fixture = common::fixture("context/cache-fork-print.json");
     let steps = fixture["steps"].array();
+    assert_eq!(steps.len(), 3, "the fixture's steps");
     let dirs = FreshDirs::new();
     let config = dirs.dir("config").to_path_buf();
     let ws = dirs.workspace.clone();
@@ -1357,6 +1382,7 @@ fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
     let mut s1 = String::new();
     let mut s2 = String::new();
     let mut first_message = None;
+    let mut previous_messages: Option<Vec<Json>> = None;
     let mut env_text: Option<String> = None;
 
     for (index, step) in steps.iter().enumerate() {
@@ -1501,24 +1527,19 @@ fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
                     "{context}"
                 );
                 assert_eq!(messages[1]["content"].str(), environment_now, "{context}");
-                let expected_messages =
-                    [("assistant", "CACHE_PARENT_DONE"), ("user", "CACHE_FORK")];
-                for (part, (role, text)) in expected_messages.iter().enumerate() {
+                for (part, role) in ["assistant", "user"].iter().enumerate() {
                     let message = &messages[part + 2];
                     assert_eq!(message["role"].str(), *role, "{context}");
-                    let message_blocks = blocks(message);
-                    assert_eq!(message_blocks.len(), 1, "{context}");
-                    assert_eq!(message_blocks[0]["type"].str(), "text", "{context}");
-                    assert_eq!(message_blocks[0]["text"].str(), *text, "{context}");
+                    assert!(matches!(message["content"], Json::Array(_)), "{context}");
+                    let key = format!("messages[{}]", part + 2);
+                    let recorded = &step["request"][key.as_str()];
+                    assert_eq!(
+                        blocks_without_markers(&message["content"]),
+                        *recorded,
+                        "{context}: messages[{}] blocks",
+                        part + 2
+                    );
                 }
-                assert!(
-                    matches!(messages[2]["content"], Json::Array(_)),
-                    "{context}"
-                );
-                assert!(
-                    matches!(messages[3]["content"], Json::Array(_)),
-                    "{context}"
-                );
             }
             3 => {
                 assert!(
@@ -1528,9 +1549,9 @@ fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
                 assert_eq!(messages[1]["content"].str(), environment_now, "{context}");
                 assert_eq!(messages[2]["role"].str(), "assistant", "{context}");
                 assert_eq!(
-                    blocks(&messages[2])[0]["text"].str(),
-                    "CACHE_PARENT_DONE",
-                    "{context}"
+                    &messages[2],
+                    &previous_messages.as_ref().expect("request 2")[2],
+                    "{context}: messages[2] is unchanged from request 2"
                 );
                 assert_eq!(messages[3]["role"].str(), "user", "{context}");
                 assert_eq!(
@@ -1539,19 +1560,24 @@ fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
                     "{context}"
                 );
                 assert_eq!(messages[4]["role"].str(), "assistant", "{context}");
-                assert_eq!(
-                    blocks(&messages[4])[0]["text"].str(),
-                    "CACHE_FORK_DONE",
+                assert!(
+                    matches!(messages[4]["content"], Json::Array(_)),
                     "{context}"
                 );
+                assert_eq!(
+                    blocks_without_markers(&messages[4]["content"]),
+                    step["request"]["messages[4]"],
+                    "{context}: messages[4] blocks"
+                );
                 assert_eq!(messages[5]["role"].str(), "user", "{context}");
-                let last = blocks(&messages[5]);
-                assert_eq!(last.len(), 1, "{context}");
-                assert_eq!(last[0]["type"].str(), "text", "{context}");
-                assert_eq!(last[0]["text"].str(), "CACHE_CONTINUE", "{context}");
                 assert!(
                     matches!(messages[5]["content"], Json::Array(_)),
                     "{context}"
+                );
+                assert_eq!(
+                    blocks_without_markers(&messages[5]["content"]),
+                    step["request"]["messages[5]"],
+                    "{context}: messages[5] blocks"
                 );
             }
             _ => panic!("step {n}"),
@@ -1574,6 +1600,7 @@ fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
         }
         let expected_marker = format!("messages[{}].content[0]", 2 * n - 1);
         assert_eq!(message_markers, [expected_marker], "{context}");
+        previous_messages = Some(messages.to_vec());
     }
 
     let log = mock.finish_log();
@@ -1601,15 +1628,19 @@ fn cache_markers_and_fork_history_survive_resume_fork_and_continue() {
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     let mut expected_entries = vec![
-        format!("{project_key}/"),
-        format!("{project_key}/{s1}.jsonl"),
-        format!("{project_key}/{s2}.jsonl"),
+        ".ryuzi.json".to_owned(),
+        "projects/".to_owned(),
+        format!("projects/{project_key}/"),
+        format!("projects/{project_key}/{s1}.jsonl"),
+        format!("projects/{project_key}/{s2}.jsonl"),
+        "session-binding.key".to_owned(),
+        "settings.json".to_owned(),
     ];
     expected_entries.sort();
     assert_eq!(
-        common::entries_of(&config.join("projects")),
+        common::entries_of(&config),
         expected_entries,
-        "the parent and fork session files"
+        "the profile's entries"
     );
     assert_eq!(
         fs::read_to_string(config.join(".ryuzi.json")).unwrap(),
