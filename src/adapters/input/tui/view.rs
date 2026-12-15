@@ -928,7 +928,7 @@ impl Widget for &Frame<'_> {
             put(rule_row, &labelled_rule(width, label));
         }
         // The open list, ending on the notice row, and its first row.
-        let list = match (&self.menu, top.checked_sub(2)) {
+        let list = match (self.menu.as_ref(), top.checked_sub(2)) {
             (Some(menu), Some(bottom)) => {
                 let rows = menu.fullscreen(width);
                 let from = (bottom + 1).saturating_sub(rows.len());
@@ -1254,7 +1254,7 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         });
     }
     rows.push(rule(width));
-    if let Some(menu) = &frame.menu {
+    if let Some(menu) = frame.menu.as_ref() {
         rows.extend(menu.classic(width, height));
         return rows;
     }

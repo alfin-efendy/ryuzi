@@ -1369,6 +1369,7 @@ impl Shell<'_> {
         height: usize,
     ) -> Vec<Effect> {
         self.conversation.summary_notice = None;
+        self.sync_effort_levels();
         if self
             .conversation
             .dropping_page_input(before_prompt.is_some())
@@ -1589,6 +1590,11 @@ impl Shell<'_> {
         }
         self.drain_queue(now);
         effects
+    }
+
+    fn sync_effort_levels(&mut self) {
+        let levels = self.conversation.effort_levels();
+        self.composer.set_effort_levels(levels);
     }
 
     fn checking_skills(&self) -> bool {
@@ -2649,6 +2655,7 @@ impl Shell<'_> {
         mut size: impl FnMut() -> io::Result<(usize, usize)>,
         rewrite_inline: impl FnOnce(&mut usize, &[String], &[String]) -> io::Result<()>,
     ) -> io::Result<bool> {
+        self.sync_effort_levels();
         let (width, height) = match drawing.screen {
             Screen::Fullscreen(_) => drawing.size()?,
             Screen::Classic(_) => size()?,

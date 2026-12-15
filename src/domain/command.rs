@@ -105,19 +105,49 @@ impl Command {
     }
 
     /// The values the command's argument takes, which the menu lists after the command's name
-    /// and a space (fixtures/discovery/argument-commands.json).
+    /// and a space (fixtures/discovery/argument-commands.json,
+    /// argument-rows-and-hidden-commands-120x40.json).
     pub fn choices(&self) -> &'static [&'static str] {
         match (self.origin, self.name.as_str()) {
             (Origin::Local, "color") => &COLOR_CHOICES,
+            (Origin::Local, "effort") => &EFFORT_CHOICES,
             _ => &[],
         }
     }
 
-    /// Why the command refuses `args`: a value outside its choices, in the words of /color's
-    /// refusal, the only command with choices (argument-commands.json).
+    /// The values the command's argument lists now: `/color`'s fixed choices, or `/effort`'s
+    /// recorded levels that the Active Model has, in the recorded order.
+    pub fn choices_for(&self, effort_levels: &[String]) -> Vec<&'static str> {
+        match (self.origin, self.name.as_str()) {
+            (Origin::Local, "color") => COLOR_CHOICES.to_vec(),
+            (Origin::Local, "effort") => EFFORT_CHOICES
+                .iter()
+                .copied()
+                .filter(|choice| effort_levels.iter().any(|level| level.as_str() == *choice))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The description a choice row shows for `value`, when the command describes its choices.
+    pub fn choice_description(&self, value: &str) -> Option<&'static str> {
+        match (self.origin, self.name.as_str()) {
+            (Origin::Local, "effort") => EFFORT_DESCRIPTIONS
+                .iter()
+                .find(|(level, _)| *level == value)
+                .map(|(_, description)| *description),
+            _ => None,
+        }
+    }
+
+    /// Why the command refuses `args`: a value outside /color's choices, in its words
+    /// (argument-commands.json). Other commands with choice rows handle their own arguments.
     pub fn refusal(&self, args: &str) -> Option<String> {
+        if (self.origin, self.name.as_str()) != (Origin::Local, "color") {
+            return None;
+        }
         let choices = self.choices();
-        if choices.is_empty() || args.is_empty() || choices.contains(&args) {
+        if args.is_empty() || choices.contains(&args) {
             return None;
         }
         Some(format!(
@@ -129,6 +159,25 @@ impl Command {
 
 const COLOR_CHOICES: [&str; 9] = [
     "red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan", "default",
+];
+const EFFORT_CHOICES: [&str; 4] = ["low", "medium", "high", "xhigh"];
+const EFFORT_DESCRIPTIONS: [(&str, &str); 4] = [
+    (
+        "low",
+        "Quick, straightforward implementation with minimal overhead",
+    ),
+    (
+        "medium",
+        "Balanced approach with standard implementation and testing",
+    ),
+    (
+        "high",
+        "Comprehensive implementation with extensive testing and documentation",
+    ),
+    (
+        "xhigh",
+        "Deeper reasoning than high, just below maximum (on supported models)",
+    ),
 ];
 const COLORS: &str = "[red|blue|green|yellow|purple|orange|pink|cyan|default]";
 
@@ -1196,6 +1245,17 @@ mod tests {
         assert_eq!(catalog.suggest("desig"), None);
         assert!(!catalog.find("logout").unwrap().hosted());
         assert_eq!(catalog.find("Upgrade"), None);
+    }
+
+    #[test]
+    fn effort_lists_its_accepted_levels_and_commands_without_choices_list_none() {
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let effort = catalog.find("effort").unwrap();
+        assert_eq!(
+            effort.choices(),
+            ["low", "medium", "high", "xhigh"].as_slice()
+        );
+        assert!(catalog.find("theme").unwrap().choices().is_empty());
     }
 
     #[test]

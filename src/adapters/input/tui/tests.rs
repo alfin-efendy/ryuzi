@@ -25,6 +25,7 @@ use crate::domain::journal::{self, PlanFileId, Record, Reopened, NO_RESPONSE};
 use crate::domain::session::Message;
 use crate::domain::turn::{Answer, Connection, Limit, TurnError};
 
+mod argument_rows;
 mod background_footer;
 mod default_footer;
 mod effort_panel;

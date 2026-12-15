@@ -158,12 +158,18 @@ enum List {
         suggestions: Vec<Suggestion>,
         selected: Option<usize>,
     },
-    /// The values the argument of the command in the draft takes.
+    /// The values the argument of the command in the draft takes, narrowed by what is typed.
     Choices {
-        choices: &'static [&'static str],
+        choices: Vec<&'static str>,
+        described: bool,
+        narrowed: bool,
         selected: Option<usize>,
     },
 }
+
+/// The description column of described choices, as /effort's rows record it: four cells for the
+/// marker, then a 12-cell name column (fixtures/discovery/argument-rows-and-hidden-commands-120x40.json).
+const CHOICE_COLUMN: usize = 16;
 
 /// Where the @ list finds paths. The shell gives the composer the Workspace's files.
 pub trait Paths: Debug + Send + Sync {
@@ -285,6 +291,8 @@ pub struct Composer {
     /// while it is the draft's highest-numbered placeholder.
     last_paste: Option<(usize, String)>,
     catalog: Catalog,
+    /// The Active Model's effort levels, which `/effort` draws rows for.
+    effort_levels: Vec<String>,
     completed_prompt: Option<CompletedPrompt>,
     replaced_prompt: Option<CompletedPrompt>,
     classic: bool,
@@ -298,6 +306,9 @@ pub struct Composer {
     list: Option<List>,
     /// Esc closed the list; it stays closed until the draft's text changes.
     dismissed: bool,
+    /// An edit ended the armed clearing by drawing an argument list again; Esc closing that list
+    /// arms clearing again.
+    redrawn_clearing: bool,
     /// The texts this composer added to the history, oldest first: what Up recalls. The same
     /// text as the last is not added again. History from earlier launches is not measured and
     /// not recalled.
@@ -345,6 +356,65 @@ impl Composer {
     /// The composer, offering `agents` in the @ list too.
     pub fn with_agents(self, agents: Vec<Agent>) -> Composer {
         Composer { agents, ..self }
+    }
+
+    /// The Active Model's effort levels, which `/effort` offers rows for.
+    pub fn set_effort_levels(&mut self, levels: Vec<String>) {
+        if self.effort_levels == levels {
+            return;
+        }
+        self.effort_levels = levels;
+        self.refresh_effort_choices();
+    }
+
+    /// Recomputes an open `/effort` choice list after the Active Model's levels change, keeping
+    /// the selected row's value. A closed or dismissed list stays closed; other lists and the
+    /// hint stay as they are.
+    fn refresh_effort_choices(&mut self) {
+        if self.dismissed {
+            return;
+        }
+        let text = self.draft.text();
+        let Some((name, _)) = text.strip_prefix('/').and_then(|rest| rest.split_once(' ')) else {
+            return;
+        };
+        if self
+            .command_for_draft(name)
+            .is_none_or(|command| command.name != "effort")
+        {
+            return;
+        }
+        let Some(List::Choices {
+            choices: was,
+            selected,
+            ..
+        }) = &self.list
+        else {
+            return;
+        };
+        let (was, selected) = (was.clone(), *selected);
+        let due = self.choices(&text);
+        self.list = match due {
+            Some(List::Choices {
+                choices,
+                described,
+                narrowed,
+                ..
+            }) => {
+                let selected = selected.map(|at| {
+                    was.get(at)
+                        .and_then(|value| choices.iter().position(|choice| *choice == *value))
+                        .unwrap_or(0)
+                });
+                Some(List::Choices {
+                    choices,
+                    described,
+                    narrowed,
+                    selected,
+                })
+            }
+            _ => None,
+        };
     }
 
     /// Rebuilds the open menu when disk contributions change. Old rows index the old catalog,
@@ -503,7 +573,7 @@ impl Composer {
                 {
                     self.replaced_prompt = old;
                 }
-                match self.list_key(key) {
+                match self.list_key(key, now) {
                     Some(taken) => taken,
                     None => (self.key(key, now, width), true),
                 }
@@ -524,6 +594,7 @@ impl Composer {
                 self.dismissed = false;
             }
             self.refresh(edited, now);
+            self.end_clearing_for_redrawn_list(edited);
         }
         self.update_hints(lines, now);
         effects
@@ -556,7 +627,22 @@ impl Composer {
         self.last_paste = None;
         self.paste_hint = None;
         self.refresh(true, now);
+        self.end_clearing_for_redrawn_list(true);
         self.update_hints(lines, now);
+    }
+
+    /// An edit that draws an argument list again ends the armed clearing. No recording shows Esc
+    /// on an argument list; after that redraw, the Esc that closes the list arms clearing as an
+    /// ordinary first Esc does, with its prompt drawn, and the following Esc clears. An ordinary
+    /// draft's hold is not changed.
+    fn end_clearing_for_redrawn_list(&mut self, edited: bool) {
+        if !matches!(self.list, Some(List::Choices { .. })) {
+            self.redrawn_clearing = false;
+            return;
+        }
+        if edited && self.esc.take().is_some() {
+            self.redrawn_clearing = true;
+        }
     }
 
     fn update_hints(&mut self, lines: usize, now: Instant) {
@@ -737,13 +823,27 @@ impl Composer {
     /// chooses and Esc closes it. Returns the effects, and whether the list is to be made again
     /// from the draft; `None` when the list does not take the key. The no-match row takes no key:
     /// Esc there arms and clears as with the list closed, and the row stays.
-    fn list_key(&mut self, key: Key) -> Option<(Vec<Effect>, bool)> {
+    fn list_key(&mut self, key: Key, now: Instant) -> Option<(Vec<Effect>, bool)> {
+        let narrowed = matches!(
+            self.list.as_ref(),
+            Some(List::Choices { narrowed: true, .. })
+        );
+        if narrowed && key != Key::Esc {
+            return None;
+        }
         let down = key == Key::Down;
         match (key, self.list.as_mut()?) {
             (_, List::NoMatch) => None,
+            // No recording shows Esc on an argument list; a closed list follows the command
+            // menu's recorded Esc (fixtures/discovery/esc-in-filtered-menu.json). A list an edit
+            // redrew after ending armed clearing arms it again here, as an ordinary first Esc does.
             (Key::Esc, _) => {
                 self.list = None;
                 self.dismissed = true;
+                if self.redrawn_clearing {
+                    self.redrawn_clearing = false;
+                    self.esc = Some(now);
+                }
                 Some((Vec::new(), false))
             }
             (Key::Up | Key::Down, List::Commands { found, selected }) => {
@@ -761,12 +861,22 @@ impl Composer {
                 *selected = Some(step(*selected, suggestions.len(), down));
                 Some((Vec::new(), false))
             }
-            (Key::Up | Key::Down, List::Choices { choices, selected }) => {
+            (
+                Key::Up | Key::Down,
+                List::Choices {
+                    choices, selected, ..
+                },
+            ) => {
                 *selected = Some(step(*selected, choices.len(), down));
                 Some((Vec::new(), false))
             }
             // Tab inserts the selected choice, or the first, with no space after it.
-            (Key::Tab, List::Choices { choices, selected }) => {
+            (
+                Key::Tab,
+                List::Choices {
+                    choices, selected, ..
+                },
+            ) => {
                 let choice = choices[selected.unwrap_or(0)];
                 self.draft.insert(choice);
                 Some((Vec::new(), true))
@@ -938,12 +1048,23 @@ impl Composer {
                 })
             }
             (
-                Some(List::Choices { choices, .. }),
+                Some(List::Choices {
+                    choices,
+                    described,
+                    narrowed,
+                    selected: _,
+                }),
                 Some(List::Choices {
                     choices: was,
                     selected,
+                    ..
                 }),
-            ) if !edited && choices == was => Some(List::Choices { choices, selected }),
+            ) if !edited && choices == was => Some(List::Choices {
+                choices,
+                described,
+                narrowed,
+                selected,
+            }),
             (list, _) => list,
         };
     }
@@ -977,15 +1098,36 @@ impl Composer {
         }
     }
 
-    /// The choices of the command the draft names, with the cursor after its name and a space.
+    /// The choices of the command the draft names, narrowed by the start of an argument word,
+    /// with the cursor at the end of the draft.
     fn choices(&self, text: &str) -> Option<List> {
-        let name = text.strip_prefix('/')?.strip_suffix(' ')?;
-        if name.is_empty() || self.draft.cursor() != text.chars().count() {
+        if self.draft.cursor() != text.chars().count() {
             return None;
         }
-        let choices = self.command_for_draft(name)?.choices();
-        (!choices.is_empty()).then_some(List::Choices {
+        let rest = text.strip_prefix('/')?;
+        let (name, query) = rest.split_once(' ')?;
+        if name.is_empty() || query.contains(char::is_whitespace) {
+            return None;
+        }
+        let command = self.command_for_draft(name)?;
+        let available = command.choices_for(&self.effort_levels);
+        if available.contains(&query) {
+            return None;
+        }
+        let choices: Vec<&'static str> = available
+            .into_iter()
+            .filter(|choice| choice.starts_with(query))
+            .collect();
+        if choices.is_empty() {
+            return None;
+        }
+        let described = choices
+            .iter()
+            .any(|choice| command.choice_description(choice).is_some());
+        Some(List::Choices {
             choices,
+            described,
+            narrowed: !query.is_empty(),
             selected: None,
         })
     }
@@ -1251,9 +1393,37 @@ impl Composer {
                 suggestions: suggestions.clone(),
                 selected: *selected,
             }),
-            List::Choices { choices, selected } => Some(Menu::Choices {
-                choices: choices.iter().map(|choice| (*choice).to_owned()).collect(),
-                selected: *selected,
+            List::Choices {
+                choices,
+                described,
+                selected,
+                ..
+            } => Some(if *described {
+                let text = self.draft.text();
+                let command = text
+                    .strip_prefix('/')
+                    .and_then(|rest| rest.split_once(' '))
+                    .map(|(name, _)| name)
+                    .and_then(|name| self.command_for_draft(name));
+                Menu::Commands {
+                    items: choices
+                        .iter()
+                        .map(|choice| Item {
+                            label: (*choice).to_owned(),
+                            description: command
+                                .and_then(|command| command.choice_description(choice))
+                                .unwrap_or_default()
+                                .to_owned(),
+                        })
+                        .collect(),
+                    selected: *selected,
+                    column: CHOICE_COLUMN,
+                }
+            } else {
+                Menu::Choices {
+                    choices: choices.iter().map(|choice| (*choice).to_owned()).collect(),
+                    selected: *selected,
+                }
             }),
         }
     }
@@ -3267,6 +3437,214 @@ mod tests {
         press(&mut composer, Key::CtrlHome, start);
         press(&mut composer, Key::CtrlEnd, start);
         assert_eq!(composer.draft().cursor(), 9);
+    }
+
+    fn argument_fixture() -> serde_json::Value {
+        serde_json::from_str(include_str!(
+            "../../../../fixtures/discovery/argument-rows-and-hidden-commands-120x40.json"
+        ))
+        .unwrap()
+    }
+
+    fn recorded_steps(fixture: &serde_json::Value, labels: &[&str]) -> Vec<serde_json::Value> {
+        let launch = fixture["launches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|launch| launch["name"].as_str() == Some("launch 2: argument rows after Tab"))
+            .unwrap();
+        let steps = launch["steps"].as_array().unwrap();
+        labels
+            .iter()
+            .map(|label| {
+                steps
+                    .iter()
+                    .find(|step| step["label"].as_str() == Some(*label))
+                    .unwrap_or_else(|| panic!("no step {label}"))
+                    .clone()
+            })
+            .collect()
+    }
+
+    /// Rows 31 to 35 of the fullscreen frame the view draws at 120x40.
+    fn menu_window(composer: &Composer) -> Vec<String> {
+        use super::super::view::{DraftView, Frame};
+        use ratatui::buffer::Buffer;
+        use ratatui::layout::Rect;
+        use ratatui::widgets::Widget;
+        let area = Rect::new(0, 0, 120, 40);
+        let mut buffer = Buffer::empty(area);
+        let frame = Frame {
+            workspace: "w",
+            draft: DraftView::new(composer.draft(), 120)
+                .with_hint(composer.hint())
+                .with_history(composer.history_label()),
+            menu: composer.menu(),
+            notice: composer.notice(),
+            footer: composer.footer().map(str::to_owned),
+            ..Default::default()
+        };
+        (&frame).render(area, &mut buffer);
+        (31..=35u16)
+            .map(|y| {
+                (0..120u16)
+                    .map(|x| buffer[(x, y)].symbol().to_owned())
+                    .collect::<String>()
+                    .trim_end_matches(' ')
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    /// The draft's typed cells from a recording, before the bracketed hint it draws after them.
+    fn recorded_draft(step: &serde_json::Value) -> String {
+        let column = step["drawnCursor"]["column"].as_u64().unwrap() as usize;
+        step["draft"]
+            .as_str()
+            .unwrap()
+            .chars()
+            // The recording has a bracketed hint after `/effort `; Ryuzi draws none there, by
+            // decision.
+            .take(column - 2)
+            .collect()
+    }
+
+    fn replay_recording(steps: &[serde_json::Value]) {
+        replay_recording_for(steps, &[]);
+    }
+
+    fn replay_recording_for(steps: &[serde_json::Value], effort_levels: &[&str]) {
+        let start = Instant::now();
+        let mut composer = fresh();
+        composer.set_effort_levels(effort_levels.iter().map(|level| (*level).into()).collect());
+        let mut rows = vec![String::new(); 5];
+        for step in steps {
+            let label = step["label"].as_str().unwrap();
+            let input = &step["input"];
+            if let Some(text) = input["text"].as_str() {
+                written(&mut composer, text, start);
+            }
+            for key in input["keys"].as_array().into_iter().flatten() {
+                let key = match key.as_str().unwrap() {
+                    "Tab" => Key::Tab,
+                    "Down" => Key::Down,
+                    "Up" => Key::Up,
+                    other => panic!("unexpected key {other} in {label}"),
+                };
+                press(&mut composer, key, start);
+            }
+            if let Some(changed) = step["rowsChanged"].as_object() {
+                for (row, text) in changed {
+                    if let Ok(row) = row.parse::<usize>() {
+                        if (31..=35).contains(&row) {
+                            rows[row - 31] = text.as_str().unwrap().to_owned();
+                        }
+                    }
+                }
+            }
+            assert_eq!(
+                composer.draft().text(),
+                recorded_draft(step),
+                "{label}: draft"
+            );
+            if let Some(cursor) = step.get("drawnCursor").filter(|cursor| !cursor.is_null()) {
+                let row = cursor["row"].as_u64().unwrap() as usize;
+                let column = cursor["column"].as_u64().unwrap() as usize;
+                let drawn = super::super::view::DraftView::new(composer.draft(), 120);
+                assert_eq!(
+                    (37 + drawn.cursor.0, drawn.cursor.1),
+                    (row, column),
+                    "{label}: cursor"
+                );
+            }
+            if label == "aeff1" {
+                // aeff1 has no frame to compare: the recording's command menu for '/eff' holds
+                // bundled skills Ryuzi does not ship and its own description column, so only
+                // draft and selection are compared.
+                assert_eq!(
+                    selected(&composer).as_deref(),
+                    step["selected"].as_str(),
+                    "{label}: selected"
+                );
+            } else {
+                assert_eq!(menu_window(&composer), rows, "{label}: rows");
+            }
+        }
+    }
+
+    #[test]
+    fn effort_argument_rows_replay_the_recording() {
+        // fixtures/discovery/argument-rows-and-hidden-commands-120x40.json, steps 36 to 41.
+        let fixture = argument_fixture();
+        replay_recording_for(
+            &recorded_steps(
+                &fixture,
+                &["aeff1", "aeff2", "aeff3", "aeff4", "aeff5", "aeff6"],
+            ),
+            &["low", "medium", "high", "xhigh"],
+        );
+    }
+
+    #[test]
+    fn color_argument_rows_narrow_to_the_typed_prefix() {
+        // fixtures/discovery/argument-rows-and-hidden-commands-120x40.json, steps 76 and 77.
+        let fixture = argument_fixture();
+        replay_recording(&recorded_steps(&fixture, &["cq1", "cq2"]));
+    }
+
+    #[test]
+    fn a_partial_color_argument_ignores_tab() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "/color p", start);
+        assert!(press(&mut composer, Key::Tab, start).is_empty());
+        assert_eq!(composer.draft().text(), "/color p");
+        assert_eq!(selected(&composer), None);
+        assert_eq!(
+            composer.menu(),
+            Some(Menu::Choices {
+                choices: vec!["purple".into(), "pink".into()],
+                selected: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_partial_color_argument_keeps_history_navigation() {
+        let start = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "hello", start);
+        press(&mut composer, Key::Enter, start);
+        assert_eq!(composer.draft().text(), "");
+        typed(&mut composer, "/color p", start);
+        assert_eq!(composer.draft().text(), "/color p");
+        assert_eq!(
+            menu_window(&composer),
+            ["", "", "", "    purple", "    pink"].map(String::from)
+        );
+        press(&mut composer, Key::Up, start);
+        assert_eq!(composer.draft().text(), "hello");
+        assert_eq!(composer.menu(), None);
+        press(&mut composer, Key::Down, start);
+        assert_eq!(composer.draft().text(), "/color p");
+    }
+
+    #[test]
+    fn effort_level_changes_leave_other_lists_untouched() {
+        let start = Instant::now();
+        let paths = Listed(vec!["README.md"]);
+        let catalog = Catalog::new(Vec::new(), Vec::new(), false);
+        let mut composer = Composer::new(catalog, Some(Box::new(paths)));
+        composer.restore("@", None);
+        assert_eq!(composer.draft().text(), "@");
+        assert_eq!(composer.menu(), None);
+        let before = format!("{:?}", composer.list);
+        composer.set_effort_levels(vec!["low".into(), "high".into()]);
+        assert_eq!(format!("{:?}", composer.list), before);
+        assert_eq!(composer.menu(), None);
+        // The general refresh this draft would have had from a level change gives a mention list.
+        composer.refresh(false, start);
+        assert!(matches!(composer.menu(), Some(Menu::Mentions { .. })));
     }
 
     #[test]

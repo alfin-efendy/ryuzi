@@ -4344,6 +4344,21 @@ impl Conversation {
         transcript.push(Entry::Submitted { line, result });
     }
 
+    /// The effort levels the Active Model accepts now; none without a Model, for a Combo, for a
+    /// Provider that cannot set effort, or for a Model without levels.
+    pub fn effort_levels(&self) -> Vec<String> {
+        if self.chat.is_combo() {
+            return Vec::new();
+        }
+        let Some(model) = self.chat.active() else {
+            return Vec::new();
+        };
+        if !matches!(model.provider.as_str(), "anthropic" | "openai") {
+            return Vec::new();
+        }
+        self.effort.levels(&model.provider, &model.id).choices
+    }
+
     pub fn effort(&mut self, level: &str, line: String, transcript: &mut Vec<Entry>) {
         let message = match self.chat.active() {
             _ if self.chat.is_combo() => "Effort not supported for a Combo".into(),
