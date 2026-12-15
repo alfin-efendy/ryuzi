@@ -4,6 +4,7 @@
 //! inline on the main screen, which a launch also falls back to after a fullscreen start failed
 //! (ADR 0015 for what that leaves in the global state file).
 
+mod background_exit;
 mod background_panel;
 mod composer;
 mod conversation;
@@ -1387,6 +1388,9 @@ impl Shell<'_> {
             {
                 self.conversation
                     .finish_model_pick(&mut self.transcript, &mut self.composer);
+                if self.conversation.exit_confirmed() {
+                    return vec![Effect::Exit];
+                }
                 if let Some(id) = self.conversation.resume.take() {
                     if self.checking_skills()
                         || !self.conversation.can_resume()
@@ -1453,6 +1457,7 @@ impl Shell<'_> {
             _ => {}
         }
         let mut effects = Vec::new();
+        let ctrl_c = input == Input::Key(Key::CtrlC);
         for effect in self
             .composer
             .handle(input, now, view::text_width(width), height)
@@ -1471,6 +1476,7 @@ impl Shell<'_> {
                 self.conversation.command_at(self.queue.len());
             }
             match effect {
+                Effect::Exit if ctrl_c && self.conversation.ask_background_exit() => {}
                 Effect::Transcript(entry) => self.transcript.push(entry),
                 Effect::Resume(Resume::Picker(line)) if !self.can_resume() => {
                     self.refuse_busy(line)

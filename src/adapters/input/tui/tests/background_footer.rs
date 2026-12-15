@@ -1,6 +1,8 @@
 use super::*;
 use serde_json::Value;
 
+mod exit;
+
 const ONE: &str = include_str!("../../../../../fixtures/background/shell-turn-footer-120x40.json");
 const TWO: &str = include_str!("../../../../../fixtures/background/two-shells-120x40.json");
 const CONTROL: &str =

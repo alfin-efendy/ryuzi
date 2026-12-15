@@ -2317,9 +2317,9 @@ fn the_bash_prompt_takes_a_key_once_it_is_drawn() {
     probe.assert_no_provider_request();
 }
 
-/// fixtures/authorization/bash-process-control-120x40.json, steps 1 through 6. Record the shell
-/// PID around the fixture's sleep via BASH_ENV. Move a second command to check shutdown before the
-/// pseudo-console's own job closes.
+/// fixtures/authorization/bash-process-control-120x40.json, steps 1–6, 9, 10 and 12.
+/// Record the shell PID around the fixture's sleep via BASH_ENV. Move a second command
+/// to check cancellation and shutdown before the pseudo-console's own job closes.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
@@ -2394,7 +2394,14 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
         keys("move-again", &["Ctrl+B"]),
         wait_for("second", "● Moved again.\n\n✻ Worked for "),
         keys_apart("refocus", &["Esc", "Down", "Esc"], 150),
+        keys_apart("ask", &["Ctrl+C", "Ctrl+C"], 100),
+        wait_for("dialog", steps[9]["rows"]["30"].str().trim()),
+        keys("cancel", &["Esc"]),
+        wait_for("stayed", steps[10]["rows"]["39"].str().trim()),
+        text("draft", "still here"),
         keys_apart("exit-ryuzi", &["Ctrl+C", "Ctrl+C"], 100),
+        wait_for("again-dialog", steps[9]["rows"]["30"].str().trim()),
+        keys("confirm", &["Enter"]),
         wait_for("returned", "Ryuzi returned"),
         sleep("check", 1000),
         text("finish", "y"),
@@ -2427,6 +2434,31 @@ fn ctrl_b_moves_the_running_bash_process_and_exit_stops_it() {
     assert_eq!(capture.exit_code(), 0);
     assert!(ws.join("quit").exists() && !ws.join("leak").exists());
     assert_eq!(tree(&probe.temp), TEMPORARY);
+    assert_eq!(row(capture.screen("draft"), 37), "❯\u{a0}still here");
+    for label in ["dialog", "again-dialog"] {
+        let screen = capture.screen(label);
+        // One fewer option than bash-process-control-120x40.json. This second
+        // command was moved with Ctrl+B and has its own description.
+        for (index, template) in fixture_rows(&steps[9]["rows"], SIZE.0, "") {
+            match index {
+                27 | 36 => continue,
+                33 => assert_eq!(row(screen, 34), "  shell · Wait for exit"),
+                37 => assert_eq!(row(screen, 37), template.replace("3.", "2.")),
+                39 => assert_eq!(row(screen, 39), template),
+                _ => assert_eq!(row(screen, index + 1), template),
+            }
+        }
+    }
+    let transcript = capture.transcript();
+    assert!(
+        transcript.windows(2).any(|pair| {
+            pair[0].trim() == "Resume this session with:"
+                && pair[1]
+                    .trim()
+                    .starts_with("ryuzi --permission-mode default --allowedTools Bash --resume ")
+        }),
+        "{transcript:?}"
+    );
     let pids = fs::read_to_string(ws.join("p")).unwrap();
     let ids: Vec<_> = pids.lines().collect();
     assert_eq!(ids.len(), 2);

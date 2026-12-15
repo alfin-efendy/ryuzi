@@ -562,6 +562,7 @@ impl Composer {
         match key {
             Key::CtrlC => {
                 if self.exit.is_some_and(|(key, _)| key == ExitKey::CtrlC) {
+                    self.exit = None;
                     return vec![Effect::Exit];
                 }
                 // The Esc window, and its notice, run out on their own.

@@ -2070,6 +2070,7 @@ const SETUP_METHODS: [(&str, &str, &str); 6] = [
 /// What stands in the composer's place.
 enum Panel {
     Background(super::background_panel::Panel),
+    BackgroundExit(super::background_exit::Dialog),
     Usage {
         snapshot: Vec<String>,
         drawn: bool,
@@ -3181,6 +3182,11 @@ impl Conversation {
         }
         match &mut self.panel {
             Some(Panel::Background(_)) => self.background_key(key, transcript),
+            Some(Panel::BackgroundExit(dialog)) => {
+                if dialog.key(key) {
+                    self.panel = None;
+                }
+            }
             Some(Panel::Usage { drawn, .. }) => {
                 if *drawn && key == Key::Esc {
                     self.panel = None;
@@ -5351,6 +5357,7 @@ impl Conversation {
     ) -> Option<Vec<String>> {
         match self.panel.as_ref()? {
             Panel::Background(panel) => Some(panel.rows(width)),
+            Panel::BackgroundExit(dialog) => Some(dialog.rows(width, &self.footer_shells)),
             Panel::Usage { snapshot, .. } => {
                 let mut rows = vec!["▔".repeat(width)];
                 rows.extend(snapshot.iter().cloned());

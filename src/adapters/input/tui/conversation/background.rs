@@ -30,6 +30,22 @@ impl Conversation {
         }
     }
 
+    pub(in super::super) fn ask_background_exit(&mut self) -> bool {
+        if self.turn_running() || self.modal() {
+            return false;
+        }
+        self.snapshot_shells();
+        if self.footer_shells.is_empty() {
+            return false;
+        }
+        self.panel = Some(Panel::BackgroundExit(Default::default()));
+        true
+    }
+
+    pub(in super::super) fn exit_confirmed(&self) -> bool {
+        matches!(&self.panel, Some(Panel::BackgroundExit(dialog)) if dialog.confirmed)
+    }
+
     pub(in super::super) fn background_input(
         &mut self,
         input: &Input,
