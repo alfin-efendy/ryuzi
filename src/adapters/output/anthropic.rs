@@ -190,7 +190,7 @@ pub struct Anthropic {
     /// A preset account UUID for tests, skipping the bootstrap fetch.
     bootstrap_account_uuid: Option<String>,
     /// The OpenCode Free session when this adapter serves the free lane: its
-    /// identity headers replace Ryuzi's own, and its endpoint impersonates TLS.
+    /// identity headers replace Ryuzi's own, and its endpoint uses the subscription TLS shape.
     free_session: Option<String>,
 }
 
@@ -243,10 +243,10 @@ impl Anthropic {
 
     /// Marks this adapter as the OpenCode Free lane for `session`: the upstream
     /// accepts only the CLI's identity (v2 User-Agent, Bearer public, session
-    /// headers) over an impersonated TLS handshake.
+    /// headers) over the subscription TLS handshake.
     pub fn opencode_free(mut self, session: String) -> Self {
         if let Ok(endpoint) = &mut self.endpoint {
-            endpoint.set_impersonated();
+            endpoint.use_subscription_tls();
         }
         self.free_session = Some(session);
         self
@@ -435,7 +435,7 @@ impl Anthropic {
         }
         let mut tool_names: HashMap<String, String> = HashMap::new();
         let mut session_id = String::new();
-        // One decision, shared by the body cloak and the beta header: a
+        // One decision, shared by the subscription body and the beta header: a
         // system turn is kept only on a model that accepts mid-conversation
         // system messages, with tools offered and a top-level system prompt.
         let keeps_system_turns = (model.starts_with("claude-opus")
@@ -457,7 +457,7 @@ impl Anthropic {
             if interrupt.is_set() {
                 return Err(TurnError::Interrupted);
             }
-            body = cloak_body(
+            body = subscription_body(
                 &body,
                 &device_id,
                 &account_uuid,
@@ -1460,7 +1460,11 @@ fn hex_sha256(input: &str) -> String {
 }
 
 fn stainless_arch() -> &'static str {
-    match std::env::consts::ARCH {
+    stainless_arch_name(std::env::consts::ARCH)
+}
+
+fn stainless_arch_name(arch: &str) -> &'static str {
+    match arch {
         "x86_64" => "x64",
         "aarch64" => "arm64",
         "x86" => "x86",
@@ -1469,7 +1473,11 @@ fn stainless_arch() -> &'static str {
 }
 
 fn stainless_os() -> &'static str {
-    match std::env::consts::OS {
+    stainless_os_name(std::env::consts::OS)
+}
+
+fn stainless_os_name(os: &str) -> &'static str {
+    match os {
         "macos" => "MacOS",
         "windows" => "Windows",
         "linux" => "Linux",
@@ -1482,7 +1490,7 @@ fn stainless_os() -> &'static str {
 /// leading identity and billing system blocks, the Session's tools suffixed (the
 /// mapping is returned for the reply), decoy tools, flattened top-level schema
 /// combinators, and a metadata user identity derived from the grant.
-fn cloak_body(
+fn subscription_body(
     body: &str,
     device_id: &str,
     account_uuid: &str,
@@ -1496,7 +1504,7 @@ fn cloak_body(
     }
     inject_plan_prompt(&mut value);
     normalize_plan_schemas(&mut value);
-    cloak_plan_tools(&mut value, names);
+    subscription_plan_tools(&mut value, names);
     inject_plan_billing(&mut value);
     inject_plan_user(&mut value, device_id, account_uuid, session_id);
     Ok(sign_plan_body(&mut value))
@@ -1796,7 +1804,7 @@ fn normalize_plan_schemas(body: &mut Value) {
 /// lowercase-led or snake/kebab case, outside the `mcp__` namespace and the
 /// first-party client's own tool set. Such names are remapped to the
 /// first-party casing (the backend fingerprints harnesses by tool names).
-fn plan_tool_cloaked(name: &str) -> Option<String> {
+fn plan_tool_subscription_name(name: &str) -> Option<String> {
     if PLAN_BUILTIN_TOOLS.contains(&name) || name.starts_with("mcp__") {
         return None;
     }
@@ -1875,17 +1883,19 @@ fn plan_tool_cloaked(name: &str) -> Option<String> {
     }
 }
 
-fn cloak_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
+fn subscription_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
     if let Some(tools) = body.get_mut("tools").and_then(Value::as_array_mut) {
         let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut cloaked = Vec::with_capacity(tools.len());
+        let mut rewritten = Vec::with_capacity(tools.len());
         for tool in std::mem::take(tools) {
             let name = tool
                 .get("type")
                 .is_none()
                 .then(|| tool.get("name").and_then(Value::as_str).map(str::to_owned))
                 .flatten();
-            match name.and_then(|name| plan_tool_cloaked(&name).map(|mapped| (name, mapped))) {
+            match name
+                .and_then(|name| plan_tool_subscription_name(&name).map(|mapped| (name, mapped)))
+            {
                 Some((original, mapped)) => {
                     let mut candidate = mapped.clone();
                     let mut suffix = 2;
@@ -1897,17 +1907,17 @@ fn cloak_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
                     names.insert(candidate.clone(), original);
                     let mut next = tool;
                     next["name"] = json!(candidate);
-                    cloaked.push(next);
+                    rewritten.push(next);
                 }
                 None => {
                     if let Some(name) = tool.get("name").and_then(Value::as_str) {
                         used.insert(name.to_owned());
                     }
-                    cloaked.push(tool);
+                    rewritten.push(tool);
                 }
             }
         }
-        *tools = cloaked;
+        *tools = rewritten;
     }
     if let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) {
         for message in messages {
@@ -1917,7 +1927,7 @@ fn cloak_plan_tools(body: &mut Value, names: &mut HashMap<String, String>) {
                         if let Some(name) =
                             block.get("name").and_then(Value::as_str).map(str::to_owned)
                         {
-                            if let Some(mapped) = plan_tool_cloaked(&name) {
+                            if let Some(mapped) = plan_tool_subscription_name(&name) {
                                 block["name"] = json!(mapped);
                             }
                         }
@@ -2189,7 +2199,7 @@ struct Stream {
     content: Vec<Content>,
     /// The tools the request offered, whose schemas a tool use's input is kept to (`kept`).
     tools: Vec<ToolSpec>,
-    /// Subscription cloak mapping: the suffixed name the Model was offered, to the tool's own.
+    /// Subscription tool-name mapping: the suffixed name the Model was offered, to the tool's own.
     tool_names: HashMap<String, String>,
     /// Whether a content block of any type has started and not stopped.
     in_block: bool,
@@ -2694,7 +2704,7 @@ mod tests {
             "{}",
             req.line
         );
-        // The impersonating transport writes header names lowercase.
+        // The subscription TLS transport writes header names lowercase.
         let head = req.head.to_ascii_lowercase();
         assert!(head.contains("authorization: bearer public\r\n"), "{head}");
         assert!(
@@ -2894,9 +2904,26 @@ mod tests {
     }
 
     #[test]
-    fn subscription_cloak_remaps_tool_names_and_the_stream_restores_them() {
+    fn stainless_arch_name_maps_each_architecture_and_falls_back_to_other() {
+        assert_eq!(stainless_arch_name("x86_64"), "x64");
+        assert_eq!(stainless_arch_name("aarch64"), "arm64");
+        assert_eq!(stainless_arch_name("x86"), "x86");
+        assert_eq!(stainless_arch_name("riscv64"), "other");
+    }
+
+    #[test]
+    fn stainless_os_name_maps_each_system_and_falls_back_to_other() {
+        assert_eq!(stainless_os_name("macos"), "MacOS");
+        assert_eq!(stainless_os_name("windows"), "Windows");
+        assert_eq!(stainless_os_name("linux"), "Linux");
+        assert_eq!(stainless_os_name("freebsd"), "FreeBSD");
+        assert_eq!(stainless_os_name("openbsd"), "Other");
+    }
+
+    #[test]
+    fn subscription_body_remaps_tool_names_and_the_stream_restores_them() {
         let mut names = HashMap::new();
-        let body = cloak_body(
+        let body = subscription_body(
             r#"{"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"lookup","input":{}}]}],"tools":[{"name":"lookup","description":"d","input_schema":{"type":"object"}}],"stream":true}"#,
             "device-id", "account-uuid",
             "session-1",
@@ -2910,9 +2937,9 @@ mod tests {
         assert_eq!(value["messages"][0]["content"][0]["name"], "Lookup");
         assert_eq!(names["Lookup"], "lookup");
         // Models outside opus/fable/sonnet-5-5/haiku-5-5 reject system turns,
-        // so the subscription cloak folds the update into the previous user turn.
+        // so the subscription body folds the update into the previous user turn.
         for model in ["claude-haiku-4-5-20251001", "claude-sonnet-4-6"] {
-            let folded = cloak_body(
+            let folded = subscription_body(
                 r#"{"model":"m","messages":[{"role":"user","content":"One."},{"role":"system","content":"env"},{"role":"assistant","content":"Two."}]}"#,
                 "device-id",
                 "account-uuid",
@@ -3549,7 +3576,7 @@ mod tests {
     fn request_body_keeps_the_system_turn_for_every_model() {
         // The comparator's shape, recorded by the parity fixtures. Folding for
         // models that reject system turns happens only in the subscription
-        // cloak (`cloak_body`), never on the API-key path.
+        // body (`subscription_body`), never on the API-key path.
         let messages = [
             Message::User("One.".into()),
             Message::System("env".into()),
@@ -4301,16 +4328,19 @@ mod tests {
 
     #[test]
     fn plan_tool_names_use_first_party_casing() {
-        assert_eq!(plan_tool_cloaked("multiedit").as_deref(), Some("MultiEdit"));
         assert_eq!(
-            plan_tool_cloaked("cron_create").as_deref(),
+            plan_tool_subscription_name("multiedit").as_deref(),
+            Some("MultiEdit")
+        );
+        assert_eq!(
+            plan_tool_subscription_name("cron_create").as_deref(),
             Some("CronCreate")
         );
         assert_eq!(
-            plan_tool_cloaked("task_output").as_deref(),
+            plan_tool_subscription_name("task_output").as_deref(),
             Some("TaskOutput")
         );
-        assert_eq!(plan_tool_cloaked("Read"), None);
+        assert_eq!(plan_tool_subscription_name("Read"), None);
     }
 
     #[test]

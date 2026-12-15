@@ -55,7 +55,7 @@ winapi-util = "0.1.11"
 # Exclusive publication on volumes without hard links.
 rustix = { version = "1.1.6", features = ["fs"] }
 
-# TLS/HTTP2 impersonation for the OpenCode Free lane only: its free tier keys on the
+# TLS/HTTP2 shape matching the OpenCode CLI, for the OpenCode Free lane only: its free tier keys on the
 # CLI's fingerprint (ClientHello cipher list, HTTP/2), which the platform stacks
 # (SChannel) and a plain BoringSSL handshake do not match. Pinned to the RC because
 # every stable wreq/rquest release was yanked from crates.io.

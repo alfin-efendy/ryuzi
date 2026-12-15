@@ -187,7 +187,7 @@ OpenCode Free refused a client that named itself honestly (measured 2026-12-06: 
 
 | Subject | ADRs |
 | --- | --- |
-| Identity, and what may be imitated | 0001, 0017, 0037 |
+| Identity, and client identity rules | 0001, 0017, 0037 |
 | Credentials | 0002, 0010 |
 | Models and routing | 0018, 0020, 0034, 0036 |
 | Login and logout | 0013, 0014, 0035, 0038 |

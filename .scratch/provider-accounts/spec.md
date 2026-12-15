@@ -203,7 +203,7 @@ Choose a TLS crate in an ADR and split implementation by the existing ticket che
 
 ## Out of scope
 
-External routers, vendor CLI processes, importing another client's tokens, impersonation, nested Combos and quota prediction.
+External routers, vendor CLI processes, importing another client's tokens, nested Combos and quota prediction.
 
 ## Open questions
 

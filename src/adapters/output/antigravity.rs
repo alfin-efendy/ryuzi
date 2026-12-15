@@ -58,6 +58,20 @@ impl Antigravity {
     }
 }
 
+fn go_os_arch<'a>(os: &'a str, arch: &'a str) -> (&'a str, &'a str) {
+    let os = match os {
+        "macos" => "darwin",
+        other => other,
+    };
+    let arch = match arch {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "x86" => "386",
+        other => other,
+    };
+    (os, arch)
+}
+
 /// The CLI's User-Agent, with the real host OS and architecture in the Go
 /// client's dialect (the shipped `agy` reports `windows`/`amd64`, not Node's
 /// `win32`/`x64`). The CLI is the shipped first-party client, so Ryuzi
@@ -65,16 +79,7 @@ impl Antigravity {
 pub(super) fn cli_user_agent() -> &'static str {
     static AGENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     AGENT.get_or_init(|| {
-        let os = match std::env::consts::OS {
-            "macos" => "darwin",
-            other => other,
-        };
-        let arch = match std::env::consts::ARCH {
-            "x86_64" => "amd64",
-            "aarch64" => "arm64",
-            "x86" => "386",
-            other => other,
-        };
+        let (os, arch) = go_os_arch(std::env::consts::OS, std::env::consts::ARCH);
         format!(
             "antigravity/cli/{CLI_VERSION} (aidev_client; os_type={os}; arch={arch}; \
              auth_method=consumer)"
@@ -2255,6 +2260,14 @@ mod tests {
             "{error}"
         );
         assert!(error.contains("Terms of Service"), "{error}");
+    }
+
+    #[test]
+    fn go_os_arch_maps_rust_targets_to_go_dialect() {
+        assert_eq!(go_os_arch("macos", "x86_64"), ("darwin", "amd64"));
+        assert_eq!(go_os_arch("macos", "aarch64"), ("darwin", "arm64"));
+        assert_eq!(go_os_arch("windows", "x86"), ("windows", "386"));
+        assert_eq!(go_os_arch("linux", "riscv64"), ("linux", "riscv64"));
     }
 
     #[test]

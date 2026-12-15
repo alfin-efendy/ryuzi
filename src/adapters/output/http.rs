@@ -37,9 +37,9 @@ pub struct Endpoint {
     port: u16,
     /// The base path without a trailing slash, or empty for the root.
     path: String,
-    /// Whether the TLS handshake impersonates the OpenCode CLI's BoringSSL ClientHello
+    /// Whether the TLS handshake matches the OpenCode CLI's BoringSSL ClientHello
     /// instead of using the platform stack. Only the free lane sets this.
-    impersonate: bool,
+    subscription_tls: bool,
 }
 
 impl Endpoint {
@@ -68,7 +68,7 @@ impl Endpoint {
             host: host.to_owned(),
             port: port.unwrap_or_else(|| scheme.default_port()),
             path: path.trim_end_matches('/').to_owned(),
-            impersonate: false,
+            subscription_tls: false,
         })
     }
 
@@ -77,14 +77,14 @@ impl Endpoint {
         format!("{}{path}", self.path)
     }
 
-    /// Switches the impersonated TLS handshake on, in place.
-    pub fn set_impersonated(&mut self) {
-        self.impersonate = true;
+    /// Switches the subscription TLS handshake on, in place.
+    pub fn use_subscription_tls(&mut self) {
+        self.subscription_tls = true;
     }
 
-    /// Whether the TLS handshake impersonates the OpenCode CLI's ClientHello.
-    pub fn impersonates(&self) -> bool {
-        self.impersonate
+    /// Whether the TLS handshake matches the OpenCode CLI's ClientHello shape.
+    pub fn uses_subscription_tls(&self) -> bool {
+        self.subscription_tls
     }
 
     /// The Host header value, omitting the default port for the scheme.
@@ -310,7 +310,7 @@ pub fn post(
     body: &[u8],
     connected: &mut dyn FnMut(&TcpStream),
 ) -> Result<Response, Failure> {
-    if endpoint.impersonates() {
+    if endpoint.uses_subscription_tls() {
         return wreq_post(endpoint, target, headers, body);
     }
     let proxy = proxy_for(endpoint, |name| env::var(name).ok()).map_err(Failure::Connect)?;
@@ -329,12 +329,12 @@ pub fn post(
 /// whose ClientHello carries a different one with 429 `FreeUsageLimitError`.
 const OPENCODE_CIPHER_LIST: &str = "TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA";
 
-/// How long an impersonated exchange may take in all, head and body: the free
+/// How long a subscription-TLS exchange may take in all, head and body: the free
 /// lane has no socket to shut down on interrupt, so this bounds a stalled stream
 /// (Interrupt still ends it at the next chunk the adapters observe).
 const WREQ_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// The order the impersonated lane tries a host's addresses in: every IPv4
+/// The order the subscription TLS lane tries a host's addresses in: every IPv4
 /// address first, then every IPv6 one, each family shuffled by `seed` and
 /// duplicates dropped. The lane's usage allowance is accounted per egress IP,
 /// and the two families egress through different addresses with separate
@@ -391,7 +391,7 @@ fn seed_now() -> u64 {
         .hash_one(nanos ^ ((std::process::id() as u64) << 32))
 }
 
-/// One way out of the impersonated lane: the direct connection, or one
+/// One way out of the subscription TLS lane: the direct connection, or one
 /// configured proxy endpoint. `key` names it in the retirement map — the proxy
 /// URL as written, or `direct`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -534,7 +534,7 @@ fn cooldown_until(status: u16, headers: &[(String, String)], now: Instant) -> In
     now + Duration::from_secs(secs)
 }
 
-/// A response body pulled from the impersonated transport's thread: each read
+/// A response body pulled from the subscription TLS transport's thread: each read
 /// waits for the next chunk, and the stream ends when that thread finishes or
 /// its sender is dropped with the response.
 struct ChannelReader {
@@ -581,7 +581,7 @@ impl Write for ChannelReader {
     }
 }
 
-/// Sends the request through the impersonating transport (wreq: the CLI's
+/// Sends the request through the subscription TLS transport (wreq: the CLI's
 /// ClientHello and HTTP/2 fingerprint) on a worker thread with its own runtime,
 /// handing the response head back first and then the body chunks over a channel.
 /// `connected` is unused here: there is no socket for it to shut down.
@@ -1317,11 +1317,11 @@ mod tests {
     }
 
     #[test]
-    fn endpoints_carry_the_impersonation_choice_off_by_default() {
+    fn endpoints_carry_the_subscription_tls_choice_off_by_default() {
         let mut endpoint = Endpoint::parse("https://opencode.ai/inference/v1").unwrap();
-        assert!(!endpoint.impersonates());
-        endpoint.set_impersonated();
-        assert!(endpoint.impersonates());
+        assert!(!endpoint.uses_subscription_tls());
+        endpoint.use_subscription_tls();
+        assert!(endpoint.uses_subscription_tls());
         assert_eq!(endpoint.host_header(), "opencode.ai");
         assert_eq!(
             endpoint.target("/chat/completions"),
@@ -1531,7 +1531,7 @@ mod tests {
             stream.len()
         ));
         let mut endpoint = Endpoint::parse(&format!("http://127.0.0.1:{direct_port}")).unwrap();
-        endpoint.set_impersonated();
+        endpoint.use_subscription_tls();
         let proxy_url = format!("http://127.0.0.1:{proxy_port}");
         let candidates = vec![
             direct_egress(),

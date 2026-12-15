@@ -192,7 +192,7 @@ pub(in crate::adapters::output) fn send(
 ) -> Result<Reply, TurnError> {
     let mut endpoint = Endpoint::parse(access.base_url()).expect("valid fixed Responses endpoint");
     if matches!(access, Access::Zen) {
-        endpoint.set_impersonated();
+        endpoint.use_subscription_tls();
     }
     send_to(
         Target {

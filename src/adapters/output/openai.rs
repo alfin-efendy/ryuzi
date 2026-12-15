@@ -56,21 +56,29 @@ pub(super) fn codex_version() -> String {
         .unwrap_or_else(|| CODEX_VERSION.to_owned())
 }
 
-/// The User-Agent a Codex client sends: originator and version, then the
-/// host platform and architecture in parentheses, as the real client does.
-pub(super) fn codex_user_agent() -> String {
-    let os = match std::env::consts::OS {
+fn codex_os_name(os: &str) -> &str {
+    match os {
         "windows" => "Windows",
         "macos" => "macOS",
         "linux" => "Linux",
         other => other,
-    };
-    let arch = match std::env::consts::ARCH {
+    }
+}
+
+fn codex_arch_name(arch: &str) -> &str {
+    match arch {
         "x86_64" => "x64",
         "aarch64" => "arm64",
         "x86" => "x86",
         other => other,
-    };
+    }
+}
+
+/// The User-Agent a Codex client sends: originator and version, then the
+/// host platform and architecture in parentheses, as the real client does.
+pub(super) fn codex_user_agent() -> String {
+    let os = codex_os_name(std::env::consts::OS);
+    let arch = codex_arch_name(std::env::consts::ARCH);
     format!("codex_cli_rs/{} ({os}; {arch})", codex_version())
 }
 
@@ -81,7 +89,7 @@ pub struct OpenAi {
     endpoint: Result<Endpoint, String>,
     api_key: Option<String>,
     /// The OpenCode Free session when this adapter serves the free lane: its
-    /// identity headers replace Ryuzi's own, and its endpoint impersonates TLS.
+    /// identity headers replace Ryuzi's own, and its endpoint uses the subscription TLS shape.
     free_session: Option<String>,
 }
 
@@ -107,10 +115,10 @@ impl OpenAi {
 
     /// Marks this adapter as the OpenCode Free lane for `session`: the upstream
     /// accepts only the CLI's identity (v2 User-Agent, session headers) over an
-    /// impersonated TLS handshake.
+    /// subscription TLS handshake.
     pub fn opencode_free(mut self, session: String) -> Self {
         if let Ok(endpoint) = &mut self.endpoint {
-            endpoint.set_impersonated();
+            endpoint.use_subscription_tls();
         }
         self.free_session = Some(session);
         self

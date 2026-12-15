@@ -82,6 +82,22 @@ fn mock(
 }
 
 #[test]
+fn codex_os_name_maps_known_systems_and_preserves_others() {
+    assert_eq!(codex_os_name("windows"), "Windows");
+    assert_eq!(codex_os_name("macos"), "macOS");
+    assert_eq!(codex_os_name("linux"), "Linux");
+    assert_eq!(codex_os_name("freebsd"), "freebsd");
+}
+
+#[test]
+fn codex_arch_name_maps_known_architectures_and_preserves_others() {
+    assert_eq!(codex_arch_name("x86_64"), "x64");
+    assert_eq!(codex_arch_name("aarch64"), "arm64");
+    assert_eq!(codex_arch_name("x86"), "x86");
+    assert_eq!(codex_arch_name("riscv64"), "riscv64");
+}
+
+#[test]
 fn sends_context_and_tools_and_reports_completed_blocks_with_request_id() {
     let (adapter, server) = mock(vec![("200 OK", "X-Request-Id: req-1\r\n", RESPONSE)]);
     let mut request = request();
@@ -540,7 +556,7 @@ fn opencode_free_stream_uses_opencode_identity_headers() {
         head.starts_with("POST /v1/chat/completions HTTP/1.1"),
         "{head}"
     );
-    // The impersonating transport writes header names lowercase.
+    // The subscription TLS transport writes header names lowercase.
     let head = head.to_ascii_lowercase();
     assert!(head.contains("authorization: bearer public\r\n"), "{head}");
     assert!(
