@@ -576,6 +576,8 @@ pub enum Check {
     Run(Grant),
     /// It is refused without asking: its result and how it is reported.
     Refuse(ToolResult, Report),
+    /// Plan or dontAsk refused the call independently of deny rules.
+    ModeDenied(ToolResult),
     /// It needs approval.
     Ask(Question),
     Collect(Vec<question::Item>),
@@ -2272,13 +2274,14 @@ impl<E: Effects> Actions<E> {
             Check::Refuse(ToolResult::not_run(&call.id, text), Report::Refused)
         };
         let denied = |denial| {
-            Check::Refuse(
-                ToolResult::not_run(&call.id, denial_text(name, &denial)),
-                match denial {
-                    Denial::Redirection { source, .. } => Report::RedirectionDenied(source),
-                    _ => Report::Denied,
-                },
-            )
+            let result = ToolResult::not_run(&call.id, denial_text(name, &denial));
+            match denial {
+                Denial::Plan(_) | Denial::DontAsk => Check::ModeDenied(result),
+                Denial::Redirection { source, .. } => {
+                    Check::Refuse(result, Report::RedirectionDenied(source))
+                }
+                _ => Check::Refuse(result, Report::Denied),
+            }
         };
         if name == "Skill" {
             let (Some(expand), Some(skill)) = (self.expand_skill, call.text("skill")) else {
@@ -2310,7 +2313,7 @@ impl<E: Effects> Actions<E> {
             let (error, disabled) = match loaded {
                 Ok((command, prompt)) => {
                     let mut judged = self.judged().clone();
-                    if one_call {
+                    if one_call && !prompt.declares_tools {
                         judged.policy.allow(
                             Rule {
                                 tool: name.into(),
@@ -3732,7 +3735,10 @@ pub fn run_with_hooks<E: Effects>(
             let verdict = if cancel.stopped() {
                 None
             } else {
-                before(call, actions.mode())
+                let mode = actions.mode();
+                // By reading the comparator's code, not a recording, a hook allow
+                // settles the call before dontAsk turns a question into a refusal.
+                before(call, mode).filter(|v| mode != Mode::Plan || !matches!(v, Verdict::Allow(_)))
             };
             let child = matches!(actions.judged().agents, agent::Scope::Child(_));
             let mut meta = Meta::Ordinary;
@@ -3772,6 +3778,7 @@ pub fn run_with_hooks<E: Effects>(
                     }
                     Check::Run(grant) => grant,
                     Check::Refuse(result, report) => break (result, report),
+                    Check::ModeDenied(result) => break (result, Report::Denied),
                     Check::Collect(item) => {
                         let answer = ask(call, Inquiry::Collect(&item));
                         break question::result(&call.id, &item, answer);
@@ -4130,6 +4137,167 @@ mod tests {
     use crate::domain::turn::{Timeline, Usage};
     use std::collections::HashMap;
     use std::time::Instant;
+
+    fn hook_bash(
+        policy: Policy,
+        command: &str,
+        verdict: Verdict,
+    ) -> (Vec<String>, ToolUse, Report, Meta) {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(policy, places(), &mut memory);
+        let bash = call(
+            "b",
+            "Bash",
+            &serde_json::json!({"command":command}).to_string(),
+        );
+        let mut replies = [
+            reply(vec![Content::ToolUse(bash)], "tool_use"),
+            reply(vec![Content::Text("Done".into())], "end_turn"),
+        ]
+        .into_iter();
+        let mut verdict = Some(verdict);
+        let mut answered = None;
+        run_with_hooks(
+            &mut actions,
+            &[],
+            &mut |_| Ok(replies.next().unwrap()),
+            &mut |_, _| Answer::Unanswerable,
+            &mut |step, meta| {
+                if let Step::Answered(call, _, report) = step {
+                    answered = Some((call.clone(), report.clone(), meta));
+                }
+            },
+            &Cancel::default(),
+            &mut |_, _| Ok(()),
+            &mut |_, _| verdict.take(),
+        )
+        .unwrap();
+        let (call, report, meta) = answered.unwrap();
+        (memory.commands, call, report, meta)
+    }
+
+    #[test]
+    fn hook_plan_allow() {
+        let mut policy = Policy::default();
+        policy.mode = Mode::Plan;
+        let (commands, _, report, _) = hook_bash(policy, "mkdir marker", Verdict::Allow(None));
+        assert!(commands.is_empty(), "{commands:?}");
+        assert_eq!(report, Report::Denied);
+    }
+
+    #[test]
+    fn hook_plan_update() {
+        let mut policy = Policy::default();
+        policy.mode = Mode::Plan;
+        let update = Verdict::Allow(Some(serde_json::json!({"command":"mkdir marker2"})));
+        let (commands, effective, report, _) = hook_bash(policy, "mkdir marker", update);
+        assert_eq!(effective.text("command"), Some("mkdir marker"));
+        assert!(commands.is_empty());
+        assert_eq!(report, Report::Denied);
+    }
+
+    #[test]
+    fn hook_dont_ask_allow() {
+        let mut policy = Policy::default();
+        policy.mode = Mode::DontAsk;
+        let (commands, _, report, _) = hook_bash(policy, "mkdir marker", Verdict::Allow(None));
+        assert_eq!(commands, ["mkdir marker"]);
+        assert!(matches!(
+            report,
+            Report::Ran {
+                grant: Grant::Rule(Source::Session),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn hook_pass_redirection() {
+        // user-tool-hook-inputs-and-matchers-print.json, hk-pre-allow.
+        let command = "echo one > pre_allow_marker.txt";
+        let (_, _, report, meta) = hook_bash(Policy::default(), command, Verdict::Pass);
+        assert_eq!(report, Report::Denied);
+        assert!(matches!(meta, Meta::Ordinary));
+    }
+
+    #[test]
+    fn hook_pass_deny_rules() {
+        for rule in ["Write(pre_allow_marker.txt)", "Bash(echo *)"] {
+            let mut policy = Policy::default();
+            policy.add(
+                permission::Kind::Deny,
+                Rule::parse(rule).unwrap(),
+                Source::User,
+            );
+            let (_, _, report, meta) =
+                hook_bash(policy, "echo one > pre_allow_marker.txt", Verdict::Pass);
+            assert!(matches!(
+                report,
+                Report::Denied | Report::RedirectionDenied(Source::User)
+            ));
+            assert!(
+                matches!(meta, Meta::DeniedByRule { notify: true }),
+                "{rule}"
+            );
+        }
+    }
+
+    #[test]
+    fn hook_pass_mode_refusal() {
+        let mut policy = Policy::default();
+        policy.mode = Mode::DontAsk;
+        let (_, _, report, meta) = hook_bash(policy, "mkdir marker", Verdict::Pass);
+        assert_eq!(report, Report::Denied);
+        assert!(matches!(meta, Meta::Ordinary));
+    }
+
+    #[test]
+    fn hook_skill_tools() {
+        use crate::domain::command::{Origin, PromptFile};
+        let skills = ["plain", "declared"].map(|name| Command {
+            name: name.into(),
+            description: name.into(),
+            aliases: vec![],
+            hint: None,
+            origin: Origin::User,
+            fullscreen_only: false,
+            file: Some(PromptFile {
+                path: name.into(),
+                skill: true,
+                user_invocable: true,
+                model_invocable: true,
+            }),
+        });
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).with_skills(
+            Catalog::new(skills.into(), vec![], false),
+            |command, _| {
+                Ok(SkillPrompt {
+                    body: "instructions".into(),
+                    declares_tools: command.name == "declared",
+                })
+            },
+            |_, _| panic!("searched"),
+        );
+        let plain = call("p", "Skill", r#"{"skill":"plain"}"#);
+        let declared = call("d", "Skill", r#"{"skill":"declared"}"#);
+        assert_eq!(
+            actions.check_with_rule(&plain, true),
+            Check::Run(Grant::Workspace)
+        );
+        let question = actions.check(&declared);
+        assert!(matches!(
+            question,
+            Check::Ask(Question {
+                ask: Ask::Skill {
+                    declares_tools: true,
+                    ..
+                },
+                ..
+            })
+        ));
+        assert_eq!(actions.check_with_rule(&declared, true), question);
+    }
 
     #[test]
     #[cfg(windows)]
@@ -4892,6 +5060,9 @@ mod tests {
                         (Check::Run(_), Kind::Allow)
                             | (Check::Ask(_), Kind::Ask)
                             | (Check::Refuse(_, Report::Denied), Kind::Deny)
+                    ) || matches!(
+                        (&before, kind),
+                        (Check::ModeDenied(_), Kind::Deny) if target.name == "WebSearch"
                     ),
                     "{target:?} {kind:?}: {before:?}"
                 );

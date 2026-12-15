@@ -278,12 +278,20 @@ impl PromptHooks for Commands {
                     0 if !output.stdout_cut => tool_answer(&output.stdout, report),
                     _ => Verdict::Pass,
                 };
-                let stop = matches!(verdict, Verdict::Block(_) | Verdict::Ask(_));
-                if !matches!(verdict, Verdict::Pass) {
-                    responses.verdict = Some(verdict);
-                }
-                if stop {
-                    break;
+                // The one recording of two matching hooks holds no decision
+                // (fixtures/extensions/pretooluse-two-hooks-and-timeout-print.json). Reading
+                // the comparator's code gives block > ask > allow > pass. Only a block stops
+                // the run. The recording shows the hooks started together; Ryuzi still runs
+                // them one after another.
+                match (&responses.verdict, verdict) {
+                    (_, block @ Verdict::Block(_)) => {
+                        responses.verdict = Some(block);
+                        break;
+                    }
+                    (Some(Verdict::Ask(_)), _)
+                    | (Some(Verdict::Allow(Some(_))), Verdict::Allow(None))
+                    | (_, Verdict::Pass) => {}
+                    (_, answer) => responses.verdict = Some(answer),
                 }
                 continue;
             }
@@ -625,6 +633,81 @@ mod tests {
     use crate::domain::permission::Mode;
     use serde_json::json;
     use std::{fs, thread, time::Instant};
+
+    #[test]
+    fn hook_pairs() {
+        use crate::domain::action::ToolUse;
+        let scratch = Scratch::new("hook-pairs");
+        let input = Input {
+            session_id: "s",
+            transcript_path: &scratch.0.join("s.jsonl"),
+            cwd: &scratch.0,
+            profile: &scratch.0,
+            hook: Hook::PreToolUse {
+                prompt_id: "p",
+                mode: Mode::Default,
+                effort: "medium",
+                call: &ToolUse {
+                    id: "id".into(),
+                    name: "Bash".into(),
+                    input: Default::default(),
+                },
+            },
+        };
+        let handler = |answer: &str| {
+            let mut output = json!({"hookEventName":"PreToolUse","permissionDecision":answer,
+                "permissionDecisionReason":answer});
+            if matches!(answer, "first" | "second") {
+                output["permissionDecision"] = json!("allow");
+                output["updatedInput"] = json!({"command":answer});
+            }
+            let body = json!({"hookSpecificOutput":output});
+            json!({"type":"command","command":format!("printf '%s' '{body}'")})
+        };
+        let mut failures = Vec::new();
+        for (first, second, expected) in [
+            ("allow", "deny", "deny"),
+            ("deny", "allow", "deny"),
+            ("ask", "deny", "deny"),
+            ("deny", "ask", "deny"),
+            ("allow", "ask", "ask"),
+            ("ask", "allow", "ask"),
+            ("ask", "pass", "ask"),
+            ("pass", "ask", "ask"),
+            ("allow", "pass", "allow"),
+            ("pass", "allow", "allow"),
+            ("pass", "deny", "deny"),
+            ("deny", "pass", "deny"),
+            ("first", "allow", "first"),
+            ("allow", "second", "second"),
+            ("first", "second", "second"),
+        ] {
+            let mut commands = Commands::from_settings(&json!({"hooks":{"PreToolUse":[
+                {"hooks":[handler(first), handler(second)]}
+            ]}}));
+            let mut started = 0;
+            let responses = commands
+                .run(&input, &Interrupt::default(), &mut |event| {
+                    if matches!(event, Progress::Started) {
+                        started += 1;
+                    }
+                })
+                .unwrap();
+            let actual = match &responses.verdict {
+                Some(Verdict::Block(reason)) if reason == "deny" => "deny",
+                Some(Verdict::Ask(reason)) if reason == "ask" => "ask",
+                Some(Verdict::Allow(None)) => "allow",
+                Some(Verdict::Allow(Some(value))) => value["command"].as_str().unwrap(),
+                _ => "unexpected response",
+            };
+            if actual != expected || started != if first == "deny" { 1 } else { 2 } {
+                failures.push(format!(
+                    "{first} then {second}: {actual} after {started} hooks"
+                ));
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
 
     #[test]
     fn pre_tool_utf8_cut_after_an_invalid_byte() {

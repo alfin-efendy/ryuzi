@@ -84,6 +84,12 @@ pub fn decide(
         {
             Meta::AskedByRule
         }
+        Check::ModeDenied(_) => Meta::Ordinary,
+        Check::Ask(_) | Check::Refuse(..) | Check::RefuseSkill { .. }
+            if matches!(verdict, Verdict::Pass) =>
+        {
+            Meta::Ordinary
+        }
         Check::Run(_) if allow => Meta::Allowed { changed },
         Check::Ask(q)
             if !matches!(

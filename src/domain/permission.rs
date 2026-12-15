@@ -239,8 +239,8 @@ impl Places {
             .find(|dir| inside(path, dir))
     }
 
-    /// A hook alone cannot authorize changing project configuration or
-    /// private files. Check both the named and resolved path.
+    /// Withhold a hook's allow for protected targets Ryuzi can read from
+    /// Write, Edit, NotebookEdit or one of the six file commands.
     pub fn hook_target(&self, path: &Path) -> bool {
         let Some(relative) = self
             .holding(path)
@@ -250,10 +250,22 @@ impl Places {
         };
         !relative.components().any(|part| {
             let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
-            matches!(
-                name.trim_end_matches(['.', ' ']),
-                ".ryuzi" | ".git" | ".claude" | ".vscode" | ".idea" | ".ssh" | ".env" | ".mcp.json"
-            )
+            name.contains(':')
+                || name
+                    .as_bytes()
+                    .windows(2)
+                    .any(|pair| pair[0] == b'~' && pair[1].is_ascii_digit())
+                || matches!(
+                    name.trim_end_matches(['.', ' ']),
+                    ".ryuzi"
+                        | ".git"
+                        | ".claude"
+                        | ".vscode"
+                        | ".idea"
+                        | ".ssh"
+                        | ".env"
+                        | ".mcp.json"
+                )
         })
     }
 
@@ -2303,15 +2315,23 @@ fn file_command(
     (!paths.is_empty()).then(|| (name.clone(), paths))
 }
 
-/// Check each file command's targets before supplying a one-call grant.
-/// Normal Bash checks still decide hidden syntax and outside paths.
+/// Withhold a hook's allow for protected targets read from the six file commands.
+/// Where Ryuzi cannot read a target (tee, inline interpreter code, git config),
+/// it judges the command as under the user's own allow rule. The hook's author
+/// is responsible for those commands.
 pub fn shell_targets_allowed(
     command: &str,
     places: &Places,
     allowed: impl Fn(&Path) -> bool,
 ) -> bool {
-    split_command(command).iter().all(|part| {
-        file_command(part, &lex(part).0, places)
+    split_command(&opened_groups(command)).iter().all(|part| {
+        let read = lex(part).0;
+        let first = word_text(read.split(word_space).next().unwrap_or_default());
+        // A later relative path may no longer name a target under the starting directory.
+        if matches!(first.as_str(), "cd" | "pushd" | "popd") {
+            return false;
+        }
+        file_command(part, &read, places)
             .is_none_or(|(_, paths)| paths.iter().all(|(path, _)| allowed(path)))
     })
 }
@@ -2518,6 +2538,55 @@ mod tests {
             working: vec![PathBuf::from(r"D:\p\ws")],
             home: Some(PathBuf::from(r"D:\p")),
         }
+    }
+
+    #[test]
+    fn hook_target_names() {
+        let places = places();
+        let root = places.root().unwrap();
+        let allowed = |name: &str| places.hook_target(&root.join(name));
+        assert!(allowed("notes~old"));
+        let accepted = [
+            ".GIT/config",
+            ".env.",
+            "sub/.ryuzi /settings.json",
+            ".git::$INDEX_ALLOCATION/config",
+            ".env::$DATA",
+            "sub/x:stream",
+            "x:stream",
+            "GIT~1/config",
+            "sub/notes~2.txt",
+        ]
+        .into_iter()
+        .filter(|name| allowed(name))
+        .collect::<Vec<_>>();
+        assert!(accepted.is_empty(), "{accepted:?}");
+    }
+
+    #[test]
+    fn hook_shell_targets() {
+        let places = places();
+        let allowed = |command| shell_targets_allowed(command, &places, |p| places.hook_target(p));
+        for command in [
+            "touch a",
+            "echo cd",
+            "tee .env",
+            "git config key value",
+            "python -c 'pass'",
+        ] {
+            assert!(allowed(command), "{command}");
+        }
+        let accepted = [
+            "cd .git && touch config",
+            "(cd .git; touch config)",
+            "pushd x",
+            "touch a && popd",
+            "touch .git/config",
+        ]
+        .into_iter()
+        .filter(|command| allowed(command))
+        .collect::<Vec<_>>();
+        assert!(accepted.is_empty(), "{accepted:?}");
     }
 
     fn policy(launch: Launch, sources: &[(Source, SourceSettings)], trusted: bool) -> Policy {
