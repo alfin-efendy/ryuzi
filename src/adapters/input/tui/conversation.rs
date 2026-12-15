@@ -3023,6 +3023,13 @@ impl Conversation {
         self.panel.is_some() || self.detailed
     }
 
+    pub fn plan_dialog(&mut self) -> Option<&mut PlanDialog> {
+        match &mut self.panel {
+            Some(Panel::Plan(dialog)) => Some(dialog),
+            _ => None,
+        }
+    }
+
     /// A key can precede the latest frame even if the console delivers it
     /// afterwards. Escape belongs to the plan from its first frame onward.
     pub fn route_input(&mut self, input: &super::Input, before_prompt: Option<u64>) -> bool {
@@ -3035,7 +3042,7 @@ impl Conversation {
                 return after_first;
             }
             if after_first {
-                return !early && dialog.visible.get();
+                return !early && (dialog.visible.get() || *input == super::Input::Key(Key::CtrlG));
             }
         }
         if early {
@@ -5240,6 +5247,11 @@ impl Conversation {
     /// When the shell next looks for a running Turn's events, or for the end of a background
     /// command that runs.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        if let Some(Panel::Plan(dialog)) = &self.panel {
+            if let Some(until) = dialog.editor_deadline().filter(|until| *until > now) {
+                return Some(until.min(now + POLL));
+            }
+        }
         if self.background_count() != Some(0) {
             return Some(now + POLL);
         }

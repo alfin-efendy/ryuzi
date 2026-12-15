@@ -38,6 +38,56 @@ fn composer() -> Step {
     wait_for("composer", &format!("{PRODUCT} v{VERSION}"))
 }
 
+/// fixtures/terminal/composer-draft-keys-120x40.json, cx-editor.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn composer_ctrl_g_edits_the_draft() {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let stub = probe.home.join("edstub.cmd");
+    fs::write(
+        &stub,
+        "@echo off\r\n>\"%~dp0edit.log\" echo %*\r\n>>\"%~1\" echo  EDITED_PI\r\nexit /b 0\r\n",
+    )
+    .unwrap();
+    let mut steps = vec![
+        composer(),
+        text("before", "to edit"),
+        keys("edit", &["Ctrl+G"]),
+        sleep("after", 2000),
+    ];
+    steps.extend(common::shell::exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--model", "claude-opus-5-5"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("VISUAL", stub.display().to_string())],
+    );
+    let screen = cap.screen("after");
+    assert_eq!(
+        row(screen, 37).replace('\u{a0}', " "),
+        "❯ to edit EDITED_PI"
+    );
+    assert_drawn_cursor(screen, 37, 19, "cx-editor");
+    assert_drawn_cursor(cap.screen("before"), 37, 9, "before Ctrl+G");
+    assert_rows(
+        screen,
+        &[(36, rule(120)), (38, rule(120)), (39, DRAFT_FOOTER.into())],
+        "cx-editor",
+    );
+    let log = fs::read_to_string(probe.home.join("edit.log")).unwrap();
+    let dir = probe.temp.join("ryuzi");
+    let file = std::path::Path::new(log.trim().trim_matches('"'));
+    assert_eq!(file.parent(), Some(dir.as_path()));
+    let name = file.file_name().unwrap().to_str().unwrap();
+    assert!(name.starts_with("ryuzi-prompt-") && name.ends_with(".md"));
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+    assert!(!probe.profile.join("history.jsonl").exists());
+    assert_eq!(cap.exit_code(), 0);
+}
+
 fn rule(columns: usize) -> String {
     "─".repeat(columns)
 }

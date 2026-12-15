@@ -11,6 +11,7 @@ use crate::domain::permission::{Mode, Places};
 use std::cell::Cell;
 use std::path::Path;
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 pub(super) struct Dialog {
     approval: Approval,
@@ -19,6 +20,8 @@ pub(super) struct Dialog {
     past: usize,
     scroll: usize,
     feedback: String,
+    editor_notice: Option<(Instant, Result<(), String>)>,
+    edited: bool,
     pub drawn: bool,
     pub first_frame: Option<u64>,
     pub visible: Cell<bool>,
@@ -93,6 +96,8 @@ impl Dialog {
             past: 0,
             scroll: 0,
             feedback: String::new(),
+            editor_notice: None,
+            edited: false,
             drawn: false,
             first_frame: None,
             visible: Cell::new(false),
@@ -110,6 +115,27 @@ impl Dialog {
 
     fn has_plan(&self) -> bool {
         self.approval.plan.is_some()
+    }
+
+    pub fn editor_path(&self) -> Option<&Path> {
+        self.approval.path.as_deref().filter(|_| self.has_plan())
+    }
+
+    pub fn edited(&mut self, result: Result<String, String>, now: Instant) {
+        self.editor_notice = Some(match result {
+            Ok(text) => {
+                self.approval.plan = Some(text);
+                self.edited = true;
+                self.scroll = 0;
+                (now + Duration::from_secs(5), Ok(()))
+            }
+            Err(error) => (now + Duration::from_secs(8), Err(error)),
+        });
+        self.invalidate();
+    }
+
+    pub fn editor_deadline(&self) -> Option<Instant> {
+        self.editor_notice.as_ref().map(|(until, _)| *until)
     }
 
     pub fn paste(&mut self, chars: impl Iterator<Item = char>) {
@@ -163,7 +189,14 @@ impl Dialog {
         let first = lines.len();
         let body_width = width.saturating_sub(5).max(1);
         let plan = self.approval.plan.as_deref().unwrap_or_default();
-        for line in markdown::rows(plan, body_width) {
+        // The dialog shows the CR of an edited CRLF line as U+FFFD.
+        // Keep the file bytes intact for the transcript.
+        let display = if self.edited && plan.contains('\r') {
+            std::borrow::Cow::Owned(plan.replace('\r', "�"))
+        } else {
+            std::borrow::Cow::Borrowed(plan)
+        };
+        for line in markdown::rows(&display, body_width) {
             if line.is_empty() {
                 lines.push(String::new());
             } else {
@@ -232,12 +265,28 @@ impl Dialog {
             let last = body.len() - 1;
             body[last] = with_indicator(&body[last], width, '↓');
         }
-        let footer = match &self.shown_path {
+        let mut footer = match &self.shown_path {
             Some(path) => format!("   ctrl+g to edit in {} · {}", editor_name(), shown(path)),
             None => format!("   ctrl+g to edit in {}", editor_name()),
         };
         let mut rows = Vec::with_capacity(viewport + 10);
-        rows.push("▔".repeat(width));
+        let mut top = "▔".repeat(width);
+        if let Some((_, notice)) = self
+            .editor_notice
+            .as_ref()
+            .filter(|(until, _)| Instant::now() < *until)
+        {
+            match notice {
+                Ok(()) => footer.push_str(" · ✔ plan saved"),
+                Err(error) if width >= 3 => {
+                    let text = view::cut(&shown(error), width - 3);
+                    let pad = width.saturating_sub(wrap::cells(&text) + 3);
+                    top = format!("{} {text} ▔", "▔".repeat(pad));
+                }
+                Err(_) => {}
+            }
+        }
+        rows.push(top);
         rows.extend(body);
         rows.extend([
             format!("  {rule}"),

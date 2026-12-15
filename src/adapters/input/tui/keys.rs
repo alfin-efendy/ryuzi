@@ -31,6 +31,7 @@ pub enum Key {
     CtrlB,
     CtrlC,
     CtrlD,
+    CtrlG,
     /// Ctrl+O: the detailed transcript.
     CtrlO,
     CtrlP,
@@ -333,6 +334,7 @@ fn next(text: &str) -> Parsed {
         '\x02' => key(one, Key::CtrlB),
         '\x03' => key(one, Key::CtrlC),
         '\x04' => key(one, Key::CtrlD),
+        '\x07' => key(one, Key::CtrlG),
         '\x0f' => key(one, Key::CtrlO),
         '\x10' => key(one, Key::CtrlP),
         '\x15' => key(one, Key::CtrlU),
@@ -456,6 +458,11 @@ mod tests {
 
     fn keys(text: &str) -> Vec<Input> {
         Parser::default().push(text)
+    }
+
+    #[test]
+    fn ctrl_g_reaches_the_editor() {
+        assert_eq!(keys("\x07"), [Input::Key(Key::CtrlG)]);
     }
 
     #[test]

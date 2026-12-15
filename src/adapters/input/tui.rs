@@ -9,6 +9,7 @@ mod background_panel;
 mod composer;
 mod conversation;
 mod draft;
+mod editor;
 mod effort_panel;
 mod export;
 mod help;
@@ -1385,6 +1386,14 @@ impl Shell<'_> {
         {
             return Vec::new();
         }
+        if input == Input::Key(Key::CtrlG) {
+            if let Some(dialog) = self.conversation.plan_dialog() {
+                return match dialog.editor_path() {
+                    Some(_) => vec![Effect::EditPlan],
+                    None => Vec::new(),
+                };
+            }
+        }
         match input {
             Input::Key(key)
                 if self.conversation.key(
@@ -2277,8 +2286,27 @@ impl Shell<'_> {
                             let _ = profile::record_backslash_return();
                         }
                         Effect::Exit => return Ok(self.exit(width)),
-                        Effect::Clear(_) | Effect::Resume(_) | Effect::Redraw => {
-                            if let Effect::Resume(source) = effect {
+                        Effect::EditDraft
+                        | Effect::EditPlan
+                        | Effect::Clear(_)
+                        | Effect::Resume(_)
+                        | Effect::Redraw => {
+                            if effect == Effect::EditDraft {
+                                let text = self.composer.draft().text();
+                                let result = editor::edit_draft(console, &text);
+                                self.composer.edited(result, Instant::now());
+                                drawing.invalidate()?;
+                            } else if effect == Effect::EditPlan {
+                                let Some(dialog) = self.conversation.plan_dialog() else {
+                                    continue;
+                                };
+                                let Some(path) = dialog.editor_path() else {
+                                    continue;
+                                };
+                                let result = editor::edit(console, path);
+                                dialog.edited(result, Instant::now());
+                                drawing.invalidate()?;
+                            } else if let Effect::Resume(source) = effect {
                                 let picker = matches!(source, Resume::Picker(_));
                                 let switched = self.resume(source, console, &mut drawing)?;
                                 drawing.shown = None;

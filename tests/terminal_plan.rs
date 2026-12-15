@@ -710,6 +710,7 @@ fn plan_substitute(raw: &str, shown_path: &str, columns: usize) -> String {
         .replace("{productName}", PRODUCT)
         .replace("{version}", VERSION)
         .replace("{upperRuleFullWidth}", &"▔".repeat(columns))
+        .replace("{upperRule75}", &"▔".repeat(75))
         .replace("{ruleFullWidth}", &"─".repeat(columns))
         .replace("{rule116}", &"─".repeat(columns - 4))
         .replace("{dashedRule116}", &"╌".repeat(columns - 4))
@@ -753,6 +754,112 @@ fn approved_tool_result(plan_file: &std::path::Path, plan: &str) -> String {
          ## Approved Plan:\n{plan}",
         plan_file.display()
     )
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_ctrl_g_saves() {
+    plan_ctrl_g(false);
+}
+
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn plan_ctrl_g_failure() {
+    plan_ctrl_g(true);
+}
+
+fn plan_ctrl_g(fail: bool) {
+    use common::shell::sleep;
+    let fixture = common::fixture("authorization/plan-ctrlg-and-names-120x40.json");
+    let (probe, ws) = plan_probe();
+    let (name, action, pings, returned, duration) = if fail {
+        ("edfail.cmd", "exit /b 3", 2, "quit unexpectedly", 8000)
+    } else {
+        (
+            "edstub.cmd",
+            ">>\"%~1\" echo 3. Step added by the editor stub.\r\nexit /b 0",
+            3,
+            "plan saved",
+            5000,
+        )
+    };
+    let stub = probe.home.join(name);
+    fs::write(
+        &stub,
+        format!(
+            "@echo off\r\n>\"%~dp0edit.log\" echo %*\r\nping -n {pings} 127.0.0.1 >nul\r\n{action}\r\n"
+        ),
+    )
+    .unwrap();
+    let mock = PlanMock::start(vec![
+        Script::WritePlan {
+            id: "toolu_c08_090251",
+            content: PLAN_TEXT.into(),
+        },
+        Script::ExitPlanMode {
+            id: "toolu_c08_090252",
+            plan: PLAN_TEXT.into(),
+            hold: false,
+        },
+    ]);
+    let mut steps = vec![
+        wait_for("composer", "plan mode on"),
+        text("prompt", "Plan the marker."),
+        keys("submit", &["Enter"]),
+        wait_for("dialog", "Would you like to proceed?"),
+        quick(keys("edit", &["Ctrl+G"])),
+        sleep("blank", 300),
+        quick(wait_for("returned", returned)),
+        quick(sleep("still", duration - 500)),
+        sleep("expired", 1000),
+        keys("reject", &["Esc"]),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "plan"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("VISUAL", stub.display().to_string()),
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    let file = plan_file_in(&probe.profile);
+    let shown = plan_shown(&probe.home, &file);
+    let steps = fixture["steps"].array();
+    let errors = &fixture["cases"].array()[0]["rows"];
+    let (returned, expired, bytes) = if fail {
+        (
+            &errors["after the editor"],
+            &errors["8 s after the editor"],
+            PLAN_TEXT,
+        )
+    } else {
+        assert_plan_rows(cap.screen("dialog"), &steps[0]["rows"], &shown, "dialog");
+        (
+            &steps[1]["rows"],
+            &steps[2]["rows"],
+            fixture["expected"]["planFileBytesUtf8"].str(),
+        )
+    };
+    for label in ["returned", "still"] {
+        assert_plan_rows(cap.screen(label), returned, &shown, label);
+    }
+    assert_plan_rows(cap.screen("expired"), expired, &shown, "expired");
+    for i in 0..40 {
+        assert_eq!(row(cap.screen("blank"), i), "");
+    }
+    assert_eq!(
+        fs::read_to_string(probe.home.join("edit.log"))
+            .unwrap()
+            .trim(),
+        format!("\"{}\"", file.display())
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), bytes);
+    assert_eq!(mock.finish().len(), 2);
+    assert_eq!(cap.exit_code(), 0);
 }
 
 fn exited_plan_mode_text(plan_file: Option<&std::path::Path>) -> String {

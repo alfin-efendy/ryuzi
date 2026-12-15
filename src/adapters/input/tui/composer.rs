@@ -76,6 +76,8 @@ pub enum Effect {
     History(String),
     /// A trailing backslash and Enter inserted a newline.
     BackslashReturn,
+    EditDraft,
+    EditPlan,
     Exit,
     /// Switches to this renderer, run by this command.
     Switch(Renderer, String),
@@ -523,6 +525,41 @@ impl Composer {
             }
             self.refresh(edited, now);
         }
+        self.update_hints(lines, now);
+        effects
+            .into_iter()
+            .filter(|effect| match effect {
+                Effect::History(text) if self.history.last() == Some(text) => false,
+                Effect::History(text) => {
+                    self.history.push(text.clone());
+                    true
+                }
+                _ => true,
+            })
+            .collect()
+    }
+
+    pub fn edited(&mut self, result: Result<String, String>, now: Instant) {
+        self.expire(now);
+        let text = match result {
+            Ok(text) => text,
+            Err(message) => {
+                self.notices.push(Entry::Notice(message));
+                return;
+            }
+        };
+        let lines = self.draft.lines();
+        self.draft.set(&text, true);
+        self.replaced_prompt = None;
+        self.dismissed = false;
+        self.browsing = None;
+        self.last_paste = None;
+        self.paste_hint = None;
+        self.refresh(true, now);
+        self.update_hints(lines, now);
+    }
+
+    fn update_hints(&mut self, lines: usize, now: Instant) {
         match self.draft.lines() {
             1 => self.editor_hint = None,
             _ if lines == 1 => self.editor_hint = Some(now),
@@ -545,17 +582,6 @@ impl Composer {
         if text.is_empty() {
             self.browsing = None;
         }
-        effects
-            .into_iter()
-            .filter(|effect| match effect {
-                Effect::History(text) if self.history.last() == Some(text) => false,
-                Effect::History(text) => {
-                    self.history.push(text.clone());
-                    true
-                }
-                _ => true,
-            })
-            .collect()
     }
 
     fn key(&mut self, key: Key, now: Instant, width: usize) -> Vec<Effect> {
@@ -596,6 +622,7 @@ impl Composer {
             Key::Esc => self.esc = Some(now),
             Key::Enter => return self.enter(),
             Key::Newline => draft.insert("\n"),
+            Key::CtrlG => return vec![Effect::EditDraft],
             Key::Char(c) => draft.insert(c.encode_utf8(&mut [0; 4])),
             Key::CtrlU => {
                 let start = draft.chars()[..draft.cursor()]
@@ -1466,7 +1493,37 @@ pub(super) fn normalize_paste(text: &str, multiline: bool) -> String {
 
 /// The name of the editor ctrl+g would open.
 pub(super) fn editor_name() -> String {
-    named_editor(env::var("VISUAL").ok(), env::var("EDITOR").ok())
+    command_name(&editor_command())
+}
+
+pub(super) fn editor_command() -> String {
+    selected_editor(
+        env::var("VISUAL").ok(),
+        env::var("EDITOR").ok(),
+        if cfg!(windows) {
+            "start /wait notepad"
+        } else {
+            "vi"
+        },
+    )
+}
+
+fn selected_editor(visual: Option<String>, editor: Option<String>, fallback: &str) -> String {
+    let values = [visual, editor];
+    values
+        .iter()
+        .flatten()
+        .map(String::as_str)
+        .map(trimmed)
+        .find(|value| !value.is_empty())
+        .unwrap_or(fallback)
+        .to_owned()
+}
+
+#[cfg(test)]
+fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
+    // The name fixtures exercise the Windows fallback on every test host.
+    command_name(&selected_editor(visual, editor, "start /wait notepad"))
 }
 
 /// The editor command is VISUAL, trimmed, if that is not empty, else EDITOR so, else
@@ -1476,7 +1533,7 @@ pub(super) fn editor_name() -> String {
 /// a table by the whole command, lowercased; else by the base name of its first space-separated
 /// word, lowercased; else it is that lowercased base name with its first letter capitalized, or
 /// the whole command so when it has no base name (fixtures/terminal/editor-name-hint-120x40.json).
-fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
+pub(super) fn command_name(command: &str) -> String {
     const IDES: [(&str, &str); 18] = [
         ("cursor", "Cursor"),
         ("windsurf", "Devin Desktop"),
@@ -1517,14 +1574,6 @@ fn named_editor(visual: Option<String>, editor: Option<String>) -> String {
             .find(|(name, _)| *name == key)
             .map(|(_, shown)| shown)
     };
-    let values = [visual, editor];
-    let command = values
-        .iter()
-        .flatten()
-        .map(String::as_str)
-        .map(trimmed)
-        .find(|value| !value.is_empty())
-        .unwrap_or("start /wait notepad");
     if let Some((_, shown)) = IDES.iter().find(|(key, _)| *key == command) {
         return (*shown).to_owned();
     }

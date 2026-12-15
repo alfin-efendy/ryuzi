@@ -508,6 +508,29 @@ impl Console {
         write(&format!("{RESUMED_MODES}{mouse}"))
     }
 
+    /// Both readers wait outside this lock and take it before the OS read.
+    /// Keep the event loop here until the child exits, including on a failed launch.
+    pub fn with_editor(&mut self, run: impl FnOnce() -> io::Result<i32>) -> io::Result<i32> {
+        let reader = self.reader.lock().unwrap();
+        write(concat!(
+            "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l",
+            "\x1b[?2004l\x1b[?2031l\x1b[<u\x1b[?25h\x1b[2J\x1b[H"
+        ))?;
+        self.modes.cooked();
+        let result = run();
+        let raw = mode::resume_raw();
+        let mouse = if self.alternate { MOUSE } else { "" };
+        write(&format!(
+            "\x1b[2J\x1b[H\x1b[?25l\x1b[>5u\x1b[?2031h\x1b[?2004h{mouse}"
+        ))?;
+        raw?;
+        drop(reader);
+        // Discard queued keys and unread input left by the editor. Neither
+        // should act on the draft or approve a plan after the handoff.
+        self.first_frame()?;
+        result
+    }
+
     /// Enters the alternate screen, clears it, turns on mouse reporting and sets the title.
     pub fn enter_alternate(&mut self) -> io::Result<()> {
         self.alternate = true;
@@ -684,7 +707,7 @@ mod mode {
             if unsafe { GetConsoleMode(io::stdin().as_raw_handle(), &mut original) } == 0 {
                 return Err(io::Error::last_os_error());
             }
-            set(RAW)?;
+            resume_raw()?;
             Ok(Saved {
                 original,
                 restored: false,
@@ -701,6 +724,10 @@ mod mode {
                 let _ = set(self.original);
             }
         }
+    }
+
+    pub fn resume_raw() -> io::Result<()> {
+        set(RAW)
     }
 
     fn set(mode: u32) -> io::Result<()> {
@@ -2674,6 +2701,8 @@ mod mode {
 
     pub struct Saved;
 
+    pub use crossterm::terminal::enable_raw_mode as resume_raw;
+
     impl Saved {
         pub fn raw() -> io::Result<Saved> {
             crossterm::terminal::enable_raw_mode()?;
@@ -2925,6 +2954,12 @@ mod reader {
                 return;
             }
             let mut state = reader.lock().unwrap();
+            // The editor may have consumed the input that woke poll while
+            // this thread was waiting for the reader lock.
+            // SAFETY: stdin is the same single pollfd as above.
+            if unsafe { libc::poll(&mut stdin, 1, 0) } <= 0 {
+                continue;
+            }
             let (frame, count) = state.batch(buffer.len());
             // SAFETY: count is bounded by the buffer. Avoid stdin's read-ahead,
             // which would hide unread bytes from FIONREAD.
